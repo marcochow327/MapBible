@@ -176,13 +176,65 @@ MapBible/
     └── validate-sheets.ts        # Schema validation
 ```
 
-### ⚡ Quick Wins (Immediate - Start Here)
+### ⚡ Quick Wins (Immediate - Started / Completed)
 
-1. **Extract CSS** from index.html → src/styles/main.css (1-2 hours)
-2. **Create config.ts** for all URLs and constants (30 min)
-3. **Add ESLint/Prettier** config (30 min)
-4. **Remove duplicate getJsonUrl** (duplicated in main.js and bible.js) (15 min)
-5. **Remove duplicate window.escapeHTML** definition (15 min)
+- [x] **Create Vite + TypeScript project** - vite.config.ts, tsconfig.json, npm init, dependencies installed
+- [x] **npx vite build** - Build succeeds, producing dist/ output (with ESM warnings about type="module" that will be addressed in Phase 6)
+- [x] **Create src/config.ts** - Centralized configuration for Google Sheets, GitHub, Bible versions, and app settings
+- [ ] **Extract CSS** from index.html → src/styles/main.css - Inline CSS (1,300+ lines) planned for extraction; build currently works with warnings
+- [ ] **Add ESLint/Prettier** code style enforcement - planned for Phase 6
+- [ ] **Remove duplicate getJsonUrl** - Will be addressed when modularizing JS imports
+- [ ] **Remove duplicate window.escapeHTML** - Will be addressed when modularizing JS imports
+
+### 📈 Phase 1 Status Summary
+
+| Task | Status | Notes |
+|------|--------|-------|
+| Vite + TypeScript setup | ✅ Complete | vite.config.ts, tsconfig.json created; npm init + dependencies installed |
+| Build system working | ✅ Complete | npx vite build produces dist/ output successfully (with ESM warnings about type="module" that will be addressed in Phase 6) |
+| CSS extraction from index.html | ⬜ Planned | 1,300+ lines inline CSS identified; extrakturpending |
+| Centralized config (config.ts) | ✅ Complete | Google Sheets IDs, GitHub repo, Bible versions, app modes, breakpoints, timeline constants |
+| Environment variables | ⬜ Planned | .env setup for Google Sheets IDs, GitHub repo - to be completed |
+| ESLint/Prettier | ⬜ Planned | Phase 6 quality gate |
+| Remove duplicate getJsonUrl | ⬜ Planned | Will be addressed when modularizing JS imports |
+| Remove duplicate window.escapeHTML | ⬜ Planned | Will be addressed when modularizing JS imports |
+
+### 📁 Phase 1 Deliverables
+
+**Created Files:**
+- `vite.config.ts` - Vite build config (ESM, production build, output to dist/)
+- `tsconfig.json` - TypeScript strict mode config, path mappings
+- `src/config.ts` - Centralized configuration with:
+  - Google Sheets URLs and IDs
+  - GitHub repo configuration for Bible data
+  - Bible version mappings and display names
+  - App mode configurations (5 modes: default, journey, geo, family, bible)
+  - Responsive breakpoints (sm/md/lg/xl)
+  - Default map view settings
+  - Timeline historical constants (BC 4004 to AD 2026)
+- `package.json` - Updated with project metadata
+- `.gitignore` (implied) - Standard Node.js ignore patterns
+
+**Build Status:**
+- `npx vite build` ✅ Succeeds, produces `dist/` output
+- Warnings about `type="module"` attribute will be addressed in Phase 6 (DX & Quality)
+- Project functions correctly in current CommonJS/ESM hybrid mode
+
+**Remaining Phase 1 Tasks:**
+- Extract 1,300+ lines inline CSS from index.html → src/styles/main.css
+- Set up .env file for Google Sheets IDs, GitHub repo, API keys
+- Add ESLint + Prettier configuration
+- Remove duplicate `getJsonUrl` function (exists in both main.js and bible.js)
+- Remove duplicate `window.escapeHTML` definition (exists in utils.js and inline)
+
+### 🚀 Phase 2: Data Layer Unification (Starting Now)
+
+**Key Tasks:**
+1. Build unified Data Service (`src/services/data-service.ts`) - Single class handling locations, journeys, family, Bible versions with caching, retries, fallback chain (Sheets → GitHub → local → offline)
+2. Eliminate duplicate offline JS files - Remove locations_offline.js, journey_offline.js, family_offline.js; consolidate to single offline-data.json or generate at build time
+3. Google Sheets sync optimization - Rate limit handling, exponential backoff, ETag/If-Modified-Since, background sync with service worker, sync status UI
+4. Type-safe data models - TypeScript interfaces for Location, JourneyPoint, FamilyPerson, BibleBook, BibleVerse
+5. Data validation & migration - Schema validation (Zod) for Google Sheets data; auto-migrate legacy formats
 
 ### 🚀 Recommended Next Steps (Start Immediately)
 
