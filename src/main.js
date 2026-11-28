@@ -1,0 +1,1767 @@
+// 1. 全域變數定義區 (放在最上面)
+let buildLocationsDataMap= [];
+let map;
+let marker;
+let markerCluster;
+let layers = {}; // 解決 ReferenceError: layers is not defined
+let mode = 'default';
+let allMarkers = []; // 存放所有 marker 對象，方便搜尋時 flyTo 和 openPopup
+let searchTimeout = null;
+let searchLogicAbortController = null;
+
+// 定義每個模式的 UI 配置
+const MODE_SETTINGS = {
+    'default': { showSearch: true,  showTimeline: false, showMap: true,  bodyClass: '' },
+    'journey': { showSearch: false, showTimeline: true,  showMap: true,  bodyClass: 'journey-active' },
+    'geo':     { showSearch: false, showTimeline: true,  showMap: true,  bodyClass: 'geo-active' }, 
+    'family':  { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' },
+    'bible':   { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' }
+};
+
+var location_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?output=csv";
+var Journey_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1925847178&single=true&output=csv";
+var Family_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1671657344&single=true&output=csv";
+
+// 1. 將雲端同步函數直接定義在這裡，確保 index 抓得到
+async function syncLocationData(url) {
+    return new Promise((resolve, reject) => {
+        Papa.parse(url, {
+            download: true,
+            header: true,
+            skipEmptyLines: true,
+            // 建議加上這行，防止 CSV 標題前後有空格導致讀不到資料
+            transformHeader: (h) => h.trim(), 
+            complete: (results) => {
+                const cloudData = results.data.map(row => ({
+                    id: parseInt(row.id),
+                    name: row.name,
+                    name_also: row.name_also || '', 
+                    exclusions: row.exclusions || '', // 建議也把排除詞帶進去
+                    en: row.en,
+                    pos: [parseFloat(row.lat), parseFloat(row.lng)],
+                    history: row.history,
+                    verse_confirm: row.verse_confirm || '', 
+                    verse: { ref: row.verse_ref, text: row.verse_text }
+                }));
+                resolve(cloudData);
+            },
+            error: (err) => reject(err)
+        });
+    });
+}
+
+async function syncJourneyData(url) {
+    return new Promise((resolve, reject) => {
+        Papa.parse(url, {
+            download: true,
+            header: true,
+            skipEmptyLines: true,
+            complete: (results) => {
+                if (results.data && results.data.length > 0) {
+                    buildJourneyDataMap(results.data);   // ← 關鍵：建立分組 map
+                    resolve(results.data);
+                } else {
+                    resolve([]);
+                }
+            },
+            error: (err) => {
+                console.error("Journey CSV 解析失敗", err);
+                reject(err);
+            }
+        });
+    });
+}
+
+async function syncFamilyData(url) {
+    return new Promise((resolve, reject) => {
+        Papa.parse(url, {
+            download: true,
+            header: true,
+            complete: function(results) {
+                const processedData = buildFamilyDataMap(results.data);
+                window.bibleFamilyTree = processedData;
+                bibleFamilyTree = processedData; // 同時更新本地變數
+                resolve(window.bibleFamilyTree);
+            },
+            error: function(err) {
+                reject(err);
+            }
+        });
+    });
+}
+// 2. 初始化地圖 (只執行一次)
+function initApp() {    
+    if (map) return; // 防止重複初始化
+
+    const southWest = L.latLng(-30, -500); 
+    const northEast = L.latLng(70, 500);
+    const bounds = L.latLngBounds(southWest, northEast);
+
+    map = L.map('map', { attributionControl: false, zoomControl: false }).setView([31.5, 35], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+    map.setMaxBounds(bounds);
+    map.options.minZoom = 3; //
+	
+    markerCluster = L.markerClusterGroup({
+        maxClusterRadius: 30, // Markers will merge if they are within 50px of the cluster center
+        disableClusteringAtZoom: 13,
+        spiderfyOnMaxZoom: true,
+        showCoverageOnHover: false
+    });
+    map.addLayer(markerCluster);
+
+    renderData(); 
+    addMapClickLogger();
+}
+
+// 3. 渲染資料 (可多次呼叫)
+function renderData() {
+    if (!markerCluster || !bibleLocations) return;
+
+    // 清除舊標記
+    markerCluster.clearLayers();
+    allMarkers = [];
+
+    bibleLocations.forEach(loc => {
+        const marker = L.marker(loc.pos);
+        const label = document.createElement('span');
+        label.textContent = loc.name;
+        marker.bindTooltip(label, { permanent: true, direction: 'bottom', className: 'main-loc-label', offset: [0, 10] });
+        marker.on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            showInfo(loc);
+        });
+        marker.locData = loc;
+        allMarkers.push(marker);
+        markerCluster.addLayer(marker);
+    });
+    
+    // 重新初始化搜尋與選單邏輯
+    if (typeof initSearchLogic === 'function') initSearchLogic();
+    if (typeof initMenuListeners === 'function') initMenuListeners();
+}
+
+function initMarkers() {
+    // 1. 初始化或清空
+    if (markerCluster) {
+        map.removeLayer(markerCluster);
+    }
+    
+    // 初始化聚類（Cluster）
+    markerCluster = L.markerClusterGroup({
+        disableClusteringAtZoom: 13,
+        spiderfyOnMaxZoom: true,
+        showCoverageOnHover: false
+    });
+
+    allMarkers = [];
+
+    if (typeof bibleLocations !== 'undefined') {
+        bibleLocations.forEach(loc => {
+            // --- 關鍵：不傳入 icon 參數，Leaflet 就會自動放回藍色 Logo ---
+            const marker = L.marker(loc.pos);
+
+            // --- 關鍵：使用 Tooltip 來放置地名 ---
+            const label = document.createElement('span');
+            label.textContent = loc.name;
+            marker.bindTooltip(label, { 
+                permanent: true, 
+                direction: 'bottom', // 在圖標下方
+                className: 'main-loc-label',
+                // [水平, 垂直] 
+                // 如果覺得標籤還是偏右，請確保水平位移是 0
+                offset: [-100, 15], 
+                opacity: 0.9
+            });
+
+            // 點擊事件
+            marker.on('click', (e) => {
+                L.DomEvent.stopPropagation(e);
+                showInfo(loc);
+            });
+
+            // 存入數組供搜尋功能使用
+            marker.locData = loc;
+            allMarkers.push(marker);
+            markerCluster.addLayer(marker);
+        });
+    }
+    map.addLayer(markerCluster);
+}
+
+function searchLocation(name) {
+    const targetMarker = allMarkers.find(m => m.locData.name === name || m.locData.en === name);
+    if (targetMarker) {
+        const pos = targetMarker.getLatLng();
+        map.flyTo(pos, 15, { duration: 1.5 });
+        
+        // 如果要在 FlyTo 結束後打開資訊
+        setTimeout(() => {
+            showInfo(targetMarker.locData);
+            // 注意：使用 Cluster 時，直接 openPopup 可能無效（因為點可能被聚合了）
+            // zoomToVisible 會自動放大到該點出現並打開 Popup
+            markerCluster.zoomToShowLayer(targetMarker, () => {
+                targetMarker.openPopup(); 
+            });
+        }, 1600);
+    }
+}
+
+function hideAllExtraUI() {
+    // 新增：離開詳細模式時恢復 clustering
+    restoreClustering();
+    
+    // 隱藏旅程導航
+    const journeyNav = document.getElementById('journeyNav');
+    if (journeyNav) journeyNav.style.display = 'none';
+
+    // 隱藏族譜容器
+    const familyTree = document.getElementById('familyTreeContainer');
+    if (familyTree) familyTree.style.display = 'none';
+
+    // 隱藏勢力範圍控制條 (如果有的話)
+    const geoControls = document.getElementById('geoControls');
+    if (geoControls) geoControls.style.display = 'none';
+    
+    // 如果有正在運行的旅程，停止它 (清空 Layer 與 Interval)
+    if (typeof clearJourney === 'function') {clearJourney();}
+	
+	const bibleContainer = document.getElementById('bibleReaderContainer');
+    if (bibleContainer) bibleContainer.classList.remove('active');
+
+    // 隱藏家譜容器
+    const familyContainer = document.getElementById('familyTreeContainer');
+    if (familyContainer) {
+        familyContainer.style.display = 'none';
+        familyContainer.classList.remove('active');
+    }
+}
+
+// --- 2. 模式配置器 ---
+const modeConfigs = {
+    'default': {
+        setup: () => {
+            if (markerCluster && map) { 
+                if (!map.hasLayer(markerCluster)) map.addLayer(markerCluster);
+            }
+            if (typeof loadDefaultMarkers === 'function') loadDefaultMarkers();
+            if (map) map.flyTo([31.7, 35.2], 7);
+        }
+    },
+    'journey': {
+        setup: (options) => {
+            if (markerCluster && map) map.removeLayer(markerCluster);
+            if (options && options.journeyId) {
+                if (typeof startJourney === 'function') {
+                    startJourney(options.journeyId, map, window.journeyLayers || []);
+                }
+            }
+        }
+    },
+    'geo': {
+        setup: () => {
+            if (markerCluster && map) map.removeLayer(markerCluster);
+            if (typeof initGeoMode === 'function') {
+                initGeoMode();
+            }
+        }
+    },
+	'family': {
+        setup: () => {
+            if (markerCluster && map) map.removeLayer(markerCluster);
+            document.body.style.overflow = 'hidden';
+            
+            const familyContainer = document.getElementById('familyTreeContainer');
+            if (familyContainer) {
+                familyContainer.style.display = 'flex'; 
+                familyContainer.classList.add('active');
+            }
+
+            const maxAttempts = 10; 
+            let attempts = 0;
+
+            const checkAndRender = () => {
+                const data = window.bibleFamilyTree;
+
+                if (data && data.length > 0) {                    
+                    // ✅ 修正點 1：只刪除「載入中」那個標籤，不要清空整個 familyContainer
+                    const loader = document.getElementById('family-loading-msg');
+                    if (loader) loader.remove(); 
+
+                    if (typeof renderTree === 'function') {
+                        // ✅ 修正點 2：在執行 renderTree 之前，
+                        // 確保你的啡色 Bar 是存在的（通常 initFamilyMode 會幫你建好）
+                        renderTree();
+                        if (typeof window.highlightFamilyNode === 'function' && bibleFamilyTree.length > 0) {
+                            resetToAdam(bibleFamilyTree[0].personID);   // 預設從亞當開始
+                        }
+                        setTimeout(() => {
+                            if (typeof initSearchLogic === 'function') initSearchLogic();
+                        }, 600);
+                    }
+                } else if (attempts < maxAttempts) {
+                    attempts++;
+                    
+                    // ✅ 修正點 3：使用 appendChild 插入載入訊息，而不是用 innerHTML 覆蓋
+                    if (familyContainer && !document.getElementById('family-loading-msg')) {
+                        const loadingDiv = document.createElement('div');
+                        loadingDiv.id = 'family-loading-msg';
+                        loadingDiv.innerHTML = '家譜載入中...';
+                        loadingDiv.style.cssText = "position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:black; z-index:9999;";
+                        familyContainer.appendChild(loadingDiv);
+                    }
+                    
+                    setTimeout(checkAndRender, 800); 
+                } else {
+                    const loader = document.getElementById('family-loading-msg');
+                    if (loader) loader.innerHTML = '載入超時，請重新整理。';
+                }
+            };
+
+            checkAndRender();
+        }
+    },
+	'bible' :{
+		setup: () => {
+			// 1. 地圖清理
+			if (markerCluster && map) map.removeLayer(markerCluster);
+			
+			// 2. 顯示容器
+			const bibleContainer = document.getElementById('bibleReaderContainer');
+			if (bibleContainer) {
+				bibleContainer.classList.add('active');
+			}
+
+			// 3. 更新 UI 文字與載入內容
+			document.getElementById('btnSelectBook').innerText = `${bibleState.CNname} ▼`;
+			document.getElementById('btnSelectChapter').innerText = `第 ${bibleState.currentChapter} 章 ▼`;
+			
+			if (typeof loadBibleContent === 'function') {
+				loadBibleContent(); 
+			}
+		}
+	}
+};
+
+/**
+ * 核心切換函數
+ */
+function changeMode(newMode, btnEl, options = {}) {
+    if (!map) return;
+
+    // 1. 全域清理 (不論去哪個模式都先執行)
+    hideAllExtraUI(); 
+    resetMapState();   // 抽取出的地圖重置邏輯
+	clearSearchBar();
+    
+    // 2. 獲取模式配置，若無定義則使用 default
+    const cfg = MODE_SETTINGS[newMode] || MODE_SETTINGS['default'];
+    
+    // 3. 處理地圖容器狀態 (Visibility / PointerEvents)
+    const mapContainer = document.getElementById('map');
+    if (mapContainer) {
+        mapContainer.style.display = cfg.showMap ? 'block' : 'none';
+        mapContainer.style.opacity = cfg.showMap ? '1' : '0';
+        mapContainer.style.visibility = cfg.showMap ? 'visible' : 'hidden';
+        mapContainer.style.pointerEvents = cfg.showMap ? 'auto' : 'none';
+    }
+
+    // 4. 統一處理 UI 組件的顯示/隱藏
+    toggleElement('searchContainer', cfg.showSearch);
+    toggleElement('historyTimeline', cfg.showTimeline);
+    toggleElement('geoControls', newMode === 'geo');
+    
+    // 5. 處理經文模式 (優化版)
+    const bibleContainer = document.getElementById('bibleReaderContainer');
+    if (bibleContainer) {
+        if (newMode === 'bible') {
+            bibleContainer.classList.add('active'); // 使用 CSS 定義的 active 來展開
+        } else {
+            bibleContainer.classList.remove('active'); // 離開時隱藏
+            // 如果從聖經模式切換到別的模式，確保關閉選單遮罩
+            if (typeof closeBibleMode === 'function') closeBibleMode(); 
+        }
+    }
+
+    // 6. 處理側邊欄與 Body Class
+    handleSidebarReset(newMode);
+    document.body.className = document.body.className.replace(/\b\S+-active\b/g, ''); // 清除所有 active class
+    if (cfg.bodyClass) document.body.classList.add(cfg.bodyClass);
+
+    // 7. 關閉下拉選單
+    const menuDropdown = document.getElementById('menuDropdown');
+    if (menuDropdown) menuDropdown.classList.add('hidden');
+
+    // 8. 執行模式特定初始化
+    if (newMode === 'family' && typeof initFamilyMode === 'function') initFamilyMode();
+    
+    if (modeConfigs[newMode]) {
+        modeConfigs[newMode].setup(options);
+    } else {
+        modeConfigs['default'].setup();
+    }
+    
+    // 更新當前模式全域變數
+    mode = newMode;
+	updateSearchPlaceholder();
+	initSearchLogic();   // 重新初始化搜尋邏輯
+}
+
+/**
+ * 輔助函數：統一開關元素
+ */
+function toggleElement(idOrClass, isShow) {
+    const el = idOrClass.startsWith('.') ? document.querySelector(idOrClass) : document.getElementById(idOrClass);
+    if (!el) return;
+    
+    if (el.tagName === 'DIV' || idOrClass === 'searchContainer') { // 針對 searchContainer 通常是 class
+        el.style.display = isShow ? 'block' : 'none';
+    }
+    el.classList.toggle('hidden', !isShow);
+    el.classList.toggle('opacity-0', !isShow);
+}
+
+/**
+ * 抽取出的地圖重置邏輯
+ */
+function resetMapState() {
+    // 重置時間軸動畫
+    const indicator = document.getElementById('timelineIndicator');
+    const progress = document.getElementById('timelineProgress');
+    [indicator, progress].forEach(el => {
+        if (el) {
+            el.style.transition = "none";
+            el.style.left = "0%";
+            if (el.id === 'timelineProgress') el.style.width = "0%";
+        }
+    });
+
+    // 停止勢力計時器
+    if (window.geoTimer) {
+        clearInterval(window.geoTimer);
+        window.geoTimer = null;
+    }
+
+    // 清理所有勢力圖層
+    [window.geoLayerGroup, window.forcesLayerGroup].forEach(group => {
+        if (group) group.clearLayers();
+    });
+
+    // 清理旅程
+    if (typeof clearJourney === 'function') clearJourney();
+    
+    // 關閉族譜
+    if (typeof closeFamilyMode === 'function') closeFamilyMode();
+}
+
+/**
+ * 側邊欄重置
+ */
+function handleSidebarReset(newMode) {
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar) return;
+
+    sidebar.classList.remove('open');
+    // 清除 Inline Styles
+    sidebar.style.top = "";
+    sidebar.style.height = "";
+    sidebar.style.bottom = "";
+    sidebar.style.borderRadius = "";
+
+    // 旅程模式特定樣式 (這部分若能放入 CSS 會更好)
+    if (newMode === 'journey') {
+        if (window.innerWidth >= 768) {
+            sidebar.style.top = "5rem";
+            sidebar.style.height = "calc(100% - 5.2rem)";
+        } else {
+            sidebar.style.top = "auto";
+            sidebar.style.height = "60vh";
+        }
+    }
+}
+
+function clearJourney() {
+    // 停止動畫
+    if (typeof cancelWalkerAnimation === 'function') cancelWalkerAnimation();
+    if (window.animationFrame) {
+        cancelAnimationFrame(window.animationFrame);
+        window.animationFrame = null;
+    }
+
+    // 清理地圖圖層
+    if (Array.isArray(window.journeyLayers)) {
+        window.journeyLayers.forEach(layer => {
+            if (map && map.hasLayer(layer)) map.removeLayer(layer);
+        });
+        window.journeyLayers = [];
+    }
+
+    // 清理小人
+    document.querySelectorAll('.walking-person').forEach(el => el.remove());
+
+    // 注意：這裡不需要手動操作 journeyNav.style.display 了！
+    // 因為 changeMode 裡的 body.classList 會透過 CSS 自動搞定。
+}
+
+// ====================== 搜尋 UI 動態更新 ======================
+function updateSearchPlaceholder() {
+    const input = document.getElementById('searchInput');
+    if (!input) return;
+
+    if (mode === 'family') {
+        input.placeholder = "搜尋人名...";
+    } else if (mode === 'bible') {
+        input.placeholder = "搜尋經文...";
+    } else {
+        input.placeholder = "搜尋地點...";
+    }
+}
+
+function clearSearchBar() {
+    const input = document.getElementById('searchInput');
+    const resultBox = document.getElementById('searchResult');
+    
+    if (input) input.value = '';
+    if (resultBox) {
+        resultBox.style.display = 'none';
+        resultBox.innerHTML = '';
+    }
+}
+
+// ====================== 加強診斷版 initSearchLogic ======================
+function initSearchLogic() {
+    if (searchLogicAbortController) searchLogicAbortController.abort();
+    if (searchTimeout !== null) {
+        clearTimeout(searchTimeout);
+        searchTimeout = null;
+    }
+    searchLogicAbortController = new AbortController();
+    const listenerOptions = { signal: searchLogicAbortController.signal };
+
+    const input = document.getElementById('searchInput');
+    const resultBox = document.getElementById('searchResult');
+    const clearBtn = document.getElementById('clearSearch');
+
+    if (!input || !resultBox || !clearBtn) {
+        return;
+    }
+
+    const RECENT_KEY = mode === 'family' ? 'recentSearches_family' : 'recentSearches_map';
+    let selectedIndex = -1;
+
+    // ====================== 顯示建議（無輸入時） ======================
+    function showSuggestions() {
+        resultBox.innerHTML = '';
+        let html = '';
+
+        if (mode === 'family') {
+            html = renderFamilyRecommendations();
+        } 
+        else if (mode === 'default' || mode === 'journey' || mode === 'geo') {
+            html = renderLocationRecommendations();
+        } 
+        else if (mode === 'bible') {
+            html = renderBibleRecommendations();
+        }
+
+        // 防止出現 undefined
+        if (typeof html !== 'string' || html.trim() === '') {
+            html = `<div class="p-6 text-center text-stone-500">暫無推薦項目</div>`;
+        }
+
+        resultBox.innerHTML = html;
+        resultBox.style.display = 'block';
+
+        // 綁定對應模式的點擊事件
+        if (mode === 'default' || mode === 'journey' || mode === 'geo') {
+            attachMapClickHandler();
+        } else if (mode === 'family') {
+            attachFamilyClickHandler();
+        } else if (mode === 'bible') {
+            attachBibleClickHandler();
+        }
+    }
+
+    // ====================== 各模式推薦函數（固定顯示 5 個） ======================
+
+    function renderFamilyRecommendations() {
+        let html = `<div class="px-4 py-2 text-xs text-stone-500 bg-stone-100 font-medium">推薦人物</div>`;
+
+        const all = [];
+        if (typeof bibleFamilyTree !== 'undefined' && Array.isArray(bibleFamilyTree)) {
+            bibleFamilyTree.forEach(person => {
+                // 🌟 修正：加入 id 欄位
+                all.push({ name: person.name, id: person.personID, isMain: true });
+                
+                [...(person.olderSiblings || []), ...(person.youngerSiblings || [])].forEach(s => {
+                    const n = typeof s === 'string' ? s : (s.name || '');
+                    const id = typeof s === 'object' ? s.personID : null;
+                    if (n) all.push({ name: n, id: id, isMain: false });
+                });
+            });
+        }
+
+        // 取前 5 個
+        all.slice(0, 5).forEach(item => {
+            html += `
+                <div class="result-item recommend" data-id="${window.escapeHTML(item.id || '')}" data-name="${window.escapeHTML(item.name)}">
+                    ${window.escapeHTML(item.name)}
+                    ${item.isMain ? '<span class="text-[10px] text-amber-600 ml-2">主軸</span>' : '<span class="text-[10px] text-stone-500 ml-2">旁支</span>'}
+                </div>`;
+        });
+
+        return html;
+    }
+
+    function renderLocationRecommendations() {
+        let html = `<div class="px-4 py-2 text-xs text-stone-500 bg-stone-100 font-medium">推薦地點</div>`;
+
+        if (typeof bibleLocations !== 'undefined' && Array.isArray(bibleLocations) && bibleLocations.length > 0) {
+            const recs = bibleLocations.slice(0, 5);
+            recs.forEach(loc => {
+                html += `
+                    <div class="result-item recommend" data-term="${window.escapeHTML(loc.name)}">
+                        ${window.escapeHTML(loc.name)}
+						${loc.en ? `<span class="text-xs text-stone-500 ml-2">(${window.escapeHTML(loc.en)})</span>` : ''}
+                    </div>`;
+            });
+        } else {
+            html += `<div class="p-4 text-center text-stone-400">載入地點中...</div>`;
+        }
+
+        return html;
+    }
+
+    function renderBibleRecommendations() {
+        let html = `<div class="px-4 py-2 text-xs text-stone-500 bg-stone-100 font-medium">推薦經文</div>`;
+
+        const popularVerses = [
+            { book: "約翰福音", chapter: 3, verse: 16 },
+            { book: "詩篇", chapter: 23, verse: 1 },
+            { book: "馬太福音", chapter: 6, verse: 9 },
+            { book: "羅馬書", chapter: 8, verse: 28 },
+            { book: "腓立比書", chapter: 4, verse: 13 }
+        ];
+
+        popularVerses.forEach(v => {
+            html += `
+                <div class="result-item bible-verse" 
+                     data-book="${v.book}" 
+                     data-chapter="${v.chapter}" 
+                     data-verse="${v.verse}">
+                    <div class="font-bold text-amber-900">${v.book} ${v.chapter}:${v.verse}</div>
+                    <div class="text-[10px] text-stone-500">推薦經文</div>
+                </div>`;
+        });
+
+        return html;
+    }
+
+    // ====================== 核心搜尋處理（已拆分） ======================
+    function handleSearch(val) {
+        if (!val) return;
+        const term = val.trim().toLowerCase();
+        if (mode === 'family') {
+            handleFamilySearch(term);
+        } else if (mode === 'default' || mode === 'journey' || mode === 'geo') {
+            handleMapSearch(term);
+        } else if (mode === 'bible') {
+            handleBibleSearch(term);
+        }
+    }
+
+    // ====================== 各模式獨立搜尋函數 ======================
+    function handleFamilySearch(term) {
+        if (!bibleFamilyTree || !Array.isArray(bibleFamilyTree)) return;
+
+        const allFamilyMembers = [];
+
+        // 遞迴收集所有成員，確保包含子孫
+        function collect(nodes) {
+            nodes.forEach(person => {
+                // 🌟 關鍵：對應 family.js 存入的名稱 personID
+                const currentID = person.personID || person.PersonID; 
+
+                if (person.name) {
+                    allFamilyMembers.push({ 
+                        name: person.name, 
+                        id: currentID, 
+                        isMain: true 
+                    });
+                }
+
+                // 處理兄弟姊妹
+                const sibs = [...(person.olderSiblings || []), ...(person.youngerSiblings || [])];
+                sibs.forEach(sib => {
+                    // 判斷 sib 是物件還是字串
+                    const sName = typeof sib === 'object' ? sib.name : sib;
+                    const sID = typeof sib === 'object' ? (sib.personID || sib.PersonID) : null;
+                    if (sName) {
+                        allFamilyMembers.push({ 
+                            name: sName, 
+                            id: sID, 
+                            isMain: false 
+                        });
+                    }
+                });
+
+                if (person.children) collect(person.children);
+            });
+        }
+
+        collect(bibleFamilyTree);
+
+        const filtered = allFamilyMembers.filter(item => 
+            item.name.toLowerCase().includes(term.toLowerCase())
+        );
+
+        // 🌟 生成 HTML：確保 data-id 有被填入
+        resultBox.innerHTML = filtered.map(item => `
+            <div class="result-item" 
+                data-id="${window.escapeHTML(item.id || '')}" 
+                data-name="${window.escapeHTML(item.name)}">
+                <div class="flex justify-between items-center">
+                    <span>${window.escapeHTML(item.name)}</span>
+                    <span class="text-[10px] ${item.isMain ? 'text-amber-600' : 'text-stone-400'}">
+                        ${item.isMain ? '主軸' : '旁支'}
+                    </span>
+                </div>
+            </div>
+        `).join('');
+
+        resultBox.style.display = filtered.length > 0 ? 'block' : 'none';
+        
+        // 重新綁定點擊事件
+        attachFamilyClickHandler();
+    }
+
+    function handleMapSearch(term) {
+        console.log('🗺️ 地圖模式模糊搜尋');
+        const filtered = allMarkers.filter(m => {
+            const name = (m.locData.name || '').toLowerCase();
+            const enName = (m.locData.en || '').toLowerCase();
+            return name.includes(term) || enName.includes(term);
+        });
+
+        if (filtered.length === 0) {
+            resultBox.innerHTML = `<div class="p-8 text-center text-stone-500">找不到相關地點</div>`;
+        } else {
+            let html = `<div class="px-4 py-2 text-xs text-stone-500 bg-stone-100 font-medium">搜尋結果</div>`;
+            filtered.slice(0, 15).forEach(marker => {
+                const loc = marker.locData;
+                html += `
+                    <div class="result-item recommend" data-term="${window.escapeHTML(loc.name)}">
+                        ${window.escapeHTML(loc.name)}
+                        ${loc.en ? `<span class="text-xs text-stone-500 ml-2">(${window.escapeHTML(loc.en)})</span>` : ''}
+                    </div>`;
+            });
+            resultBox.innerHTML = html;
+        }
+
+        resultBox.style.display = 'block';
+        attachMapClickHandler();
+    }
+
+    function handleBibleSearch(term) {
+        console.log('📖 聖經模式搜尋');
+        const results = searchBibleText(term);
+
+        if (results.length === 0) {
+            resultBox.innerHTML = `<div class="p-8 text-center text-stone-500">找不到相關經文</div>`;
+        } else {
+            resultBox.innerHTML = results.slice(0, 30).map(r => `
+                <div class="result-item bible-verse"
+                     data-book="${window.escapeHTML(r.book)}"
+                     data-chapter="${r.chapter}"
+                     data-verse="${r.verse}"
+                     data-version="${window.escapeHTML(r.version)}">
+                    <div class="font-bold text-amber-900">${window.escapeHTML(r.book)} ${r.chapter}:${r.verse}</div>
+                    <div class="text-sm text-stone-700 line-clamp-3">${window.escapeHTML(r.text)}</div>
+                    <div class="text-[10px] text-amber-600 mt-1">${window.escapeHTML(r.version.toUpperCase())}</div>
+                </div>
+            `).join('');
+        }
+
+        resultBox.style.display = 'block';
+        attachBibleClickHandler();
+    }
+
+    // ====================== 點擊事件處理器 ======================
+    function attachFamilyClickHandler() {
+        resultBox.onclick = (e) => {
+            const item = e.target.closest('.result-item');
+            if (!item) return;
+
+            const personID = item.dataset.id;
+            const personName = item.dataset.name;
+
+            if (!personID || personID === 'undefined') {
+                console.error("❌ 嚴重錯誤：此搜尋結果沒有 ID，無法定位！");
+                return;
+            }
+
+            input.value = personName;
+            resultBox.style.display = 'none';
+
+            // 🌟 核心修正：
+            // 如果節點還沒渲染到畫面上（因為父層縮起來了），highlight 會失敗
+            // 我們直接呼叫 highlightFamilyNode，但在 family.js 裡應確保它能處理隱藏節點
+            if (typeof window.highlightFamilyNode === 'function') {
+                window.highlightFamilyNode(personID);
+            } else {
+                console.error("❌ 找不到 highlightFamilyNode，請檢查 family.js 是否已掛載到 window");
+            }
+        };
+    }
+
+    function attachMapClickHandler() {
+        const handleMapClick = (e) => {
+            const item = e.target.closest('.result-item');
+            if (!item || !item.dataset.term) return;
+
+            const selectedName = item.dataset.term;
+            const targetMarker = allMarkers.find(m => m.locData.name === selectedName);
+            if (!targetMarker) return;
+
+            const loc = targetMarker.locData;
+            input.value = loc.name;
+
+            map.flyTo(loc.pos, 13, { duration: 1.5 });
+
+            setTimeout(() => {
+                markerCluster.zoomToShowLayer(targetMarker, () => {
+                    showInfo(loc);
+                });
+            }, 1600);
+
+            resultBox.style.display = 'none';
+        };
+
+        resultBox.onclick = handleMapClick;
+    }
+
+    function attachBibleClickHandler() {
+        const handleBibleClick = (e) => {
+            const item = e.target.closest('.result-item');
+            if (!item) return;
+
+            const book = item.dataset.book;
+            const chapter = parseInt(item.dataset.chapter);
+            const verse = parseInt(item.dataset.verse);   // 這裡改回 verse 也可以
+            const version = item.dataset.version || 'cuv';
+
+            if (!book || isNaN(chapter) || isNaN(verse)) {
+                console.warn('⚠️ 經文資料不完整', { book, chapter, verse });
+                return;
+            }
+            if (typeof selectVerse === 'function') {
+                bibleState.CNname = book;
+				bibleState.currentBook = getBookId(book);
+				bibleState.currentChapter = chapter;
+                selectVerse(verse);
+            } else {
+                console.warn('⚠️ selectVerse 函數未定義');
+            }
+
+            resultBox.style.display = 'none';
+        };
+
+        resultBox.onclick = handleBibleClick;
+    }
+
+    // ====================== 聖經搜尋函數 ======================
+    // ====================== 聖經搜尋函數 ======================
+    function searchBibleText(keyword) {
+        const term = keyword.toLowerCase().trim();
+        if (!term) return [];
+
+        const results = [];
+        const seenVerses = new Set(); // 用來記錄已經加入的經文，避免重複
+        const allVersions = ['cuv', 'ncv', 'kjv', 'bbe']; // 建議把最常用的 cuv 放第一
+        const MAX_RESULTS = 15; // 設定最大結果數
+
+        // 改用 for...of 迴圈，這樣可以在找到足夠數量時直接 break 或 return
+        for (const version of allVersions) {
+            if (!bibleCache[version]) {
+                console.warn(`⚠️ ${version} 尚未載入快取`);
+                continue;
+            }
+            
+            for (const bookData of bibleCache[version]) {
+                const bookName = bookData.book ||
+                    Object.keys(BIBLE_ID_MAP).find(k => BIBLE_ID_MAP[k] === bookData.id) ||
+                    bookData.id;
+
+                for (let cIdx = 0; cIdx < bookData.chapters.length; cIdx++) {
+                    const chapterVerses = bookData.chapters[cIdx];
+                    
+                    for (let vIdx = 0; vIdx < chapterVerses.length; vIdx++) {
+                        const text = chapterVerses[vIdx];
+                        
+                        // 生成唯一鍵值，例如 "創世記-0-0"，用來檢查是否重複
+                        const verseKey = `${bookName}-${cIdx}-${vIdx}`;
+                        
+                        // 如果這節經文已經被別的譯本找到過，就跳過
+                        if (seenVerses.has(verseKey)) continue;
+
+                        if (text.toLowerCase().includes(term)) {
+                            seenVerses.add(verseKey);
+                            results.push({
+                                book: bookName,
+                                chapter: cIdx + 1,
+                                verse: vIdx + 1,
+                                text: text.substring(0, 90) + (text.length > 90 ? '...' : ''),
+                                version: version
+                            });
+
+                            // 🚀 效能核心：一旦收集滿 15 個結果，立刻終止所有迴圈，不再往下搜！
+                            if (results.length >= MAX_RESULTS) {
+                                return results;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return results;
+    }
+
+    // ====================== 事件綁定 ======================
+    input.onfocus = () => {
+        if (input.value.trim() === '') showSuggestions();
+    };
+
+    input.onfocus = () => {
+        if (input.value.trim() === '') showSuggestions();
+    };
+
+    // 將原本的 input 監聽器替換成這個有防抖(Debounce)功能的版本
+    input.addEventListener('input', () => {
+        const val = input.value.trim();
+        
+        if (!val) {
+            showSuggestions();
+            clearBtn.classList.add('hidden');
+            if (searchTimeout) clearTimeout(searchTimeout);
+            return;
+        }
+        
+        clearBtn.classList.remove('hidden');
+
+        // 清除上一次的計時器
+        if (searchTimeout) clearTimeout(searchTimeout);
+        
+        // 設定 300 毫秒的延遲，如果使用者還在連續打字，計時器會一直被重置
+        searchTimeout = setTimeout(() => {
+            handleSearch(val);
+        }, 300);
+    }, listenerOptions);
+
+    input.addEventListener('keydown', (e) => {
+        const items = resultBox.querySelectorAll('.result-item');
+        if (items.length === 0) return;
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            selectedIndex = Math.min(selectedIndex + 1, items.length - 1);
+            updateHighlight(items);
+        } 
+        else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            selectedIndex = Math.max(selectedIndex - 1, 0);
+            updateHighlight(items);
+        } 
+        else if (e.key === 'Enter') {
+            e.preventDefault();
+
+            let selectedItem = null;
+
+            if (selectedIndex >= 0 && selectedIndex < items.length) {
+                // 使用者已經用上下鍵選擇了，就優先用它
+                selectedItem = items[selectedIndex];
+            } else {
+                // 沒有選擇 → 自動選「分數最高」的結果
+                selectedItem = findBestMatch(items);
+            }
+
+            if (!selectedItem) return;
+
+            // 取得要使用的值
+            const term = selectedItem.dataset.name || 
+                        selectedItem.dataset.term || 
+                        selectedItem.dataset.book || 
+                        selectedItem.textContent.trim();
+
+            input.value = term;
+
+            // 執行對應的搜尋 / 跳轉
+            handleSearch(term);
+
+            // 清空 highlight 狀態
+            selectedIndex = -1;
+            resultBox.style.display = 'none';
+        } 
+        else if (e.key === 'Escape') {
+            resultBox.style.display = 'none';
+            selectedIndex = -1;
+        }
+    }, listenerOptions);
+
+    function updateHighlight(items) {
+        Array.from(items).forEach((item, i) => {
+            item.classList.toggle('highlighted', i === selectedIndex);
+        });
+    }
+	
+	function findBestMatch(items) {
+        if (items.length === 0) return null;
+
+        const currentTerm = input.value.trim().toLowerCase();
+        if (!currentTerm) return items[0];   // 沒有輸入就取第一筆
+
+        let bestItem = null;
+        let bestScore = -1;
+
+        Array.from(items).forEach(item => {
+            // 取得該項目的主要文字
+            let text = '';
+            if (item.dataset.name) text = item.dataset.name;
+            else if (item.dataset.term) text = item.dataset.term;
+            else if (item.dataset.book) text = `${item.dataset.book} ${item.dataset.chapter}:${item.dataset.verse}`;
+            else text = item.textContent.trim();
+
+            const score = getSimilarityScore(currentTerm, text.toLowerCase());
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestItem = item;
+            }
+        });
+
+        return bestItem;
+    }
+
+    // 簡單有效的相似度分數計算（越高越匹配）
+    function getSimilarityScore(query, target) {
+        if (query === target) return 100;                    // 完全相同最高分
+        if (target.includes(query)) return 80;               // 包含關鍵字
+
+        // Levenshtein 距離簡化版 + 長度加權
+        const maxLen = Math.max(query.length, target.length);
+        let matches = 0;
+        let q = query.split('');
+        let t = target.split('');
+
+        for (let i = 0; i < Math.min(q.length, t.length); i++) {
+            if (q[i] === t[i]) matches++;
+        }
+
+        // 額外獎勵：開頭匹配、連續匹配
+        let bonus = 0;
+        if (target.startsWith(query)) bonus = 25;
+        else if (target.includes(' ' + query)) bonus = 15;
+
+        const score = (matches / maxLen) * 60 + bonus;
+        return Math.min(99, Math.floor(score));
+    }
+
+    clearBtn.onclick = () => {
+        input.value = '';
+        resultBox.style.display = 'none';
+        clearBtn.classList.add('hidden');
+        input.focus();
+    };
+
+    // 點擊外面關閉建議
+    document.addEventListener('click', (e) => {
+        if (!input.contains(e.target) && !resultBox.contains(e.target)) {
+            resultBox.style.display = 'none';
+        }
+    }, listenerOptions);
+}
+
+function updateActiveUI(btnEl, keepOpen = false) {
+    // 移除舊的高亮
+    document.querySelectorAll('.menu-item').forEach(el => el.classList.remove('active-mode'));
+    
+    // 加入新的高亮
+    if (btnEl) btnEl.classList.add('active-mode');
+
+    // 控制外層容器
+    const dropdown = document.getElementById('menuDropdown');
+    if (!keepOpen) {
+        dropdown.classList.add('hidden');
+    } else {
+        dropdown.classList.remove('hidden');
+    }
+}
+
+function closeSidebar() { document.getElementById('sidebar').classList.remove('open'); }
+
+function addInteractiveMarker(point) {
+    // 1. 視覺上的小點 (原本的點)
+    L.circleMarker(point.pos, {
+        radius: 5,
+        color: '#ff7800',
+        fillOpacity: 1,
+        interactive: false // 讓它不要擋住點擊事件
+    }).addTo(map);
+
+    // 2. 實際感應點擊的大圓 (透明範圍)
+    var hitArea = L.circleMarker(point.pos, {
+        radius: 15, // 這裡調大，滑鼠靠近 15px 內都能觸發
+        stroke: false,
+        fillColor: 'transparent',
+        fillOpacity: 0,
+        interactive: true
+    }).addTo(map);
+
+    hitArea.on('click', function() {
+        showLocationDetails(point); // 觸發你原本的顯示邏輯
+    });
+}
+
+var TOTAL_START = -4004; // 聖經歷史起點 (BC 4004) 
+var TOTAL_END = 2026;     // 聖經歷史終點 (AD 2026)
+var TOTAL_RANGE = TOTAL_END - TOTAL_START;
+
+// 負責初始化旅程時的背景進度條 (橘色部分)
+function updateTimeline(pathData, journeyName, currentYear) {
+    const timelineEl = document.getElementById('historyTimeline');
+    if (!pathData || pathData.length === 0) {
+        timelineEl.classList.add('opacity-0');
+        return;
+    }
+
+    timelineEl.classList.remove('opacity-0');
+    const progress = document.getElementById('timelineProgress');
+
+    // 全局時間基準
+    const TOTAL_START = -4004;
+    const TOTAL_END = 2026;
+    const TOTAL_RANGE = TOTAL_END - TOTAL_START;
+
+    const years = pathData.map(p => p.year).filter(y => y !== undefined);
+    const startYear = Math.min(...years);
+    const endYear = Math.max(...years);
+    
+    // 計算橘色區間條位置與寬度
+    const leftPercent = ((startYear - TOTAL_START) / TOTAL_RANGE) * 100;
+    const widthPercent = ((endYear - startYear) / TOTAL_RANGE) * 100;
+    
+    progress.style.left = leftPercent + "%";
+    progress.style.width = Math.max(widthPercent, 0.5) + "%";
+
+    // 初始化時同時更新箭頭與名字
+    updateArrowPosition(currentYear, journeyName);
+}
+
+// 負責處理箭頭移動與文字（名字+年份）更新
+function updateArrowPosition(currentYear, journeyName) {
+    const indicator = document.getElementById('timelineIndicator');
+    const label = document.getElementById('journeyYearLabel');
+    if (!indicator || !label || currentYear === undefined) return;
+
+    const TOTAL_START = -4004;
+    const TOTAL_END = 2026;
+    const TOTAL_RANGE = TOTAL_END - TOTAL_START;
+    const formatYear = (y) => y < 0 ? `BC ${Math.abs(y)}` : `AD ${y}`;
+
+    // 1. 更新箭頭
+    const arrowPosition = ((currentYear - TOTAL_START) / TOTAL_RANGE) * 100;
+    indicator.style.left = arrowPosition + "%";
+
+    // 2. 統一渲染字體
+    const currentYearFormatted = formatYear(currentYear);
+    const displayName = journeyName || "";
+
+    // 使用統一的 text-base (手機) / text-lg (電腦) 確保視覺平衡
+    label.innerHTML = `
+        <span class="text-amber-500 font-bold uppercase tracking-wider text-sm md:text-base">${window.escapeHTML(displayName)}</span>
+        <span class="text-white">|</span>
+		<span class="text-white font-bold text-sm md:text-base">${currentYearFormatted}</span>
+    `;
+}
+
+function showSidebar(content) {
+    const sidebar = document.getElementById('sidebar');
+    // ... 填充內容的邏輯 ...
+    
+    if (window.innerWidth < 768) {
+        // 手機版：從底部升起
+        sidebar.classList.remove('translate-y-full');
+    } else {
+        // 電腦版：從左側滑出
+        sidebar.classList.remove('-translate-x-full');
+    }
+}
+
+function closeSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    // 恢復隱藏狀態
+	if (sidebar) {
+        sidebar.classList.remove('open');
+		sidebar.classList.add('translate-y-full');    // 手機版隱藏
+		sidebar.classList.add('-translate-x-full');   // 電腦版隱藏
+    }
+}
+
+function showJourneyList() {
+    mode = 'journey';
+
+    const dropdown = document.getElementById('menuDropdown');
+    const mainList = document.getElementById('mainModeList');
+    const subList = document.getElementById('journeySubList');
+    const backBtn = document.getElementById('backToMain');
+    const title = document.getElementById('menuTitle');
+
+    mainList.classList.add('hidden');
+    subList.classList.remove('hidden');
+    backBtn.classList.remove('hidden');
+    dropdown.classList.remove('hidden');
+
+    title.innerHTML = '<span class="w-2 h-5 bg-emerald-600 rounded-full"></span> 選擇聖經旅程';
+
+    subList.onclick = event => {
+        const journeyItem = event.target.closest('[data-journey-id]');
+        if (journeyItem && subList.contains(journeyItem)) {
+            selectJourney(journeyItem.dataset.journeyId);
+        }
+    };
+
+    // 如果已經有資料，就直接渲染（避免重複解析）
+    if (subList.innerHTML.trim() !== '') return;
+
+    let finalHtml = '';
+    let lastCategory = '';
+
+    // 使用 categoryOrder 確保順序完全依照 CSV 由上至下
+    categoryOrder.forEach(cat => {
+        // 1. 先產出該分類的標題
+        finalHtml += `
+            <div class="category-header bg-gray-100 p-2 font-bold text-sm text-gray-600 border-l-4 border-blue-500 my-2">
+                ${window.escapeHTML(cat)}
+            </div>
+        `;
+
+        // 2. 找出屬於這個分類的旅程並產出按鈕
+        Object.keys(journeyDataMap).forEach(id => {
+            const journey = journeyDataMap[id];
+            if (journey.category === cat) {
+                finalHtml += `
+                    <div class="flex items-center p-3 hover:bg-blue-50 gap-4 w-full px-8 py-3.5 text-left hover:bg-emerald-50 transition-all group border-b border-stone-100/50" 
+                         data-journey-id="${window.escapeHTML(id)}">
+                        <span class="text-xl group-hover:scale-110 transition-transform duration-300 w-8 flex justify-center">${window.escapeHTML(journey.emoji)}</span>
+                        <span class="font-medium text-stone-700 text-sm tracking-wide">${window.escapeHTML(journey.title)}</span>
+                    </div>
+                `;
+            }
+        });
+    });
+
+    if (finalHtml === '') {
+        finalHtml = `<div class="p-8 text-center text-stone-400">尚無旅程資料</div>`;
+    }
+
+    subList.innerHTML = finalHtml;
+}
+
+function resetMenu() {
+    const mainList = document.getElementById('mainModeList');
+    const subList = document.getElementById('journeySubList');
+    const backBtn = document.getElementById('backToMain');
+    const title = document.getElementById('menuTitle');
+
+    // 1. 顯示主選單
+    mainList.classList.remove('hidden');
+    
+    // 2. 隱藏子選單與返回鍵
+    subList.classList.add('hidden');
+    backBtn.classList.add('hidden');
+    
+    // 3. 恢復標題
+    title.innerText = "📖 聖經地理導航";
+}
+
+document.getElementById('backToMain').onclick = (e) => {
+    e.stopPropagation();
+    resetMenu(); // 調用封裝好的邏輯
+};
+
+// 全域變數，用來記錄目前被「抽出來」強制顯示的點
+window.forcedVisibleMarker = null;
+
+function enableIndividualMarkers(loc) {
+    if (!markerCluster || !map || !loc) return;
+
+    // 如果之前已經有一個被抽出來的點，先還原它
+    restoreClustering();
+
+    // 1. 在 markerCluster 裡尋找對應這個地點的 Marker 物件
+    markerCluster.eachLayer(function(marker) {
+        if (marker.getLatLng && marker.getLatLng().equals(L.latLng(loc.pos))) {
+            window.forcedVisibleMarker = marker;
+            
+            // 2. 關鍵動作：從聚合圖層移除，直接加入地圖
+            // 這樣它就不受任何 Clustering 規則限制，絕對會顯示
+            markerCluster.removeLayer(marker);
+            marker.addTo(map);
+            
+            // 如果你有自定義 Popup，可以順便開啟
+            // marker.openPopup();
+        }
+    });
+}
+
+// 恢復正常的 clustering 行為
+function restoreClustering() {
+    if (window.forcedVisibleMarker && markerCluster) {
+        // 將 Marker 從地圖移除，放回聚合圖層
+        map.removeLayer(window.forcedVisibleMarker);
+        markerCluster.addLayer(window.forcedVisibleMarker);
+        window.forcedVisibleMarker = null;
+    }
+}
+
+// 顯示地點資訊
+function showInfo(loc) {
+    if (!loc) return;
+
+    // 1. 更新內容：地點名稱、英文、歷史背景
+    document.getElementById('locName').innerText = loc.name;
+    document.getElementById('locEn').innerText = loc.en || ""; 
+    document.getElementById('locHistory').innerText = loc.history;
+
+    let verseText = loc.verse.text;
+    let verseRef = loc.verse.ref;
+
+    // --- 核心邏輯：如果 text 是空白但有 ref，則從快取找 ---
+    if ((!verseText || verseText.trim() === "") && verseRef) {
+        console.log(`檢測到經文內容空白，嘗試從快取搜尋: ${verseRef}`);
+        const cachedText = getVerseTextFromCache(verseRef);
+        if (cachedText) {
+            verseText = cachedText;
+        }
+    }
+    
+    // 2. 更新經文區塊
+    const vBox = document.getElementById('verseBox');
+    if (loc.verse) {
+        const formattedRef = loc.verse.ref.replace(/(\D)(\d)/, '$1 $2');
+        vBox.style.display = "block";
+        document.getElementById('locVerseText').innerText = loc.verse.text;
+        document.getElementById('locVerseRef').innerText = formattedRef;
+    } else { 
+        vBox.style.display = "none"; 
+    }
+
+    const historyText = document.getElementById('historyText');
+    const bibleVerse = document.getElementById('bibleVerse');
+    const bibleRef = document.getElementById('bibleRef');
+
+    if (historyText) historyText.textContent = loc.history || "";
+    if (bibleVerse) bibleVerse.textContent = verseText || "（暫無經文內容）";
+    if (bibleRef) bibleRef.textContent = verseRef || "";
+    
+    // 3. 處理導覽按鈕 (journeyNav)
+    const nav = document.getElementById('journeyNav');
+    if (nav) {
+        if (mode === 'journey') {
+            nav.classList.remove('hidden');
+            nav.style.display = 'flex';
+        } else {
+            nav.classList.add('hidden');
+            nav.style.display = 'none';
+        }
+    }
+
+    // 4. 開啟側邊欄
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar) {
+        sidebar.classList.add('open');
+    }
+    
+    // 5. 地圖視覺平移與聚焦
+    const isMobile = window.innerWidth < 768;
+    if (isMobile) {
+        // 如果是旅程模式，保持當前縮放；否則預設縮放至 10
+        const targetZoom = (mode === 'journey') ? map.getZoom() : 10;
+        
+        // 將經緯度轉換為像素座標
+        const targetPoint = map.project(loc.pos, targetZoom);
+        
+        // 修正偏移：手機端為了不讓 Popup 被側邊欄擋住，將中心點向下移動 25% 螢幕高度
+        const offsetInPixels = window.innerHeight * 0.25;
+        const offsetPoint = L.point(targetPoint.x, targetPoint.y + offsetInPixels);
+        
+        // 將計算後的像素點轉回經緯度並飛行
+        const finalLatLng = map.unproject(offsetPoint, targetZoom);
+        map.flyTo(finalLatLng, targetZoom, {
+            animate: true,
+            duration: 0.8,
+            easeLinearity: 0.25
+        });
+    } else {
+        // 桌機端直接平移至中心
+        map.panTo(loc.pos);
+    }
+    
+    // 執行聚焦動畫 (如果有定義)
+    if (typeof focusLocation === 'function') {
+        focusLocation(loc);
+    }
+    
+    // 6. 【核心】同步更新時間軸上的白色箭頭位置
+    // A. 先更新導航進度數字 (1 / 12)
+    if (typeof updateNavUI === 'function') {
+        updateNavUI();
+    }
+
+    // B. 更新時間軸箭頭與標題
+    if (typeof window.updateArrowPosition === 'function' && loc.year !== undefined) {
+        let currentTitle = "";
+        
+        // 從 getJourneyData 獲取正確的名字，避免 ReferenceError
+        if (typeof currentJourneyId !== 'undefined' && typeof getJourneyData === 'function') {
+            const pkg = getJourneyData(currentJourneyId);
+            currentTitle = pkg ? pkg.title : "";
+        }
+        
+        // 呼叫更新，確保傳入的是 currentTitle 而不是未定義的 journeyName
+        window.updateArrowPosition(loc.year, currentTitle);
+    }
+    enableIndividualMarkers(loc);
+}
+
+// UI 輔助函數
+function toggleMenu(show) {
+    const dropdown = document.getElementById('menuDropdown');
+    show ? dropdown.classList.remove('hidden') : dropdown.classList.add('hidden');
+}
+
+function closeSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+}
+
+let forcesLayerGroup;
+let forcePlaybackInterval = null;
+let currentForceIndex = 0;
+let currentStageIndex = 0;
+let forceTimer = null;
+
+function initForces() {
+    forcesLayerGroup = L.layerGroup().addTo(map);
+}
+
+function toggleForcesMode(active) {
+    if (active) {
+        currentStageIndex = 0;
+        runStage(currentStageIndex);
+        forceTimer = setInterval(() => {
+            currentStageIndex = (currentStageIndex + 1) % forcesTimeline.length;
+            runStage(currentStageIndex);
+        }, 5000);
+    } else {
+        clearInterval(forceTimer);
+        forcesLayerGroup.clearLayers();
+    }
+}
+
+function runStage(index) {
+    const stage = forcesTimeline[index];
+    forcesLayerGroup.clearLayers();
+
+    stage.factions.forEach(faction => {
+        const style = factionStyles[faction.type];
+        const poly = L.polygon(faction.coordinates, style).addTo(forcesLayerGroup);
+        
+        // 增加標籤
+        poly.bindTooltip(faction.name, {
+            permanent: true,
+            direction: "center",
+            className: "bible-tile-label" // 可在 CSS 定義字體
+        });
+    });
+
+    // 更新時間軸 UI
+    updateTimelineUI(stage);
+    
+    // 平滑移動鏡頭
+    map.flyToBounds(forcesLayerGroup.getBounds(), { padding: [40, 40] });
+}
+
+async function renderForceStage(index) {
+    // 1. 清除舊圖層
+    forcesLayerGroup.clearLayers();
+    
+    const stageData = forcesTimeline[index];
+    
+    // 2. 更新 UI (請確保 index.html 有對應的 DOM ID)
+    if (document.getElementById('timeline-year')) {
+        document.getElementById('timeline-year').innerText = stageData.approxYear;
+        document.getElementById('timeline-title').innerText = stageData.title;
+        document.getElementById('timeline-desc').innerText = stageData.description;
+    }
+
+    // 3. 建立並行載入任務
+    const loadPromises = stageData.factions.map(async (faction) => {
+        try {
+            // 抓取 GeoJSON 檔案
+            const response = await fetch(faction.geoJsonPath);
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            const geojsonData = await response.json();
+
+            // 取得對應樣式
+            const style = factionColors[faction.type] || factionColors['enemy'];
+
+            // 轉換為 Leaflet 圖層
+            const geojsonLayer = L.geoJSON(geojsonData, {
+                style: style,
+                onEachFeature: (feature, layer) => {
+                    // 將勢力名稱綁定為置中的 Tooltip
+                    layer.bindTooltip(faction.name, {
+                        permanent: true, 
+                        direction: "center",
+                        className: "bg-transparent border-0 text-white text-lg font-bold drop-shadow-md"
+                    });
+                }
+            });
+            
+            return geojsonLayer;
+        } catch (error) {
+            console.error(`無法載入 ${faction.name} 的 GeoJSON:`, error);
+            return null; // 載入失敗回傳 null，避免中斷其他勢力的渲染
+        }
+    });
+
+    // 4. 等待所有檔案載入完成
+    const layers = await Promise.all(loadPromises);
+    
+    // 5. 將成功的圖層加入地圖
+    layers.forEach(layer => {
+        if (layer) layer.addTo(forcesLayerGroup);
+    });
+
+    // 6. 地圖自動平滑縮放至涵蓋所有勢力的範圍
+    if (forcesLayerGroup.getLayers().length > 0) {
+        const bounds = forcesLayerGroup.getBounds();
+        if (bounds.isValid()) {
+            map.flyToBounds(bounds, { padding: [50, 50], duration: 1.5 });
+        }
+    }
+}
+
+/**
+ * 切換至旅程模式的處理函式
+ * 修改邏輯：移除強制關閉選單的指令，確保選單狀態在點擊時保持不變
+ */
+
+function startForcesAutoplay() {
+    if (forcePlaybackInterval) clearInterval(forcePlaybackInterval);
+    
+    // 立即渲染第一步
+    renderForceStage(currentForceIndex);
+    
+    // 設定 5 秒定時器
+    forcePlaybackInterval = setInterval(() => {
+        currentForceIndex++;
+        if (currentForceIndex >= forcesTimeline.length) {
+            currentForceIndex = 0; // 循環播放
+        }
+        renderForceStage(currentForceIndex);
+    }, 5000); 
+}
+
+function initMenuListeners() {
+    const menuItems = document.querySelectorAll('.journey-item');
+    
+    menuItems.forEach(item => {
+        item.addEventListener('click', (e) => {
+            // 阻止事件冒泡，防止觸發背景收合邏輯
+            e.stopPropagation(); 
+            
+            const journeyId = item.dataset.journeyId;
+            selectJourney(journeyId);
+        });
+    });
+}
+
+/** 更新選單內的選中狀態樣式 */
+function updateMenuSelection(mode, id) {
+    // 移除所有項目的選中樣式
+    const allItems = document.querySelectorAll('.menu-item');
+    allItems.forEach(el => {
+        el.classList.remove('bg-bible-gold', 'text-white', 'font-bold');
+        el.classList.add('hover:bg-gray-100');
+    });
+
+    // 為當前點擊的項目加上「聖經感」的選中樣式
+    const activeItem = document.querySelector(`[data-${mode}-id="${id}"]`);
+    if (activeItem) {
+        activeItem.classList.remove('hover:bg-gray-100');
+        activeItem.classList.add('bg-amber-700', 'text-white', 'font-bold'); 
+    }
+}
+
+// ==================== 新增：點擊地圖顯示經緯度 ====================
+function addMapClickLogger() {
+    if (!map) return;
+
+    map.on('click', function(e) {
+        const lat = e.latlng.lat.toFixed(6);   // 保留6位小數
+        const lng = e.latlng.lng.toFixed(6);
+        
+        console.log(`📍 點擊位置經緯度: lat = `);        
+        // 可選：同時用更清楚的格式輸出，方便複製
+        console.log(`%c lat: ${lat}, lng: ${lng}`, 'color: #f59e0b; font-weight: bold; font-size: 14px;');
+    });
+}
+
+// ====================== 統一啟動入口 ======================
+let isInitialized = false;
+
+// --- 離線備援處理函數 ---
+window.createLocalFamilyBackup = function() {
+    // 檢查 family_offline_data 是否存在 (來自 src/family_offline.js)
+    if (typeof family_offline_data !== 'undefined' && Array.isArray(family_offline_data)) {
+        console.log("📦 執行家譜備援：使用 src/family_offline.js 資料");
+        
+        // 確保 family.js 提供的 buildFamilyDataMap 函數可用
+        if (typeof buildFamilyDataMap === 'function') {
+            // 將離線陣列資料轉換為樹狀結構並存入全域變數
+            bibleFamilyTree = buildFamilyDataMap(family_offline_data);
+            
+            // 如果當前模式是 family，則立即渲染 UI
+            if (typeof mode !== 'undefined' && mode === 'family' && typeof renderTree === 'function') {
+                renderTree();
+            }
+        } else {
+            console.warn("⚠️ 找不到 buildFamilyDataMap 函數，無法處理離線資料。");
+        }
+    } else {
+        console.warn("⚠️ 找不到離線家譜變數 family_offline_data，請檢查 src/family_offline.js 是否正確載入。");
+    }
+};
+
+// ====================== 載入初始化（支援本機測試 Online CSV） ======================
+window.addEventListener('load', async function() {
+    if (isInitialized) return;
+    isInitialized = true;
+
+    try {
+        // 1. 基礎 UI/地圖初始化
+        if (typeof initApp === 'function') initApp();
+
+        const menuBtn = document.getElementById('menuBtn');
+        const menuDropdown = document.getElementById('menuDropdown');
+        if (menuBtn && menuDropdown) {
+            menuBtn.onclick = event => {
+                event.stopPropagation();
+                menuDropdown.classList.toggle('hidden');
+            };
+            menuDropdown.onclick = event => event.stopPropagation();
+            document.addEventListener('click', () => menuDropdown.classList.add('hidden'));
+            if (map) map.on('mousedown', () => menuDropdown.classList.add('hidden'));
+        }
+
+        const closeButton = document.getElementById('closeBtn');
+        if (closeButton) {
+            closeButton.onclick = event => {
+                event.stopPropagation();
+                closeSidebar();
+            };
+        }
+        changeMode('default');
+
+        // --- 【關鍵：離線優先】 ---
+        // 在發起請求前，先載入本地資料，這樣使用者不用等 1-2 秒的 API 延遲
+        createLocalFamilyBackup();
+        if (typeof createLocalJourneyBackup === 'function') createLocalJourneyBackup();
+        // -------------------------
+
+        const isLocalFile = window.location.protocol === 'file:';
+        const isLocalhost = window.location.hostname === 'localhost' || 
+                           window.location.hostname === '127.0.0.1';
+
+        if (!isLocalFile || isLocalhost) {
+            console.log("🌐 發起並行同步請求...");
+
+            const tasks = [
+                {
+                    id: 'Locations',
+                    promise: syncLocationData(location_CSV_URL).then(latestData => {
+                        if (latestData?.length > 0) {
+                            bibleLocations = latestData;
+                            if (typeof renderData === 'function') renderData();
+                            return latestData.length;
+                        }
+                        throw new Error("地點資料為空");
+                    })
+                },
+                {
+                    id: 'Journey',
+                    promise: syncJourneyData(Journey_CSV_URL).then(data => data.length)
+                },
+                {
+                    id: 'Family',
+                    promise: syncFamilyData(Family_CSV_URL).then(() => {
+                        if (mode === 'family' && typeof renderTree === 'function') renderTree();
+                        return bibleFamilyTree.length || 0;
+                    })
+                }
+            ];
+
+            const results = await Promise.allSettled(tasks.map(t => t.promise));
+
+            results.forEach((result, index) => {
+                const taskId = tasks[index].id;
+                if (result.status === 'fulfilled') {
+                    console.log(`✅ ${taskId} 同步成功！`);
+                } else {
+                    console.warn(`❌ ${taskId} 同步失敗，維持使用離線版本。`);
+                    // 此處不需要再呼叫 createLocalFamilyBackup，因為最上方已經跑過一次了
+                }
+            });
+
+        } else {
+            console.log("📁 純本地模式：直接使用已載入的備援資料");
+        }
+
+    } catch (error) {
+        console.error("❌ 初始化嚴重錯誤:", error);
+    }
+
+    setTimeout(() => {
+        if (typeof initSearchLogic === 'function') initSearchLogic();
+    }, 800);
+});
+
+// 在 src/main.js 的 jumpToBible 邏輯中
+window.jumpToBible = function(book, chapter, verse) {
+    changeMode('bible'); // 切換到聖經模式
+    
+    // 呼叫我們修改後的同步載入函數
+    loadBibleChapter(book, chapter, verse);
+};
+
+// 跨模組橋樑：從家譜啟動旅程
+window.startPersonJourney = function(jID) {
+    if (!jID) return;
+
+    console.log(`🔗 從家譜啟動旅程: ${jID}`);
+
+    // 1. 切換到地圖模式
+    if (typeof changeMode === 'function') {
+        changeMode('journey');
+    }
+
+    // 2. 延遲執行，確保地圖容器已顯示且 map 實例已就緒
+    setTimeout(() => {
+        // 直接調用 journey.js 裡的 startJourney
+        // 注意：這裡傳入全域的 map 變數
+        if (typeof startJourney === 'function') {
+            startJourney(jID, map, window.journeyLayers, 0);
+        }
+    }, 500); 
+};

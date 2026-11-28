@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>聖經地理全集</title>
+	<meta name="description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+	
+    <link rel="icon" href="asset/favicon.png" type="image/png">
+    <link rel="apple-touch-icon" sizes="180x180" href="asset/favicon.png">
+    <link rel="icon" href="asset/favicon.ico" sizes="32x32">
+	
+	<!-- Facebook Meta Tags -->
+	<meta property="og:url" content="https://mapbible.netlify.app/">
+	<meta property="og:type" content="website">
+	<meta property="og:title" content="聖經地理 - 互動式地圖">
+	<meta property="og:description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+    <meta property="og:image" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+    <meta property="og:image:secure_url" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+	<meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+	<meta property="fb:app_id" content="123456789" />
+
+	<!-- Twitter Meta Tags -->
+	<meta name="twitter:card" content="summary_large_image">
+	<meta property="twitter:domain" content="mapbible.netlify.app">
+	<meta property="twitter:url" content="https://mapbible.netlify.app/">
+	<meta name="twitter:title" content="聖經地理 - 互動式地圖">
+	<meta name="twitter:description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+    <meta name="twitter:image" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+	
+    <meta name="thumbnail" content="asset/favicon.png">
+    <link rel="image_src" href="asset/favicon.png">
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./src/service-worker.js', { scope: './' }).catch(error => {
+                console.warn('Service worker registration failed:', error);
+            });
+        }
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
+    
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+    
+    <style>
+
+/* =========================================================== */
+/* ========================= 基礎設定 ========================= */
+/* =========================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&display=swap');
+body { 
+    font-family: 'Noto Serif TC', serif; 
+    background-color: #fdfbf7; 
+    margin: 0; 
+	padding: 0;
+    overflow: hidden; 
+}
+
+/* 地圖基礎與游標設定 */
+#map { 
+    height: 100vh; 
+    width: 100vw;
+	position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 10; 
+    /* 設定黑色箭頭游標 */
+    cursor: url('https://cur.cursors-4u.net/arrows/arr-2/arr112.cur'), auto !important;
+}
+
+.bible-marker-wrapper {
+    border: none !important;
+    background: none !important;
+}
+
+/* 必須與 JS 中的 className: 'main-loc-label' 一致 */
+.main-loc-label {
+    background: rgb(255, 255, 255) !important;
+    border: 1px solid #5d4037 !important;
+    border-radius: 4px !important;
+    padding: 2px 8px !important;
+    font-size: 12px !important;
+    text-align: center;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    color: #333;
+}
+
+/* 關鍵：移除 Leaflet 預設的 Tooltip 尖角（可選） */
+.main-loc-label::before {
+    display: none !important;
+}
+
+/* 針對底部的 Tooltip 容器進行位移 */
+.leaflet-tooltip-bottom.main-loc-label {
+    left: -13px !important; /* 強制覆蓋 Leaflet 計算出的 left */
+    top: 15px !important; /* 強制覆蓋 Leaflet 計算出的 top */
+}
+
+.leaflet-container {
+    cursor: default !important; /* 確保地圖容器內部的基本游標 */
+}
+
+.leaflet-grab { cursor: grab !important; }
+.leaflet-grabbing { cursor: grabbing !important; }
+
+/* 下拉選單修正：強制固定在右側 */
+#menuDropdown {
+    position: fixed !important;
+    /* 這裡的 top 要根據按鈕高度調整，right 則與按鈕對齊 */
+    top: 5.5rem !important; 
+    left: 1rem !important; 
+    width: 20rem; 
+    z-index: 9999;
+    /* 增加出廠動畫感 */
+    transform-origin: top left;
+    transition: all 0.2s ease-out;
+}
+
+#searchResult {
+    position: absolute; top: 100%; left: 0; width: 100%;
+    background: white; border-radius: 15px; margin-top: 8px;
+    max-height: 300px; overflow-y: auto; display: none;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.1); border: 1px solid #eee;
+}
+
+/* 介面層級 (Z-index) 管理 */
+/* 側邊欄修正：解決透明與層級問題 */
+#sidebar {
+    z-index: 9000; /* 提升到最高層級，確保不被地圖或閱讀器干擾 */
+    background-color: #ffffff !important; /* 強制實色背景 */
+    background-image: none !important;    /* 移除任何繼承自父層的羊皮紙背景 */
+    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    flex-direction: column;
+    box-shadow: -5px 0 25px rgba(0,0,0,0.15); /* 增加陰影辨識度 */
+}
+
+/* 側邊欄：手機版 (Mobile) */
+@media (max-width: 767px) {
+    #sidebar {
+        /* 重要：重置桌機版的定位，確保它是從底部算起 */
+        top: auto !important; 
+        bottom: 0 !important;
+        left: 0;
+        right: 0;
+        width: 100%;
+        
+        /* 設定高度 */
+        height: 55vh; 
+        
+        /* 初始位移：向下藏 XX% */
+        transform: translateY(55%); 
+        
+        border-radius: 2rem 2rem 0 0;
+        padding: 0; 
+        box-shadow: 0 -10px 30px rgba(0,0,0,0.15);
+        
+        /* 動態效果 */
+        transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+        visibility: hidden;
+		
+		/* 1. 縮減最外層容器的內距 (原本是 p-6) */
+		.flex-1.overflow-y-auto.p-6 {
+            padding: 1.5rem !important; /* 約 20px */
+            padding-top: 0.5rem !important;
+		}
+		
+		/* 2. 縮減歷史背景區塊的內距與下邊距 (原本是 p-6, mb-6) */
+		#contentSection .bg-stone-50.p-6 {
+			padding: 1rem !important;    /* 約 16px */
+			margin-bottom: 1rem !important; 
+		}
+		
+		/* 3. 縮減歷史背景標題的下邊距 (原本是 mb-3) */
+		#contentSection h3.mb-3 {
+			margin-bottom: 0.5rem !important;
+		}
+
+		/* 4. 縮減經文區塊的左邊線內距與間距 (原本是 pl-6, py-4, mb-4) */
+		#verseBox {
+			padding-left: 1rem !important;
+			padding-right: 2rem !important;
+			padding-top: 0.75rem !important;
+			padding-bottom: 0.75rem !important;
+			margin-bottom: 0.75rem !important;
+		}
+    }
+
+    /* 開啟時狀態 */
+    #sidebar.open {
+        transform: translateY(0);
+        visibility: visible;
+    }
+}
+
+/* =========================================================== */
+/* ====================== 旅程模式整合優化 ====================== */
+/* =========================================================== */
+
+body.journey-active #historyTimeline {
+    position: fixed !important;
+    top: 0 !important;
+    left: 5rem !important;           /* 避開左側選單按鈕 */
+    right: 0 !important;             /* 從左5rem 一直到最右邊 */
+    width: auto !important;          /* 使用 right: 0 自動計算寬度 */
+    height: 85px !important;
+    z-index: 4500 !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    padding: 12px 20px !important;
+    box-sizing: border-box;
+    background-color: #1c1917 !important;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+/* 確保在 journey 模式時，時間軸不會被側邊欄或其他元素蓋住 */
+body.journey-active #historyTimeline {
+    top: auto !important;
+    height: 85px !important;      /* 稍微加高一點，讓文字不會被壓 */
+    padding: 12px 20px !important;
+}
+
+/* 年份標籤 */
+#journeyYearLabel {
+    font-family: serif;
+    font-weight: bold;
+    color: #f59e0b;
+    font-size: 14px;
+    white-space: nowrap; 
+    text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+    display: flex;
+    justify-content: center;
+
+    /* 手機版間距比例 */
+    margin-top: 2vh;    
+    margin-bottom: 1.5vh; 
+}
+
+/* 如果你的年份字體需要特別加強（可選） */
+#journeyYearLabel span.text-white {
+    font-family: "Inter", "system-ui", sans-serif;
+    letter-spacing: 0.5px;
+}
+
+/* 電腦版 */
+@media (min-width: 768px) {
+    body.journey-active #historyTimeline,
+    body.geo-active #historyTimeline,
+    .geo-mode #historyTimeline {
+        left: 5rem !important;
+        height: 78px !important;
+        padding: 10px 15px !important;
+    }
+	
+	#journeyYearLabel {
+        /* 電腦版間距比例 */
+        margin-top: 1vh;  
+        margin-bottom: -0.5vh;
+        font-size: 18px; 
+		line-height: 1.4;
+        gap: 12px;
+    }
+}
+
+/* 手機版 (小於 768px) */
+@media (max-width: 767px) {
+    #journeyYearLabel {
+        margin-top: 0.6vh;
+        margin-bottom: 0.5vh;
+        font-size: 15px;           /* 手機字體稍微小一點 */
+        line-height: 1.3;
+        gap: 8px;                  /* 文字與年份之間的間距 */
+    }
+}
+
+.timeline-container {
+    position: relative;
+    width: 100%; 
+    min-width: 100%; 
+    height: 6px;
+    background-color: rgba(168, 162, 158, 0.2);
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    overflow: visible !important; 
+    margin: 2vh 0; 
+}
+
+/* 確保進度條足夠亮 */
+#timelineProgress {
+    position: absolute;
+    height: 100%;
+    background: linear-gradient(to right, #f59e0b, #fbbf24); /* 漸層橘色更亮眼 */
+    border-radius: 3px;
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.4); /* 進度條發光 */
+    z-index: 20;
+    transition: width 0.5s ease;
+}
+
+/* 箭頭與年份指示器容器 */
+#timelineArrow {
+    position: absolute;
+    top: -30px; /* 移到軌道上方 */
+    left: 0%;   /* 由 JS 動態控制，與 Progress 同步 */
+    transform: translateX(-50%); /* 關鍵：讓容器中心點對準座標 */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+    z-index: 30;
+    transition: left 0.5s ease;
+}
+
+/* 倒三角形箭頭 */
+.arrow-up {
+    width: 0; 
+    height: 0; 
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-top: 8px solid #f59e0b; /* 向下的箭頭指向進度條 */
+    margin-bottom: 2px;
+}
+
+/* 電腦版 (Desktop) */
+@media (min-width: 768px) {
+    #sidebar {
+        position: fixed;
+        top: 1.25rem;
+        right: 1.25rem;
+        bottom: 1.25rem;
+        width: 420px;
+        transform: translateX(120%);
+        border-radius: 1.5rem;
+        padding: 2rem;
+        border: 1px solid rgba(0,0,0,0.08);
+        /* 增加磨砂玻璃質感，但背景色依然是實色 */
+        backdrop-filter: blur(10px); 
+    }
+    #sidebar.open {
+        transform: translateX(0);
+    }
+}
+
+.leaflet-tooltip.main-loc-label {
+    background-color: white;
+    color: #5d4037;
+    border: 1px solid #5d4037;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 13px;
+    font-weight: bold;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+
+    /* --- 核心修正：強制水平絕對置中 --- */
+    white-space: nowrap;
+    text-align: center;
+    
+    /* 覆蓋 Leaflet 的預設位移，強制從中心點出發再往左推 50% */
+    margin-left: 0 !important;
+    transform: translateX(-50%);
+}
+
+/* 移除 Tooltip 下方的小尖刺，讓介面更典雅 */
+.leaflet-tooltip-bottom.main-loc-label::before {
+    display: none;
+}
+
+.result-item.highlighted {
+    background-color: #f59e0b; /* 琥珀色 */
+    color: white;
+    cursor: pointer;
+}
+
+.result-item { padding: 12px 20px; border-bottom: 1px solid #f9f9f9; cursor: pointer; transition: 0.2s; font-size: 14px; }
+.result-item:hover { background: #fffaf0; color: #92400e; }
+.active-mode { background-color: #fef3c7; color: #92400e; font-weight: bold; }
+.walking-person { font-size: 26px; text-align: center; }
+.arrow-icon { text-align: center; color: #92400e; font-size: 14px; }
+
+#journeyNav {
+    /* 確保在 Sidebar 的最下層但不會消失 */
+    display: none !important;
+	margin-bottom: 20px;
+    clear: both;
+}
+
+/* 只有當 body 有這個 class 時才顯示 */
+body.journey-active #journeyNav {
+    display: flex !important;
+}
+
+
+/* 讓按鈕的陰影更明顯 */
+#journeyNav button {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    cursor: pointer !important;
+    z-index: 100;
+}
+
+.walking-person {
+    pointer-events: none; /* 防止小人擋住地圖圓點點擊 */
+}
+
+.walker-body {
+    /* 必須是 linear 才能確保點對點之間速度銜接是不變的 */
+    transition-timing-function: linear !important;
+    will-change: transform, left, top; /* 告知瀏覽器優化性能 */
+}
+
+/* =========================================================== */
+/* ====================== 勢力模式整合優化 ====================== */
+/* =========================================================== */
+
+body.geo-active #historyTimeline,
+.geo-mode #historyTimeline {
+    position: fixed !important;
+    top: 0 !important;
+    left: 5rem !important;      /* 避開左側選單 */
+    right: 0 !important;
+    width: auto !important;
+    height: 85px !important;
+    z-index: 4500 !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    padding: 12px 20px !important;
+    box-sizing: border-box;
+    background-color: #1c1917 !important;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+#geoYearDisplay {
+    font-size: 2.5rem;          /* 加大字體讓年份更醒目 */
+    font-family: "Times New Roman", serif; /* 英文年份建議用有襯線字體 */
+    color: #8b5a2b;             /* 使用與按鈕一致的淺啡色 */
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.1); /* 增加一點點立體感 */
+    margin-bottom: 5px;
+}
+
+#geoPeriodDisplay {
+    font-size: 1.2rem;
+	font-weight: bold !important;
+    color: #4e3b2c;
+    letter-spacing: 1px;
+}
+
+.geo-label {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #3d2b1f !important;   /* 深啡色標籤文字 */
+    font-weight: bold !important;
+    text-shadow: 1px 1px 0px white, -1px -1px 0px white, 1px -1px 0px white, -1px 1px 0px white;
+    font-size: 14px;
+}
+
+
+/* =========================================================== */
+/* ====================== 族譜模式整合優化 ====================== */
+/* =========================================================== */
+
+#familyTreeContainer {
+    position: fixed;
+    top: 0; left: 0;
+	min-width: 100%; /* 關鍵：至少跟螢幕一樣寬 */
+    width: 100vw; 
+	height: 100vh;
+    z-index: 2000;
+    background-image: url('asset/map_bg.jpg');
+    background-color: rgba(244, 236, 216, 0.92);
+    background-blend-mode: overlay;
+    background-size: cover;
+    overflow: hidden;
+    display: none;
+    flex-direction: column;
+}
+
+#familyTreeContainer.active {
+    display: flex !important;
+    visibility: visible !important;
+}
+
+#familyHeader {
+    flex-shrink: 0;
+    width: 100%;
+    height: 5.5rem;
+    background-color: #3d2b1f !important; /* 啡色配色 */
+    color: #f4e4bc;
+    display: flex;
+    justify-content: center; /* 電腦版標題置中 */
+    align-items: center;
+    position: relative;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    z-index: 2001;
+}
+
+#familyTitle {
+    font-size: 1.2rem;
+    letter-spacing: 2px;
+    margin: 0;
+}
+
+#backToMainBtn {
+    position: absolute;
+    right: 1.5rem;
+    top: 50%;
+    transform: translateY(-50%);
+    background: #8b5a2b;
+    color: #f4e4bc;
+    border: 1px solid rgba(244, 228, 188, 0.5);
+    padding: 0.5rem 1rem;
+    border-radius: 4px;
+    cursor: pointer;
+    z-index: 2010;
+    font-size: 0.9rem;
+    transition: all 0.2s;
+}
+
+#backToMainBtn:hover {
+    background: #a67c52;
+}
+
+#zoomWrapper {
+    flex: 1;
+	display: flex;
+    justify-content: flex-start;     /* 保持 */
+    align-items: flex-start;
+    overflow: hidden;
+    scroll-behavior: smooth;     /* ← 新增，讓 scrollIntoView 更順 */
+    -webkit-overflow-scrolling: touch;
+}
+
+#zoomWrapper:active {
+    cursor: grabbing;
+}
+
+#treeContent {
+    position: relative; /* 必須加上這行，確保 offsetTop 是相對於這裡 */
+    transform-origin: 0 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+/* 每一代橫列 - 強制置中 */
+.tree-level-row {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    position: relative;
+    width: 100%;
+    /* 使用變量控制垂直間距，方便微調 */
+    margin-bottom: var(--vertical-spacing, 80px); 
+}
+
+.main-axis-node {
+    width: 230px; /* 🌟 統一寬度 */
+    min-height: 180px;
+    padding: 15px;
+    box-sizing: border-box;
+    background: #fff0cc;
+    border: 4px solid #8b5a2b;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    /* 🌟 文字自動換行核心 */
+    white-space: normal;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+}
+
+.sibling-node {
+    min-width: 200px;
+    min-height: 180px;
+    position: relative;
+    /* 初始狀態：半透明背景，向下偏移 25% */
+    background: #fff7e3;
+    border: 1px solid #8b5a2b;
+    padding: 15px;
+    border-radius: 8px;
+    text-align: center;
+    white-space: normal;
+    word-wrap: break-word;
+    margin-bottom: 10px;
+    /* 🌟 設定 transform 基準點為中心 */
+    transform-origin: center center;
+    transform: translateY(15%) scale(1);
+    transition: transform 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55), background 0.3s ease;
+}
+
+/* 🌟 當節點被選中時 */
+.main-axis-node.selected,
+.sibling-node.selected {
+    /* 背景變為完全不透明，遮擋後方的 SVG 線條 */
+    background: #ffe4a3 !important;
+    z-index: 100; /* 確保高亮時在線條上方 */
+    box-shadow: 0 0 0 8px rgba(245, 158, 11, 0.4) !important;
+}
+
+/* 旁支容器定位 */
+.side-branch-container {
+    position: absolute;
+    display: flex;
+    gap: 50px;
+}
+
+.side-left {
+    right: calc(50% + 150px); /* 🌟 控制主軸與支軸距離 */
+    justify-content: flex-end;
+}
+
+.side-right {
+    left: calc(50% + 150px);
+    justify-content: flex-start;
+}
+
+
+.toggle-arrow {
+    position: absolute;
+    bottom: -10px;
+    left: 50%;
+    transform: translateX(-50%) rotate(0deg);
+    background: #fff;
+    border: 1px solid #8b5a2b;
+    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    cursor: pointer;
+    z-index: 10;
+    translate: 0; 
+    rotate: 0deg;
+    transition: rotate 0.3s ease; /* 增加平滑動畫感 */
+}
+
+.toggle-arrow.open {
+    transform: translateX(-50%) rotate(0deg); /* 展開時箭頭向上 */
+}
+
+.main-axis-node, .sibling-node {
+    position: relative; /* 🌟 必須有這行，母親標籤才會根據節點定位 */
+}
+
+.mother-tag {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    border: 1.5px solid #ffb6c1;
+    background: #fff;
+    color: #d87093;
+    font-size: 0.7rem;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-weight: bold;
+}
+
+.sibling-node.has-children {
+    border-bottom: 3px solid #d3c1a5; /* 有子孫的節點下方加個底線標示 */
+}
+
+.sibling-node, .main-axis-node {
+    position: relative !important; /* 確保箭頭以我為準 */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box; /* 避免 border 撐開寬度 */
+}
+
+/* === 手機版特別優化（大幅縮小）=== */
+@media (max-width: 767px) {
+    #familyHeader {
+        height: 3.8rem;
+        margin-top: 5rem;
+        justify-content: flex-start;
+        padding-left: 1rem;
+    }
+
+    #backToMainBtn {
+        right: 0.8rem;
+        padding: 0.35rem 0.8rem;
+        font-size: 0.82rem;
+    }
+
+    .tree-level-row {
+        width: fit-content;        /* 改成 fit-content，不要 100% */
+    }
+
+    .left-side { 
+        padding-right: 12px; 
+    }
+    
+    .right-side { 
+        padding-left: 12px; 
+    }
+
+}
+
+#treeSvgCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none; /* 🌟 確保不擋住節點的點擊事件 */
+    overflow: visible; /* 🌟 允許線條畫到畫布外一點點 */
+    z-index: -1; /* 🌟 放在節點後方 */
+}
+
+.main-axis-node, .sibling-node {
+    /* 🌟 核心：確保縮放中心在正中央，並套用反向倍率 */
+    transform-origin: center center;
+    transform: scale(var(--reverse-scale, 1));
+    
+    /* 保持原本的寬度，不要讓它因為內容隱藏而縮小 */
+    transition: transform 0.1s ease-out;
+    z-index: 10;
+}
+
+/* 進入縮小模式時，只隱藏文字，不改變框框的基礎設定 */
+#treeContent.zoom-out-mode .hide-on-zoom {
+    opacity: 0 !important;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}
+
+/* 即使縮小了，框框也要保持原本的背景色和陰影，線條才不會亂 */
+#treeContent.zoom-out-mode .main-axis-node {
+    /* 這裡不再寫 min-height: auto 或 padding: 0，讓它維持原本的佔位面積 */
+    background: #fff0cc; 
+    box-shadow: 0 10px 25px rgba(0,0,0,0.2) !important;
+}
+
+#treeContent.zoom-out-mode .sibling-node {
+    /* 這裡不再寫 min-height: auto 或 padding: 0，讓它維持原本的佔位面積 */
+    background: #fff7e3; 
+    box-shadow: 0 10px 25px rgba(0,0,0,0.2) !important;
+}
+
+.node-name-text {
+    font-size: 12px; /* 這是你的基礎字體大小 */
+    transform-origin: center center;
+    will-change: transform;
+    pointer-events: none; /* 避免文字干擾點擊事件 */
+}
+
+.family-node-container {
+    /* 確保邊框大小固定，不受內部文字放大影響 */
+    box-sizing: border-box;
+}
+
+/* 基礎樣式確保文字可以縮放 */
+.person-name-text, .sibling-name-text {
+    transition: transform 0.2s ease-out;
+    display: inline-block;
+    width: 100%;
+    text-align: center;
+}
+
+/* 1. 確保容器本身不裁切，且內容置中 */
+.name-container {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: visible !important; /* 關鍵：允許文字大於格子 */
+    position: relative;
+}
+
+/* 2. 定義文字基礎樣式 */
+.person-name-text, .sibling-name-text {
+    white-space: nowrap;      /* 防止名字換行 */
+    display: inline-block;
+    transform-origin: center; /* 關鍵：從正中間放大 */
+    transition: transform 0.2s ease-out, color 0.2s;
+    z-index: 20;
+    font-weight: 700;       /* 700 是 Bold, 900 是 Extra Bold */
+    font-size: 1.1rem;      /* 如果覺得不夠顯眼，可以稍微調大字級 */
+    color: #1a1a1a;         /* 深灰色通常比純黑看起來更有質感 */
+    letter-spacing: 0.5px;  /* 增加一點字距讓中文更易讀 */
+}
+
+/* 3. Zoom Out 模式下的視覺優化 */
+.zoom-out-mode .person-name-text,
+.zoom-out-mode .sibling-name-text {
+    font-weight: 900;
+    color: #000;
+    /* 增加文字陰影或描邊，確保在遠處依然清晰 */
+    text-shadow: 0 0 2px #fff, 0 0 5px #fff; 
+}
+
+/* 1. 確保父格子有相對定位基準，且內容垂直分佈 */
+.main-axis-node, .sibling-node {
+    position: relative !important;
+    display: flex !important;
+    flex-direction: column !important;
+    /* 這裡不需要寫死高度，我們會讓內部結構支撐它 */
+    transition: background 0.2s;
+}
+
+/* 2. 縮放模式下，讓名字容器「浮起來」並撐滿整個格子 */
+.zoom-out-mode .name-container {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important; /* 關鍵：這會參考 Box 縮放前的高度 */
+    
+    display: flex !important;
+    align-items: center !important;    /* 垂直置中 */
+    justify-content: center !important;  /* 水平置中 */
+    
+    margin: 0 !important;
+    padding: 0 !important;
+    z-index: 50;
+    background: transparent !important;
+}
+
+/* 3. 解決 Box 縮短的關鍵：使用 visibility 而非 display */
+.zoom-out-mode .hide-on-zoom {
+    /* 使用 opacity: 0 而非 display: none，這樣內容依然佔據空間，Box 就不會縮短 */
+    opacity: 0 !important;
+    pointer-events: none !important;
+    /* 讓它不佔用垂直空間，但保留原始 Box 的最小高度感 */
+}
+
+/* 4. 文字縮放與 0.95 Factor */
+.zoom-out-mode .person-name-text,
+.zoom-out-mode .sibling-name-text {
+    transform: scale(calc(var(--name-scale) * 0.95)) !important;
+    transform-origin: center center !important;
+    font-weight: 900 !important;
+    white-space: nowrap !important;
+    line-height: 1 !important;
+    text-shadow: 0 0 4px #fff, 0 0 8px #fff;
+    color: #000 !important;
+}
+
+
+/* =========================================================== */
+/* ====================== 聖經模式整合優化 ====================== */
+/* =========================================================== */
+
+#bibleReaderContainer {
+    position: fixed;
+    top: 5rem; /* 避開主導航欄 */
+    left: 0;
+    width: 100%;
+    height: calc(100dvh - 5rem) !important;
+    background: #fdfaf6;
+    display: none; /* 預設隱藏，由 .active 開啟 */
+    flex-direction: column; 
+    overflow: hidden; 
+    z-index: 1000;
+}
+
+#bibleReaderContainer.active {
+    display: flex !important; /* 切換為 flex 而非 block */
+    opacity: 1 !important;
+    visibility: visible !important;
+}
+
+#bibleNavHeader {
+    flex-shrink: 0; /* 確保不會被擠壓 */
+    background-color: #4e3b2c;
+    height: 4rem;
+    display: flex;
+    align-items: center;
+    padding: 0 1rem;
+    z-index: 10;
+}
+
+#bibleSelectorGroup {
+    flex-shrink: 0; /* 確保版本選單也固定 */
+    background-color: #4e3b2c; /* 根據你的設計調整顏色 */
+    padding: 5px 10px;
+}
+
+.bible-nav-btn {
+    background: rgba(255, 255, 255, 0.1);
+    color: #f4e4bc;
+    border: 1px solid rgba(244, 228, 188, 0.3);
+    padding: 0.4rem 0.8rem;
+    border-radius: 4px;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+/* B. 下拉選單遮罩層 - 這是遮蔽經文區的關鍵 */
+#bibleDropdownOverlay {
+    position: absolute;
+    top: 4rem; /* 從導航列下方開始 */
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(0, 0, 0, 0.5); /* 半透明遮罩 */
+    z-index: 80; /* 高於閱讀區(10)與版本欄 */
+    overflow: hidden;
+}
+
+.dropdown-panel {
+    background-color: #f4e4bc; /* 羊皮紙色 */
+    width: 100%;
+    max-height: 80vh; /* 避免選單超出螢幕 */
+    overflow-y: auto;
+    padding: 1.5rem;
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+}
+
+#bibleVersionHeader {
+    background-color: #f8f5f0; /* 淺羊皮紙色，配合整體風格 */
+    border-bottom: 1px solid #d6cbb3;
+    z-index: 5; /* 低於選單遮罩 */
+}
+
+.bible-header {
+    width: 100% !important;
+    margin: 0 !important;
+    box-sizing: border-box;
+    font-size: 1.15rem;
+    letter-spacing: 1px;
+    color: #5d4037;
+    background: linear-gradient(to bottom, #f8f1e3, #e8d9c0);
+    border-bottom: 3px solid #8d6e4f;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.1);
+}
+
+/* 經文主區域 */
+#bibleReadingArea {
+    flex: 1; /* 核心：這會讓它撐開佔滿父容器剩餘的所有高度 */
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    touch-action: pan-y !important;
+    
+    /* 復古背景設定 */
+    background-image: url('asset/map_bg.jpg');
+    background-color: rgba(244, 236, 216, 0.85); /* 復古底色 + 85% 不透明度 */
+    background-blend-mode: overlay; /* 讓顏色與圖片紋理融合 */
+    background-size: cover;
+    background-attachment: fixed;
+}
+
+/* 改善捲動條外觀 (針對 Chrome/Edge/Safari) */
+.bible-column [id^="col-"]::-webkit-scrollbar {
+    width: 6px;
+}
+
+.bible-column [id^="col-"]::-webkit-scrollbar-thumb {
+    background-color: rgba(139, 115, 85, 0.3);
+    border-radius: 10px;
+}
+
+/* 頂部的譯本標題 (例如 CUV, NCV) */
+.bible-column > .sticky {
+    background-color: rgba(231, 224, 201, 0.9) !important; /* 實色但帶點透明 */
+    backdrop-filter: blur(5px); /* 磨砂玻璃效果 */
+    color: #5d4037; /* 深啡色文字 */
+}
+
+.bible-column .header-bar {
+    width: 100% !important;
+    margin: 0 !important;
+    box-sizing: border-box;
+}
+
+/* ====================== 聖經選書按鈕優化 ====================== */
+#menuBookSelection button {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    font-size: 15px;           /* 預設字體大小 */
+    font-weight: 500;
+}
+
+#menuBookSelection button:active {
+    transform: scale(0.96);
+}
+
+/* 點擊經文時的選取顏色 (與復古色調一致) */
+.highlight-locked {
+    background-color: rgba(245, 158, 11, 0.4) !important;
+    border-radius: 4px;
+    transition: background-color 0.3s ease;
+}
+
+/* 跳轉後的臨時高亮（1.5秒後自動消失） */
+.temporary-highlight {
+    background-color: rgba(245, 158, 11, 0.4) !important;
+	border-radius: 4px;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+    transition: all 1.5s ease-out;
+}
+
+/* 確保內部文字換行，不撐開欄位 */
+.verse-row {
+    word-break: break-word; 
+    white-space: normal;
+}
+
+/* 桌面版 */
+@media (min-width: 768px) {
+    #bibleReadingArea {
+        display: flex !important;
+        flex-direction: row !important;
+        gap: 16px !important;
+        padding: 12px 12px !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;     /* 外層不垂直捲動 */
+        height: 100% !important;
+        align-items: stretch;              /* 讓每個 column 等高 */
+    }
+
+    .bible-column {
+        flex: 1 1 0% !important;           /* 平均分配寬度 */
+        min-width: 340px !important;       /* 最小寬度 */
+        display: flex !important;
+        flex-direction: column !important;
+        height: 100% !important;           /* 關鍵：讓 column 填滿高度 */
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+    }
+
+    /* 每個 column 內部的經文區必須可垂直捲動 */
+    .bible-column [id^="col-"] {
+        flex: 1 1 auto !important;
+        overflow-y: auto !important;
+        padding: 1.5rem 1.25rem !important;
+        -webkit-overflow-scrolling: touch;
+        transition: opacity 0.2s ease-in-out;
+    }
+
+    .bible-header {
+        width: 100% !important;
+        padding: 18px 0 !important;
+        font-size: 1.2rem;
+        background: linear-gradient(to bottom, #f8f1e3, #e8d9c0);
+        border-bottom: 3px solid #8d6e4f;
+        color: #5d4037;
+        letter-spacing: 0.8px;
+        flex-shrink: 0;
+    }
+	
+	.bible-column .header-bar {
+        background-color: rgba(231, 224, 201, 0.95) !important;
+        color: #5d4037;
+        font-size: 1.1rem;
+        letter-spacing: 0.5px;
+        border-bottom: 2px solid #d4a373;
+    }
+}
+
+@media (max-width: 767px) {
+    #menuBookSelection button {
+        font-size: 13.5px;
+    }
+    #bibleReadingArea {
+        display: flex !important;
+        flex-direction: column !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        overflow: hidden !important;           /* 外層不捲動，由內層處理 */
+        gap: 12px !important;
+        padding: 10px 8px 16px !important;
+    }
+
+    .bible-column {
+        flex: 1 1 0% !important;               /* 平均分配高度（各 ~25%） */
+        min-height: 0 !important;
+        width: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+        border-radius: 12px;
+        box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+        overflow: hidden;
+        transition: opacity 0.2s ease-in-out;
+    }
+
+    /* 每個譯本的標題 */
+    .bible-column > div:first-child {
+        background-color: rgba(231, 224, 201, 0.98) !important;
+        padding: 12px 0 !important;
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #5d4037;
+        flex-shrink: 0;
+    }
+
+    /* 每個譯本的經文內容區（可捲動） */
+    .bible-column [id^="col-"] {
+        flex: 1 1 auto !important;
+        overflow-y: auto !important;
+        /* 基礎 Padding + 自動偵測設備安全區域 (針對 iPhone 全螢幕/PWA) */
+        /* 這樣在一般手機會有 60px，在 iPhone PWA 模式會自動再增加幾像素 */
+        padding-bottom: calc(60px + env(safe-area-inset-bottom)) !important; 
+        padding-left: 1.1rem !important;
+        padding-right: 1.1rem !important;
+        padding-top: 1.4rem !important;
+        -webkit-overflow-scrolling: touch;
+        scroll-behavior: smooth;
+    }
+
+    #bibleNavHeader {
+        height: 3.5rem !important; /* 稍微增加這層高度，給 30px 的字空間 */
+        display: flex !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        padding-left: 5px !important;
+    }
+
+    /* 2. 縮減譯本選擇組的空間 */
+    #bibleSelectorGroup {
+        height: 2.5rem !important;     /* 強制設定為 2.5rem */
+        min-height: 2.5rem !important; 
+        max-height: 2.5rem !important;
+        padding: 0px 8px !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 12px !important;              /* 按鈕之間的間距 */
+        overflow-x: auto !important;   /* 防止按鈕太多撐開高度 */
+    }
+
+    #bibleSelectorGroup button {
+        font-size: 15px !important;
+        padding: 2px 15px !important;
+        height: 1.8rem !important;     /* 確保按鈕矮於 2.5rem */
+        line-height: 1 !important;
+        white-space: nowrap !important;
+    }
+
+    #bibleVersionHeader {
+        height: 3rem !important;     /* 強制設定為 2.5rem */
+        font-size: 15px !important;
+        font-weight: bold;
+    }
+
+    /* --- B. 譯本內容區 --- */
+    /* 譯本名稱標題：字體縮小、高度縮窄 */
+    .bible-column > div:first-child, 
+    .bible-column .header-bar {
+        padding: 6px 0 !important;   /* 從 12px 縮減到 6px */
+        font-size: 0.9rem !important; /* 從 1.05rem 縮小 */
+        min-height: 0 !important;    /* 移除可能的最小高度限制 */
+        height: 2rem !important;     /* 強制統一高度 */
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    /* 3. 解決最後一節經文看不到的問題 */
+    /* 針對每個譯本的經文內容捲動區 */
+    .bible-column [id^="col-"] {
+        padding-top: 1rem !important;
+        /* 結合 calc 與 safe-area 確保 PWA 底部不被遮擋 */
+        padding-bottom: calc(80px + env(safe-area-inset-bottom)) !important; 
+    }
+
+    #bibleSelectorGroup button {
+        font-size: 13px;
+        padding: 8px 12px;
+    }
+    
+    .bible-link-btn {
+        font-size: 13px;
+        padding: 0 12px;
+        min-width: 46px;
+        height: 38px;
+        transform: scale(0.85);        /* 整體縮小至 85% */
+        transform-origin: right center; /* 靠右縮小，保持對齊 */
+        margin-left: -5px;             /* 補償縮小後的空隙 */
+    }
+}
+
+.verse-row {
+    transition: background-color 0.25s ease, box-shadow 0.25s ease;
+    border-radius: 6px;
+    padding: 2px 6px;
+    margin: 1px 0;
+}
+
+.verse-hover-highlight {
+    background-color: rgba(251, 191, 36, 0.35) !important;
+    box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.4);
+    transition: all 0.2s ease;
+}
+
+/* 點擊鎖定高亮（原本的 highlight-locked）優先權更高 */
+.highlight-locked {
+    background-color: rgba(245, 158, 11, 0.45) !important;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.5);
+}
+
+/* 人物與地點超連結不同顏色 */
+.bible-hyperlink {
+    cursor: pointer;
+    text-decoration: underline;
+    font-weight: 500;
+    transition: all 0.2s;
+    padding: 1px 2px;
+    border-radius: 3px;
+}
+
+.people-link {
+    color: #1e40af !important;        /* 藍色 - 人物 */
+    background-color: rgba(30, 64, 175, 0.08);
+}
+
+.location-link {
+    color: #0a7700 !important;        /* 紫色 - 地點 */
+    background-color: rgba(107, 33, 168, 0.08);
+}
+
+.people-link:hover {
+    background-color: rgba(30, 64, 175, 0.15) !important;
+}
+
+.location-link:hover {
+    background-color: rgba(107, 33, 168, 0.15) !important;
+}
+
+#bibleLinkModeGroup {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+    margin-left: auto;           /* 推到最右邊 */
+}
+
+/* 按鈕基礎樣式 */
+.bible-link-btn {
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;         /* 防止文字換行 */
+    min-width: 52px;
+    height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    transition: all 0.2s ease;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+}
+
+/* 預設狀態 */
+.bible-link-btn {
+    background-color: #f5e6cb;
+    color: #475569;
+    border: 2px solid #f5e6cb;
+}
+
+/* 人物按鈕 - 藍色 */
+.bible-link-btn.active-people {
+    background-color: #5d7bdc;
+    color: white;
+    border-color: #5d7bdc;
+}
+
+/* 地點按鈕 - 紫色 */
+.bible-link-btn.active-locations {
+    background-color: #0a7700;
+    color: white;
+    border-color: #0a7700;
+}
+
+/* 按鈕樣式 */
+.bible-link-btn.active-people {
+    background-color: #1e40af !important;
+    color: white !important;
+    border-color: #1e40af !important;
+}
+
+.bible-link-btn.active-locations {
+    background-color: #0a7700 !important;
+    color: white !important;
+    border-color: #0a7700 !important;
+}
+
+/* 確保雙重模式彈出框永遠在最頂層 */
+#dualMatchPopup {
+    z-index: 10000 !important;
+    position: absolute;
+    display: none;      /* 初始隱藏 */
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+    padding: 0;         /* 關鍵：設為 0 讓按鈕的底邊框貼齊外框 */
+    overflow: hidden;   /* 確保圓角能切掉按鈕的直角 */
+    pointer-events: auto;
+    
+    display: inline-flex;
+    flex-direction: row;
+}
+
+/* 移除原本強制拉寬的媒體查詢 */
+@media (max-width: 640px) {
+    #dualMatchPopup {
+        /* 這裡留空，或者只放一些微調 padding 的樣式 */
+        min-width: 120px;
+    }
+}
+
+#dualMatchPopup.hidden {
+    display: none !important;
+}
+
+#dualMatchPopup button {
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 700;
+    border-top: none;
+    border-left: none;
+    outline: none;
+    /* 這裡不需要 padding，因為 Tailwind 已經處理了 px-5 py-2.5 */
+}
+
+
+
+/* =========================================================== */
+/* =========================== 完 ============================ */
+/* =========================================================== */
+
+	</style>
+</head>
+<body>
+    <div id="historyTimeline" class="fixed top-0 left-0 w-full z-[4500] bg-stone-900/95 backdrop-blur-md px-6 py-3 md:py-4 text-white transition-opacity duration-500 opacity-0 pointer-events-none border-b border-white/10">
+		<div class="flex flex-col items-center text-center">
+			<div id="journeyYearLabel" class="flex items-center justify-center gap-3 mb-4 tracking-wide">
+				</div>
+			
+			<div class="w-full flex justify-between items-center text-[10px] md:text-sm opacity-70 font-medium tracking-normal mb-1">
+				<span>BC 4004</span>
+				<span>AD 2026</span>
+			</div>
+
+			<div class="w-full h-1.5 bg-white/20 rounded-full relative border border-white/10 mb-5">
+				<div id="timelineProgress" class="absolute h-full bg-gradient-to-r from-amber-600 to-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.4)] transition-all duration-700 ease-out"></div>
+				
+				<div id="timelineIndicator" class="absolute top-0 flex flex-col items-center transition-all duration-500 ease-out" style="left: 0%; transform: translateX(-50%);">
+					<div class="text-white text-[10px] md:text-xs transform -translate-y-full mb-4 filter drop-shadow-[0_0_3px_rgba(255,255,255,0.8)]">
+						▼
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+    <div class="fixed top-4 left-4 z-[5001]">
+        <button id="menuBtn" class="bg-white/95 backdrop-blur-md p-3.5 rounded-2xl shadow-lg border border-stone-200 text-amber-900 active:scale-95 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+        </button>
+
+        <div id="menuDropdown" class="hidden absolute top-20 left-0 w-72 bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-stone-200 z-[6000] overflow-hidden">
+            <div class="p-4 border-b border-stone-100 flex justify-between items-center bg-stone-50">
+                <h3 id="menuTitle" class="font-bold text-stone-800 flex items-center gap-2">📖 聖經地理導航</h3>
+                <button id="backToMain" class="hidden text-sm text-emerald-600 font-bold hover:text-emerald-700">← 返回</button>
+            </div>
+            <div class="max-h-[60vh] overflow-y-auto custom-scroll">
+                <div id="mainModeList" class="p-2 grid grid-cols-1 gap-1">
+					<button id="mapmode" onclick="changeMode('default', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-blue-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🌍</span>
+						<span class="font-medium text-stone-700 group-hover:text-blue-700">全地圖模式</span>
+					</button>
+					
+					<button id="journeymode" onclick="showJourneyList()" class="flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🚶</span>
+						<span class="font-medium text-stone-700 group-hover:text-emerald-700">旅程模式</span>
+					</button>
+					
+					<button id="geomode" onclick="changeMode('geo', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-amber-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🛡️</span>
+						<span class="font-medium text-stone-700 group-hover:text-amber-700">勢力模式</span>
+					</button>
+					
+					<button id="familymode" onclick="changeMode('family', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">📜</span>
+						<span class="font-medium text-stone-700 group-hover:text-orange-700">族譜模式</span>
+					</button>
+					
+					<button id="biblemode" onclick="changeMode('bible', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">📖</span>
+						<span class="font-medium text-stone-700 group-hover:text-orange-700">聖經研讀</span>
+					</button>
+				</div>
+                <div id="journeySubList" class="hidden flex flex-col"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="searchContainer" class="fixed top-4 left-[80px] md:left-[100px] z-[3000] w-[calc(90%-80px)] max-w-sm">
+        <div class="relative bg-white/95 backdrop-blur-md rounded-full shadow-lg border border-stone-200 flex items-center p-1">
+            <input id="searchInput" type="text" placeholder="搜尋地點..." class="flex-1 p-2.5 pl-5 border-none rounded-full focus:outline-none bg-transparent text-sm">
+            <button id="clearSearch" class="px-3 text-stone-300 hover:text-stone-500 hidden">✕</button>
+            <div id="searchResult" class="absolute top-full left-0 w-full bg-white mt-2 rounded-xl shadow-xl hidden max-h-60 overflow-y-auto"></div>
+        </div>
+    </div>
+
+    <div id="sidebar" class="fixed inset-y-0 right-0 w-80 md:w-96 bg-white shadow-2xl z-[8000] transition-transform duration-500 translate-x-full flex flex-col">
+		<div class="p-6 pb-2 bg-white">
+			<div class="flex justify-between items-start mb-4">
+				<div>
+					<h2 id="locName" class="text-3xl md:text-4xl font-bold text-amber-950"></h2>
+					<p id="locEn" class="text-lg md:text-xl text-amber-700 italic"></p>
+				</div>
+				<button id="closeBtn" onclick="closeSidebar()" class="text-stone-300 hover:text-amber-800 text-2xl p-1 transition-colors">✕</button>
+			</div>
+			<div class="h-0.5 w-12 bg-amber-700"></div>
+		</div>
+
+		<div class="flex-1 overflow-y-auto custom-scroll p-6">
+			<div id="contentSection">
+				<div class="bg-stone-50 p-6 rounded-3xl mb-6 border border-stone-100">
+					<h3 class="text-amber-900 font-bold mb-3">📜 歷史背景</h3>
+					<p id="locHistory" class="leading-relaxed text-stone-700 text-base md:text-lg"></p>
+				</div>
+				
+			   <div id="verseBox" onclick="openBibleWithVerse()" 
+					class="border-l-4 border-amber-700 pl-6 py-4 italic bg-amber-50/30 rounded-r-2xl mb-4 cursor-pointer hover:bg-amber-100 transition-all active:scale-[0.985] select-none">
+					<p id="locVerseText" class="text-stone-800 text-lg md:text-xl mb-3 leading-relaxed font-bold"></p>
+					<p id="locVerseRef" class="text-amber-800 font-bold text-right text-sm flex items-center justify-end gap-1 mr-4">
+						<span id="verseRefText"></span>
+						<span class="text-xs opacity-70">→ 點擊開啟聖經</span>
+					</p>
+				</div>
+			</div>
+		</div>
+		<div id="journeyNav" class="hidden flex justify-between items-center p-6 border-t border-stone-100 bg-stone-50/50 backdrop-blur-sm">
+			<button onclick="prevPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+				←
+			</button>
+			<span id="journeyProgress" class="px-6 py-2 bg-amber-100/50 text-amber-900 rounded-full text-xs font-bold tracking-widest shadow-inner">
+				1 / --
+			</span>
+			<button onclick="nextPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+				→
+			</button>
+		</div>
+	</div>
+
+    <div id="map" class="absolute inset-0 z-0"></div>
+	<div id="geoControls" class="fixed bottom-10 left-1/2 -translate-x-1/2 z-[1001] hidden">
+    <div class="flex items-center gap-4 bg-black/60 backdrop-blur-md px-6 py-3 rounded-full border border-white/20 shadow-2xl">
+        <button onclick="prevGeoStage()" class="p-2 text-white hover:text-amber-400 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+        </button>
+
+        <button id="geoPlayPauseBtn" onclick="toggleGeoPlay()" class="w-12 h-12 flex items-center justify-center bg-amber-500 text-white rounded-full hover:bg-amber-600 transition-all shadow-lg">
+            <svg id="pauseIcon" xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+            </svg>
+            <svg id="playIcon" xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 hidden" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M8 5v14l11-7z"/>
+            </svg>
+        </button>
+
+        <button onclick="nextGeoStage()" class="p-2 text-white hover:text-amber-400 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+        </button>
+    </div>
+</div>
+
+<div id="familyTreeContainer">
+    <div id="familyHeader">
+        <h2 id="familyTitle">聖經家族譜系</h2>
+        <button id="backToMainBtn" onclick="resetToAdam()">回主軸 </button>
+    </div>
+    
+    <div id="zoomWrapper">
+        <div id="treeContent"></div>
+    </div>
+</div>
+
+<div id="bibleReaderContainer" style="display: none; opacity: 0; visibility: hidden;">
+    <div id="bibleNavHeader">
+        <div id="bibleSelectorGroup">
+            <button id="btnSelectBook" class="bible-nav-btn">創世記 ▼</button>
+            <button id="btnSelectChapter" class="bible-nav-btn">第 1 章 ▼</button>
+        </div>
+
+        <!-- 右側：人物與地點按鈕 -->
+        <div id="bibleLinkModeGroup" class="flex items-center gap-2">
+            <button onclick="toggleBibleHighlight('people')" 
+                    id="btnBiblePeople" 
+                    class="bible-link-btn flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-2xl border-2 border-transparent transition-all active-people">
+                🧔🏻 <span class="hidden sm:inline">人物</span>
+            </button>
+            
+            <button onclick="toggleBibleHighlight('locations')" 
+                    id="btnBibleLocations" 
+                    class="bible-link-btn flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-2xl border-2 border-transparent transition-all active-locations">
+                📍 <span class="hidden sm:inline">地點</span>
+            </button>
+        </div>
+    </div>
+
+    <div id="bibleDropdownOverlay" class="hidden">
+		<div id="menuBookSelection" class="dropdown-panel hidden"></div>
+		<div id="menuChapterSelection" class="dropdown-panel hidden"></div>
+		<div id="menuVerseSelection" class="dropdown-panel hidden"></div>
+    </div>
+
+    <main class="flex-1 flex flex-col overflow-hidden">
+        <header id="bibleVersionHeader" class="p-4 bg-white/50 border-b border-stone-300 flex gap-4 overflow-x-auto">
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked value="cuv" onchange="updateBibleVersions()"> 和合本</label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="ncv" onchange="updateBibleVersions()"> 新譯本</label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="kjv" onchange="updateBibleVersions()"> KJV</label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="bbe" onchange="updateBibleVersions()"> BBE</label>
+        </header>
+
+
+        <button id="btnPrevChapter" onclick="changeChapterByOffset(-1)" 
+                class="hidden md:flex fixed left-1 top-1/2 -translate-y-1/2 z-50 w-12 h-12 items-center justify-center bg-white/10 hover:bg-white/20 border border-white/20 rounded-full transition-all group-hover:opacity-100 text-stone-600">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+        </button>
+
+        <div id="bibleReadingArea" class="flex-1"> </div>
+
+        <button id="btnNextChapter" onclick="changeChapterByOffset(1)" 
+                class="hidden md:flex fixed right-1 top-1/2 -translate-y-1/2 z-50 w-12 h-12 items-center justify-center bg-white/10 hover:bg-white/20 border border-white/20 rounded-full transition-all group-hover:opacity-100 text-stone-600">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+        </button>
+    </main>
+</div>
+
+
+	<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+	<script src="src/utils.js"></script>
+	<script src="src/locations_offline.js"></script>
+    <script src="src/journey_offline.js"></script>
+    <script src="src/family_offline.js"></script>
+    <script src="src/journey.js"></script>
+    <script src="src/Geo.js"></script>
+    <script src="src/family.js"></script>
+    <script src="src/bible.js"></script>
+    <script src="src/main.js"></script>
+
+    <script>
+
+	
+// 點擊外部自動隱藏側邊欄
+document.addEventListener('mousedown', function(event) {
+    const sidebar = document.getElementById('sidebar');
+    
+    // 如果 Sidebar 是開啟狀態
+    if (sidebar.classList.contains('open')) {
+        const isClickInsideSidebar = sidebar.contains(event.target);
+        
+        // 檢查是否點擊了「探索」按鈕或選單按鈕
+        const menuBtn = event.target.closest('#menuBtn') || 
+                       (event.target.closest('button') && event.target.closest('button').innerText.includes('探索'));
+
+        // 邏輯修改：
+        // 如果點擊了按鈕 -> 執行 closeSidebar (實現點擊按鈕即隱藏)
+        // 如果點擊了側邊欄外部 -> 執行 closeSidebar
+        if (menuBtn || !isClickInsideSidebar) {
+            closeSidebar();
+        }
+    }
+});
+    </script>
+</body>
+</html>

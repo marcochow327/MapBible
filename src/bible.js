@@ -1,0 +1,1459 @@
+// --- 設定區域 ---
+const githubUsername = 'marcochow327';
+const repoName = 'MapBible';
+const branch = 'main';
+let isFirstTimeBible = true; // 新增這行
+const bibleCache = Object.create(null);
+let bibleHighlightMode = null; // 'people' | 'locations' | null
+
+// 核心配置：預設設為 'online'
+const CONFIG = {
+    biblemode: 'online', // 可切換為 'local' 或 'online'
+    githubBase: `https://raw.githubusercontent.com/${githubUsername}/${repoName}/${branch}/`,
+    localBase: './json/' // 或者是 'bible/'，視乎你的資料夾命名
+};
+
+// 定義四個版本對應的檔案名稱
+const fileMap = {
+    'bbe': 'bbe.json',
+    'cuv': 'cuv.json',
+    'kjv': 'kjv.json',
+    'ncv': 'ncv.json'
+};
+
+/**
+ * 統一的路徑獲取函數
+ * @param {string} version - 'cuv', 'ncv' 等
+ * @returns {string} 完整的 URL 或相對路徑
+ */
+function getJsonUrl(version) {
+    const fileName = fileMap[version];
+    // 優先檢查 CONFIG 裡的模式
+    if (CONFIG.biblemode === 'local') {
+        return `${CONFIG.localBase}${fileName}`;
+    }
+    return `${CONFIG.githubBase}${fileName}`;
+}
+
+// 統一管理聖經狀態
+let bibleState = {
+    level: 3, // 1:選書, 2:選章, 3:看經文
+    currentBook: "gn",
+	CNname: "創世記",
+    currentChapter: 1,
+    currentVerse: 1,
+    activeVersions: ['cuv']
+};
+
+const BIBLE_BOOK_GROUPS = [
+    {
+        title: "摩西五經",
+        color: "bg-amber-100 border-amber-300 text-amber-800",
+        books: ["創", "出", "利", "民", "申"]
+    },
+    {
+        title: "歷史書",
+        color: "bg-blue-100 border-blue-300 text-blue-800",
+        books: ["書", "士", "得", "撒上", "撒下", "王上", "王下", "代上", "代下", "拉", "尼", "斯"]
+    },
+    {
+        title: "智慧文學與詩歌",
+        color: "bg-emerald-100 border-emerald-300 text-emerald-800",
+        books: ["伯", "詩", "箴", "傳", "歌"]
+    },
+    {
+        title: "大先知書",
+        color: "bg-purple-100 border-purple-300 text-purple-800",
+        books: ["賽", "耶", "哀", "結", "但"]
+    },
+    {
+        title: "小先知書",
+        color: "bg-rose-100 border-rose-300 text-rose-800",
+        books: ["何", "珥", "摩", "俄", "拿", "彌", "鴻", "哈", "番", "該", "亞", "瑪"]
+    },
+    {
+        title: "福音書",
+        color: "bg-orange-100 border-orange-300 text-orange-800",
+        books: ["太", "可", "路", "約"]
+    },
+    {
+        title: "歷史與使徒行傳",
+        color: "bg-sky-100 border-sky-300 text-sky-800",
+        books: ["徒"]
+    },
+    {
+        title: "保羅書信",
+        color: "bg-indigo-100 border-indigo-300 text-indigo-800",
+        books: ["羅", "林前", "林後", "加", "弗", "腓", "西", "帖前", "帖後", "提前", "提後", "多", "門"]
+    },
+    {
+        title: "一般書信",
+        color: "bg-violet-100 border-violet-300 text-violet-800",
+        books: ["來", "雅", "彼前", "彼後", "約一", "約二", "約三", "猶"]
+    },
+    {
+        title: "啟示錄",
+        color: "bg-red-100 border-red-300 text-red-800",
+        books: ["啟"]
+    }
+];
+
+const BIBLE_ID_MAP = {
+    "創世記": "gn", "出埃及記": "ex", "利未記": "lv", "民數記": "nm", "申命記": "dt",
+    "約書亞記": "js", "士師記": "jud", "路得記": "rt", "撒母耳記上": "1sm", "撒母耳記下": "2sm",
+    "列王紀上": "1kgs", "列王紀下": "2kgs", "歷代志上": "1ch", "歷代志下": "2ch",
+    "以斯拉記": "ezr", "尼希米記": "ne", "以斯帖記": "et", "約伯記": "job", "詩篇": "ps",
+    "箴言": "prv", "傳道書": "ec", "雅歌": "so", "以賽亞書": "is", "耶利米書": "jr",
+    "耶利米哀歌": "lm", "以西結書": "ez", "但以理書": "dn", "何西阿書": "ho", "約珥書": "jl",
+    "阿摩司書": "am", "俄巴底亞書": "ob", "約拿書": "jn", "彌迦書": "mi", "那鴻書": "na",
+    "哈巴谷書": "hk", "西番雅書": "zp", "哈該書": "hg", "撒迦利亞書": "zc", "瑪拉基書": "ml",
+    "馬太福音": "mt", "馬可福音": "mk", "路加福音": "lk", "約翰福音": "jo", "使徒行傳": "act",
+    "羅馬書": "rm", "哥林多前書": "1co", "哥林多後書": "2co", "加拉太書": "gl", "以弗所書": "eph",
+    "腓立比書": "ph", "歌羅西書": "cl", "帖撒羅尼迦前書": "1ts", "帖撒羅尼迦後書": "2ts", "提摩太前書": "1tm",
+    "提摩太後書": "2tm", "提多書": "tt", "腓利門書": "phm", "希伯來書": "hb", "雅各書": "jm",
+    "彼得前書": "1pe", "彼得後書": "2pe", "約翰一書": "1jo", "約翰二書": "2jo", "約翰三書": "3jo",
+    "猶大書": "jd", "啟示錄": "re"
+};
+
+// --- 聖經章節數據表 (判斷邊界用) ---
+const BIBLE_BOOKS = [
+    { name: "創世記", chapters: 50 }, { name: "出埃及記", chapters: 40 }, { name: "利未記", chapters: 27 },
+    { name: "民數記", chapters: 36 }, { name: "申命記", chapters: 34 }, { name: "約書亞記", chapters: 24 },
+    { name: "士師記", chapters: 21 }, { name: "路得記", chapters: 4 }, { name: "撒母耳記上", chapters: 31 },
+    { name: "撒母耳記下", chapters: 24 }, { name: "列王紀上", chapters: 22 }, { name: "列王紀下", chapters: 25 },
+    { name: "歷代志上", chapters: 29 }, { name: "歷代志下", chapters: 36 }, { name: "以斯拉記", chapters: 10 },
+    { name: "尼希米記", chapters: 13 }, { name: "以斯帖記", chapters: 10 }, { name: "約伯記", chapters: 42 },
+    { name: "詩篇", chapters: 150 }, { name: "箴言", chapters: 31 }, { name: "傳道書", chapters: 12 },
+    { name: "雅歌", chapters: 8 }, { name: "以賽亞書", chapters: 66 }, { name: "耶利米書", chapters: 52 },
+    { name: "耶利米哀歌", chapters: 5 }, { name: "以西結書", chapters: 48 }, { name: "但以理書", chapters: 12 },
+    { name: "何西阿書", chapters: 14 }, { name: "約珥書", chapters: 3 }, { name: "阿摩司書", chapters: 9 },
+    { name: "俄巴底亞書", chapters: 1 }, { name: "約拿書", chapters: 4 }, { name: "彌迦書", chapters: 7 },
+    { name: "那鴻書", chapters: 3 }, { name: "哈巴谷書", chapters: 3 }, { name: "西番雅書", chapters: 3 },
+    { name: "哈該書", chapters: 2 }, { name: "撒迦利亞書", chapters: 14 }, { name: "瑪拉基書", chapters: 4 },
+    { name: "馬太福音", chapters: 28 }, { name: "馬可福音", chapters: 16 }, { name: "路加福音", chapters: 24 },
+    { name: "約翰福音", chapters: 21 }, { name: "使徒行傳", chapters: 28 }, { name: "羅馬書", chapters: 16 },
+    { name: "哥林多前書", chapters: 16 }, { name: "哥林多後書", chapters: 13 }, { name: "加拉太書", chapters: 6 },
+    { name: "以弗所書", chapters: 6 }, { name: "腓立比書", chapters: 4 }, { name: "歌羅西書", chapters: 4 },
+    { name: "帖撒羅尼迦前書", chapters: 5 }, { name: "帖撒羅尼迦後書", chapters: 3 }, { name: "提摩太前書", chapters: 6 },
+    { name: "提摩太後書", chapters: 4 }, { name: "提多書", chapters: 3 }, { name: "腓利門書", chapters: 1 },
+    { name: "希伯來書", chapters: 13 }, { name: "雅各書", chapters: 5 }, { name: "彼得前書", chapters: 5 },
+    { name: "彼得後書", chapters: 3 }, { name: "約翰一書", chapters: 5 }, { name: "約翰二書", chapters: 1 },
+    { name: "約翰三書", chapters: 1 }, { name: "猶大書", chapters: 1 }, { name: "啟示錄", chapters: 22 }
+];
+
+function getBookId(input) {
+    if (!input) return "gn"; // 預設創世記
+
+    const trimmed = input.trim();
+
+    // 如果已經是 id（短字串，通常 1~3 個字母），直接返回
+    if (trimmed.length <= 3 && /^[a-z0-9]+$/.test(trimmed.toLowerCase())) {
+        return trimmed.toLowerCase();
+    }
+
+    // 如果是中文書名，從 BIBLE_ID_MAP 查 id
+    if (BIBLE_ID_MAP[trimmed]) {
+        const id = BIBLE_ID_MAP[trimmed];
+        return id;
+    }
+
+    // 如果都找不到，當作 id 處理或返回預設
+    return trimmed.toLowerCase();
+}
+
+/**
+ * 取得正確的 URL
+ * @param {string} version - 傳入 'bbe', 'cuv', 'kjv' 或 'ncv'
+ */
+function getJsonUrl(version) {
+    const fileName = fileMap[version];
+    if (CONFIG.biblemode === 'local') {
+        return `./json/${fileName}`; 
+    } else {
+        return `${CONFIG.githubBase}${fileName}`;
+    }
+}
+
+async function loadBibleVersionData(version) {
+    if (bibleCache[version]) return bibleCache[version];
+
+    const fileName = fileMap[version];
+    if (!fileName) throw new Error(`Unknown Bible version: ${version}`);
+
+    const urls = CONFIG.biblemode === 'local'
+        ? [getJsonUrl(version)]
+        : [getJsonUrl(version), `${CONFIG.localBase}${fileName}`];
+    let lastError;
+
+    for (const url of urls) {
+        try {
+            let response;
+            if (url.startsWith(CONFIG.githubBase)) {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 6000);
+                try {
+                    response = await fetch(url, { signal: controller.signal });
+                } finally {
+                    clearTimeout(timeoutId);
+                }
+            } else {
+                response = await fetch(url);
+            }
+            if (!response.ok) throw new Error(`Failed to load ${version} from ${url}`);
+            const data = await response.json();
+            if (!Array.isArray(data)) throw new Error(`Invalid Bible data for ${version}`);
+            bibleCache[version] = data;
+            return data;
+        } catch (error) {
+            lastError = error;
+        }
+    }
+
+    throw lastError;
+}
+
+// 初始化：綁定按鈕事件
+document.addEventListener('DOMContentLoaded', () => {
+    const btnBook = document.getElementById('btnSelectBook');
+    const btnChapter = document.getElementById('btnSelectChapter');
+
+    if (btnBook) btnBook.onclick = () => toggleDropdown(1);
+    if (btnChapter) btnChapter.onclick = () => toggleDropdown(2);
+});
+
+function toggleDropdown(level) {
+    const overlay = document.getElementById('bibleDropdownOverlay');
+    const menuBook = document.getElementById('menuBookSelection');
+    const menuChapter = document.getElementById('menuChapterSelection');
+    const menuVerse = document.getElementById('menuVerseSelection'); // 確保這行有定義
+
+    // 如果點擊的是同一個層級且選單已開啟，則關閉
+    if (bibleState.level === level && !overlay.classList.contains('hidden')) {
+        overlay.classList.add('hidden');
+        return;
+    }
+
+    bibleState.level = level;
+    overlay.classList.remove('hidden');
+
+    // 先隱藏所有面板
+    menuBook.classList.add('hidden');
+    menuChapter.classList.add('hidden');
+    if (menuVerse) menuVerse.classList.add('hidden');
+
+    // 根據 level 顯示對應面板
+    if (level === 1) {
+        menuBook.classList.remove('hidden');
+        renderBookList();
+    } else if (level === 2) {
+        menuChapter.classList.remove('hidden');
+        renderChapterList();
+    }
+}
+
+function renderBookList() {
+    const container = document.getElementById('menuBookSelection');
+    
+    let html = `
+        <h3 class="text-lg font-bold mb-6 text-stone-700 border-b border-stone-300 pb-3">選擇經卷</h3>
+    `;
+
+    BIBLE_BOOK_GROUPS.forEach(group => {
+        // 從 group.color 中取出主色，自動生成淺色版本給按鈕
+        const mainColorClass = group.color;                    // 分類標題顏色
+        const lightColorClass = group.color.replace('100', '50').replace('800', '700'); // 按鈕淺色
+
+        html += `
+            <div class="mb-7">
+                <!-- 分類標題 -->
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="h-px flex-1 bg-gradient-to-r from-transparent via-stone-300 to-transparent"></div>
+                    <h4 class="font-bold px-5 py-1.5 rounded-2xl text-sm tracking-wider ${mainColorClass} whitespace-nowrap shadow-sm">
+                        ${group.title}
+                    </h4>
+                    <div class="h-px flex-1 bg-gradient-to-r from-transparent via-stone-300 to-transparent"></div>
+                </div>
+                
+                <!-- 經卷按鈕 -->
+                <div class="grid grid-cols-6 sm:grid-cols-6 md:grid-cols-8 gap-2.5">
+                    ${group.books.map(shortName => {
+                        const fullName = getFullBookName(shortName);
+                        return `
+                            <button onclick="selectBook('${fullName}')" 
+                                    class="h-11 border border-stone-200 rounded-2xl flex items-center justify-center bg-white hover:bg-amber-50 active:bg-amber-100 transition-all ${lightColorClass}">
+                                ${shortName}
+                            </button>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    });
+
+    container.innerHTML = html;
+}
+
+function toggleVerseHighlight(element) {
+    const verseRow = element.closest('.verse-row');
+    if (!verseRow) return;
+
+    // 取出這一節的節數
+    const match = verseRow.className.match(/verse-line-(\d+)/);
+    if (!match) return;
+    const verseNum = parseInt(match[1]);
+
+    // 鎖定 bibleState
+    bibleState.currentVerse = verseNum;
+
+    // 移除其他所有持久高亮
+    document.querySelectorAll('.verse-row').forEach(row => {
+        row.classList.remove('highlight-locked');
+    });
+
+    // 為當前這一節加上持久高亮（黃色）
+    verseRow.classList.add('highlight-locked');
+
+    console.log(`✅ 已鎖定經文：${bibleState.CNname} ${bibleState.currentChapter}:${verseNum}`);
+}
+
+function selectBook(bookName) {
+    bibleState.CNname = bookName;                    // 更新中文書名
+    bibleState.currentBook = getBookId(bookName);    // ← 關鍵：同步內部 ID
+
+    // 更新頂部按鈕顯示
+    const btnBook = document.getElementById('btnSelectBook');
+    if (btnBook) {
+        btnBook.innerText = `${bookName} ▼`;
+    }
+
+    toggleDropdown(2);   // 跳到選擇章節
+}
+
+async function renderChapterList() {
+    const container = document.getElementById('menuChapterSelection');
+    const bookName = bibleState.CNname;
+    
+    let chapterCount = 50; 
+    try {
+        const data = await loadBibleVersionData('cuv');
+        const bookData = data.find(b => b.id === BIBLE_ID_MAP[bookName]);
+        chapterCount = bookData ? bookData.chapters.length : 50;
+    } catch (e) { }
+
+    container.innerHTML = `
+        <h3 class="text-lg font-bold mb-4 text-stone-700 border-b border-stone-300 pb-2">${bookName} - 選擇章節</h3>
+        <div class="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
+            ${Array.from({length: chapterCount}, (_, i) => `
+                <button onclick="selectChapter(${i + 1})" 
+                        class="h-12 border border-stone-300 rounded flex items-center justify-center bg-white hover:bg-amber-100 transition-colors">
+                    ${i + 1}
+                </button>
+            `).join('')}
+        </div>
+    `;
+}
+
+function selectChapter(chapter) {
+    bibleState.currentChapter = chapter;
+
+    // 更新頂部 UI
+    const btnChapter = document.getElementById('btnSelectChapter');
+    if (btnChapter) btnChapter.innerText = `第 ${chapter} 章 ▼`;
+
+    // === 重要：確保書名狀態是最新的 ===
+    const btnBook = document.getElementById('btnSelectBook');
+    if (btnBook) {
+        bibleState.CNname = btnBook.innerText.replace(' ▼', '').trim();   // 從按鈕取最新書名
+    }
+
+    // 切換面板：隱藏章節，顯示節數
+    document.getElementById('menuChapterSelection').classList.add('hidden');
+    document.getElementById('menuVerseSelection').classList.remove('hidden');
+
+    renderVerseList();
+}
+
+// 2. 生成節數按鈕
+async function renderVerseList() {
+    const container = document.getElementById('menuVerseSelection');
+    const bookName = bibleState.CNname;
+    const chapterIdx = bibleState.currentChapter - 1;
+
+    let verseCount = 0;
+    try {
+        // 使用預載的 cuv.json 來計算節數
+        const data = await loadBibleVersionData('cuv');
+        
+        const bookId = BIBLE_ID_MAP[bookName];
+        const bookData = data.find(b => b.id === bookId);
+        
+        if (bookData && bookData.chapters[chapterIdx]) {
+            verseCount = bookData.chapters[chapterIdx].length;
+        }
+    } catch (e) { 
+        verseCount = 50; // fallback
+    }
+
+    container.innerHTML = `
+        <h3 class="text-lg font-bold mb-4 text-stone-700 border-b border-stone-300 pb-2">
+            ${bookName} 第 ${bibleState.currentChapter} 章 - 選擇節數
+        </h3>
+        <div class="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
+            ${Array.from({length: verseCount}, (_, i) => `
+                <button onclick="selectVerse(${i + 1})" 
+                        class="h-12 border border-stone-300 rounded flex items-center justify-center bg-white hover:bg-amber-100 transition-colors">
+                    ${i + 1}
+                </button>
+            `).join('')}
+        </div>
+    `;
+}
+
+// 3. 選擇節數 -> 隱藏選單並執行讀取
+function selectVerse(verse) {
+    bibleState.level = 3; 
+    document.getElementById('bibleDropdownOverlay').classList.add('hidden');
+    loadBibleContent(verse); // 先載入經文   
+    setTimeout(() => {
+        temporaryHighlightVerse(verse);
+    }, 800);   // 延遲一點再高亮，避免載入動畫干擾800ms比較穩定
+}
+
+/**
+ * 載入聖經內容
+ * @param {number|null} targetVerse - 若有傳入值則跳轉該節，若為 null 則沿用快取或初始值
+ */
+async function loadBibleContent(targetVerse = null) {
+    // --- 核心記憶邏輯 ---
+    if (targetVerse !== null) {
+        // 1. 如果有明確傳入目標（例如點擊搜尋結果或地圖），更新目前的紀錄
+        bibleState.currentVerse = targetVerse;
+        isFirstTimeBible = false; 
+    } else if (isFirstTimeBible) {
+        // 2. 如果是「第一次」進入聖經且沒有指定目標，預設為 1
+        bibleState.currentVerse = 1;
+        isFirstTimeBible = false;
+    }
+    // 3. 其他情況（從預設模式返回），不改動 bibleState.currentVerse，直接沿用舊值
+
+    // 取得最終要滾動到的節數
+    const finalScrollVerse = bibleState.currentVerse;
+
+    const area = document.getElementById('bibleReadingArea');
+    if (!area) return;
+
+    // ... (讀取譯本設定與建立骨架，與原本代碼相同) ...
+    const checkboxes = document.querySelectorAll('#bibleVersionHeader input:checked');
+    bibleState.activeVersions = Array.from(checkboxes).map(i => i.value) || ['cuv'];
+
+    const versionNames = { 'cuv': '和合本', 'ncv': '新譯本', 'kjv': 'KJV', 'bbe': 'BBE' };
+
+    area.innerHTML = bibleState.activeVersions.map(v => {
+        const displayName = versionNames[v.toLowerCase()] || v.toUpperCase();
+        return `
+            <div class="bible-column">
+                <div class="bible-header text-center font-bold sticky top-0 z-20">${displayName}</div>
+                <div id="col-${v}" class="p-5 space-y-5 flex-1 overflow-y-auto">讀取中...</div>
+            </div>`;
+    }).join('');
+
+    try {
+        const bookId = bibleState.currentBook;
+        const chapterIdx = Math.max(0, (bibleState.currentChapter || 1) - 1);
+
+        // ... (Fetch JSON 資料，與原本代碼相同) ...
+        const responses = await Promise.all(
+            bibleState.activeVersions.map(v => loadBibleVersionData(v))
+        );
+
+        responses.forEach((data, index) => {
+            const vTag = bibleState.activeVersions[index];
+            const col = document.getElementById(`col-${vTag}`);
+            if (!col) return;
+
+            let bookData = data.find(item => item.id.toLowerCase() === bookId.toLowerCase());
+            if (bookData && bookData.chapters[chapterIdx]) {
+                const verses = bookData.chapters[chapterIdx];
+                const fragment = document.createDocumentFragment();
+                verses.forEach((text, verseIndex) => {
+                    const row = document.createElement('div');
+                    row.className = `verse-row verse-line-${verseIndex + 1} p-1`;
+                    row.addEventListener('click', () => toggleVerseHighlight(row));
+
+                    const number = document.createElement('span');
+                    number.className = 'text-amber-700 font-bold mr-2';
+                    number.textContent = verseIndex + 1;
+
+                    const verseText = document.createElement('span');
+                    verseText.className = 'text-stone-800';
+                    verseText.textContent = text;
+
+                    row.append(number, verseText);
+                    fragment.appendChild(row);
+                });
+                col.replaceChildren(fragment);
+            }
+        });
+
+        // UI 同步
+        processBibleLinks();
+        if (document.getElementById('btnSelectBook')) document.getElementById('btnSelectBook').innerText = `${bibleState.CNname} ▼`;
+        if (document.getElementById('btnSelectChapter')) document.getElementById('btnSelectChapter').innerText = `第 ${bibleState.currentChapter} 章 ▼`;
+
+        // --- 滾動到記憶的位置 ---
+        setTimeout(() => {
+            scrollToVerse(finalScrollVerse);
+            enableSyncScroll();
+            enableVerseHoverSync();
+        }, 500);
+
+    } catch (err) {
+        area.innerHTML = `<div class="p-10 text-red-600">載入失敗</div>`;
+    }
+}
+
+// 輔助函式與其他功能維持不變...
+function getFullBookName(short) {
+    const dict = { "創": "創世記", "出": "出埃及記", "利": "利未記", "民": "民數記", "申": "申命記", "書": "約書亞記", "士": "士師記", "得": "路得記", "撒上": "撒母耳記上", "撒下": "撒母耳記下", "王上": "列王紀上", "王下": "列王紀下", "代上": "歷代志上", "代下": "歷代志下", "拉": "以斯拉記", "尼": "尼希米記", "斯": "以斯帖記", "伯": "約伯記", "詩": "詩篇", "箴": "箴言", "傳": "傳道書", "歌": "雅歌", "賽": "以賽亞書", "耶": "耶利米書", "哀": "耶利米哀歌", "結": "以西結書", "但": "但以理書", "何": "何西阿書", "珥": "約珥書", "摩": "阿摩司書", "俄": "俄巴底亞書", "拿": "約拿書", "彌": "彌迦書", "鴻": "那鴻書", "哈": "哈巴谷書", "番": "西番雅書", "該": "哈該書", "亞": "撒迦利亞書", "瑪": "瑪拉基書", "太": "馬太福音", "可": "馬可福音", "路": "路加福音", "約": "約翰福音", "徒": "使徒行傳", "羅": "羅馬書", "林前": "哥林多前書", "林後": "哥林多後書", "加": "加拉太書", "弗": "以弗所書", "腓": "腓立比書", "西": "歌羅西書", "帖前": "帖撒羅尼迦前書", "帖後": "帖撒羅尼迦後書", "提前": "提摩太前書", "提後": "提摩太後書", "多": "提多書", "門": "腓利門書", "來": "希伯來書", "雅": "雅各書", "彼前": "彼得前書", "彼後": "彼得後書", "約一": "約翰一書", "約二": "約翰二書", "約三": "約翰三書", "猶": "猶大書", "啟": "啟示錄" };
+    return dict[short] || short;
+}
+
+function syncHighlight(vNum) {
+    document.querySelectorAll('.verse-row').forEach(r => {
+        if (!r.classList.contains('highlight-locked')) r.style.backgroundColor = "";
+    });
+    document.querySelectorAll(`.verse-line-${vNum}`).forEach(el => {
+        if (!el.classList.contains('highlight-locked')) el.style.backgroundColor = "rgba(251, 191, 36, 0.3)";
+    });
+}
+
+function scrollToVerse(vNum) {
+    const target = document.querySelector(`.verse-line-${vNum}`);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function updateBibleVersions() {
+    const checkboxes = document.querySelectorAll('#bibleVersionHeader input[type="checkbox"]');
+    
+    // 先統計目前真正被勾選的數量
+    let checkedCount = Array.from(checkboxes).filter(cb => cb.checked).length;
+
+    // 手機版限制：最多只能同時顯示 2 個譯本
+    if (window.innerWidth <= 767 && checkedCount > 2) {
+        // 找出所有已勾選的 checkbox（按照 DOM 順序）
+        const checkedBoxes = Array.from(checkboxes).filter(cb => cb.checked);
+        
+        // 取消「最早」的那一個，保留最新的兩個
+        if (checkedBoxes.length > 2) {
+            checkedBoxes[0].checked = false;   // 取消最早勾選的
+        }
+    }
+
+    // 重新載入經文
+    loadBibleContent();
+}
+
+function closeBibleMode() {
+    const container = document.getElementById('bibleReaderContainer');
+    if (container) container.classList.remove('active');
+}
+
+// ====================== 大力滑動也穩定的同步捲動 ======================
+let syncTimer = null;
+let lastSyncedVerse = null;
+
+function enableSyncScroll() {
+    const containers = document.querySelectorAll('.bible-column [id^="col-"]');
+    
+    containers.forEach(container => {
+        container.onscroll = null;
+        
+        container.addEventListener('scroll', () => {
+            if (syncTimer) clearTimeout(syncTimer);
+            
+            syncTimer = setTimeout(() => {
+                syncToDominantColumn(container);
+            }, 80);   // 80ms 延遲，讓快速滑動時只取最後位置
+        }, { passive: true });
+    });
+}
+
+function syncToDominantColumn(activeContainer) {
+    const currentVerse = getCurrentVisibleVerse(activeContainer);
+    if (currentVerse === null || currentVerse === lastSyncedVerse) return;
+
+    lastSyncedVerse = currentVerse;
+
+    const allContainers = document.querySelectorAll('.bible-column [id^="col-"]');
+
+    allContainers.forEach(container => {
+        if (container !== activeContainer) {
+            jumpToVerse(container, currentVerse);
+        }
+    });
+}
+
+function getCurrentVisibleVerse(container) {
+    const verses = container.querySelectorAll('.verse-row');
+    if (verses.length === 0) return null;
+
+    const rect = container.getBoundingClientRect();
+    const centerY = rect.top + rect.height / 2;
+
+    let closest = null;
+    let minDist = Infinity;
+
+    verses.forEach(verse => {
+        const vRect = verse.getBoundingClientRect();
+        const dist = Math.abs(vRect.top + vRect.height/2 - centerY);
+        if (dist < minDist) {
+            minDist = dist;
+            const match = verse.className.match(/verse-line-(\d+)/);
+            if (match) closest = parseInt(match[1]);
+        }
+    });
+
+    return closest;
+}
+
+function jumpToVerse(container, verseNum) {
+    const target = container.querySelector(`.verse-line-${verseNum}`);
+    if (!target) return;
+
+    // 使用 'auto' + 直接設定 scrollTop，避免 smooth 造成的過渡震動
+    requestAnimationFrame(() => {
+        const containerRect = container.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        
+        const offset = (targetRect.top - containerRect.top) 
+                     - (containerRect.height - targetRect.height) / 2;
+
+        container.scrollTop = Math.max(0, container.scrollTop + offset);
+    });
+}
+
+// ====================== 跨平台 Hover / Touch 高亮同步 ======================
+function enableVerseHoverSync() {
+    const allVerses = document.querySelectorAll('.verse-row');
+
+    allVerses.forEach(verse => {
+        // 清除舊事件
+        verse.onmouseenter = null;
+        verse.onmouseleave = null;
+        verse.ontouchstart = null;
+        verse.ontouchend = null;
+
+        // === 桌面滑鼠 ===
+        verse.addEventListener('mouseenter', () => {
+            const verseNum = getVerseNumber(verse);
+            if (verseNum) highlightVerseAcrossVersions(verseNum, true);
+        });
+
+        verse.addEventListener('mouseleave', () => {
+            const verseNum = getVerseNumber(verse);
+            if (verseNum) highlightVerseAcrossVersions(verseNum, false);
+        });
+    });
+}
+
+function getVerseNumber(verseElement) {
+    const match = verseElement.className.match(/verse-line-(\d+)/);
+    return match ? parseInt(match[1]) : null;
+}
+
+function highlightVerseAcrossVersions(verseNum, isHighlight) {
+    const allVerses = document.querySelectorAll(`.verse-line-${verseNum}`);
+    
+    allVerses.forEach(v => {
+        if (isHighlight) {
+            v.classList.add('verse-hover-highlight');
+        } else {
+            v.classList.remove('verse-hover-highlight');
+        }
+    });
+}
+
+/**
+ * 點擊經文區塊 → 跳轉到聖經模式並開啟對應經文
+ */
+function openBibleWithVerse() {
+    const refElement = document.getElementById('locVerseRef');
+    const refText = refElement ? refElement.innerText.trim() : '';
+
+    if (!refText) {
+        changeMode('bible');
+        return;
+    }
+    const match = refText.match(/(.+?)\s*(\d+):(\d+)/);
+    if (match) {
+        const bookName = match[1].trim();
+        const chapter = parseInt(match[2]);
+        const verse = parseInt(match[3]);
+
+        bibleState.CNname = bookName;
+        bibleState.currentBook = getBookId(bookName);
+        bibleState.currentChapter = chapter;
+
+        // 先切換模式（這會呼叫 loadBibleContent(1)）
+        changeMode('bible');
+
+        // 關鍵：等待模式完全切換 + 經文載入完成後，再執行高亮
+
+            loadBibleContent(verse);           // 重新載入正確章節 + 節數
+            setTimeout(() => {
+                temporaryHighlightVerse(verse); // 再延遲一點確保 DOM 渲染完成
+            }, 800);
+
+    } else {
+        changeMode('bible');
+        setTimeout(() => loadBibleContent(1), 800);
+    }
+}
+
+/**
+ * 正確處理手機觸控：只有在按鈕範圍內放手才跳轉
+ */
+function setupVerseBoxTouchHandler() {
+    const verseBox = document.getElementById('verseBox');
+    if (!verseBox) return;
+
+    let isPressedInside = false;
+
+    verseBox.addEventListener('pointerdown', () => {
+        isPressedInside = true;
+    });
+
+    verseBox.addEventListener('pointerup', (e) => {
+        if (isPressedInside && verseBox.contains(e.target)) {
+            openBibleWithVerse();
+        }
+        isPressedInside = false;
+    });
+
+    verseBox.addEventListener('pointerleave', () => {
+        isPressedInside = false;
+    });
+
+    // 防止長按選取文字
+    verseBox.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+// 安全的覆寫 showInfo（避免 "showInfo is not defined" 錯誤）
+if (typeof showInfo === 'function') {
+    const originalShowInfo = showInfo;
+    showInfo = function(loc) {
+        originalShowInfo.call(this, loc);   // 先執行原本的 showInfo
+
+        // 短暫延遲讓 DOM 更新後再綁定觸控事件
+        setTimeout(() => {
+            setupVerseBoxTouchHandler();
+        }, 100);
+    };
+} else {
+    // 如果 showInfo 還沒定義，就直接在 window.onload 後執行
+    window.addEventListener('load', () => {
+        if (typeof showInfo === 'function') {
+            const originalShowInfo = showInfo;
+            showInfo = function(loc) {
+                originalShowInfo.call(this, loc);
+                setTimeout(() => {
+                    setupVerseBoxTouchHandler();
+                }, 100);
+            };
+        }
+    });
+}
+
+
+/**
+ * 跳轉後輕微高亮目標經文，1秒後自動消失
+ */
+function temporaryHighlightVerse(verseNum) {
+    const highlights = document.querySelectorAll(`.verse-line-${verseNum}`);
+    
+    highlights.forEach(el => {
+        el.classList.add('temporary-highlight');
+    });
+
+    // 1.5秒後移除高亮
+    setTimeout(() => {
+        highlights.forEach(el => {
+            el.classList.remove('temporary-highlight');
+        });
+    }, 1000);
+}
+
+/**
+ * 根據經文引用從 bibleCache 搜尋文字
+ * @param {string} ref - 例如 "創世記 12:1" 或 "Gen 12:1"
+ * @returns {string} 搜尋到的經文內容
+ */
+function getVerseTextFromCache(ref) {
+    if (!ref || !Object.keys(bibleCache).length) return "";
+    
+    // 簡單解析：假設格式為 "書名 章:節"
+    const match = ref.match(/(.+?)\s*(\d+):(\d+)/);
+    if (!match) return "";
+
+    const [, bookName, chapter, verse] = match;
+    const bookId = getBookId(bookName.trim());
+    const chapterIdx = Number.parseInt(chapter, 10) - 1;
+    const verseIdx = Number.parseInt(verse, 10) - 1;
+
+    // 從快取的各個版本中尋找 (優先尋找和書名匹配的)
+    for (const version of Object.values(bibleCache)) {
+        if (!Array.isArray(version)) continue;
+        const bookData = version.find(book => String(book.id).toLowerCase() === bookId);
+        const verseText = bookData?.chapters?.[chapterIdx]?.[verseIdx];
+        if (typeof verseText === 'string') return verseText;
+    }
+    return "";
+}
+
+// ====================== 【改進版】人物 / 地點 超連結（支援同時開啟） ======================
+let bibleHighlightModes = new Set(['people', 'locations']);   // 改用 Set 支援同時多模式 new Set(); 空版
+
+function toggleBibleHighlight(mode) {
+    if (bibleHighlightModes.has(mode)) {
+        bibleHighlightModes.delete(mode);
+    } else {
+        bibleHighlightModes.add(mode);
+    }
+
+    const pBtn = document.getElementById('btnBiblePeople');
+    const lBtn = document.getElementById('btnBibleLocations');
+    if (pBtn) pBtn.classList.toggle('active-people', bibleHighlightModes.has('people'));
+    if (lBtn) lBtn.classList.toggle('active-locations', bibleHighlightModes.has('locations'));
+
+    // === 關鍵修改：重新載入經文後，重新高亮目前這一節 ===
+    const currentVerse = bibleState.currentVerse || 1;
+
+    loadBibleContent(currentVerse).then(() => {
+        // 等待 DOM 渲染完成後再做 temporary highlight
+        setTimeout(() => {
+            temporaryHighlightVerse(currentVerse);
+        }, 800);   // 600ms 比原本的 800ms 更適合（因為已經在 load 過程中）
+    });
+}
+
+// ====================== 【最終最強版】最長匹配優先 + 避免重疊替換 ======================
+function getTestament() {
+    const bookNames = Object.keys(BIBLE_ID_MAP);
+    const currentIndex = bookNames.indexOf(bibleState.CNname);
+    return (currentIndex < 39) ? 'OT' : 'NT'; // 0-38 是舊約，39 之後是新約
+}
+
+function flattenTree(nodes) {
+    let results = [];
+    nodes.forEach(n => {
+        results.push({
+            personID: n.personID,
+            name: (n.name || '').trim(),
+            en: (n.en || '').trim(),
+            Name_also: n.Name_also || '',
+            exclusions: n.exclusions || '', 
+            verse_refs: n.verse_ref || n.Verse_ref || '',
+            OT_NT: (n.OT_NT || '').toUpperCase()
+        });
+
+        if (n.children && n.children.length > 0) results = results.concat(flattenTree(n.children));
+        if (n.olderSiblings && n.olderSiblings.length > 0) results = results.concat(flattenTree(n.olderSiblings));
+        if (n.youngerSiblings && n.youngerSiblings.length > 0) results = results.concat(flattenTree(n.youngerSiblings));
+    });
+    return results;
+}
+
+let bibleLinkSearchIndex = null;
+
+function escapeRegex(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildBibleLinkSearchIndex(familyTree, locations) {
+    const peopleByName = new Map();
+    flattenTree(familyTree).forEach(person => {
+        const names = new Set([person.name, person.en]);
+        if (person.Name_also) {
+            person.Name_also.split(/[,,，\s]+/).forEach(name => names.add(name.trim()));
+        }
+
+        const exclusions = person.exclusions
+            ? person.exclusions.split(/[,,，\s]+/).map(value => value.trim()).filter(Boolean)
+            : [];
+
+        names.forEach(name => {
+            if (!name) return;
+            const isEnglish = /^[A-Za-z]/.test(name);
+            if (isEnglish && name.length < 2) return;
+
+            if (!peopleByName.has(name)) {
+                const pattern = isEnglish
+                    ? `${/^[A-Za-z0-9_]/.test(name) ? '\\b' : ''}${escapeRegex(name)}${/[A-Za-z0-9_]$/.test(name) ? '\\b' : ''}`
+                    : Array.from(name, escapeRegex).join('\\s*');
+                peopleByName.set(name, {
+                    name,
+                    isEnglish,
+                    regex: new RegExp(pattern, 'gui'),
+                    entries: [],
+                    exclusions
+                });
+            }
+
+            const group = peopleByName.get(name);
+            if (!group.entries.some(entry => entry.personID === person.personID)) {
+                group.entries.push({
+                    personID: person.personID,
+                    refs: (person.verse_refs || person.Verse_refs || '').split(/[,,，;；\s]+/).filter(Boolean),
+                    otNtType: (person.OT_NT || '').trim().toUpperCase(),
+                    isDefault: group.entries.length === 0
+                });
+            }
+        });
+    });
+
+    const locationSearchList = [];
+    locations.forEach(location => {
+        const names = new Set([location.name, location.en]);
+        if (location.name_also) {
+            location.name_also.split(/[,,，\s]+/).forEach(name => names.add(name.trim()));
+        }
+
+        const exclusions = location.exclusions
+            ? location.exclusions.split(/[,,，\s]+/).map(value => value.trim()).filter(Boolean)
+            : [];
+
+        names.forEach(name => {
+            if (!name) return;
+            const isEnglish = /^[A-Za-z]/.test(name);
+            if (isEnglish && name.length < 3) return;
+
+            const pattern = isEnglish
+                ? `${/^[A-Za-z0-9_]/.test(name) ? '\\b' : ''}${escapeRegex(name)}${/[A-Za-z0-9_]$/.test(name) ? '\\b' : ''}`
+                : Array.from(name, escapeRegex).join('\\s*');
+            locationSearchList.push({
+                name,
+                isEnglish,
+                regex: new RegExp(pattern, 'gui'),
+                mainName: location.name,
+                exclusions,
+                originalLoc: location
+            });
+        });
+    });
+
+    return {
+        people: Array.from(peopleByName.values()).sort((a, b) => b.name.length - a.name.length),
+        locations: locationSearchList.sort((a, b) => b.name.length - a.name.length)
+    };
+}
+
+function getBibleLinkSearchIndex() {
+    if (bibleLinkSearchIndex?.familyTree === bibleFamilyTree && bibleLinkSearchIndex?.locationsSource === bibleLocations) {
+        return bibleLinkSearchIndex;
+    }
+
+    bibleLinkSearchIndex = {
+        familyTree: bibleFamilyTree,
+        locationsSource: bibleLocations,
+        ...buildBibleLinkSearchIndex(bibleFamilyTree, bibleLocations)
+    };
+    return bibleLinkSearchIndex;
+}
+
+/**
+ * 處理聖經經文中的人物與地點連結
+ * 邏輯優先級：
+ * 1. 經文引用 (verse_ref) 匹配成功 -> 使用該 PersonID
+ * 2. 符合當前新/舊約 (OT_NT) 設定 -> 使用該保底 PersonID
+ * 3. 該名字的第一筆資料 -> 最終保底
+ */
+/**
+ * 處理聖經經文中的人物與地點連結
+ * 支援「雙重身份」(既是地點也是人物)的高亮與彈出選擇
+ */
+function processBibleLinks() {
+    if (typeof bibleHighlightModes === 'undefined' || bibleHighlightModes.size === 0) return;
+
+    const verseRows = document.querySelectorAll('.verse-row');
+    if (verseRows.length === 0) return;
+
+    const currentBookName = bibleState.CNname;
+    const currentChapter = bibleState.currentChapter;
+    const currentTestament = (typeof getTestament === 'function') ? getTestament() : 'OT';
+
+    const searchIndex = getBibleLinkSearchIndex();
+    const finalPeopleList = searchIndex.people;
+    const locationSearchList = bibleHighlightModes.has('locations') ? searchIndex.locations : [];
+
+    // --- 3. 執行匹配 ---
+    verseRows.forEach(row => {
+        const textSpan = row.querySelector('.text-stone-800');
+        if (!textSpan) return;
+
+        const vMatch = row.className.match(/verse-line-(\d+)/);
+        const vNum = vMatch ? vMatch[1] : null;
+        const cleanRef = `${currentBookName}${currentChapter}:${vNum}`.replace(/\s+/g, '');
+        const verseText = textSpan.textContent;
+        
+        let allMatches = []; // 統一存放所有匹配
+
+        // A. 匹配人物
+        if (bibleHighlightModes.has('people')) {
+            finalPeopleList.forEach(p => {
+                const regex = p.regex;
+                regex.lastIndex = 0;
+                let m;
+                while ((m = regex.exec(verseText)) !== null) {
+                    const isExcluded = p.exclusions.some(ex => {
+                        let exIdx = verseText.indexOf(ex);
+                        while (exIdx !== -1) {
+                            if (m.index >= exIdx && (m.index + m[0].length) <= (exIdx + ex.length)) return true;
+                            exIdx = verseText.indexOf(ex, exIdx + 1);
+                        }
+                        return false;
+                    });
+                    if (isExcluded) continue;
+
+                    let finalID = p.entries.find(e => e.refs.some(r => r.replace(/\s+/g, '') === cleanRef))?.personID;
+                    if (!finalID) finalID = p.entries.find(e => e.otNtType === currentTestament)?.personID;
+                    if (!finalID) finalID = (p.entries.find(e => e.isDefault) || p.entries[0]).personID;
+
+                    allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: finalID, type: 'person' });
+                }
+            });
+        }
+
+        // B. 匹配地點
+        if (bibleHighlightModes.has('locations')) {
+            locationSearchList.forEach(loc => {
+                const isEnglish = loc.isEnglish;
+                const regex = loc.regex;
+                regex.lastIndex = 0;
+                let m;
+
+                while ((m = regex.exec(verseText)) !== null) {
+                    if (!isEnglish && loc.name.length === 1) {
+                        const rawConfirm = loc.originalLoc.verse_confirm || "";
+                        const confirmedRefs = rawConfirm.split(/[,,，;；\s]+/).map(r => r.trim());
+                        if (!confirmedRefs.includes(cleanRef)) continue; 
+                    }
+
+                    const isExcluded = loc.exclusions.some(ex => {
+                        let exIdx = verseText.indexOf(ex);
+                        while (exIdx !== -1) {
+                            if (m.index >= exIdx && (m.index + m[0].length) <= (exIdx + ex.length)) return true;
+                            exIdx = verseText.indexOf(ex, exIdx + 1);
+                        }
+                        return false;
+                    });
+                    if (isExcluded) continue;
+
+                    allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: loc.mainName, type: 'location' });
+                }
+            });
+        }
+
+        // --- 4. 偵測重疊與雙重身份 (Dual Matches) ---
+        const exactGroups = {};
+        allMatches.forEach(m => {
+            const key = `${m.start}-${m.end}`;
+            if (!exactGroups[key]) exactGroups[key] = [];
+            exactGroups[key].push(m);
+        });
+
+        const deduplicatedMatches = [];
+        for (const key in exactGroups) {
+            const group = exactGroups[key];
+            const personMatch = group.find(m => m.type === 'person');
+            const locationMatch = group.find(m => m.type === 'location');
+
+            // 如果同一個範圍既有地點又有人物，合併為雙重屬性
+            if (personMatch && locationMatch) {
+                deduplicatedMatches.push({
+                    start: personMatch.start,
+                    end: personMatch.end,
+                    text: personMatch.text,
+                    personValue: personMatch.value,
+                    locationValue: locationMatch.value,
+                    type: 'dual'
+                });
+            } else {
+                deduplicatedMatches.push(group[0]); // 否則保留原樣
+            }
+        }
+
+        // 排序並過濾覆蓋 (最長/最先出現的優先)
+        deduplicatedMatches.sort((a, b) => a.start - b.start || (b.end - a.end));
+        let lastEnd = 0;
+        const finalMatches = [];
+        for (const m of deduplicatedMatches) {
+            if (m.start >= lastEnd) {
+                finalMatches.push(m);
+                lastEnd = m.end;
+            }
+        }
+
+        const fragment = document.createDocumentFragment();
+        let cursor = 0;
+        finalMatches.forEach(match => {
+            fragment.appendChild(document.createTextNode(verseText.slice(cursor, match.start)));
+
+            const link = document.createElement('span');
+            link.classList.add('bible-hyperlink', 'cursor-pointer');
+            if (match.type === 'dual') {
+                link.classList.add('dual-link', 'text-amber-700', 'bg-amber-100/70', 'border', 'border-amber-300', 'font-bold', 'px-1', 'rounded', 'mx-0.5');
+                link.dataset.person = match.personValue;
+                link.dataset.location = match.locationValue;
+            } else if (match.type === 'person') {
+                link.classList.add('people-link');
+                link.dataset.value = match.value;
+            } else {
+                link.classList.add('location-link');
+                link.dataset.value = match.value;
+            }
+            link.textContent = match.text;
+            fragment.appendChild(link);
+            cursor = match.end;
+        });
+        fragment.appendChild(document.createTextNode(verseText.slice(cursor)));
+        textSpan.replaceChildren(fragment);
+    });
+
+    bindBibleLinkEvents();
+}
+
+
+/**
+ * 綁定點擊跳轉事件 (包含雙重模式的浮動視窗)
+ */
+function bindBibleLinkEvents() {
+    // 1. 初始化共用的彈出小框框 (Dual Popup UI)
+    let dualPopup = document.getElementById('dualMatchPopup');
+    if (!dualPopup) {
+        dualPopup = document.createElement('div');
+        dualPopup.id = 'dualMatchPopup';
+        // 使用 Tailwind 建立樣式，確保不佔滿橫向空間 (w-auto)
+        dualPopup.className = 'absolute z-[9999] hidden shadow-xl rounded-lg flex overflow-hidden border border-stone-200 text-sm font-bold bg-white transition-opacity duration-200 w-auto';
+        dualPopup.innerHTML = `
+            <button id="btnDualPerson" class="px-5 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border-r border-stone-200 border-b-4 border-blue-300 transition-colors flex items-center justify-center whitespace-nowrap">
+                👤人物
+            </button>
+            <button id="btnDualLocation" class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-b-4 border-emerald-300 transition-colors flex items-center justify-center whitespace-nowrap">
+                📍地點
+            </button>
+        `;
+        document.body.appendChild(dualPopup);
+
+        // 點擊空白處關閉視窗
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('#dualMatchPopup') && !e.target.closest('.dual-link')) {
+                dualPopup.classList.add('hidden');
+                dualPopup.style.display = 'none';
+            }
+        });
+    }
+
+    // 2. 綁定所有經文內超連結
+    document.querySelectorAll('.bible-hyperlink').forEach(el => {
+        if (el.dataset.listenerAdded) return;
+        el.dataset.listenerAdded = 'true';
+
+        el.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            // === 【新增：記錄當前節數】 ===
+            // 透過 closest 向上尋找所屬的經文列容器
+            const verseRow = this.closest('.verse-row');
+            if (verseRow) {
+                const verseNum = getVerseNumber(verseRow);
+                if (verseNum !== null) {
+                    bibleState.currentVerse = verseNum;
+                }
+            }
+            
+            // === 雙重身份模式 ===
+            if (this.classList.contains('dual-link')) {
+                const pValue = this.dataset.person;
+                const lValue = this.dataset.location;
+
+                // 1. 取得關鍵字的矩形資訊
+                const rect = this.getBoundingClientRect();
+                const scrollLeft = window.pageXOffset || document.documentElement.scrollLeft;
+                const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+
+                // 2. 先顯示以獲取寬度進行置中計算
+                dualPopup.style.display = 'flex';
+                dualPopup.classList.remove('hidden');
+                const popupWidth = dualPopup.offsetWidth;
+
+                // 3. 計算水平置中位置
+                let targetLeft = rect.left + (rect.width / 2) - (popupWidth / 2);
+
+                // 4. 邊界檢查：防止跑出螢幕左右兩側
+                const screenMargin = 10;
+                if (targetLeft < screenMargin) {
+                    targetLeft = screenMargin;
+                } else if (targetLeft + popupWidth > window.innerWidth - screenMargin) {
+                    targetLeft = window.innerWidth - popupWidth - screenMargin;
+                }
+
+                // 5. 設定最終位置（文字下方 8px）
+                dualPopup.style.left = `${targetLeft + scrollLeft}px`;
+                dualPopup.style.top = `${rect.bottom + scrollTop + 8}px`;
+
+                // 綁定按鈕執行事件
+                const btnP = document.getElementById('btnDualPerson');
+                const btnL = document.getElementById('btnDualLocation');
+
+                btnP.onclick = (event) => {
+                    event.stopPropagation();
+                    dualPopup.classList.add('hidden');
+                    dualPopup.style.display = 'none';
+                    executePersonLink(pValue);
+                };
+                btnL.onclick = (event) => {
+                    event.stopPropagation();
+                    dualPopup.classList.add('hidden');
+                    dualPopup.style.display = 'none';
+                    executeLocationLink(lValue);
+                };
+                return; 
+            }
+
+            // === 單一身份模式 ===
+            const value = this.dataset.value;
+            // 點擊普通連結時也確保關閉雙重彈窗
+            dualPopup.classList.add('hidden');
+            dualPopup.style.display = 'none';
+
+            if (this.classList.contains('people-link')) {
+                executePersonLink(value);
+            } else if (this.classList.contains('location-link')) {
+                executeLocationLink(value);
+            }
+        });
+    });
+}
+
+// === 以下兩個為新增的獨立跳轉函數，請貼在 bindBibleLinkEvents 下方 ===
+
+function executePersonLink(value) {
+    console.log(`[Link] 準備跳轉人物族譜: ${value}`);
+    if (typeof changeMode === 'function') changeMode('family');
+    setTimeout(() => {
+        if (typeof window.forceExpandToNode === 'function') {
+            window.forceExpandToNode(value);
+        } else if (typeof window.highlightFamilyNode === 'function') {
+            window.highlightFamilyNode(value);
+        }
+    }, 500); 
+}
+
+function executeLocationLink(value) {
+    const loc = (typeof bibleLocations !== 'undefined') ? bibleLocations.find(l => {
+        if (l.name === value) return true;
+        if (l.name_also) {
+            const alsoList = l.name_also.split(/[,,，\s]+/).map(n => n.trim());
+            return alsoList.includes(value);
+        }
+        return false;
+    }) : null;
+
+    if (loc) {
+        if (typeof changeMode === 'function') changeMode('default');
+        setTimeout(() => {
+            if (typeof map !== 'undefined' && map.flyTo) map.flyTo(loc.pos, 13);
+            setTimeout(() => typeof showInfo === 'function' && showInfo(loc), 800);
+        }, 400);
+    }
+}
+
+// --- 左右滑動切換章節功能 (已匹配 BIBLE_BOOKS 命名) ---
+let touchstartX = 0;
+let touchendX = 0;
+
+function handleGesture() {
+    const swipeThreshold = 80;
+    const swipeDistance = touchendX - touchstartX;
+
+    if (swipeDistance > swipeThreshold) {
+        changeChapterByOffset(-1);
+    } else if (swipeDistance < -swipeThreshold) {
+        changeChapterByOffset(1);
+    }
+}
+/**
+ * 根據偏移量切換章節 (支援跨卷切換)
+ * @param {number} offset -1 為上一動作, 1 為下一動作
+ */
+function changeChapterByOffset(offset) {
+    const bookNames = Object.keys(BIBLE_ID_MAP);
+    
+    // 1. 統一識別當前書名（處理縮寫變中文）
+    let currentBookName = bibleState.currentBook;
+    const currentId = getBookId(currentBookName);
+    
+    // 從 Map 裡反查回中文鍵名
+    const chineseKey = bookNames.find(key => BIBLE_ID_MAP[key] === currentId);
+    const bookIndex = bookNames.indexOf(chineseKey);
+
+    if (bookIndex === -1) return;
+
+    const bookData = BIBLE_BOOKS.find(b => b.name === chineseKey);
+    if (!bookData) return;
+
+    let newChapter = bibleState.currentChapter + offset;
+
+    // 2. 判斷跨卷或同卷切換
+    if (newChapter < 1) {
+        if (bookIndex > 0) {
+            const prevBookName = bookNames[bookIndex - 1];
+            const prevBookData = BIBLE_BOOKS.find(b => b.name === prevBookName);
+            bibleState.CNname = prevBookName;
+            bibleState.currentBook = BIBLE_ID_MAP[prevBookName]; 
+            bibleState.currentChapter = prevBookData.chapters;
+            updateUIAndLoad();
+        } 
+    } else if (newChapter > bookData.chapters) {
+        if (bookIndex < bookNames.length - 1) {
+            const nextBookName = bookNames[bookIndex + 1];
+            bibleState.CNname = nextBookName;
+            bibleState.currentBook = BIBLE_ID_MAP[nextBookName];
+            bibleState.currentChapter = 1;
+            updateUIAndLoad();
+        } 
+    } else {
+        bibleState.currentChapter = newChapter;
+        updateUIAndLoad();
+    }
+}
+
+function updateUIAndLoad() {
+    const btnBook = document.getElementById('btnSelectBook');
+    const btnChapter = document.getElementById('btnSelectChapter');
+    
+    // 更新頂部導航列的按鈕文字
+    if (btnBook) btnBook.innerText = `${bibleState.CNname} ▼`;
+    if (btnChapter) btnChapter.innerText = `第 ${bibleState.currentChapter} 章 ▼`;
+
+    // 重新載入聖經內容，預設回到第 1 節
+    loadBibleContent(1);
+}
+
+
+function initSwipeFeature() {
+    const readerArea = document.getElementById('bibleReadingArea');
+    if (!readerArea) return;
+
+    readerArea.addEventListener('touchstart', e => {
+        touchstartX = e.changedTouches[0].screenX;
+    }, {passive: true});
+
+    readerArea.addEventListener('touchend', e => {
+        touchendX = e.changedTouches[0].screenX;
+        handleGesture();
+    }, {passive: true});
+}
+
+// 啟動監聽
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initSwipeFeature);
+} else {
+    initSwipeFeature();
+}
+/**
+ * 強制展開通往目標 PersonID 的所有路徑並高亮
+ */
+window.forceExpandToNode = function(targetID) {
+    if (!bibleFamilyTree || bibleFamilyTree.length === 0) return;
+
+    let found = false;
+
+    // 遞迴尋找函數
+    function searchAndExpand(nodes) {
+        let localFound = false;
+        for (let node of nodes) {
+            // 如果這就是目標
+            if (node.personID === targetID) {
+                localFound = true;
+                found = true;
+            }
+
+            // 檢查所有可能隱藏的分支
+            const childrenFound = node.children ? searchAndExpand(node.children) : false;
+            const olderFound = node.olderSiblings ? searchAndExpand(node.olderSiblings) : false;
+            const youngerFound = node.youngerSiblings ? searchAndExpand(node.youngerSiblings) : false;
+
+            // 如果目標在我的子孫或兄弟分支裡，我就必須展開
+            if (childrenFound || olderFound || youngerFound || node.personID === targetID) {
+                node.isExpanded = true;
+                localFound = true;
+            }
+        }
+        return localFound;
+    }
+
+    // 1. 執行路徑追蹤與狀態更新
+    searchAndExpand(bibleFamilyTree);
+
+    if (found) {
+        renderTree(); 
+        window.highlightFamilyNode(targetID);
+    }
+};
+
+// 監聽鍵盤左右鍵切換章節
+document.addEventListener('keydown', (e) => {
+    const container = document.getElementById('bibleReaderContainer');
+    
+    // 檢查聖經模式是否顯示
+    if (!container || window.getComputedStyle(container).display === 'none') return;
+
+    // 避免在輸入框打字時觸發（如搜尋框）
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+    // 取得閱讀區域（這通常是你有捲軸的那個 div）
+    // 根據你的代碼，譯本欄位通常在 .bible-column 內的 div
+    const scrollContainer = document.querySelector('.bible-column > div[id^="col-"]');
+
+    if (e.key === 'ArrowLeft') {
+        changeChapterByOffset(-1);
+    } else if (e.key === 'ArrowRight') {
+        changeChapterByOffset(1);
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        // 如果找到了捲動容器，就接管上下鍵
+        if (scrollContainer) {
+            e.preventDefault(); // 阻止視窗整體捲動，只捲動經文
+            const speed = 60;   // 捲動速度
+            const direction = (e.key === 'ArrowUp') ? -speed : speed;
+            
+            scrollContainer.scrollBy({
+                top: direction,
+                behavior: 'auto' // 使用 auto 反應會比較即時，不會有黏滯感
+            });
+        }
+    }
+});
+
+// 全域點擊監聽：點擊非彈出框區域時自動隱藏
+document.addEventListener('click', (e) => {
+    const popup = document.getElementById('dualMatchPopup');
+    
+    // 如果彈出框不存在，或已經是隱藏狀態，就不用處理
+    if (!popup || popup.classList.contains('hidden')) return;
+
+    // 檢查點擊的目標：
+    // 1. 是否在彈出框內部 (popup.contains(e.target))
+    // 2. 是否是觸發彈出框的那個經文連結 (e.target.classList.contains('bible-hyperlink'))
+    const isClickInside = popup.contains(e.target);
+    const isClickOnLink = e.target.classList.contains('bible-hyperlink');
+
+    if (!isClickInside && !isClickOnLink) {
+        popup.classList.add('hidden');
+    }
+}, true); // 使用 capture 模式確保優先捕獲點擊
+
+window.selectBook = selectBook;
+window.toggleBibleHighlight = toggleBibleHighlight;
+window.processBibleLinks = processBibleLinks;
