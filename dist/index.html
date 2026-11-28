@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>聖經地理全集</title>
+	<meta name="description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+	
+    <link rel="icon" href="./assets/favicon-B6YPAU1c.png" type="image/png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/favicon-B6YPAU1c.png">
+    <link rel="icon" href="./assets/favicon-D71LZKG2.ico" sizes="32x32">
+	
+	<!-- Facebook Meta Tags -->
+	<meta property="og:url" content="https://mapbible.netlify.app/">
+	<meta property="og:type" content="website">
+	<meta property="og:title" content="聖經地理 - 互動式地圖">
+	<meta property="og:description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+    <meta property="og:image" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+    <meta property="og:image:secure_url" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+	<meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+	<meta property="fb:app_id" content="123456789" />
+
+	<!-- Twitter Meta Tags -->
+	<meta name="twitter:card" content="summary_large_image">
+	<meta property="twitter:domain" content="mapbible.netlify.app">
+	<meta property="twitter:url" content="https://mapbible.netlify.app/">
+	<meta name="twitter:title" content="聖經地理 - 互動式地圖">
+	<meta name="twitter:description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+    <meta name="twitter:image" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+	
+    <meta name="thumbnail" content="asset/favicon.png">
+    <link rel="image_src" href="./assets/favicon-B6YPAU1c.png">
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./src/service-worker.js', { scope: './' }).catch(error => {
+                console.warn('Service worker registration failed:', error);
+            });
+        }
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
+    
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+    
+    <style>@import "https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&display=swap";body{background-color:#fdfbf7;margin:0;padding:0;font-family:Noto Serif TC,serif;overflow:hidden}#map{z-index:10;width:100vw;height:100vh;position:absolute;top:0;left:0;cursor:url(https://cur.cursors-4u.net/arrows/arr-2/arr112.cur),auto!important}.bible-marker-wrapper{background:0 0!important;border:none!important}.main-loc-label{text-align:center;white-space:nowrap;color:#333;box-shadow:0 1px 3px #0003;background:#fff!important;border:1px solid #5d4037!important;border-radius:4px!important;padding:2px 8px!important;font-size:12px!important}.main-loc-label:before{display:none!important}.leaflet-tooltip-bottom.main-loc-label{top:15px!important;left:-13px!important}.leaflet-container{cursor:default!important}.leaflet-grab{cursor:grab!important}.leaflet-grabbing{cursor:grabbing!important}#menuDropdown{z-index:9999;transform-origin:0 0;width:20rem;transition:all .2s ease-out;position:fixed!important;top:5.5rem!important;left:1rem!important}#searchResult{background:#fff;border:1px solid #eee;border-radius:15px;width:100%;max-height:300px;margin-top:8px;display:none;position:absolute;top:100%;left:0;overflow-y:auto;box-shadow:0 10px 25px #0000001a}#sidebar{z-index:9000;flex-direction:column;transition:transform .4s cubic-bezier(.4,0,.2,1);display:flex;box-shadow:-5px 0 25px #00000026;background-color:#fff!important;background-image:none!important}@media (width<=767px){#sidebar{visibility:hidden;border-radius:2rem 2rem 0 0;width:100%;height:55vh;padding:0;transition:transform .5s cubic-bezier(.4,0,.2,1);left:0;right:0;transform:translateY(55%);box-shadow:0 -10px 30px #00000026;top:auto!important;bottom:0!important}#sidebar .flex-1.overflow-y-auto.p-6{padding:.5rem 1.5rem 1.5rem!important}#sidebar #contentSection .bg-stone-50.p-6{margin-bottom:1rem!important;padding:1rem!important}#sidebar #contentSection h3.mb-3{margin-bottom:.5rem!important}#sidebar #verseBox{margin-bottom:.75rem!important;padding:.75rem 2rem .75rem 1rem!important}#sidebar.open{visibility:visible;transform:translateY(0)}}body.journey-active #historyTimeline{box-sizing:border-box;border-bottom:1px solid #ffffff1a;z-index:4500!important;opacity:1!important;pointer-events:auto!important;background-color:#1c1917!important;width:auto!important;height:85px!important;padding:12px 20px!important;position:fixed!important;top:auto!important;left:5rem!important;right:0!important}#journeyYearLabel{color:#f59e0b;white-space:nowrap;text-shadow:0 2px 4px #00000080;justify-content:center;margin-top:2vh;margin-bottom:1.5vh;font-family:serif;font-size:14px;font-weight:700;display:flex}#journeyYearLabel span.text-white{letter-spacing:.5px;font-family:Inter,"system-ui",sans-serif}@media (width>=768px){body.journey-active #historyTimeline,body.geo-active #historyTimeline,.geo-mode #historyTimeline{height:78px!important;padding:10px 15px!important;left:5rem!important}#journeyYearLabel{gap:12px;margin-top:1vh;margin-bottom:-.5vh;font-size:18px;line-height:1.4}}@media (width<=767px){#journeyYearLabel{gap:8px;margin-top:.6vh;margin-bottom:.5vh;font-size:15px;line-height:1.3}}.timeline-container{background-color:#a8a29e33;border:1px solid #ffffff1a;border-radius:9999px;width:100%;min-width:100%;height:6px;margin:2vh 0;position:relative;overflow:visible!important}#timelineProgress{z-index:20;background:linear-gradient(90deg,#f59e0b,#fbbf24);border-radius:3px;height:100%;transition:width .5s;position:absolute;box-shadow:0 0 10px #f59e0b66}#timelineArrow{pointer-events:none;z-index:30;flex-direction:column;align-items:center;transition:left .5s;display:flex;position:absolute;top:-30px;left:0%;transform:translate(-50%)}.arrow-up{border-top:8px solid #f59e0b;border-left:6px solid #0000;border-right:6px solid #0000;width:0;height:0;margin-bottom:2px}@media (width>=768px){#sidebar{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid #00000014;border-radius:1.5rem;width:420px;padding:2rem;position:fixed;top:1.25rem;bottom:1.25rem;right:1.25rem;transform:translate(120%)}#sidebar.open{transform:translate(0)}}.leaflet-tooltip.main-loc-label{color:#5d4037;white-space:nowrap;text-align:center;background-color:#fff;border:1px solid #5d4037;border-radius:4px;padding:2px 8px;font-size:13px;font-weight:700;transform:translate(-50%);box-shadow:0 1px 3px #0000004d;margin-left:0!important}.leaflet-tooltip-bottom.main-loc-label:before{display:none}.result-item.highlighted{color:#fff;cursor:pointer;background-color:#f59e0b}.result-item{cursor:pointer;border-bottom:1px solid #f9f9f9;padding:12px 20px;font-size:14px;transition:all .2s}.result-item:hover{color:#92400e;background:#fffaf0}.active-mode{color:#92400e;background-color:#fef3c7;font-weight:700}.walking-person{text-align:center;font-size:26px}.arrow-icon{text-align:center;color:#92400e;font-size:14px}#journeyNav{clear:both;margin-bottom:20px;display:none!important}body.journey-active #journeyNav{display:flex!important}#journeyNav button{z-index:100;box-shadow:0 4px 12px #00000026;cursor:pointer!important}.walking-person{pointer-events:none}.walker-body{will-change:transform, left, top;transition-timing-function:linear!important}body.geo-active #historyTimeline,.geo-mode #historyTimeline{box-sizing:border-box;border-bottom:1px solid #ffffff1a;z-index:4500!important;opacity:1!important;pointer-events:auto!important;background-color:#1c1917!important;width:auto!important;height:85px!important;padding:12px 20px!important;position:fixed!important;top:0!important;left:5rem!important;right:0!important}#geoYearDisplay{color:#8b5a2b;text-shadow:1px 1px 2px #0000001a;margin-bottom:5px;font-family:Times New Roman,serif;font-size:2.5rem}#geoPeriodDisplay{color:#4e3b2c;letter-spacing:1px;font-size:1.2rem;font-weight:700!important}.geo-label{text-shadow:1px 1px #fff,-1px -1px #fff,1px -1px #fff,-1px 1px #fff;font-size:14px;box-shadow:none!important;color:#3d2b1f!important;background:0 0!important;border:none!important;font-weight:700!important}#familyTreeContainer{z-index:2000;background-blend-mode:overlay;background-color:#f4ecd8eb;background-image:url(./assets/map_bg-DMUYOxKE.jpg);background-size:cover;flex-direction:column;width:100vw;min-width:100%;height:100vh;display:none;position:fixed;top:0;left:0;overflow:hidden}#familyTreeContainer.active{visibility:visible!important;display:flex!important}#familyHeader{color:#f4e4bc;z-index:2001;flex-shrink:0;justify-content:center;align-items:center;width:100%;height:5.5rem;display:flex;position:relative;box-shadow:0 2px 10px #0000004d;background-color:#3d2b1f!important}#familyTitle{letter-spacing:2px;margin:0;font-size:1.2rem}#backToMainBtn{color:#f4e4bc;cursor:pointer;z-index:2010;background:#8b5a2b;border:1px solid #f4e4bc80;border-radius:4px;padding:.5rem 1rem;font-size:.9rem;transition:all .2s;position:absolute;top:50%;right:1.5rem;transform:translateY(-50%)}#backToMainBtn:hover{background:#a67c52}#zoomWrapper{scroll-behavior:smooth;-webkit-overflow-scrolling:touch;flex:1;justify-content:flex-start;align-items:flex-start;display:flex;overflow:hidden}#zoomWrapper:active{cursor:grabbing}#treeContent{transform-origin:0 0;flex-direction:column;align-items:center;display:flex;position:relative}.tree-level-row{width:100%;margin-bottom:var(--vertical-spacing,80px);justify-content:center;align-items:flex-start;display:flex;position:relative}.main-axis-node{box-sizing:border-box;text-align:center;white-space:normal;word-wrap:break-word;overflow-wrap:break-word;background:#fff0cc;border:4px solid #8b5a2b;border-radius:12px;flex-direction:column;align-items:center;width:230px;min-height:180px;padding:15px;display:flex}.sibling-node{text-align:center;white-space:normal;word-wrap:break-word;transform-origin:50%;background:#fff7e3;border:1px solid #8b5a2b;border-radius:8px;min-width:200px;min-height:180px;margin-bottom:10px;padding:15px;transition:transform .3s cubic-bezier(.68,-.55,.27,1.55),background .3s;position:relative;transform:translateY(15%)scale(1)}.main-axis-node.selected,.sibling-node.selected{z-index:100;background:#ffe4a3!important;box-shadow:0 0 0 8px #f59e0b66!important}.side-branch-container{gap:50px;display:flex;position:absolute}.side-left{justify-content:flex-end;right:calc(50% + 150px)}.side-right{justify-content:flex-start;left:calc(50% + 150px)}.toggle-arrow{cursor:pointer;z-index:10;background:#fff;border:1px solid #8b5a2b;border-radius:50%;justify-content:center;align-items:center;width:20px;height:20px;font-size:10px;transition:rotate .3s;display:flex;position:absolute;bottom:-10px;left:50%;transform:translate(-50%)rotate(0)translate(0,0)rotate(0)}.toggle-arrow.open{transform:translate(-50%)rotate(0)}.main-axis-node,.sibling-node{position:relative}.mother-tag{color:#d87093;background:#fff;border:1.5px solid #ffb6c1;border-radius:4px;padding:1px 4px;font-size:.7rem;font-weight:700;position:absolute;top:5px;right:5px}.sibling-node.has-children{border-bottom:3px solid #d3c1a5}.sibling-node,.main-axis-node{box-sizing:border-box;flex-direction:column;justify-content:center;align-items:center;display:flex;position:relative!important}@media (width<=767px){#familyHeader{justify-content:flex-start;height:3.8rem;margin-top:5rem;padding-left:1rem}#backToMainBtn{padding:.35rem .8rem;font-size:.82rem;right:.8rem}.tree-level-row{width:fit-content}.left-side{padding-right:12px}.right-side{padding-left:12px}}#treeSvgCanvas{pointer-events:none;z-index:-1;width:100%;height:100%;position:absolute;top:0;left:0;overflow:visible}.main-axis-node,.sibling-node{transform-origin:50%;transform:scale(var(--reverse-scale,1));z-index:10;transition:transform .1s ease-out}#treeContent.zoom-out-mode .hide-on-zoom{pointer-events:none;transition:opacity .2s;opacity:0!important}#treeContent.zoom-out-mode .main-axis-node{background:#fff0cc;box-shadow:0 10px 25px #0003!important}#treeContent.zoom-out-mode .sibling-node{background:#fff7e3;box-shadow:0 10px 25px #0003!important}.node-name-text{transform-origin:50%;will-change:transform;pointer-events:none;font-size:12px}.family-node-container{box-sizing:border-box}.person-name-text,.sibling-name-text{text-align:center;width:100%;transition:transform .2s ease-out;display:inline-block}.name-container{position:relative;justify-content:center!important;align-items:center!important;display:flex!important;overflow:visible!important}.person-name-text,.sibling-name-text{white-space:nowrap;transform-origin:50%;z-index:20;color:#1a1a1a;letter-spacing:.5px;font-size:1.1rem;font-weight:700;transition:transform .2s ease-out,color .2s;display:inline-block}.zoom-out-mode .person-name-text,.zoom-out-mode .sibling-name-text{color:#000;text-shadow:0 0 2px #fff,0 0 5px #fff;font-weight:900}.main-axis-node,.sibling-node{transition:background .2s;flex-direction:column!important;display:flex!important;position:relative!important}.zoom-out-mode .name-container{z-index:50;background:0 0!important;justify-content:center!important;align-items:center!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important;display:flex!important;position:absolute!important;top:0!important;left:0!important}.zoom-out-mode .hide-on-zoom{opacity:0!important;pointer-events:none!important}.zoom-out-mode .person-name-text,.zoom-out-mode .sibling-name-text{text-shadow:0 0 4px #fff,0 0 8px #fff;transform:scale(calc(var(--name-scale) * .95))!important;transform-origin:50%!important;white-space:nowrap!important;color:#000!important;font-weight:900!important;line-height:1!important}#bibleReaderContainer{z-index:1000;background:#fdfaf6;flex-direction:column;width:100%;display:none;position:fixed;top:5rem;left:0;overflow:hidden;height:calc(100dvh - 5rem)!important}#bibleReaderContainer.active{opacity:1!important;visibility:visible!important;display:flex!important}#bibleNavHeader{z-index:10;background-color:#4e3b2c;flex-shrink:0;align-items:center;height:4rem;padding:0 1rem;display:flex}#bibleSelectorGroup{background-color:#4e3b2c;flex-shrink:0;padding:5px 10px}.bible-nav-btn{color:#f4e4bc;cursor:pointer;background:#ffffff1a;border:1px solid #f4e4bc4d;border-radius:4px;padding:.4rem .8rem;font-size:1rem}#bibleDropdownOverlay{z-index:80;background-color:#00000080;position:absolute;inset:4rem 0 0;overflow:hidden}.dropdown-panel{background-color:#f4e4bc;width:100%;max-height:80vh;padding:1.5rem;overflow-y:auto;box-shadow:0 10px 15px -3px #0000004d}#bibleVersionHeader{z-index:5;background-color:#f8f5f0;border-bottom:1px solid #d6cbb3}.bible-header{box-sizing:border-box;letter-spacing:1px;color:#5d4037;text-shadow:0 1px 2px #0000001a;background:linear-gradient(#f8f1e3,#e8d9c0);border-bottom:3px solid #8d6e4f;font-size:1.15rem;width:100%!important;margin:0!important}#bibleReadingArea{background-blend-mode:overlay;background-color:#f4ecd8d9;background-image:url(./assets/map_bg-DMUYOxKE.jpg);background-size:cover;background-attachment:fixed;flex-direction:row;flex:1;display:flex;overflow:auto hidden;touch-action:pan-y!important}.bible-column [id^=col-]::-webkit-scrollbar{width:6px}.bible-column [id^=col-]::-webkit-scrollbar-thumb{background-color:#8b73554d;border-radius:10px}.bible-column>.sticky{-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);color:#5d4037;background-color:#e7e0c9e6!important}.bible-column .header-bar{box-sizing:border-box;width:100%!important;margin:0!important}#menuBookSelection button{font-size:15px;font-weight:500;transition:all .2s cubic-bezier(.4,0,.2,1);box-shadow:0 1px 3px #00000014}#menuBookSelection button:active{transform:scale(.96)}.highlight-locked{border-radius:4px;transition:background-color .3s;background-color:#f59e0b66!important}.temporary-highlight{border-radius:4px;transition:all 1.5s ease-out;box-shadow:0 0 0 3px #f59e0b40;background-color:#f59e0b66!important}.verse-row{word-break:break-word;white-space:normal}@media (width>=768px){#bibleReadingArea{align-items:stretch;flex-direction:row!important;gap:16px!important;height:100%!important;padding:12px!important;display:flex!important;overflow:auto hidden!important}.bible-column{border-radius:12px;overflow:hidden;box-shadow:0 6px 20px #0000001f;flex-direction:column!important;flex:1!important;min-width:340px!important;height:100%!important;display:flex!important}.bible-column [id^=col-]{-webkit-overflow-scrolling:touch;transition:opacity .2s ease-in-out;flex:auto!important;padding:1.5rem 1.25rem!important;overflow-y:auto!important}.bible-header{color:#5d4037;letter-spacing:.8px;background:linear-gradient(#f8f1e3,#e8d9c0);border-bottom:3px solid #8d6e4f;flex-shrink:0;font-size:1.2rem;width:100%!important;padding:18px 0!important}.bible-column .header-bar{color:#5d4037;letter-spacing:.5px;border-bottom:2px solid #d4a373;font-size:1.1rem;background-color:#e7e0c9f2!important}}@media (width<=767px){#menuBookSelection button{font-size:13.5px}#bibleReadingArea{flex-direction:column!important;gap:12px!important;height:100%!important;min-height:0!important;padding:10px 8px 16px!important;display:flex!important;overflow:hidden!important}.bible-column{border-radius:12px;transition:opacity .2s ease-in-out;overflow:hidden;box-shadow:0 3px 12px #0000001a;flex-direction:column!important;flex:1!important;width:100%!important;min-height:0!important;display:flex!important}.bible-column>div:first-child{color:#5d4037;flex-shrink:0;font-size:1.05rem;font-weight:700;background-color:#e7e0c9fa!important;padding:12px 0!important}.bible-column [id^=col-]{-webkit-overflow-scrolling:touch;scroll-behavior:smooth;padding-bottom:calc(60px + env(safe-area-inset-bottom))!important;flex:auto!important;padding-top:1.4rem!important;padding-left:1.1rem!important;padding-right:1.1rem!important;overflow-y:auto!important}#bibleNavHeader{justify-content:flex-start!important;align-items:center!important;height:3.5rem!important;padding-left:5px!important;display:flex!important}#bibleSelectorGroup{align-items:center!important;gap:12px!important;height:2.5rem!important;min-height:2.5rem!important;max-height:2.5rem!important;padding:0 8px!important;display:flex!important;overflow-x:auto!important}#bibleSelectorGroup button{white-space:nowrap!important;height:1.8rem!important;padding:2px 15px!important;font-size:15px!important;line-height:1!important}#bibleVersionHeader{font-weight:700;height:3rem!important;font-size:15px!important}.bible-column>div:first-child,.bible-column .header-bar{justify-content:center;align-items:center;display:flex;height:2rem!important;min-height:0!important;padding:6px 0!important;font-size:.9rem!important}.bible-column [id^=col-]{padding-top:1rem!important;padding-bottom:calc(80px + env(safe-area-inset-bottom))!important}#bibleSelectorGroup button{padding:8px 12px;font-size:13px}.bible-link-btn{transform-origin:100%;min-width:46px;height:38px;margin-left:-5px;padding:0 12px;font-size:13px;transform:scale(.85)}}.verse-row{border-radius:6px;margin:1px 0;padding:2px 6px;transition:background-color .25s,box-shadow .25s}.verse-hover-highlight{transition:all .2s;box-shadow:0 0 0 2.5px #f59e0b66;background-color:#fbbf2459!important}.highlight-locked{box-shadow:0 0 0 3px #f59e0b80;background-color:#f59e0b73!important}.bible-hyperlink{cursor:pointer;border-radius:3px;padding:1px 2px;font-weight:500;text-decoration:underline;transition:all .2s}.people-link{background-color:#1e40af14;color:#1e40af!important}.location-link{background-color:#6b21a814;color:#0a7700!important}.people-link:hover{background-color:#1e40af26!important}.location-link:hover{background-color:#6b21a826!important}#bibleLinkModeGroup{flex-shrink:0;gap:8px;margin-left:auto;display:flex}.bible-link-btn{white-space:nowrap;color:#475569;background-color:#f5e6cb;border:2px solid #f5e6cb;border-radius:9999px;justify-content:center;align-items:center;min-width:52px;height:42px;font-size:14px;font-weight:600;transition:all .2s;display:flex;box-shadow:0 2px 6px #00000014}.bible-link-btn.active-people{color:#fff!important;background-color:#1e40af!important;border-color:#1e40af!important}.bible-link-btn.active-locations{color:#fff!important;background-color:#0a7700!important;border-color:#0a7700!important}#dualMatchPopup{pointer-events:auto;background:#fff;border-radius:12px;flex-direction:row;padding:0;display:inline-flex;position:absolute;overflow:hidden;box-shadow:0 10px 25px #00000026;z-index:10000!important}@media (width<=640px){#dualMatchPopup{min-width:120px}}#dualMatchPopup.hidden{display:none!important}#dualMatchPopup button{cursor:pointer;border-top:none;border-left:none;outline:none;font-size:14px;font-weight:700}</style>
+</head>
+<body>
+    <div id="historyTimeline" class="fixed top-0 left-0 w-full z-[4500] bg-stone-900/95 backdrop-blur-md px-6 py-3 md:py-4 text-white transition-opacity duration-500 opacity-0 pointer-events-none border-b border-white/10">
+		<div class="flex flex-col items-center text-center">
+			<div id="journeyYearLabel" class="flex items-center justify-center gap-3 mb-4 tracking-wide">
+				</div>
+			
+			<div class="w-full flex justify-between items-center text-[10px] md:text-sm opacity-70 font-medium tracking-normal mb-1">
+				<span>BC 4004</span>
+				<span>AD 2026</span>
+			</div>
+
+			<div class="w-full h-1.5 bg-white/20 rounded-full relative border border-white/10 mb-5">
+				<div id="timelineProgress" class="absolute h-full bg-gradient-to-r from-amber-600 to-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.4)] transition-all duration-700 ease-out"></div>
+				
+				<div id="timelineIndicator" class="absolute top-0 flex flex-col items-center transition-all duration-500 ease-out" style="left: 0%; transform: translateX(-50%);">
+					<div class="text-white text-[10px] md:text-xs transform -translate-y-full mb-4 filter drop-shadow-[0_0_3px_rgba(255,255,255,0.8)]">
+						▼
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+    <div class="fixed top-4 left-4 z-[5001]">
+        <button id="menuBtn" class="bg-white/95 backdrop-blur-md p-3.5 rounded-2xl shadow-lg border border-stone-200 text-amber-900 active:scale-95 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+        </button>
+
+        <div id="menuDropdown" class="hidden absolute top-20 left-0 w-72 bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-stone-200 z-[6000] overflow-hidden">
+            <div class="p-4 border-b border-stone-100 flex justify-between items-center bg-stone-50">
+                <h3 id="menuTitle" class="font-bold text-stone-800 flex items-center gap-2">📖 聖經地理導航</h3>
+                <button id="backToMain" class="hidden text-sm text-emerald-600 font-bold hover:text-emerald-700">← 返回</button>
+            </div>
+            <div class="max-h-[60vh] overflow-y-auto custom-scroll">
+                <div id="mainModeList" class="p-2 grid grid-cols-1 gap-1">
+					<button id="mapmode" onclick="changeMode('default', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-blue-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🌍</span>
+						<span class="font-medium text-stone-700 group-hover:text-blue-700">全地圖模式</span>
+					</button>
+					
+					<button id="journeymode" onclick="showJourneyList()" class="flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🚶</span>
+						<span class="font-medium text-stone-700 group-hover:text-emerald-700">旅程模式</span>
+					</button>
+					
+					<button id="geomode" onclick="changeMode('geo', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-amber-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🛡️</span>
+						<span class="font-medium text-stone-700 group-hover:text-amber-700">勢力模式</span>
+					</button>
+					
+					<button id="familymode" onclick="changeMode('family', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">📜</span>
+						<span class="font-medium text-stone-700 group-hover:text-orange-700">族譜模式</span>
+					</button>
+					
+					<button id="biblemode" onclick="changeMode('bible', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">📖</span>
+						<span class="font-medium text-stone-700 group-hover:text-orange-700">聖經研讀</span>
+					</button>
+				</div>
+                <div id="journeySubList" class="hidden flex flex-col"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="searchContainer" class="fixed top-4 left-[80px] md:left-[100px] z-[3000] w-[calc(90%-80px)] max-w-sm">
+        <div class="relative bg-white/95 backdrop-blur-md rounded-full shadow-lg border border-stone-200 flex items-center p-1">
+            <input id="searchInput" type="text" placeholder="搜尋地點..." class="flex-1 p-2.5 pl-5 border-none rounded-full focus:outline-none bg-transparent text-sm">
+            <button id="clearSearch" class="px-3 text-stone-300 hover:text-stone-500 hidden">✕</button>
+            <div id="searchResult" class="absolute top-full left-0 w-full bg-white mt-2 rounded-xl shadow-xl hidden max-h-60 overflow-y-auto"></div>
+        </div>
+    </div>
+
+    <div id="sidebar" class="fixed inset-y-0 right-0 w-80 md:w-96 bg-white shadow-2xl z-[8000] transition-transform duration-500 translate-x-full flex flex-col">
+		<div class="p-6 pb-2 bg-white">
+			<div class="flex justify-between items-start mb-4">
+				<div>
+					<h2 id="locName" class="text-3xl md:text-4xl font-bold text-amber-950"></h2>
+					<p id="locEn" class="text-lg md:text-xl text-amber-700 italic"></p>
+				</div>
+				<button id="closeBtn" onclick="closeSidebar()" class="text-stone-300 hover:text-amber-800 text-2xl p-1 transition-colors">✕</button>
+			</div>
+			<div class="h-0.5 w-12 bg-amber-700"></div>
+		</div>
+
+		<div class="flex-1 overflow-y-auto custom-scroll p-6">
+			<div id="contentSection">
+				<div class="bg-stone-50 p-6 rounded-3xl mb-6 border border-stone-100">
+					<h3 class="text-amber-900 font-bold mb-3">📜 歷史背景</h3>
+					<p id="locHistory" class="leading-relaxed text-stone-700 text-base md:text-lg"></p>
+				</div>
+				
+			   <div id="verseBox" onclick="openBibleWithVerse()" 
+					class="border-l-4 border-amber-700 pl-6 py-4 italic bg-amber-50/30 rounded-r-2xl mb-4 cursor-pointer hover:bg-amber-100 transition-all active:scale-[0.985] select-none">
+					<p id="locVerseText" class="text-stone-800 text-lg md:text-xl mb-3 leading-relaxed font-bold"></p>
+					<p id="locVerseRef" class="text-amber-800 font-bold text-right text-sm flex items-center justify-end gap-1 mr-4">
+						<span id="verseRefText"></span>
+						<span class="text-xs opacity-70">→ 點擊開啟聖經</span>
+					</p>
+				</div>
+			</div>
+		</div>
+		<div id="journeyNav" class="hidden flex justify-between items-center p-6 border-t border-stone-100 bg-stone-50/50 backdrop-blur-sm">
+			<button onclick="prevPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+				←
+			</button>
+			<span id="journeyProgress" class="px-6 py-2 bg-amber-100/50 text-amber-900 rounded-full text-xs font-bold tracking-widest shadow-inner">
+				1 / --
+			</span>
+			<button onclick="nextPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+				→
+			</button>
+		</div>
+	</div>
+
+    <div id="map" class="absolute inset-0 z-0"></div>
+	<div id="geoControls" class="fixed bottom-10 left-1/2 -translate-x-1/2 z-[1001] hidden">
+    <div class="flex items-center gap-4 bg-black/60 backdrop-blur-md px-6 py-3 rounded-full border border-white/20 shadow-2xl">
+        <button onclick="prevGeoStage()" class="p-2 text-white hover:text-amber-400 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+        </button>
+
+        <button id="geoPlayPauseBtn" onclick="toggleGeoPlay()" class="w-12 h-12 flex items-center justify-center bg-amber-500 text-white rounded-full hover:bg-amber-600 transition-all shadow-lg">
+            <svg id="pauseIcon" xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+            </svg>
+            <svg id="playIcon" xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 hidden" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M8 5v14l11-7z"/>
+            </svg>
+        </button>
+
+        <button onclick="nextGeoStage()" class="p-2 text-white hover:text-amber-400 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+        </button>
+    </div>
+</div>
+
+<div id="familyTreeContainer">
+    <div id="familyHeader">
+        <h2 id="familyTitle">聖經家族譜系</h2>
+        <button id="backToMainBtn" onclick="resetToAdam()">回主軸 </button>
+    </div>
+    
+    <div id="zoomWrapper">
+        <div id="treeContent"></div>
+    </div>
+</div>
+
+<div id="bibleReaderContainer" style="display: none; opacity: 0; visibility: hidden;">
+    <div id="bibleNavHeader">
+        <div id="bibleSelectorGroup">
+            <button id="btnSelectBook" class="bible-nav-btn">創世記 ▼</button>
+            <button id="btnSelectChapter" class="bible-nav-btn">第 1 章 ▼</button>
+        </div>
+
+        <!-- 右側：人物與地點按鈕 -->
+        <div id="bibleLinkModeGroup" class="flex items-center gap-2">
+            <button onclick="toggleBibleHighlight('people')" 
+                    id="btnBiblePeople" 
+                    class="bible-link-btn flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-2xl border-2 border-transparent transition-all active-people">
+                🧔🏻 <span class="hidden sm:inline">人物</span>
+            </button>
+            
+            <button onclick="toggleBibleHighlight('locations')" 
+                    id="btnBibleLocations" 
+                    class="bible-link-btn flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-2xl border-2 border-transparent transition-all active-locations">
+                📍 <span class="hidden sm:inline">地點</span>
+            </button>
+        </div>
+    </div>
+
+    <div id="bibleDropdownOverlay" class="hidden">
+		<div id="menuBookSelection" class="dropdown-panel hidden"></div>
+		<div id="menuChapterSelection" class="dropdown-panel hidden"></div>
+		<div id="menuVerseSelection" class="dropdown-panel hidden"></div>
+    </div>
+
+    <main class="flex-1 flex flex-col overflow-hidden">
+        <header id="bibleVersionHeader" class="p-4 bg-white/50 border-b border-stone-300 flex gap-4 overflow-x-auto">
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked value="cuv" onchange="updateBibleVersions()"> 和合本</label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="ncv" onchange="updateBibleVersions()"> 新譯本</label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="kjv" onchange="updateBibleVersions()"> KJV</label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="bbe" onchange="updateBibleVersions()"> BBE</label>
+        </header>
+
+
+        <button id="btnPrevChapter" onclick="changeChapterByOffset(-1)" 
+                class="hidden md:flex fixed left-1 top-1/2 -translate-y-1/2 z-50 w-12 h-12 items-center justify-center bg-white/10 hover:bg-white/20 border border-white/20 rounded-full transition-all group-hover:opacity-100 text-stone-600">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+        </button>
+
+        <div id="bibleReadingArea" class="flex-1"> </div>
+
+        <button id="btnNextChapter" onclick="changeChapterByOffset(1)" 
+                class="hidden md:flex fixed right-1 top-1/2 -translate-y-1/2 z-50 w-12 h-12 items-center justify-center bg-white/10 hover:bg-white/20 border border-white/20 rounded-full transition-all group-hover:opacity-100 text-stone-600">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+        </button>
+    </main>
+</div>
+
+
+	<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+	<script src="src/utils.js"></script>
+	<script src="src/locations_offline.js"></script>
+    <script src="src/journey_offline.js"></script>
+    <script src="src/family_offline.js"></script>
+    <script src="src/journey.js"></script>
+    <script src="src/Geo.js"></script>
+    <script src="src/family.js"></script>
+    <script src="src/bible.js"></script>
+    <script src="src/main.js"></script>
+
+    <script>
+
+	
+// 點擊外部自動隱藏側邊欄
+document.addEventListener('mousedown', function(event) {
+    const sidebar = document.getElementById('sidebar');
+    
+    // 如果 Sidebar 是開啟狀態
+    if (sidebar.classList.contains('open')) {
+        const isClickInsideSidebar = sidebar.contains(event.target);
+        
+        // 檢查是否點擊了「探索」按鈕或選單按鈕
+        const menuBtn = event.target.closest('#menuBtn') || 
+                       (event.target.closest('button') && event.target.closest('button').innerText.includes('探索'));
+
+        // 邏輯修改：
+        // 如果點擊了按鈕 -> 執行 closeSidebar (實現點擊按鈕即隱藏)
+        // 如果點擊了側邊欄外部 -> 執行 closeSidebar
+        if (menuBtn || !isClickInsideSidebar) {
+            closeSidebar();
+        }
+    }
+});
+    </script>
+</body>
+</html>
