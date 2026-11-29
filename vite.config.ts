@@ -1,4 +1,5 @@
-import { createViteBundleAnalyzer } from 'vite-bundle-analyzer'
+import { createAnalyzerServer } from 'vite-bundle-analyzer'
+import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -14,5 +15,5 @@ export default defineConfig({
   },
   // Bundle analysis plugin
   // When ANALYZE=true is set, will analyze the bundle size
-  plugins: process.env.ANALYZE === 'true' ? [createViteBundleAnalyzer()] : [],
+  plugins: process.env.ANALYZE === 'true' ? [createAnalyzerServer()] : [],
 })
