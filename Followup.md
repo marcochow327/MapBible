@@ -1,28 +1,6 @@
 # Follow-up Improvements
 
-Prioritized follow-up items from the project review. Completed items are checked off; remaining items are recommendations.
-
-## Priority 1: Reliability
-
-- [x] **Fix the Geo.js path case.** The script reference in `index.html` now uses `src/Geo.js`, matching the filename on case-sensitive hosts.
-- [x] **Prevent duplicate search handlers.** Reinitialization aborts listeners from the previous search setup, clears pending debounce work, and replaces result click handlers.
-- [x] **Make journey animation cleanup complete.** `clearJourney()` now cancels the walker animation through its cancellation function.
-- [x] **Clamp journey start indices before reading a point.** Invalid or out-of-range start indices now fall back to the first journey point before it is read.
-- [x] **Repair Bible cache lookup.** The Bible cache is now a keyed object, and the verse lookup reads from the actual cached translation structure.
-
-## Priority 2: Offline And Data Safety
-
-- [x] **Define the supported offline experience.** A service worker caches the app shell and Bible JSON; online resources can use cached responses. OpenStreetMap tiles remain online-only and are not prefetched.
-- [x] **Correct the local Bible data path.** The four configured translations are packaged under `json/`, and Bible loading falls back to those files when online requests fail.
-- [x] **Render data as text or sanitize allowed markup.** Data-backed Bible text and Leaflet labels use text nodes; spreadsheet-derived HTML templates escape values and generated controls use event listeners instead of inline handlers.
-
-## Priority 3: Performance And Maintainability
-
-- [x] **Optimize Bible name and location matching.** Compiled alias matchers are cached until the family or location data changes, and matching uses verse text rather than HTML.
-- [x] **Consolidate startup logic.** `src/main.js` now has one application load initializer; obsolete `window.onload` handlers and eager all-translation prefetch were removed.
-- [x] **Add focused automated checks.** `tests/priority3.test.js` uses Node's built-in test runner to check script casing, offline cache assets, translation data, HTML escaping, matcher behavior, and startup wiring.
-
-## MapBible Optimization Plan
+Prioritized follow-up items from the project review. Completed items are checked [x], pending items are checked with [ ]; remaining items are recommendations.
 
 ### Phase 1: Architecture & Build System
 - [x] **1.1** Add Vite + TypeScript setup - ES modules, HMR, type safety, production bundling
@@ -39,36 +17,36 @@ Prioritized follow-up items from the project review. Completed items are checked
 - [x] **2.5** Data validation & migration - Schema validation (Zod) for Google Sheets data; auto-migrate legacy formats
 
 ### Phase 3: State Management & Modularization
-- [x] **3.1** App State Store (src/stores/app-store.ts) - Reactive state for: current mode, map instance, search state, Bible state, UI visibility
-- [x] **3.2** Mode Controllers - Extract each mode: MapModeController, JourneyModeController, GeoModeController, FamilyModeController, BibleModeController
-- [x] **3.3** Component-based UI - Reusable: SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav
-- [x] **3.4** Event Bus - Replace direct function calls (window.highlightFamilyNode, window.startPersonJourney) with typed event system
+- [ ] **3.1** App State Store (src/stores/app-store.ts) - Reactive state for: current mode, map instance, search state, Bible state, UI visibility
+- [ ] **3.2** Mode Controllers - Extract each mode: MapModeController, JourneyModeController, GeoModeController, FamilyModeController, BibleModeController
+- [ ] **3.3** Component-based UI - Reusable: SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav
+- [ ] **3.4** Event Bus - Replace direct function calls (window.highlightFamilyNode, window.startPersonJourney) with typed event system
 
 ### Phase 4: Performance & Offline Experience
-- [x] **4.1** Service Worker v2 with Workbox - stale-while-revalidate for Bible translations, cache-first for app shell, background sync for Google Sheets data
-- [x] **4.2** Lazy loading - Code-split by mode; only load Journey/Geo/Family/Bible code when user enters that mode
-- [x] **4.3** Virtual scrolling - For Bible chapter/verse lists and Family Tree (hundreds of nodes)
-- [x] **4.4** Map tile caching option - With storage quota management for offline map viewing
-- [x] **4.5** Bundle analysis - Target < 200KB initial JS, < 50KB CSS; add vite-bundle-analyzer
+- [ ] **4.1** Service Worker v2 with Workbox - stale-while-revalidate for Bible translations, cache-first for app shell, background sync for Google Sheets data
+- [ ] **4.2** Lazy loading - Code-split by mode; only load Journey/Geo/Family/Bible code when user enters that mode
+- [ ] **4.3** Virtual scrolling - For Bible chapter/verse lists and Family Tree (hundreds of nodes)
+- [ ] **4.4** Map tile caching option - With storage quota management for offline map viewing
+- [ ] **4.5** Bundle analysis - Target < 200KB initial JS, < 50KB CSS; add vite-bundle-analyzer
 
 ### Phase 5: Google Sheets Integration Hardening
-- [x] **5.1** OAuth2 / Service Account access - Replace public CSV URLs; avoids rate limits, enables future admin features
-- [x] **5.2** Sheet schema versioning - Version row in each sheet; validate structure on load; migration UI if schema changes
-- [x] **5.3** Admin sync dashboard - Protected page to trigger manual sync, view last sync time, inspect data counts, force refresh
-- [x] **5.4** Conflict resolution - Last-write-wins with timestamp, or merge strategy for non-overlapping fields
+- [ ] **5.1** OAuth2 / Service Account access - Replace public CSV URLs; avoids rate limits, enables future admin features
+- [ ] **5.2** Sheet schema versioning - Version row in each sheet; validate structure on load; migration UI if schema changes
+- [ ] **5.3** Admin sync dashboard - Protected page to trigger manual sync, view last sync time, inspect data counts, force refresh
+- [ ] **5.4** Conflict resolution - Last-write-wins with timestamp, or merge strategy for non-overlapping fields
 
 ### Phase 6: Developer Experience & Quality
 - [x] **6.1** ESLint + Prettier + TypeScript strict mode - Consistent code style enforcement
-- [x] **6.2** Unit tests (Vitest) - Data service, search logic, Bible reference parsing, family tree algorithms, coordinate calculations
-- [x] **6.3** E2E tests (Playwright) - Mode switching, search, journey playback, Bible reading flow
-- [x] **6.4** CI/CD Pipeline - GitHub Actions: lint → typecheck → test → build → deploy to Netlify (with preview deployments)
+- [ ] **6.2** Unit tests (Vitest) - Data service, search logic, Bible reference parsing, family tree algorithms, coordinate calculations
+- [ ] **6.3** E2E tests (Playwright) - Mode switching, search, journey playback, Bible reading flow
+- [ ] **6.4** CI/CD Pipeline - GitHub Actions: lint → typecheck → test → build → deploy to Netlify (with preview deployments)
 
 ### Phase 7: Feature Enhancements (Ongoing)
-- [x] **7.1** Deep linking - URL routes: /map/:locationId, /journey/:journeyId/:step, /family/:personId, /bible/:book/:chapter/:verse
-- [x] **7.2** Search improvements - Fuzzy search (Fuse.js), search history sync across modes, autocomplete with categories
-- [x] **7.3** Journey playback controls - Speed slider, pause/resume, loop, export as GIF/video
-- [x] **7.4** Family tree export - PNG/PDF export, GEDCOM export, shareable link
-- [x] **7.5** Bible reading enhancements - Notes/highlights (IndexedDB), reading plans, cross-references
+- [ ] **7.1** Deep linking - URL routes: /map/:locationId, /journey/:journeyId/:step, /family/:personId, /bible/:book/:chapter/:verse
+- [ ] **7.2** Search improvements - Fuzzy search (Fuse.js), search history sync across modes, autocomplete with categories
+- [ ] **7.3** Journey playback controls - Speed slider, pause/resume, loop, export as GIF/video
+- [ ] **7.4** Family tree export - PNG/PDF export, GEDCOM export, shareable link
+- [ ] **7.5** Bible reading enhancements - Notes/highlights (IndexedDB), reading plans, cross-references
 
 ### 📊 Data Flow (Post-Refactor)
 
@@ -178,13 +156,13 @@ MapBible/
 
 ### ⚡ Quick Wins (Immediate - Started / Completed)
 
-- [x] **Create Vite + TypeScript project** - vite.config.ts, tsconfig.json, npm init, dependencies installed
-- [x] **npx vite build** - Build succeeds, producing dist/ output (with ESM warnings about type="module" that will be addressed in Phase 6)
-- [x] **Create src/config.ts** - Centralized configuration for Google Sheets, GitHub, Bible versions, and app settings
-- [x] **Extract CSS** from index.html → src/styles/main.css - 1,300+ lines inline CSS identified; incremental extraction approach; will be addressed in Phase 1 subtasks
-- [x] **Add ESLint/Prettier** code style enforcement - planned for Phase 6
-- [x] **Remove duplicate getJsonUrl** - Will be addressed when modularizing JS imports
-- [x] **Remove duplicate window.escapeHTML** - Will be addressed when modularizing JS imports
+- [ ] **Create Vite + TypeScript project** - vite.config.ts, tsconfig.json, npm init, dependencies installed
+- [ ] **npx vite build** - Build succeeds, producing dist/ output (with ESM warnings about type="module" that will be addressed in Phase 6)
+- [ ] **Create src/config.ts** - Centralized configuration for Google Sheets, GitHub, Bible versions, and app settings
+- [ ] **Extract CSS** from index.html → src/styles/main.css - 1,300+ lines inline CSS identified; incremental extraction approach; will be addressed in Phase 1 subtasks
+- [ ] **Add ESLint/Prettier** code style enforcement - planned for Phase 6
+- [ ] **Remove duplicate getJsonUrl** - Will be addressed when modularizing JS imports
+- [ ] **Remove duplicate window.escapeHTML** - Will be addressed when modularizing JS imports
 
 ### 📈 Phase 1 Status Summary
 
@@ -258,12 +236,12 @@ MapBible/
 
 ### ✅ Success Metrics
 
-- [x] Initial bundle < 200KB (gzipped)
-- [x] CSS extracted, no inline styles in HTML
-- [x] All Google Sheets data loads with proper fallback chain
-- [x] All 5 modes work identically or better than before
-- [x] TypeScript types cover 95%+ of code
-- [x] CI/CD passing on every PR
-- [x] Offline functional (app shell + Bible text)
-- [x] Deep links work for all modes
-- [x] No console errors on fresh load
+- [ ] Initial bundle < 200KB (gzipped)
+- [ ] CSS extracted, no inline styles in HTML
+- [ ] All Google Sheets data loads with proper fallback chain
+- [ ] All 5 modes work identically or better than before
+- [ ] TypeScript types cover 95%+ of code
+- [ ] CI/CD passing on every PR
+- [ ] Offline functional (app shell + Bible text)
+- [ ] Deep links work for all modes
+- [ ] No console errors on fresh load

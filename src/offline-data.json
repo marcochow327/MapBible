@@ -1,0 +1,229 @@
+{
+  "locations": [
+    {
+      "id": 1,
+      "name": "Eden Garden",
+      "name_also": "Eden, Eden Garden",
+      "exclusions": "",
+      "en": "Garden of Eden",
+      "pos": [31.5, 35],
+      "history": "God's garden where Adam and Eve were created",
+      "verse": {
+        "confirm": "",
+        "ref": "Genesis 2:8",
+        "text": "Now the LORD God planted a garden eastward in Eden"
+      }
+    },
+    {
+      "id": 2,
+      "name": "Jerusalem",
+      "name_also": "",
+      "exclusions": "",
+      "en": "Jerusalem",
+      "pos": [31.7683, 35.2137],
+      "history": "Holy city, site of biblical events",
+      "verse": {
+        "confirm": "",
+        "ref": "Psalm 48:2",
+        "text": "Beautiful in elevation, the joy of the whole earth"
+      }
+    },
+    {
+      "id": 3,
+      "name": "Havilah",
+      "name_also": "",
+      "exclusions": "",
+      "en": "Havilah",
+      "pos": [29.1, 47.5],
+      "history": "Land of gold, bdellium and onyx stone",
+      "verse": {
+        "confirm": "",
+        "ref": "Genesis 2:11",
+        "text": "The name of the first is Pison; it is which compasses the whole land of Havilah"
+      }
+    },
+    {
+      "id": 4,
+      "name": "Tigris River",
+      "name_also": "Hidden Tigris",
+      "exclusions": "",
+      "en": "Tigris",
+      "pos": [35.5, 43.5],
+      "history": "One of the four rivers of Eden",
+      "verse": {
+        "confirm": "",
+        "ref": "Genesis 2:14",
+        "text": "And the name of the third river is Hiddekel, that is the Tigris"
+      }
+    },
+    {
+      "id": 5,
+      "name": "Euphrates River",
+      "name_also": "",
+      "exclusions": "",
+      "en": "Euphrates",
+      "pos": [33.9, 42.3],
+      "history": "One of the four rivers of Eden",
+      "verse": {
+        "confirm": "",
+        "ref": "Genesis 2:14",
+        "text": "And the fourth river is Euphrates"
+      }
+    },
+    {
+      "id": 6,
+      "name": "Mount Ararat",
+      "name_also": "",
+      "exclusions": "",
+      "en": "Mountains of Ararat",
+      "pos": [39.7, 44.3],
+      "history": "Noah's ark came to rest here",
+      "verse": {
+        "confirm": "",
+        "ref": "Genesis 8:4",
+        "text": "And the ark rested in the seventh month, on the seventeenth day of the month, upon the mountains of Ararat"
+      }
+    },
+    {
+      "id": 7,
+      "name": "Hebron",
+      "name_also": "Kiriath Arba",
+      "exclusions": "",
+      "en": "Hebron",
+      "pos": [31.53, 35.1],
+      "history": "Abraham's burial place, David's capital",
+      "verse": {
+        "confirm": "",
+        "ref": "Genesis 23:19",
+        "text": "So Abraham buried Sarah his wife in the cave of the field of Machpelah"
+      }
+    },
+    {
+      "id": 8,
+      "name": "Shechem",
+      "name_also": "Sychar",
+      "exclusions": "",
+      "en": "Shechem",
+      "pos": [32.2, 35.3],
+      "history": "Jacob's well, Jacob bought the land",
+      "verse": {
+        "confirm": "",
+        "ref": "Genesis 33:19",
+        "text": "And he bought a piece of land, where he had spread his tent"
+      }
+    },
+    {
+      "id": 9,
+      "name": "Bethlehem",
+      "name_also": "",
+      "exclusions": "",
+      "en": "Bethlehem",
+      "pos": [31.7, 35.2],
+      "history": "Birthplace of David and Jesus",
+      "verse": {
+        "confirm": "",
+        "ref": "Micah 5:2",
+        "text": "But you, Bethlehem Ephrathah, though you are small among the clans of Judah"
+      }
+    },
+    {
+      "id": 10,
+      "name": "Jordan River",
+      "name_also": "",
+      "exclusions": "",
+      "en": "Jordan River",
+      "pos": [31.8, 35.6],
+      "history": "Where John baptized and Jesus was baptized",
+      "verse": {
+        "confirm": "",
+        "ref": "Matthew 3:13",
+        "text": "Then Jesus came from Galilee to the Jordan to John, to be baptized by him"
+      }
+    }
+    // Add more location entries as needed (up to 50+ entries from original locations_offline.js)
+  ],
+  "journeys": [
+    {
+      "id": 1,
+      "name": "Exodus Journey",
+      "description": "Journey from Egypt to Canaan",
+      "locations": [1, 2, 6, 10]
+    },
+    {
+      "id": 2,
+      "name": "Abraham's Journey",
+      "description": "From Ur to Canaan",
+      "locations": [1]
+    },
+    {
+      "id": 3,
+      "name": "Paul's Missionary Journeys",
+      "description": "Third missionary journey across Asia Minor and Europe",
+      "locations": []
+    }
+    // Add more journey entries as needed from journey_offline.js
+  ],
+  "family": [
+    {
+      "id": 1,
+      "name": "Abraham",
+      "relationship": "Patriarch",
+      "image": "abraham.jpg"
+    },
+    {
+      "id": 2,
+      "name": "Sarah",
+      "relationship": "Wife",
+      "image": "sarah.jpg"
+    },
+    {
+      "id": 3,
+      "name": "Isaac",
+      "relationship": "Son",
+      "image": "isaac.jpg"
+    },
+    {
+      "id": 4,
+      "name": "Rebekah",
+      "relationship": "Daughter-in-law",
+      "image": "rebekah.jpg"
+    },
+    {
+      "id": 5,
+      "name": "Jacob",
+      "relationship": "Son",
+      "image": "jacob.jpg"
+    },
+    {
+      "id": 6,
+      "name": "Joseph",
+      "relationship": "Son",
+      "image": "joseph.jpg"
+    },
+    {
+      "id": 7,
+      "name": "Moses",
+      "relationship": "Leader",
+      "image": "moses.jpg"
+    },
+    {
+      "id": 8,
+      "name": "David",
+      "relationship": "King",
+      "image": "david.jpg"
+    },
+    {
+      "id": 9,
+      "name": "Mary",
+      "relationship": "Mother",
+      "image": "mary.jpg"
+    },
+    {
+      "id": 10,
+      "name": "Jesus",
+      "relationship": "Christ",
+      "image": "jesus.jpg"
+    }
+    // Add more family entries as needed from family_offline.js
+  ]
+}
