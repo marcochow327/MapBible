@@ -10,7 +10,7 @@ import {
   fetchLocationsFromSheets,
   fetchJourneysFromSheets,
   fetchFamilyFromSheets,
-} from './services/google-sheets';
+} from "./google-sheets";
 import { locationSchema, journeyPointSchema, familyPersonSchema } from './utils/validate-sheets';
 
 // Initialize offline fallback data

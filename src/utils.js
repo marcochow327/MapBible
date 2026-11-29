@@ -7,3 +7,4 @@ export function escapeHTML(value) {
         "'": '&#39;'
     })[character]);
 };
+window.escapeHTML = escapeHTML;

@@ -1620,28 +1620,18 @@ function addMapClickLogger() {
 let isInitialized = false;
 
 // --- 離線備援處理函數 ---
+
+// --- 離線備援處理函數 (使用統一的 offline-data.json) ---
 window.createLocalFamilyBackup = function() {
-    // 檢查 family_offline_data 是否存在 (來自 src/family_offline.js)
-    if (typeof family_offline_data !== 'undefined' && Array.isArray(family_offline_data)) {
-        console.log("📦 執行家譜備援：使用 src/family_offline.js 資料");
-        
-        // 確保 family.js 提供的 buildFamilyDataMap 函數可用
-        if (typeof buildFamilyDataMap === 'function') {
-            // 將離線陣列資料轉換為樹狀結構並存入全域變數
-            bibleFamilyTree = buildFamilyDataMap(family_offline_data);
-            
-            // 如果當前模式是 family，則立即渲染 UI
-            if (typeof mode !== 'undefined' && mode === 'family' && typeof renderTree === 'function') {
-                renderTree();
-            }
-        } else {
-            console.warn("⚠️ 找不到 buildFamilyDataMap 函數，無法處理離線資料。");
+    if (typeof bibleFamilyTree !== 'undefined' && Array.isArray(bibleFamilyTree) && bibleFamilyTree.length > 0) {
+        console.log("📦 家譜離線資料已載入 (透過 DataService)");
+        if (typeof mode !== 'undefined' && mode === 'family' && typeof renderTree === 'function') {
+            renderTree();
         }
     } else {
-        console.warn("⚠️ 找不到離線家譜變數 family_offline_data，請檢查 src/family_offline.js 是否正確載入。");
+        console.log("ℹ️ 家譜離線資料未載入，將使用線上同步或離線備援。");
     }
-};
-
+}
 // ====================== 載入初始化（支援本機測試 Online CSV） ======================
 window.addEventListener('load', async function() {
     if (isInitialized) return;

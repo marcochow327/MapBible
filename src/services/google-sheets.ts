@@ -20,10 +20,10 @@ export const RATE_LIMIT_CONFIG = {
   baseDelay: 1000,
   // Maximum delay for exponential backoff in ms
   maxDelay: 30000,
-};
+}
 
 // Track last request time per sheet type for rate limiting
-const lastRequestTime: Record<string, number> = {};
+const lastRequestTime: Record<string, number> = {}
 
 /**
  * Environment configuration for Google Sheets access
@@ -32,24 +32,24 @@ const lastRequestTime: Record<string, number> = {};
  */
 export const SHEETS_CONFIG = {
   // Use OAuth2/Service Account authentication (vs public CSV URLs)
-  useAuth: process.env.USE_SHEETS_AUTH === 'true',
+  useAuth: import.meta.env.USE_SHEETS_AUTH === 'true',
   // Service Account email (optional, for domain-wide delegation)
-  serviceAccountEmail: process.env.SHEETS_SERVICE_ACCOUNT_EMAIL || '',
+  serviceAccountEmail: import.meta.env.SHEETS_SERVICE_ACCOUNT_EMAIL || '',
   // Private key for Service Account (base64 encoded for .env)
-  privateKeyBase64: process.env.SHEETS_PRIVATE_KEY_BASE64 || '',
+  privateKeyBase64: import.meta.env.SHEETS_PRIVATE_KEY_BASE64 || '',
   // Google Sheet IDs for each data type (Phase 5)
   sheetIds: {
-    locations: process.env.SHEETS_LOCATIONS_ID || '',
-    journeys: process.env.SHEETS_JOURNEYS_ID || '',
-    family: process.env.SHEETS_FAMILY_ID || '',
+    locations: import.meta.env.SHEETS_LOCATIONS_ID || '',
+    journeys: import.meta.env.SHEETS_JOURNEYS_ID || '',
+    family: import.meta.env.SHEETS_FAMILY_ID || '',
   },
   // Fallback to CSV URLs if auth fails or not configured
-  fallbackToCsv: process.env.SHEETS_FALLBACK_TO_CSV !== 'false',
+  fallbackToCsv: import.meta.env.SHEETS_FALLBACK_TO_CSV !== 'false',
   // Enable sheet schema versioning (Phase 5)
-  enableSchemaVersioning: process.env.SHEETS_ENABLE_SCHEMA_VERSIONING === 'true',
+  enableSchemaVersioning: import.meta.env.SHEETS_ENABLE_SCHEMA_VERSIONING === 'true',
   // Enable conflict resolution (Phase 5)
-  enableConflictResolution: process.env.SHEETS_ENABLE_CONFLICT_RESOLUTION === 'true',
-};
+  enableConflictResolution: import.meta.env.SHEETS_ENABLE_CONFLICT_RESOLUTION === 'true',
+}
 
 // Check if OAuth2 auth is configured
 export const isSheetsAuthConfigured = (): boolean => {
@@ -61,7 +61,46 @@ export const isSheetsAuthConfigured = (): boolean => {
     SHEETS_CONFIG.sheetIds.journeys &&
     SHEETS_CONFIG.sheetIds.family
   );
-};
+}
+
+/**
+ * Check if Google Sheets data has been modified (using ETag/If-Modified-Since)
+ * @param sheetType - The type of sheet: 'locations', 'journeys', or 'family'
+ * @returns True if data has been modified, false otherwise
+ */
+export async function checkSheetsModified(sheetType: 'locations' | 'journeys' | 'family'): Promise<boolean> {
+  const sheetUrl = getSheetUrl(sheetType);
+  if (!sheetUrl) return false;
+
+  // If using CSV fallback, always return false (no modification tracking for CSV)
+  if (!SHEETS_CONFIG.useAuth) return false;
+
+  try {
+    const response = await fetch(sheetUrl, {
+      method: 'HEAD',
+      headers: {
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
+      }
+    });
+
+    if (response.status === 304) {
+      return false; // Not modified
+    }
+
+    // Get ETag from response headers for future If-Modified-Since requests
+    const etag = response.headers.get('ETag');
+    if (etag) {
+      // Store ETag for future conditional requests (Phase 5 feature)
+      console.log(`📌 ${sheetType} sheet ETag: ${etag}`);
+    }
+
+    return true; // Modified or new data
+  } catch (error) {
+    console.warn(`⚠️ Failed to check modification for ${sheetType}`, error);
+    return false; // Assume not modified on error
+  }
+}
 
 /**
  * Decode base64 private key for Service Account
@@ -82,7 +121,7 @@ const decodePrivateKey = (base64Key: string): string | null => {
   } catch {
     return null;
   }
-};
+}
 
 /**
  * Gets sheet URL from ID using authenticated or public access
@@ -107,10 +146,10 @@ const getSheetUrl = (sheetType: 'locations' | 'journeys' | 'family'): string => 
       'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1925847178&single=true&output=csv',
     family:
       'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1671657344&single=true&output=csv',
-  };
+  }
 
   return csvUrls[sheetType] || '';
-};
+}
 
 /**
  * Waits to respect rate limits before making a request
@@ -180,7 +219,7 @@ async function fetchFromSheets(sheetType: 'locations' | 'journeys' | 'family'): 
   return withExponentialBackoff(async () => {
     await waitForRateLimit(sheetType);
 
-    const fetchFn = authenticatedFetch || fetch;
+    const fetchFn = fetch;
     const response = await fetchFn(sheetUrl, {
       method: 'GET',
       headers: {
@@ -231,7 +270,7 @@ const checkSheetSchema = (sheetType: 'locations' | 'journeys' | 'family', rows: 
     console.log(`⚠️ ${sheetType} sheet missing version marker - adding auto-detection`);
     // Could add version row automatically or flag for review
   }
-};
+}
 
 /**
  * Phase 5: Conflict resolution for sheet data
@@ -298,51 +337,4 @@ const resolveConflict = (newData: any[], existingData: any[]): any[] => {
   });
 
   return Array.from(existingMap.values());
-};
-
-/**
- * Waits to respect rate limits before making a request
- */
-export async function waitForRateLimit(sheetType: string): Promise<void> {
-  const now = Date.now();
-  const lastTime = lastRequestTime[sheetType] || 0;
-  const elapsed = now - lastTime;
-  const minWait = (60 * 1000) / RATE_LIMIT_CONFIG.maxRequestsPerMinute;
-
-  if (elapsed < minWait) {
-    const waitTime = minWait - elapsed;
-    await new Promise((resolve) => setTimeout(resolve, waitTime));
-  }
-  lastRequestTime[sheetType] = Date.now();
-}
-
-/**
- * Executes a fetch with exponential backoff retry logic
- */
-async function withExponentialBackoff<T>(
-  fn: () => Promise<T>,
-  sheetType: string,
-  retries: number = 0,
-  maxRetries: number = 5
-): Promise<T | null> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (retries >= maxRetries) {
-      console.error(`❌ Max retries (${maxRetries}) exceeded for ${sheetType}`);
-      return null;
-    }
-
-    const backoffDelay = Math.min(
-      RATE_LIMIT_CONFIG.baseDelay * Math.pow(2, retries),
-      RATE_LIMIT_CONFIG.maxDelay
-    );
-
-    console.warn(`⚠️ ${sheetType} fetch failed (attempt ${retries + 1}/${maxRetries + 1}):`, error);
-    console.log(`🔄 Exponential backoff: waiting ${backoffDelay}ms before retry`);
-
-    await new Promise((resolve) => setTimeout(resolve, backoffDelay));
-
-    return withExponentialBackoff(fn, sheetType, retries + 1, maxRetries);
-  }
 }
