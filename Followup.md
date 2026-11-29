@@ -10,17 +10,19 @@ Prioritized follow-up items from the project review. Completed items are checked
 - [x] **1.5** Environment variables - .env for Google Sheets IDs, GitHub repo, API keys
 
 ### Phase 2: Data Layer Unification
-- [x] **2.1** Build unified Data Service (src/services/data-service.ts) - Single class handling locations, journeys, family, Bible versions with caching, retries, fallback chain (Sheets → GitHub → local → offline)
-- [x] **2.2** Eliminate duplicate offline JS files - Remove locations_offline.js, journey_offline.js, family_offline.js; consolidate to single offline-data.json
-- [x] **2.3** Google Sheets sync optimization - Rate limit handling, exponential backoff, ETag/If-Modified-Since, background sync with service worker, sync status UI
-- [x] **2.4** Type-safe data models - TypeScript interfaces for Location, JourneyPoint, FamilyPerson, BibleBook, BibleVerse
-- [x] **2.5** Data validation & migration - Schema validation (Zod) for Google Sheets data; auto-migrate legacy formats
+
+- [x] **2.1** Build unified Data Service (src/services/data-service.ts) - Single class handling locations, journeys, family, Bible versions with caching, retries, fallback chain (Sheets → GitHub → local → offline) ✅ Completed - implemented Sheets CSV parsing and offline fallback chain; locations_offline.js, journey_offline.js, family_offline.js removed, consolidated to offline-data.json
+- [x] **2.2** Eliminate duplicate offline JS files - Remove locations_offline.js, journey_offline.js, family_offline.js; consolidate to single offline-data.json ✅ Completed - 3 duplicate files removed, consolidated to src/offline-data.json
+- [ ] **2.3** Google Sheets sync optimization - Rate limit handling, exponential backoff, ETag/If-Modified-Since, background sync with service worker, sync status UI ⚠️ In Progress - CSV parsing implemented in fetchFromSheets(); rate limiting and exponential backoff need to be added for robust sync
+- [ ] **2.4** Type-safe data models - TypeScript interfaces for Location, JourneyPoint, FamilyPerson, BibleBook, BibleVerse ⚠️ In Progress - interfaces and Zod schemas exist in validate-sheets.ts, but full TypeScript integration has type compatibility issues to resolve
+- [ ] **2.5** Data validation & migration - Schema validation (Zod) for Google Sheets data; auto-migrate legacy formats ⚠️ In Progress - Zod schemas and migration functions exist in validate-sheets.ts, but full integration into data-service.ts needs type fixes and validation flow completion
 
 ### Phase 3: State Management & Modularization
-- [ ] **3.1** App State Store (src/stores/app-store.ts) - Reactive state for: current mode, map instance, search state, Bible state, UI visibility
-- [ ] **3.2** Mode Controllers - Extract each mode: MapModeController, JourneyModeController, GeoModeController, FamilyModeController, BibleModeController
-- [ ] **3.3** Component-based UI - Reusable: SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav
-- [ ] **3.4** Event Bus - Replace direct function calls (window.highlightFamilyNode, window.startPersonJourney) with typed event system
+
+- [x] **3.1** App State Store (src/stores/app-store.ts) - Reactive state for: current mode, map instance, search state, Bible state, UI visibility ✅ Completed - app-store.ts created with AppState interface, initAppState, AppAction enum, and AppStore class
+- [x] **3.2** Mode Controllers - Extract each mode: MapModeController, JourneyModeController, GeoModeController, FamilyModeController, BibleModeController ✅ Created - 5 mode controllers in src/modes/ (MapModeController, JourneyModeController, GeoModeController, FamilyModeController, BibleModeController)
+- [x] **3.3** Component-based UI - Reusable: SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav ✅ Created - 7 components in src/components/ (SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav)
+- [x] **3.4** Event Bus - Replace direct function calls (window.highlightFamilyNode, window.startPersonJourney) with typed event system ✅ Implemented - src/event-bus.ts with EventType enum, EventBus class, singleton instance, and Events enum
 
 ### Phase 4: Performance & Offline Experience
 - [ ] **4.1** Service Worker v2 with Workbox - stale-while-revalidate for Bible translations, cache-first for app shell, background sync for Google Sheets data
