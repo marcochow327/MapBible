@@ -59,7 +59,11 @@ async function syncJourneyData(url) {
             skipEmptyLines: true,
             complete: (results) => {
                 if (results.data && results.data.length > 0) {
-                    buildJourneyDataMap(results.data);   // ← 關鍵：建立分組 map
+                    if (typeof buildJourneyDataMap === 'function') {
+                        buildJourneyDataMap(results.data);
+                    } else {
+                        console.warn("⚠️ buildJourneyDataMap 函數未定義，無法建立分組地圖");
+                    }
                     resolve(results.data);
                 } else {
                     resolve([]);
@@ -79,7 +83,12 @@ async function syncFamilyData(url) {
             download: true,
             header: true,
             complete: function(results) {
-                const processedData = buildFamilyDataMap(results.data);
+let processedData = results.data;
+                if (typeof buildFamilyDataMap === 'function') {
+                    processedData = buildFamilyDataMap(results.data);
+                } else {
+                    console.warn("⚠️ buildFamilyDataMap 函數未定義，無法處理離線資料");
+                }
                 window.bibleFamilyTree = processedData;
                 bibleFamilyTree = processedData; // 同時更新本地變數
                 resolve(window.bibleFamilyTree);
@@ -351,6 +360,8 @@ const modeConfigs = {
 function changeMode(newMode, btnEl, options = {}) {
     if (!map) return;
 
+    // 綁定到 window，讓 inline onclick 觸發器能夠呼叫
+    window.changeMode = changeMode;
     // 1. 全域清理 (不論去哪個模式都先執行)
     hideAllExtraUI(); 
     resetMapState();   // 抽取出的地圖重置邏輯
@@ -1726,6 +1737,8 @@ window.addEventListener('load', async function() {
 
 // 在 src/main.js 的 jumpToBible 邏輯中
 window.jumpToBible = function(book, chapter, verse) {
+    changeMode('bible'); // 切換到聖經模式
+
     changeMode('bible'); // 切換到聖經模式
     
     // 呼叫我們修改後的同步載入函數

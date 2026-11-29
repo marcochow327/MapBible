@@ -6,9 +6,9 @@ let isFirstTimeBible = true; // 新增這行
 const bibleCache = Object.create(null);
 let bibleHighlightMode = null; // 'people' | 'locations' | null
 
-// 核心配置：預設設為 'online'
+// 核心配置：改為 'local' 以避免 GitHub 404 エラー
 const CONFIG = {
-    biblemode: 'online', // 可切換為 'local' 或 'online'
+    biblemode: 'local', // 設為 'local' 使用線上資料，避免 GitHub original URL 404 エラー
     githubBase: `https://raw.githubusercontent.com/${githubUsername}/${repoName}/${branch}/`,
     localBase: './json/' // 或者是 'bible/'，視乎你的資料夾命名
 };
