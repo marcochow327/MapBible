@@ -165,15 +165,6 @@ function getBookId(input) {
  * 取得正確的 URL
  * @param {string} version - 傳入 'bbe', 'cuv', 'kjv' 或 'ncv'
  */
-function getJsonUrl(version) {
-    const fileName = fileMap[version];
-    if (CONFIG.biblemode === 'local') {
-        return `./json/${fileName}`; 
-    } else {
-        return `${CONFIG.githubBase}${fileName}`;
-    }
-}
-
 async function loadBibleVersionData(version) {
     if (bibleCache[version]) return bibleCache[version];
 
