@@ -1197,16 +1197,6 @@ function showSidebar(content) {
     }
 }
 
-function closeSidebar() {
-    const sidebar = document.getElementById('sidebar');
-    // 恢復隱藏狀態
-	if (sidebar) {
-        sidebar.classList.remove('open');
-		sidebar.classList.add('translate-y-full');    // 手機版隱藏
-		sidebar.classList.add('-translate-x-full');   // 電腦版隱藏
-    }
-}
-
 function showJourneyList() {
     mode = 'journey';
 
@@ -1438,10 +1428,6 @@ function showInfo(loc) {
 function toggleMenu(show) {
     const dropdown = document.getElementById('menuDropdown');
     show ? dropdown.classList.remove('hidden') : dropdown.classList.add('hidden');
-}
-
-function closeSidebar() {
-    document.getElementById('sidebar').classList.remove('open');
 }
 
 let forcesLayerGroup;
