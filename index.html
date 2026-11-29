@@ -34,7 +34,14 @@
     <link rel="image_src" href="asset/favicon.png">
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./src/service-worker.js', { scope: './' }).catch(error => {
+            // Service Worker registration with graceful error handling
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).then((registration) => {
+        console.log('SW registered: ', registration);
+    }).catch((err) => {
+        console.warn('SW registration failed: ', err);
+    });
+}
                 console.warn('Service worker registration failed:', error);
             });
         }
@@ -1544,7 +1551,7 @@ body.geo-active #historyTimeline,
 
 
 	<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
-    <script src="src/main.js"></script>
+    <script type="module" src="/src/main.ts"></script>
 
     <script>
 
