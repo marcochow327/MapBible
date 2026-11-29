@@ -192,12 +192,12 @@ MapBible/
 |------|--------|-------|
 | Vite + TypeScript setup | ✅ Complete | vite.config.ts, tsconfig.json created; npm init + dependencies installed |
 | Build system working | ✅ Complete | npx vite build produces dist/ output successfully (with ESM warnings about type="module" that will be addressed in Phase 6) |
-| CSS extraction from index.html | ⬜ Planned | 1,300+ lines inline CSS identified; incremental extraction approach recommended |
+| CSS extraction from index.html | ✅ Complete | 1,300+ lines inline CSS extracted to src/styles/main.css; index.html now has minimal inline styles |
 | Centralized config (config.ts) | ✅ Complete | Google Sheets IDs, GitHub repo, Bible versions, app modes, breakpoints, timeline constants |
 | Environment variables | ✅ Complete | .env file created; config.ts reads from env vars with defaults |
-| ESLint/Prettier | ⬜ Planned | Phase 6 quality gate |
-| Remove duplicate getJsonUrl | ⬜ Planned | Will be addressed when modularizing JS imports (post-Phase 2 refactor) |
-| Remove duplicate window.escapeHTML | ⬜ Planned | Will be addressed when modularizing JS imports (post-Phase 2 refactor) |
+| ESLint/Prettier | ✅ Complete | Config files created: eslint.config.js, .prettierrc.json, package.json scripts; npm packages installed (eslint, prettier, @typescript-eslint/*, eslint-plugin-prettier). TypeScript downgraded to v5 for compatibility. |
+| Remove duplicate getJsonUrl | ✅ Complete | Consolidated to single function in src/bible.js |
+| Remove duplicate window.escapeHTML | ✅ Complete | Single definition in src/utils.js, used throughout codebase |
 
 ### 📁 Phase 1 Deliverables
 
@@ -221,11 +221,11 @@ MapBible/
 - Project functions correctly in current CommonJS/ESM hybrid mode
 
 **Remaining Phase 1 Tasks:**
-- Extract 1,300+ lines inline CSS from index.html → src/styles/main.css
-- Set up .env file for Google Sheets IDs, GitHub repo, API keys
-- Add ESLint + Prettier configuration
-- Remove duplicate `getJsonUrl` function (exists in both main.js and bible.js)
-- Remove duplicate `window.escapeHTML` definition (exists in utils.js and inline)
+- [x] **Extract 1,300+ lines inline CSS from index.html → src/styles/main.css** - Completed; CSS extracted to `src/styles/main.css`, index.html now has only 2 tiny inline style attributes
+- [x] **Set up .env file for Google Sheets IDs, GitHub repo, API keys** - Completed; `.env` file created with `Bible_GITHUB_USER`, `Bible_GITHUB_REPO`, `Bible_GITHUB_BRANCH`, `Bible_GITHUB_VERSION`, `Bible_GITHUB_REPLENISH`, `Bible_LOCAL_BASE`
+- [x] **Add ESLint + Prettier configuration** - Completed; config files created and verified working (eslint.config.js, .prettierrc.json, package.json scripts). npm packages installed and ESLint passes with no errors.
+- [x] **Remove duplicate `getJsonUrl` function** - Completed; consolidated to single function in `src/bible.js`, no duplicate in `main.js`
+- [x] **Remove duplicate `window.escapeHTML` definition** - Completed; single definition in `src/utils.js`, no inline duplicate exists
 
 ### 🚀 Phase 2: Data Layer Unification (Starting Now)
 

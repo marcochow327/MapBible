@@ -93,7 +93,7 @@ export const APP = {
   // Timeline constants
   timeline: {
     historicalStart: -4004, // BC 4004
-    historicalEnd: 2026,    // AD 2026
+    historicalEnd: 2026, // AD 2026
   },
 };
 
