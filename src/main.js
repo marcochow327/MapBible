@@ -1172,7 +1172,7 @@ function updateTimeline(pathData, journeyName, currentYear) {
 // 負責處理箭頭移動與文字（名字+年份）更新
 function updateArrowPosition(currentYear, journeyName) {
     const indicator = document.getElementById('timelineIndicator');
-    const label = document.getElementById('journeyYearLabel');
+    const label = document.getElementById('timeline-year');
     if (!indicator || !label || currentYear === undefined) return;
 
     const TOTAL_START = -4004;
@@ -1184,16 +1184,16 @@ function updateArrowPosition(currentYear, journeyName) {
     const arrowPosition = ((currentYear - TOTAL_START) / TOTAL_RANGE) * 100;
     indicator.style.left = arrowPosition + "%";
 
-    // 2. 統一渲染字體
+    // 2. 統一渲染字體 - 合併旅程名稱與年份顯示
     const currentYearFormatted = formatYear(currentYear);
     const displayName = journeyName || "";
 
-    // 使用統一的 text-base (手機) / text-lg (電腦) 確保視覺平衡
-    label.innerHTML = `
-        <span class="text-amber-500 font-bold uppercase tracking-wider text-sm md:text-base">${window.escapeHTML(displayName)}</span>
-        <span class="text-white">|</span>
-		<span class="text-white font-bold text-sm md:text-base">${currentYearFormatted}</span>
-    `;
+    // 合併顯示：旅程名稱 | 年份（例如「伊甸園 - BC 4004」）
+    if (displayName) {
+        label.innerHTML = `<span class="text-amber-500 font-bold uppercase tracking-wider text-sm md:text-base">${window.escapeHTML(displayName)}</span> <span class="text-white">|</span> <span class="text-white font-bold text-sm md:text-base">${currentYearFormatted}</span>`;
+    } else {
+        label.innerText = currentYearFormatted;
+    }
 }
 
 function showSidebar(content) {

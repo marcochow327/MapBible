@@ -130,17 +130,17 @@ function renderGeoStage(index) {
         indicator.style.left = `${endPercent}%`;
     }
 
-    // 更新文字 (這部分保持你原本的代碼)
-    const yearLabel = document.getElementById('journeyYearLabel');
+    // 更新文字 - 合併時期與年份顯示
+    const yearLabel = document.getElementById('timeline-year');
     if (yearLabel) {
         const yearRange = `${formatYear(stage.startYear)} – ${formatYear(stage.endYear)}`;
-        yearLabel.innerHTML = `
-            <div class="flex items-center space-x-2 whitespace-nowrap text-sm sm:text-base">
-                <span class="text-amber-500 font-bold">${stage.period}</span>
-                <span class="text-white">|</span>
-                <span class="text-white font-bold">${yearRange}</span>
-            </div>
-        `;
+        const periodText = stage.period || "";
+        // 合併顯示：時期 | 年份（例如「創世記 | BC 4004 – AD 2026」）
+        if (periodText) {
+            yearLabel.innerHTML = `<span class="text-amber-500 font-bold">${window.escapeHTML(periodText)}</span> <span class="text-white">|</span> <span class="text-white font-bold">${yearRange}</span>`;
+        } else {
+            yearLabel.innerText = yearRange;
+        }
     }
 
     // --- 3. 地圖圖層渲染 (保持原邏輯並優化效能) ---
