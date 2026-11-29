@@ -10,12 +10,7 @@ const CACHE_NAME = 'bible-map-v2';// App shell files to cache with cache-first s
 const APP_SHELL = [
   '/',
   '/index.html',
-  './utils.js',
   './main.js',
-  './Geo.js',
-  './bible.js',
-  './family.js',
-  './journey.js',
   './asset/favicon.ico',
   './asset/og-image.jpg',
   './asset/map_bg.jpg',
