@@ -1,0 +1,24 @@
+## STRICT AI AGENT EXECUTION RULES (DO NOT IGNORE)
+
+1. **NO CONCEPTUAL SUMMARIES OR FAKE COMPLETIONS:**
+   - Never summarize tasks "conceptually", provide placeholder code snippets in chat, or claim a file was created without actually invoking file-writing tools.
+   - A task is ONLY considered complete when the actual file exists on disk with full, working, non-truncated code.
+
+2. **MANDATORY NATIVE TOOL USAGE (NO SHELL WORKAROUNDS):**
+   - For reading, listing, searching, creating, or editing files, ALWAYS use Cline's native tools (`read_file`, `list_files`, `search_files`, `write_to_file`, `replace_in_file`).
+   - NEVER use `execute_command` with `ls`, `dir`, `find`, `grep`, `cat`, `echo`, `touch`, `sed`, or `python` to inspect or modify files.
+
+3. **STRICT COMMAND FORMATTING (NO JSON ARRAYS OR TRAILING BACKSLASHES):**
+   - When `execute_command` is genuinely required (e.g., `npm run build`, `git status`), pass a **plain raw string** only.
+   - NEVER wrap commands inside JSON arrays or brackets like `["ls -la ..."]` or `["cmd1", "cmd2"]`.
+   - NEVER end a quoted path with a trailing backslash like `"c:\Users\...\"` because `\"` escapes the closing quote and hangs the terminal at `>`.
+   - Use standard Git Bash / POSIX syntax with forward slashes (`/`) and relative paths (e.g., `git status`, `npm run build`). Never use Windows CMD commands (`dir /b /s`).
+
+4. **STRICT PATH & DIRECTORY RULES:**
+   - The workspace root is `C:\Users\Marco\Documents\GitHub\MapBible`.
+   - Always use workspace-relative paths starting from the project root (for example: `src/utils/validate-sheets.ts`, `src/config.ts`, `followup.md`).
+   - NEVER output malformed paths such as `\c\Users\...` or `/c/Users/...` inside file tool calls, and NEVER write files outside `C:\Users\Marco\Documents\GitHub\MapBible` or directly onto `C:\`.
+
+5. **SELF-VERIFICATION REQUIRED:**
+   - After writing or modifying any file, verify its existence using `read_file` or `list_files` before reporting completion.
+   - If a tool call fails, stop immediately, report the exact error, and retry using the proper native tool.

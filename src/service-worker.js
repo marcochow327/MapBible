@@ -8,12 +8,8 @@ const APP_SHELL = [
     './Geo.js',
     './bible.js',
     './family.js',
-    './family_offline.js',
     './journey.js',
-    './journey_offline.js',
-    './locations_offline.js',
     '../asset/favicon.ico',
-    '../asset/favicon.png',
     '../asset/og-image.jpg',
     '../asset/map_bg.jpg',
     '../json/cuv.json'
