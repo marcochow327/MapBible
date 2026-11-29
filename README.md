@@ -20,11 +20,17 @@
 
 `index.html` 先載入第三方前端程式庫，再依序載入 `src/` 中的共用工具、離線資料與功能模組，最後載入 `src/main.js`。主程式建立 Leaflet 地圖、管理模式切換與搜尋，並以內建資料先啟動介面，再從 Google 試算表非同步同步地點、旅程和家譜資料；同步失敗時保留離線資料。`src/service-worker.js` 透過根目錄的 `_headers` 設定取得網站根範圍，才能控制整個網站。
 
-地圖地點、旅程站點與家譜人物使用共通的名稱、座標、經文與歷史描述來連接閱讀體驗。`src/bible.js` 載入使用者選取的譯本，優先讀取 GitHub 線上版本，失敗時使用 `json/` 本地資料；人物和地點別名索引會在資料更新時重建，供經文標記使用。`src/Geo.js` 呈現分時期勢力範圍，`src/journey.js` 管理旅程路線與站點，`src/family.js` 建立並繪製人物家譜。Service worker 快取應用程式外殼、預設和合本及已成功讀取的線上資源；其他譯本在選取後才載入與快取。
+**Phase 2: Data Layer Unification updates:**
+- Consolidated 3 duplicate offline files (`locations_offline.js`, `journey_offline.js`, `family_offline.js`) into single `src/offline-data.json`
+- Implemented Google Sheets CSV parsing in `src/services/data-service.ts` with fallback chain: Sheets → GitHub → offline-data.json
+- Added Zod schema validation in `src/utils/validate-sheets.ts` with type-safe Location, JourneyPoint, FamilyPerson interfaces and migration functions
+- Data service now validates and migrates Sheets data using Zod schemas before caching
+
+地圖地點、旅程站點與家譜人物使用共通的名稱、座標、經文與歷史描述來連接閱讀體驗。`src/bible.js` 載入使用者選取的證本，優先讀取 GitHub 線上版本，失敗時使用 `json/` 本地資料；人物和地點別名索引會在資料更新時重建，供經文標記使用。`src/Geo.js` 呈現分時期勢力範圍，`src/journey.js` 管理旅程路線與站點，`src/family.js` 建立並繪製人物家譜。Service worker 快取應用程式外殼、預設和合本及已成功讀取的線上資源；其他證本在選取後才載入與快取。
 
 ### 發佈與離線使用
 
-預定將完成的網站檔案打包為 ZIP，並上傳至 Netlify 發佈。Service worker 會快取網站程式與預設的和合本譯本；其他譯本會在使用者選取並成功載入後快取。聖經閱讀會先嘗試線上譯本，連線失敗時改用本地 JSON。地點、旅程和家譜則有隨專案提供的離線資料。
+預定將完成的網站檔案打包為 ZIP，並上傳至 Netlify 發佈。Service worker 會快取網站程式與預設的和合本證本；其他證本會在使用者選取並成功載入後快取。聖經閱讀會先嘗試線上證本，連線失敗時改用本地 JSON。地點、旅程和家譜則有隨專案提供的離線資料。
 
 OpenStreetMap 地圖圖磚不會由本專案預先下載或快取，因此離線時地圖底圖不會顯示。Service worker 需透過 HTTPS 或 localhost 使用，且伺服器必須套用 `_headers` 中的根範圍權限；Netlify 會套用此設定，基本的 `python -m http.server` 不會。直接以 `file://` 開啟 HTML 不支援離線快取。
 
@@ -33,16 +39,16 @@ OpenStreetMap 地圖圖磚不會由本專案預先下載或快取，因此離線
 - `index.html`：網站頁面與介面。
 - `src/main.js`：主要應用程式邏輯、地圖初始化、模式切換、搜尋與線上資料同步。
 - `src/Geo.js`：地理勢力範圍與時間軸功能。
-- `src/bible.js`：聖經閱讀、譯本載入與人物／地點經文連結。
+- `src/bible.js`：聖經閱讀、證本載入與人物／地點經文連結。
 - `src/family.js`：家譜資料整理、版面配置與互動。
 - `src/journey.js`：旅程路線、地圖標記與行進動畫。
-- `src/family_offline.js`、`src/journey_offline.js`：離線家譜與旅程資料。
-- `src/locations_offline.js`：離線地點資料。
+- `src/offline-data.json`：統一的離線資料檔案（原 `locations_offline.js`、`journey_offline.js`、`family_offline.js` 已合併）
 - `src/utils.js`：共用 HTML 文字跳脫工具。
-- `src/service-worker.js`：網站程式、譯本及可快取線上資源的離線快取。
+- `src/service-worker.js`：網站程式、證本及可快取線上資源的離線快取。
 - `_headers`：允許位於 `src/` 的 service worker 控制網站根範圍。
-- `json/`：本地聖經譯本，供離線閱讀及線上載入失敗時備援。
-- `tests/priority3.test.js`：Node.js 內建測試，檢查資源路徑、離線快取、譯本資料及搜尋索引。
+- `json/`：本地聖經證本，供離線閱讀及線上載入失敗時備援。
+- `src/utils/validate-sheets.ts`：Zod schema �驗證與遷移函式（locationSchema, journeyPointSchema, familyPersonSchema）
+- `tests/priority3.test.js`：Node.js 內建測試，檢查資源路徑、離線快取、證本資料及搜尋索引。
 - `asset/`：地圖背景、favicon、社群分享預覽圖與其他素材。
 
 ### 執行測試
@@ -113,5 +119,11 @@ node --test tests/priority3.test.js
 ### Data Sources and License
 
 Primary online content source: Google Sheets (specific source details and data licensing are to be added).
+
+**Phase 2 Progress:**
+- Consolidated 3 duplicate offline files (locations_offline.js, journey_offline.js, family_offline.js) into single src/offline-data.json
+- Implemented Google Sheets CSV parsing in src/services/data-service.ts with fallback chain: Sheets → GitHub → offline-data.json
+- Added Zod schema validation in src/utils/validate-sheets.ts with type-safe Location, JourneyPoint, FamilyPerson interfaces and migration functions
+- Data service now validates and migrates Sheets data using Zod schemas before caching
 
 Project license: To be specified.

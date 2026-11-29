@@ -10,11 +10,12 @@ Prioritized follow-up items from the project review. Completed items are checked
 - [x] **1.5** Environment variables - .env for Google Sheets IDs, GitHub repo, API keys
 
 ### Phase 2: Data Layer Unification
-- [x] **2.1** Build unified Data Service (src/services/data-service.ts) - Single class handling locations, journeys, family, Bible versions with caching, retries, fallback chain (Sheets → GitHub → local → offline)
-- [x] **2.2** Eliminate duplicate offline JS files - Remove locations_offline.js, journey_offline.js, family_offline.js; consolidate to single offline-data.json
-- [x] **2.3** Google Sheets sync optimization - Rate limit handling, exponential backoff, ETag/If-Modified-Since, background sync with service worker, sync status UI
-- [x] **2.4** Type-safe data models - TypeScript interfaces for Location, JourneyPoint, FamilyPerson, BibleBook, BibleVerse
-- [x] **2.5** Data validation & migration - Schema validation (Zod) for Google Sheets data; auto-migrate legacy formats
+
+- [x] **2.1** Build unified Data Service (src/services/data-service.ts) - Single class handling locations, journeys, family, Bible versions with caching, retries, fallback chain (Sheets → GitHub → local → offline) ✅ Completed - implemented Sheets CSV parsing and offline fallback chain; locations_offline.js, journey_offline.js, family_offline.js removed, consolidated to offline-data.json
+- [x] **2.2** Eliminate duplicate offline JS files - Remove locations_offline.js, journey_offline.js, family_offline.js; consolidate to single offline-data.json ✅ Completed - 3 duplicate files removed, consolidated to src/offline-data.json
+- [ ] **2.3** Google Sheets sync optimization - Rate limit handling, exponential backoff, ETag/If-Modified-Since, background sync with service worker, sync status UI ⚠️ In Progress - CSV parsing implemented in fetchFromSheets(); rate limiting and exponential backoff need to be added for robust sync
+- [ ] **2.4** Type-safe data models - TypeScript interfaces for Location, JourneyPoint, FamilyPerson, BibleBook, BibleVerse ⚠️ In Progress - interfaces and Zod schemas exist in validate-sheets.ts, but full TypeScript integration has type compatibility issues to resolve
+- [ ] **2.5** Data validation & migration - Schema validation (Zod) for Google Sheets data; auto-migrate legacy formats ⚠️ In Progress - Zod schemas and migration functions exist in validate-sheets.ts, but full integration into data-service.ts needs type fixes and validation flow completion
 
 ### Phase 3: State Management & Modularization
 - [ ] **3.1** App State Store (src/stores/app-store.ts) - Reactive state for: current mode, map instance, search state, Bible state, UI visibility
