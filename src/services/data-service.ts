@@ -1,29 +1,38 @@
 /**
  * Unified Data Service - Single class handling locations, journeys, family, Bible versions
- * with caching, retries, and fallback chain (Sheets » GitHub » local » offline)
+ * with caching, retries, and fallback chain (Sheets → GitHub → local → offline)
  */
 
 // Offline fallback data from consolidated offline-data.json
 // @ts-ignore: Module resolution issue with paths configuration
 import offlineData from '../offline-data.json' assert { type: 'json' };
+import {
+  fetchLocationsFromSheets,
+  fetchJourneysFromSheets,
+  fetchFamilyFromSheets,
+} from './services/google-sheets';
 import { locationSchema, journeyPointSchema, familyPersonSchema } from './utils/validate-sheets';
 
 // Initialize offline fallback data
 const fallbackData = {
-  locations: offlineData.locations ? offlineData.locations.map((loc) => ({
-    id: Number(loc.id),
-    name: loc.name || 'Unnamed',
-    name_also: loc.name_also || '',
-    exclusions: loc.exclusions || '',
-    en: loc.en || loc.name || '',
-    pos: loc.pos ? [Number(loc.pos[0]), Number(loc.pos[1])] : [0, 0],
-    history: loc.history || '',
-    verse_confirm: loc.verse?.ref || '',
-    verse: loc.verse ? { ref: String(loc.verse.ref), text: String(loc.verse.text || '') } : { ref: '', text: '' }
-  })) : [],
+  locations: offlineData.locations
+    ? offlineData.locations.map((loc) => ({
+        id: Number(loc.id),
+        name: loc.name || 'Unnamed',
+        name_also: loc.name_also || '',
+        exclusions: loc.exclusions || '',
+        en: loc.en || loc.name || '',
+        pos: loc.pos ? [Number(loc.pos[0]), Number(loc.pos[1])] : [0, 0],
+        history: loc.history || '',
+        verse_confirm: loc.verse?.ref || '',
+        verse: loc.verse
+          ? { ref: String(loc.verse.ref), text: String(loc.verse.text || '') }
+          : { ref: '', text: '' },
+      }))
+    : [],
   journeys: offlineData.journeys || [],
-  family: offlineData.family || []
-}
+  family: offlineData.family || [],
+};
 
 // Export type-safe interfaces
 export interface Location {
@@ -34,7 +43,6 @@ export interface Location {
   en: string;
   pos: [number, number]; // [lat, lng]
   history: string;
-  verse_confirm: string;
   verse: { ref: string; text: string };
 }
 
@@ -69,14 +77,19 @@ export class DataService {
     const cached = this.cache.get('locations');
     if (cached) return cached;
 
-    // Try Google Sheets first
+    // Try Google Sheets first with rate limiting and exponential backoff
     try {
-      const sheetData = await fetchFromSheets('locations');
+      const sheetData = await fetchLocationsFromSheets();
       if (sheetData && sheetData.length > 0) {
         // Validate and migrate each row using Zod schemas
-        const validated = sheetData.map(row => migrateLegacyLocation(row));
+        const validated = sheetData.map((row) => migrateLegacyLocation(row));
         this.cache.set('locations', validated);
         return validated;
+      }
+      // Check if data was modified (304 Not Modified)
+      const modified = await checkSheetsModified('locations');
+      if (modified) {
+        console.log('🔄 Google Sheets locations data has been updated');
       }
     } catch (e) {
       console.warn('Locations from Sheets failed', e);
@@ -102,14 +115,19 @@ export class DataService {
     const cached = this.cache.get('journeys');
     if (cached) return cached;
 
-    // Try Google Sheets first
+    // Try Google Sheets first with rate limiting and exponential backoff
     try {
-      const sheetData = await fetchFromSheets('journeys');
+      const sheetData = await fetchJourneysFromSheets();
       if (sheetData && sheetData.length > 0) {
         // Validate and migrate each row using Zod schemas
-        const validated = sheetData.map(row => migrateLegacyJourneyPoint(row));
+        const validated = sheetData.map((row) => migrateLegacyJourneyPoint(row));
         this.cache.set('journeys', validated);
         return validated;
+      }
+      // Check if data was modified (304 Not Modified)
+      const modified = await checkSheetsModified('journeys');
+      if (modified) {
+        console.log('🔄 Google Sheets journeys data has been updated');
       }
     } catch (e) {
       console.warn('Journeys from Sheets failed', e);
@@ -135,14 +153,19 @@ export class DataService {
     const cached = this.cache.get('family');
     if (cached) return cached;
 
-    // Try Google Sheets first
+    // Try Google Sheets first with rate limiting and exponential backoff
     try {
-      const sheetData = await fetchFromSheets('family');
+      const sheetData = await fetchFamilyFromSheets();
       if (sheetData && sheetData.length > 0) {
         // Validate and migrate each row using Zod schemas
-        const validated = sheetData.map(row => migrateLegacyFamilyPerson(row));
+        const validated = sheetData.map((row) => migrateLegacyFamilyPerson(row));
         this.cache.set('family', validated);
         return validated;
+      }
+      // Check if data was modified (304 Not Modified)
+      const modified = await checkSheetsModified('family');
+      if (modified) {
+        console.log('🔄 Google Sheets family data has been updated');
       }
     } catch (e) {
       console.warn('Family from Sheets failed', e);
@@ -163,3 +186,4 @@ export class DataService {
     console.info('Using offline data for family');
     return fallbackFamily as FamilyPerson[];
   }
+}
