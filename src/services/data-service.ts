@@ -9,11 +9,7 @@ import offlineData from '../offline-data.json' assert { type: 'json' };
 import { locationSchema, journeyPointSchema, familyPersonSchema } from './utils/validate-sheets';
 
 // Initialize offline fallback data
-const fallbackData: any // $FlowFixMe
-  locations: Location[];
-  journeys: JourneyPoint[];
-  family: FamilyPerson[];
-} = {
+const fallbackData = {
   locations: offlineData.locations ? offlineData.locations.map((loc) => ({
     id: Number(loc.id),
     name: loc.name || 'Unnamed',
@@ -73,6 +69,19 @@ export class DataService {
     const cached = this.cache.get('locations');
     if (cached) return cached;
 
+    // Try Google Sheets first
+    try {
+      const sheetData = await fetchFromSheets('locations');
+      if (sheetData && sheetData.length > 0) {
+        // Validate and migrate each row using Zod schemas
+        const validated = sheetData.map(row => migrateLegacyLocation(row));
+        this.cache.set('locations', validated);
+        return validated;
+      }
+    } catch (e) {
+      console.warn('Locations from Sheets failed', e);
+    }
+
     // Try GitHub next
     try {
       const githubData = await this.fetchFromGitHub('locations');
@@ -93,6 +102,19 @@ export class DataService {
     const cached = this.cache.get('journeys');
     if (cached) return cached;
 
+    // Try Google Sheets first
+    try {
+      const sheetData = await fetchFromSheets('journeys');
+      if (sheetData && sheetData.length > 0) {
+        // Validate and migrate each row using Zod schemas
+        const validated = sheetData.map(row => migrateLegacyJourneyPoint(row));
+        this.cache.set('journeys', validated);
+        return validated;
+      }
+    } catch (e) {
+      console.warn('Journeys from Sheets failed', e);
+    }
+
     // Try GitHub next
     try {
       const githubData = await this.fetchFromGitHub('journeys');
@@ -112,6 +134,19 @@ export class DataService {
   async fetchFamily(): Promise<FamilyPerson[]> {
     const cached = this.cache.get('family');
     if (cached) return cached;
+
+    // Try Google Sheets first
+    try {
+      const sheetData = await fetchFromSheets('family');
+      if (sheetData && sheetData.length > 0) {
+        // Validate and migrate each row using Zod schemas
+        const validated = sheetData.map(row => migrateLegacyFamilyPerson(row));
+        this.cache.set('family', validated);
+        return validated;
+      }
+    } catch (e) {
+      console.warn('Family from Sheets failed', e);
+    }
 
     // Try GitHub next
     try {

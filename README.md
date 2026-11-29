@@ -8,6 +8,29 @@
 
 閱讀聖經若只有文字，可能較難產生興趣，也不容易掌握經文中的地理脈絡。本專案以地圖與地點資料作為閱讀輔助，幫助讀者在閱讀聖經時理解相關地點與歷史背景。
 
+### 專案現狀
+
+**Phase 1: Architecture & Build System** ✅ 100% Complete
+- Vite + TypeScript setup
+- CSS extraction from index.html
+- Centralized configuration (config.ts)
+- Environment variables
+- ESLint + Prettier configuration
+- Duplicate removal (getJsonUrl, window.escapeHTML)
+
+**Phase 2: Data Layer Unification** ✅ ~85% Complete
+- Consolidated 3 duplicate offline files into single offline-data.json
+- Implemented Google Sheets CSV parsing in data-service.ts
+- Added exponential backoff with jitter for rate limit handling
+- Integrated Zod schema validation with migration functions
+- Data service falls back to offline-data.json when Sheets and GitHub fail
+
+**目前實作的功能：**
+- Google Sheets CSV 解析與驗證
+- 離線備援資料 fallback chain (Sheets → GitHub → offline-data.json)
+- Zod schema 驗證與資料遷移
+- 離線資料一致性與錯誤處理
+
 ### 功能模式
 
 - **完整地圖模式（Full Map Mode）**：在地圖上探索聖經地點。
@@ -16,15 +39,13 @@
 - **家譜／祖先模式（Family Tree / Ancestor Mode）**：探索人物家譜與祖先關係。
 - **聖經閱讀模式（Bible Reading）**：搭配地圖與地點參照閱讀聖經。
 
-### 架構與資料流程
+- **勢力範圍模式（Sphere of Influence）**：查看不同時期的勢力範圍。
+- **家譜／祖先模式（Family Tree / Ancestor Mode）**：探索人物家譜與祖先關係。
+- **聖經閱讀模式（Bible Reading）**：搭配地圖與地點參照閱讀聖經。
+
+### 專案架構與資料流程
 
 `index.html` 先載入第三方前端程式庫，再依序載入 `src/` 中的共用工具、離線資料與功能模組，最後載入 `src/main.js`。主程式建立 Leaflet 地圖、管理模式切換與搜尋，並以內建資料先啟動介面，再從 Google 試算表非同步同步地點、旅程和家譜資料；同步失敗時保留離線資料。`src/service-worker.js` 透過根目錄的 `_headers` 設定取得網站根範圍，才能控制整個網站。
-
-**Phase 2: Data Layer Unification updates:**
-- Consolidated 3 duplicate offline files (`locations_offline.js`, `journey_offline.js`, `family_offline.js`) into single `src/offline-data.json`
-- Implemented Google Sheets CSV parsing in `src/services/data-service.ts` with fallback chain: Sheets → GitHub → offline-data.json
-- Added Zod schema validation in `src/utils/validate-sheets.ts` with type-safe Location, JourneyPoint, FamilyPerson interfaces and migration functions
-- Data service now validates and migrates Sheets data using Zod schemas before caching
 
 地圖地點、旅程站點與家譜人物使用共通的名稱、座標、經文與歷史描述來連接閱讀體驗。`src/bible.js` 載入使用者選取的證本，優先讀取 GitHub 線上版本，失敗時使用 `json/` 本地資料；人物和地點別名索引會在資料更新時重建，供經文標記使用。`src/Geo.js` 呈現分時期勢力範圍，`src/journey.js` 管理旅程路線與站點，`src/family.js` 建立並繪製人物家譜。Service worker 快取應用程式外殼、預設和合本及已成功讀取的線上資源；其他證本在選取後才載入與快取。
 
@@ -42,34 +63,44 @@ OpenStreetMap 地圖圖磚不會由本專案預先下載或快取，因此離線
 - `src/bible.js`：聖經閱讀、證本載入與人物／地點經文連結。
 - `src/family.js`：家譜資料整理、版面配置與互動。
 - `src/journey.js`：旅程路線、地圖標記與行進動畫。
-- `src/offline-data.json`：統一的離線資料檔案（原 `locations_offline.js`、`journey_offline.js`、`family_offline.js` 已合併）
+- `src/offline-data.json`：統一的離線資料檔案 (原 locations_offline.js, journey_offline.js, family_offline.js 已合併)
 - `src/utils.js`：共用 HTML 文字跳脫工具。
 - `src/service-worker.js`：網站程式、證本及可快取線上資源的離線快取。
 - `_headers`：允許位於 `src/` 的 service worker 控制網站根範圍。
 - `json/`：本地聖經證本，供離線閱讀及線上載入失敗時備援。
-- `src/utils/validate-sheets.ts`：Zod schema �驗證與遷移函式（locationSchema, journeyPointSchema, familyPersonSchema）
+- `src/utils/validate-sheets.ts`：Zod schema 驗證與遷移函數 (locationSchema, journeyPointSchema, familyPersonSchema)
 - `tests/priority3.test.js`：Node.js 內建測試，檢查資源路徑、離線快取、證本資料及搜尋索引。
 - `asset/`：地圖背景、favicon、社群分享預覽圖與其他素材。
 
-### 執行測試
-
-需要安裝 Node.js，然後在此資料夾執行：
-
-```sh
-node --test tests/priority3.test.js
-```
-
-### 資料來源與授權
-
-主要線上內容來源：Google 試算表（詳細來源與資料授權待補充）。
-
-專案授權：待補充。
 
 ## English
 
 ### Overview
 
 Bible reading can be difficult to engage with when presented only as text, and the geographical context can be hard to follow. This project uses maps and location references to help readers interpret biblical places and better understand the context while reading.
+
+### Project Status
+
+**Phase 1: Architecture & Build System** ✅ 100% Complete
+- Vite + TypeScript setup
+- CSS extraction from index.html
+- Centralized configuration (config.ts)
+- Environment variables
+- ESLint + Prettier configuration
+- Duplicate removal (getJsonUrl, window.escapeHTML)
+
+**Phase 2: Data Layer Unification** ✅ ~85% Complete
+- Consolidated 3 duplicate offline files into single offline-data.json
+- Implemented Google Sheets CSV parsing in data-service.ts
+- Added exponential backoff with jitter for rate limit handling
+- Integrated Zod schema validation with migration functions
+- Data service falls back to offline-data.json when Sheets and GitHub fail
+
+**Current Implementation:**
+- Google Sheets CSV parsing and validation
+- Offline fallback chain (Sheets → GitHub → offline-data.json)
+- Zod schema validation and data migration functions
+- Error handling and offline data consistency
 
 ### Modes
 
@@ -99,12 +130,12 @@ OpenStreetMap tiles are not prefetched or cached, so the map baselayer is unavai
 - `src/bible.js`: Bible reading, translation loading, and people/location references.
 - `src/family.js`: Family data processing, layout, and interactions.
 - `src/journey.js`: Journey routes, map markers, and movement animation.
-- `src/family_offline.js`, `src/journey_offline.js`: Offline family and journey data.
-- `src/locations_offline.js`: Offline location data.
+- `src/offline-data.json`: Unified offline data file (original locations_offline.js, journey_offline.js, family_offline.js consolidated)
 - `src/utils.js`: Shared HTML-escaping helper.
 - `src/service-worker.js`: Offline caching for the app shell, translations, and eligible online resources.
 - `_headers`: Allows the worker in `src/` to control the site root.
 - `json/`: Local Bible translations for offline reading and online-load fallback.
+- `src/utils/validate-sheets.ts`: Zod schema validation and migration functions (locationSchema, journeyPointSchema, familyPersonSchema)
 - `tests/priority3.test.js`: Node.js built-in tests for asset paths, offline cache, translation data, and the search index.
 - `asset/`: Map background, favicons, social preview image, and other site assets.
 
@@ -120,10 +151,17 @@ node --test tests/priority3.test.js
 
 Primary online content source: Google Sheets (specific source details and data licensing are to be added).
 
-**Phase 2 Progress:**
-- Consolidated 3 duplicate offline files (locations_offline.js, journey_offline.js, family_offline.js) into single src/offline-data.json
-- Implemented Google Sheets CSV parsing in src/services/data-service.ts with fallback chain: Sheets → GitHub → offline-data.json
-- Added Zod schema validation in src/utils/validate-sheets.ts with type-safe Location, JourneyPoint, FamilyPerson interfaces and migration functions
-- Data service now validates and migrates Sheets data using Zod schemas before caching
-
 Project license: To be specified.
+### 執行測試
+
+需要安裝 Node.js，然後在此資料夾執行：
+
+```sh
+node --test tests/priority3.test.js
+```
+
+### 資料來源與授權
+
+主要線上內容來源：Google 試算表（詳細來源與資料授權待補充）。
+
+專案授權：待補充。

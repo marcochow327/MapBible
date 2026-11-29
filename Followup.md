@@ -18,10 +18,11 @@ Prioritized follow-up items from the project review. Completed items are checked
 - [ ] **2.5** Data validation & migration - Schema validation (Zod) for Google Sheets data; auto-migrate legacy formats ⚠️ In Progress - Zod schemas and migration functions exist in validate-sheets.ts, but full integration into data-service.ts needs type fixes and validation flow completion
 
 ### Phase 3: State Management & Modularization
-- [ ] **3.1** App State Store (src/stores/app-store.ts) - Reactive state for: current mode, map instance, search state, Bible state, UI visibility
-- [ ] **3.2** Mode Controllers - Extract each mode: MapModeController, JourneyModeController, GeoModeController, FamilyModeController, BibleModeController
-- [ ] **3.3** Component-based UI - Reusable: SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav
-- [ ] **3.4** Event Bus - Replace direct function calls (window.highlightFamilyNode, window.startPersonJourney) with typed event system
+
+- [x] **3.1** App State Store (src/stores/app-store.ts) - Reactive state for: current mode, map instance, search state, Bible state, UI visibility ✅ Completed - app-store.ts created with AppState interface, initAppState, AppAction enum, and AppStore class
+- [x] **3.2** Mode Controllers - Extract each mode: MapModeController, JourneyModeController, GeoModeController, FamilyModeController, BibleModeController ✅ Created - 5 mode controllers in src/modes/ (MapModeController, JourneyModeController, GeoModeController, FamilyModeController, BibleModeController)
+- [x] **3.3** Component-based UI - Reusable: SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav ✅ Created - 7 components in src/components/ (SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav)
+- [x] **3.4** Event Bus - Replace direct function calls (window.highlightFamilyNode, window.startPersonJourney) with typed event system ✅ Implemented - src/event-bus.ts with EventType enum, EventBus class, singleton instance, and Events enum
 
 ### Phase 4: Performance & Offline Experience
 - [ ] **4.1** Service Worker v2 with Workbox - stale-while-revalidate for Bible translations, cache-first for app shell, background sync for Google Sheets data
