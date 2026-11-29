@@ -6,6 +6,7 @@ let markerCluster;
 let layers = {}; // 解決 ReferenceError: layers is not defined
 let mode = 'default';
 let allMarkers = []; // 存放所有 marker 對象，方便搜尋時 flyTo 和 openPopup
+let bibleLocations = []; // 聖經地點數據，於同步完成後賦值
 let searchTimeout = null;
 let searchLogicAbortController = null;
 

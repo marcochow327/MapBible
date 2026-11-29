@@ -33,19 +33,15 @@
     <meta name="thumbnail" content="asset/favicon.png">
     <link rel="image_src" href="asset/favicon.png">
     <script>
-        if ('serviceWorker' in navigator) {
-            // Service Worker registration with graceful error handling
-if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).then((registration) => {
-        console.log('SW registered: ', registration);
-    }).catch((err) => {
-        console.warn('SW registration failed: ', err);
-    });
-}
-                console.warn('Service worker registration failed:', error);
-            });
-        }
-    </script>
+    // Service Worker registration with graceful error handling
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).then((registration) => {
+            console.log('SW registered: ', registration);
+        }).catch((err) => {
+            console.warn('SW registration failed: ', err);
+        });
+    }
+</script>
 
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -1549,9 +1545,13 @@ body.geo-active #historyTimeline,
     </main>
 </div>
 
+	<script src="src/utils.js"></script>
+	<script src="src/locations_offline.js"></script>
+    <script src="src/journey_offline.js"></script>
+    <script src="src/family_offline.js"></script>
 
 	<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="src/main.js"></script>
 
     <script>
 
