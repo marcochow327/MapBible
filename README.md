@@ -10,26 +10,6 @@
 
 ### 專案現狀
 
-**Phase 1: Architecture & Build System** ✅ 100% Complete
-- Vite + TypeScript setup
-- CSS extraction from index.html
-- Centralized configuration (config.ts)
-- Environment variables
-- ESLint + Prettier configuration
-- Duplicate removal (getJsonUrl, window.escapeHTML)
-
-**Phase 2: Data Layer Unification** ✅ ~85% Complete
-- Consolidated 3 duplicate offline files into single offline-data.json
-- Implemented Google Sheets CSV parsing in data-service.ts
-- Added exponential backoff with jitter for rate limit handling
-- Integrated Zod schema validation with migration functions
-- Data service falls back to offline-data.json when Sheets and GitHub fail
-
-**目前實作的功能：**
-- Google Sheets CSV 解析與驗證
-- 離線備援資料 fallback chain (Sheets → GitHub → offline-data.json)
-- Zod schema 驗證與資料遷移
-- 離線資料一致性與錯誤處理
 
 ### 功能模式
 

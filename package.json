@@ -24,6 +24,7 @@
   },
   "homepage": "https://github.com/marcochow327/MapBible#readme",
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.11",
     "@types/web": "^0.0.367",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
