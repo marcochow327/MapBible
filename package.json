@@ -7,6 +7,9 @@
     "test": "tests"
   },
   "scripts": {
+    "dev": "node node_modules/vite/bin/vite.js",
+    "build": "node node_modules/vite/bin/vite.js build",
+    "preview": "node node_modules/vite/bin/vite.js preview",
     "test": "echo \"Error: no test specified\" && exit 1",
     "lint": "eslint \"src/**/*.ts\" --ext .ts",
     "format": "prettier \"src/**/*.ts\" --write",
