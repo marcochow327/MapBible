@@ -157,7 +157,7 @@ body {
 
 body.journey-active #historyTimeline {
     position: fixed !important;
-    top: 0 !important;
+    top: auto !important;
     left: 5rem !important;           /* 避開左側選單按鈕 */
     right: 0 !important;             /* 從左5rem 一直到最右邊 */
     width: auto !important;          /* 使用 right: 0 自動計算寬度 */
@@ -171,33 +171,31 @@ body.journey-active #historyTimeline {
     border-bottom: 1px solid rgba(255,255,255,0.1);
 }
 
-/* 確保在 journey 模式時，時間軸不會被側邊欄或其他元素蓋住 */
-body.journey-active #historyTimeline {
-    top: auto !important;
-    height: 85px !important;      /* 稍微加高一點，讓文字不會被壓 */
-    padding: 12px 20px !important;
-}
+
 
 /* 年份標籤 */
-#journeyYearLabel {
+#timeline-year {
     font-family: serif;
     font-weight: bold;
     color: #f59e0b;
     font-size: 14px;
-    white-space: nowrap; 
+    white-space: nowrap;
     text-shadow: 0 2px 4px rgba(0,0,0,0.5);
     display: flex;
     justify-content: center;
+    align-items: center;
 
     /* 手機版間距比例 */
-    margin-top: 2vh;    
-    margin-bottom: 1.5vh; 
+    margin-top: 2vh;
+    margin-bottom: 1.5vh;
 }
 
-/* 如果你的年份字體需要特別加強（可選） */
-#journeyYearLabel span.text-white {
+/* 年份字體恢復為 53ce87 的 Inter / system-ui */
+#timeline-year span.text-white {
     font-family: "Inter", "system-ui", sans-serif;
     letter-spacing: 0.5px;
+    /* 若要自訂年份字體大小，取消下面註解並調整數值： */
+    /* font-size: 16px !important; */
 }
 
 /* 電腦版 */
@@ -209,25 +207,23 @@ body.journey-active #historyTimeline {
         height: 78px !important;
         padding: 10px 15px !important;
     }
-	
-	#journeyYearLabel {
-        /* 電腦版間距比例 */
-        margin-top: 1vh;  
-        margin-bottom: -0.5vh;
-        font-size: 18px; 
-		line-height: 1.4;
+
+    #timeline-year {
+        margin-top: 1vh;
+        font-size: 18px; /* 電腦版整體字體大小 */
+        line-height: 1.4;
         gap: 12px;
     }
 }
 
 /* 手機版 (小於 768px) */
 @media (max-width: 767px) {
-    #journeyYearLabel {
+    #timeline-year {
         margin-top: 0.6vh;
         margin-bottom: 0.5vh;
-        font-size: 15px;           /* 手機字體稍微小一點 */
+        font-size: 15px; /* 手機版整體字體大小 */
         line-height: 1.3;
-        gap: 8px;                  /* 文字與年份之間的間距 */
+        gap: 8px;
     }
 }
 
@@ -1278,8 +1274,3 @@ body.geo-active #historyTimeline,
 /* =========================================================== */
 /* =========================== 完 ============================ */
 /* =========================================================== */
-
-	/* タイトルと年份を1行表示 */
-#timeline-year {
-    white-space: nowrap;
-}
