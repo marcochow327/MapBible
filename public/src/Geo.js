@@ -131,7 +131,7 @@ function renderGeoStage(index) {
     }
 
     // 更新文字 (這部分保持你原本的代碼)
-    const yearLabel = document.getElementById('journeyYearLabel');
+    const yearLabel = document.getElementById('timeline-year');
     if (yearLabel) {
         const yearRange = `${formatYear(stage.startYear)} – ${formatYear(stage.endYear)}`;
         yearLabel.innerHTML = `

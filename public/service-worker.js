@@ -1,12 +1,12 @@
 /**
  * Service Worker v2 with Performance Optimizations
- * - Cache-first for app shell
+ * - Network-first for app shell
  * - Stale-while-revalidate for Bible translations
  * - Background sync for Google Sheets data
  * - Storage quota management
  */
 
-const CACHE_NAME = 'bible-map-v2';// App shell files to cache with cache-first strategy
+const CACHE_NAME = 'bible-map-v3';// App shell files to cache with cache-first strategy
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -146,8 +146,8 @@ self.addEventListener('fetch', event => {
 
   // Determine caching strategy based on URL pattern
   if (APP_SHELL.includes(request.url) || request.url.endsWith('/index.html')) {
-    // Cache-first for app shell
-    event.respondWith(cacheFirst(request));
+    // Network-first for app shell
+    event.respondWith((async () => { const response = await fetch(request); if (response.ok) { const cache = await caches.open(CACHE_NAME); await cache.put(request, response.clone()); } return response; })();
   } else if (TRANSLATIONS.includes(request.url) || request.url.endsWith('.json')) {
     // Stale-while-revalidate for translations/JSON
     event.respondWith(staleWhileRevalidate(request));
