@@ -418,7 +418,7 @@ body.geo-active #historyTimeline,
     width: 100vw; 
 	height: 100vh;
     z-index: 2000;
-    background-image: url('asset/map_bg.jpg');
+    background-image: url('../../asset/map_bg.jpg');
     background-color: rgba(244, 236, 216, 0.92);
     background-blend-mode: overlay;
     background-size: cover;
@@ -891,7 +891,7 @@ body.geo-active #historyTimeline,
     touch-action: pan-y !important;
     
     /* 復古背景設定 */
-    background-image: url('asset/map_bg.jpg');
+    background-image: url('../../asset/map_bg.jpg');
     background-color: rgba(244, 236, 216, 0.85); /* 復古底色 + 85% 不透明度 */
     background-blend-mode: overlay; /* 讓顏色與圖片紋理融合 */
     background-size: cover;

@@ -1172,7 +1172,7 @@ function updateTimeline(pathData, journeyName, currentYear) {
 // 負責處理箭頭移動與文字（名字+年份）更新
 function updateArrowPosition(currentYear, journeyName) {
     const indicator = document.getElementById('timelineIndicator');
-    const label = document.getElementById('journeyYearLabel');
+    const label = document.getElementById('timeline-year');
     if (!indicator || !label || currentYear === undefined) return;
 
     const TOTAL_START = -4004;
