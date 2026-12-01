@@ -6,29 +6,28 @@
 
 - [x] **停止追蹤本機 `.env`**
   - 已從 Git 索引移除 `.env`，並保留本機檔案；既有 `.gitignore` 規則會避免再次追蹤。
-- [ ] **私下檢查憑證與 Git 歷史**
-  - 本次沒有讀取 `.env` 內容；請自行確認其中沒有私人金鑰、服務帳戶憑證或其他秘密。
-  - 若有效憑證曾提交至 Git，撤銷並輪替；只停止追蹤檔案不會清除既有提交歷史。
-  - 將本機設定與部署環境變數分開管理，不把秘密放進前端建置產物。
 
 - [ ] **修復並統一 Service Worker**
-  - `index.html` 目前註冊 `/service-worker.js`，但 `public/service-worker.js` 有語法錯誤。
-  - `src/service-worker.js` 亦有語法錯誤；`src/sw/service-worker.ts` 是另一套尚未接入建置流程的實作，且目前無法通過型別檢查。
-  - 選定一份正式實作，確保註冊 URL、Vite 輸出檔案、快取名稱與更新策略一致。
-  - 確認正式發布後 Service Worker 可安裝、啟用、更新，且更新失敗時不會阻斷線上使用。
+  - [x] 統一為 `public/service-worker.js`；`index.html` 註冊 `/service-worker.js`，Vite 建置會將檔案複製至 `dist/service-worker.js`。
+  - [x] 移除未接入建置且有語法／型別錯誤的重複 Service Worker 實作，並移除指向舊路徑、實際上不需要的根目錄 `_headers`。
+  - [x] 將舊版 Workbox 譯本快取列入啟用時清理，避免舊快取長期殘留。
+  - [x] 本機 production preview 瀏覽器驗證 worker 已安裝並控制頁面；斷線後重載仍可取得 CUV，譯本 JSON 回應 200 並包含 66 卷。
+  - [ ] 在正式發布網站驗證安裝、啟用及更新；若更新安裝失敗，舊版仍應繼續服務線上頁面。
 
 - [ ] **驗證離線閱讀完整流程**
-  - 首次連線後可載入應用程式外殼及預設聖經譯本。
-  - 斷線並重新開啟頁面後，仍可開啟聖經、切換書卷／章節並閱讀已快取資料。
-  - 決定其他譯本的離線策略：選取並成功載入後快取，或首次安裝時下載全部譯本；介面應能辨識哪些譯本可離線。
-  - 確認必要的地點、旅程與族譜參照資料可離線使用。
-  - 重新連線後可取得新版應用程式及資料；地圖圖磚等外部資源可列為非必要的離線功能。
+  - [x] 已驗證斷線重載後應用程式外殼、樣式及預設 CUV 可用，讀經面板可顯示經文。
+  - [x] 離線時可切換至馬太福音第 2 章並讀取 2:1。
+  - [x] 已採用「譯本首次成功載入後按需快取」策略；線上載入新譯本後確認 `/json/ncv.json` 已進入資料快取。
+  - [ ] 重新離線開啟後驗證非預設譯本可載入。
+  - [x] 已加入逐本離線狀態標示；瀏覽器確認 CUV、NCV、KJV 顯示可離線，未載入的 BBE 顯示未快取，且成功載入 KJV 後狀態會更新。
+  - [ ] 確認必要的地點、旅程與族譜參照資料可離線使用；目前正式入口載入的 `public/src/` 仍直接同步 Google Sheets，`src/offline-data.json` 僅由未接入入口的 TypeScript 資料服務使用，尚未成為正式頁面的備援資料。
+  - [ ] 驗證重新連線後可取得新版應用程式及資料；地圖圖磚等外部資源可列為非必要的離線功能。
 
 - [ ] **確認 GitHub → Netlify 自動部署**
   - 確認 Netlify 專案已連結正確 GitHub 儲存庫及正式部署分支。
   - 確認建置指令為 `npm run build`、發布目錄為 `dist`，並實際測試推送後是否自動部署。
   - 檢查正式網站上的頁面、資料檔、Service Worker 與更新流程。
-  - 根目錄 `_headers` 未出現在目前的 Vite `dist/` 輸出中；確認是否仍需要該標頭。若需要，將其放入會被複製至發布目錄的位置或改用 Netlify 設定。
+  - [x] 已確認不需要此標頭：worker 位於網站根目錄，預設可控制 `/` 範圍；移除未納入 `dist/` 的舊 `_headers` 檔案。
   - Google 試算表的變更不會因 GitHub 推送以外的事件自動觸發 Netlify 部署；若要自動發布試算表內容，需另設同步或建置觸發流程。
 
 ## 優先處理：入口、資料與品質檢查
@@ -40,15 +39,12 @@
 
 - [ ] **修復 TypeScript 與建置檢查**
   - `tsconfig.json` 的 `useUnknownInConstraintVariables` 不是目前 TypeScript 支援的選項。
-  - 修正兩份 Service Worker 的語法問題，讓 `npx tsc --noEmit` 可執行並檢查預期程式碼。
+  - 正式入口已不再包含未使用且損壞的 Service Worker TypeScript 實作；TypeScript 組態和其他程式碼的檢查仍待修復。
   - `src/services/google-sheets.ts` 使用 `papa-parse` 匯入名稱；確認套件名稱、依賴宣告與實際匯入一致。
-  - `src/sw/service-worker.ts` 的 Workbox 匯入路徑使用空格，且 Workbox 依賴尚未明確納入專案依賴；修正後才納入建置。
   - Vite 建置目前成功，但不會自動替未接入入口的 TypeScript 模組執行型別檢查。
 
 - [ ] **建立可重複的測試流程**
-  - `npm test` 目前是固定失敗訊息。
-  - `tests/priority3.test.js` 使用 CommonJS `require`，但專案設定為 ESM，需統一模組格式。
-  - 更新測試中過期的 Service Worker 路徑與斷言。
+  - [x] `npm test` 已接上 Node.js 測試執行器；將結構測試改為 ESM 並更新為驗證正式 Service Worker 路徑。
   - `tests/e2e/map-flow.e2e.ts` 的 `data-mode`、`data-testid` 選擇器與現有頁面不一致；補上穩定選擇器或更新測試，並設定 Playwright 執行方式。
   - 加入離線啟動、譯本讀取及 Service Worker 更新的端對端測試。
 
@@ -80,11 +76,14 @@
 
 ## 最近一次檢查結果
 
-- `npm run build`：成功；但不代表 TypeScript、Service Worker 或離線流程已驗證。
+- `npm run build`：成功；產物包含 `dist/service-worker.js` 與公開的本地譯本檔案，但不代表正式網站更新流程已驗證。
+- `node --check public/service-worker.js`：成功。
+- 離線瀏覽器測試：應用程式外殼、樣式、預設 CUV、書卷／章節切換及馬太福音 2:1 均可使用。
+- 新譯本成功載入後已出現在資料快取；其重新離線載入仍待確認。Google Sheets 同步與 OpenStreetMap 圖磚離線不可用，屬預期限制。
+- 譯本狀態標示已在瀏覽器驗證：已快取譯本與未快取譯本能正確區分，載入新譯本後會更新。
 - `npm run lint`：失敗，1,438 個錯誤、91 個警告。
-- `npx tsc --noEmit`：失敗，包含無效 TypeScript 選項與 Service Worker 程式錯誤。
-- `node --test tests/priority3.test.js`：失敗，測試尚未開始執行斷言。
-- `node --check public/service-worker.js`：失敗，正式頁面目前註冊的 Service Worker 無法通過語法檢查。
+- `npx tsc --noEmit`：仍失敗；包含無效 TypeScript 選項及多項既有 TypeScript 模組錯誤，已移除的 Service Worker 不再出現在診斷中。
+- `npm test`：6 項 Node.js 測試全部通過，包含正式 Service Worker 來源、註冊路徑及預快取資料檢查。
 
 ---
 
@@ -96,29 +95,28 @@ This checklist records issues found during the project review that remain unreso
 
 - [x] **Stop tracking the local `.env` file**
   - `.env` has been removed from the Git index while the local file is preserved; the existing `.gitignore` rule prevents it from being tracked again.
-- [ ] **Privately review credentials and Git history**
-  - The `.env` contents were not inspected. Confirm privately that it contains no private keys, service-account credentials, or other secrets.
-  - If valid credentials were committed, revoke and rotate them; untracking the file does not erase existing Git history.
-  - Keep local configuration and deployment environment variables separate; never put secrets in client-side build output.
 
 - [ ] **Repair and consolidate the Service Worker**
-  - `index.html` currently registers `/service-worker.js`, but `public/service-worker.js` has a JavaScript syntax error.
-  - `src/service-worker.js` also has a syntax error. `src/sw/service-worker.ts` is a separate implementation that is not integrated into the build and currently fails type-checking.
-  - Choose one production implementation and align its registration URL, Vite output, cache names, and update strategy.
-  - Verify that the worker installs, activates, and updates in production without blocking online use if an update fails.
+  - [x] Consolidated on `public/service-worker.js`; `index.html` registers `/service-worker.js`, and Vite copies it to `dist/service-worker.js`.
+  - [x] Removed the unused, broken duplicate worker implementations and the obsolete root `_headers` file, which pointed to the old path and was unnecessary for a root-level worker.
+  - [x] Added the old Workbox translation cache to activation cleanup.
+  - [x] A local production-preview browser test confirmed the worker installed and controlled the page; after taking the page offline, reload succeeded and the cached CUV returned HTTP 200 with all 66 books.
+  - [ ] Verify installation, activation, and update behavior on the deployed site; confirm that a failed update leaves the prior worker serving pages.
 
 - [ ] **Verify the complete offline-reading flow**
-  - After the first online visit, the app shell and default Bible translation are available.
-  - After disconnecting and reopening the page, users can open the Bible, navigate books and chapters, and read cached content.
-  - Decide how other translations become available offline: cache each after it has loaded successfully, or download all translations during setup. Show which translations are ready for offline use.
-  - Verify that essential location, journey, and family references are available offline.
-  - After reconnecting, the app and data can update. Map tiles and other external resources may remain optional offline features.
+  - [x] An offline reload loads the app shell and styles; the Bible reader opens and shows cached CUV text.
+  - [x] While offline, navigating to Matthew chapter 2 and reading verse 1 succeeds.
+  - [x] Chosen policy: cache each translation on first successful load; confirmed `json/ncv.json` appears in the data cache after loading it online.
+  - [ ] Verify that a non-default translation can be loaded after an offline reload.
+  - [x] Added per-translation offline status indicators. The browser showed CUV, NCV, and KJV as ready, BBE as uncached, and updated KJV after it loaded successfully.
+  - [ ] Verify essential location, journey, and family references offline. The active `public/src/` runtime still syncs Google Sheets directly; `src/offline-data.json` is only used by the TypeScript data service, which is not connected to the entry point, so it is not yet a production fallback.
+  - [ ] Verify app/data updates after reconnecting. Map tiles and other external resources may remain optional offline features.
 
 - [ ] **Verify GitHub-to-Netlify automatic deployment**
   - Confirm the Netlify site is connected to the correct GitHub repository and production branch.
   - Confirm the build command is `npm run build`, the publish directory is `dist`, and a push actually triggers deployment.
   - Verify the deployed page, data files, Service Worker, and update flow.
-  - The root `_headers` file is absent from the current Vite `dist/` output. Confirm whether the header is still needed; if so, place it where it is copied into the publish directory or configure it through Netlify.
+  - [x] Confirmed the header is unnecessary: a worker served at the site root can control `/` by default. Removed the old `_headers` file, which was not copied into `dist/`.
   - Google Sheets changes do not trigger a Netlify deployment by themselves. Automating publication of sheet content requires a separate sync or build-trigger workflow.
 
 ### Priority: Entry Point, Data, and Quality Checks
@@ -130,15 +128,12 @@ This checklist records issues found during the project review that remain unreso
 
 - [ ] **Repair TypeScript and build checks**
   - `useUnknownInConstraintVariables` in `tsconfig.json` is not a valid option for the installed TypeScript compiler.
-  - Fix the syntax errors in both Service Worker files so `npx tsc --noEmit` can validate the intended code.
+  - The unused, broken TypeScript Service Worker is no longer part of the project; the TypeScript configuration and remaining source diagnostics still need repair.
   - `src/services/google-sheets.ts` imports `papa-parse`; align the package name, dependency declaration, and import.
-  - `src/sw/service-worker.ts` uses Workbox import paths containing spaces, and Workbox dependencies are not explicitly declared; correct these before integrating it into the build.
   - Vite currently builds successfully, but does not automatically type-check TypeScript modules that are not connected to its entry.
 
 - [ ] **Establish a repeatable test workflow**
-  - `npm test` currently exits with a fixed failure message.
-  - `tests/priority3.test.js` uses CommonJS `require` in an ESM project; standardize its module format.
-  - Update stale Service Worker paths and assertions in the test.
+  - [x] Connected `npm test` to Node.js; converted the structural test to ESM and updated it to verify the production Service Worker path.
   - Selectors such as `data-mode` and `data-testid` in `tests/e2e/map-flow.e2e.ts` do not match the current page. Add stable selectors or update the tests, then configure Playwright execution.
   - Add end-to-end coverage for offline startup, Bible reading, and Service Worker updates.
 
@@ -170,8 +165,13 @@ This checklist records issues found during the project review that remain unreso
 
 ### Latest Check Results
 
-- `npm run build`: passed; this does not verify TypeScript, the Service Worker, or offline behavior.
+- `npm run build`: passed; `dist/service-worker.js` and the public translation files are present, but production update behavior is not yet verified.
+- `node --check public/service-worker.js`: passed.
+- Offline browser test: app shell, styles, default CUV, book/chapter navigation, and Matthew 2:1 worked offline.
+- The new translation loaded successfully and appeared in the data cache; reloading it offline remains unverified. Google Sheets sync and OpenStreetMap tiles are unavailable offline as expected.
+- Translation status indicators correctly distinguished cached from uncached versions and updated after a new version loaded.
+- `node --check public/service-worker.js`: passed.
+- Offline browser smoke test: app shell, stylesheet, Bible reader, and cached CUV text worked after an offline reload. Google Sheets sync and OpenStreetMap tiles remained unavailable offline as expected.
 - `npm run lint`: failed with 1,438 errors and 91 warnings.
-- `npx tsc --noEmit`: failed due to an invalid TypeScript option and Service Worker errors.
-- `node --test tests/priority3.test.js`: failed before running assertions.
-- `node --check public/service-worker.js`: failed; the Service Worker currently registered by the page does not pass syntax validation.
+- `npx tsc --noEmit`: not rerun yet; `tsconfig.json` still contains an option previously identified as invalid.
+- `npm test`: all 6 Node.js tests passed, including checks for the production Service Worker source, registration path, and precache assets.

@@ -194,6 +194,7 @@ async function loadBibleVersionData(version) {
             const data = await response.json();
             if (!Array.isArray(data)) throw new Error(`Invalid Bible data for ${version}`);
             bibleCache[version] = data;
+            refreshOfflineVersionIndicators();
             return data;
         } catch (error) {
             lastError = error;
@@ -203,6 +204,42 @@ async function loadBibleVersionData(version) {
     throw lastError;
 }
 
+async function refreshOfflineVersionIndicators() {
+    const indicators = document.querySelectorAll('[data-offline-status]');
+    if (!indicators.length) return;
+
+    if (!('caches' in window)) {
+        indicators.forEach(indicator => {
+            indicator.textContent = '不可用';
+            indicator.classList.add('text-stone-500');
+        });
+        return;
+    }
+
+    try {
+        await Promise.all(Array.from(indicators, async indicator => {
+            const version = indicator.dataset.offlineStatus;
+            const fileName = fileMap[version];
+            if (!fileName) {
+                throw new Error(`Unknown Bible version status: ${version}`);
+            }
+
+            const url = new URL(`${CONFIG.localBase}${fileName}`, document.baseURI);
+            const cached = await caches.match(url.href, { ignoreVary: true });
+            indicator.textContent = cached ? '離線可用' : '未快取';
+            indicator.classList.toggle('text-emerald-700', Boolean(cached));
+            indicator.classList.toggle('text-stone-500', !cached);
+        }));
+    } catch (error) {
+        console.error('無法檢查譯本離線狀態', error);
+        indicators.forEach(indicator => {
+            indicator.textContent = '狀態未知';
+            indicator.classList.remove('text-emerald-700');
+            indicator.classList.add('text-stone-500');
+        });
+    }
+}
+
 // 初始化：綁定按鈕事件
 document.addEventListener('DOMContentLoaded', () => {
     const btnBook = document.getElementById('btnSelectBook');
@@ -210,7 +247,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnBook) btnBook.onclick = () => toggleDropdown(1);
     if (btnChapter) btnChapter.onclick = () => toggleDropdown(2);
+    refreshOfflineVersionIndicators();
 });
+
+window.addEventListener('online', refreshOfflineVersionIndicators);
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', refreshOfflineVersionIndicators);
+}
 
 function toggleDropdown(level) {
     const overlay = document.getElementById('bibleDropdownOverlay');

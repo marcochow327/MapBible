@@ -1,10 +1,11 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const test = require('node:test');
-const vm = require('node:vm');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 
-const projectRoot = path.resolve(__dirname, '..');
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function readProjectFile(relativePath) {
     return fs.readFileSync(path.join(projectRoot, relativePath), 'utf8');
@@ -19,30 +20,43 @@ test('local script references resolve with exact filename casing', () => {
         assert.equal(fs.existsSync(path.join(projectRoot, scriptPath)), true, `${scriptPath} must exist`);
     }
 
-    const rootJavaScript = fs.readdirSync(projectRoot).filter(file => file.endsWith('.js'));
+    const rootJavaScript = fs.readdirSync(projectRoot)
+        .filter(file => file.endsWith('.js') && file !== 'eslint.config.js');
     assert.deepEqual(rootJavaScript, []);
     assert.ok(html.includes('href="asset/favicon.ico"'));
     assert.ok(html.includes('href="asset/favicon.png"'));
     assert.ok(html.includes('/asset/og-image.jpg'));
-    assert.ok(html.includes("register('./src/service-worker.js', { scope: './' })"));
+    assert.ok(html.includes("register('/service-worker.js', { scope: '/' })"));
+    assert.equal(fs.existsSync(path.join(projectRoot, 'public', 'service-worker.js')), true);
+    assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'service-worker.js')), false);
+    assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'sw', 'service-worker.ts')), false);
 });
 
-test('service-worker precache entries exist and only preload the default translation', () => {
-    const worker = readProjectFile('src/service-worker.js');
-    const shellDeclaration = worker.match(/const APP_SHELL = \[([\s\S]*?)\];/);
-    assert.ok(shellDeclaration, 'APP_SHELL should be declared');
+test('the production service worker precaches the shell and only the default translation', () => {
+    const worker = readProjectFile('public/service-worker.js');
+    const requiredAssetsDeclaration = worker.match(/const REQUIRED_ASSETS = \[([\s\S]*?)\];/);
+    assert.ok(requiredAssetsDeclaration, 'REQUIRED_ASSETS should be declared');
+    const defaultTranslationDeclaration = worker.match(/const DEFAULT_TRANSLATION = ['"]([^'"]+)['"]/);
+    assert.ok(defaultTranslationDeclaration, 'DEFAULT_TRANSLATION should be declared');
 
-    const shellPaths = Array.from(shellDeclaration[1].matchAll(/["']([^"']+)["']/g), match => match[1]);
-    for (const shellPath of shellPaths) {
-        assert.equal(fs.existsSync(path.resolve(projectRoot, 'src', shellPath)), true, `${shellPath} must exist`);
+    const requiredAssets = [
+        ...Array.from(requiredAssetsDeclaration[1].matchAll(/["']([^"']+)["']/g), match => match[1]),
+        defaultTranslationDeclaration[1]
+    ];
+    for (const asset of requiredAssets) {
+        const relativePath = asset === '/' ? 'index.html' : asset.replace(/^\/+/, '');
+        const existsInProject = fs.existsSync(path.join(projectRoot, relativePath));
+        const existsInPublic = fs.existsSync(path.join(projectRoot, 'public', relativePath));
+        assert.ok(existsInProject || existsInPublic, `${asset} must exist in the build inputs`);
     }
 
-    assert.ok(shellPaths.includes('../json/cuv.json'));
-    assert.ok(!shellPaths.includes('../json/bbe.json'));
-    assert.ok(!shellPaths.includes('../json/kjv.json'));
-    assert.ok(!shellPaths.includes('../json/ncv.json'));
+    assert.ok(requiredAssets.includes('/json/cuv.json'));
+    assert.ok(!requiredAssets.includes('/json/bbe.json'));
+    assert.ok(!requiredAssets.includes('/json/kjv.json'));
+    assert.ok(!requiredAssets.includes('/json/ncv.json'));
     assert.ok(worker.includes('tile\\.openstreetmap'));
-    assert.match(readProjectFile('_headers'), /\/src\/service-worker\.js\s+Service-Worker-Allowed:\s*\//);
+    assert.ok(worker.includes("const APP_CACHE = `${CACHE_PREFIX}app-v1`;"));
+    assert.ok(worker.includes("const DATA_CACHE = `${CACHE_PREFIX}data-v1`;"));
 });
 
 test('all packaged Bible translations parse and contain 66 books', () => {
@@ -55,7 +69,8 @@ test('all packaged Bible translations parse and contain 66 books', () => {
 
 test('HTML escape helper encodes markup delimiters', () => {
     const sandbox = { window: {} };
-    vm.runInNewContext(readProjectFile('src/utils.js'), sandbox);
+    const utilitySource = readProjectFile('src/utils.js').replace(/^export /m, '');
+    vm.runInNewContext(utilitySource, sandbox);
     assert.equal(
         sandbox.window.escapeHTML(`<tag a="'&">`),
         '&lt;tag a=&quot;&#39;&amp;&quot;&gt;'
@@ -67,6 +82,7 @@ test('Bible matcher index compiles literal aliases and caches by source arrays',
         console,
         setTimeout,
         clearTimeout,
+        navigator: {},
         window: { addEventListener() {} },
         document: { readyState: 'loading', addEventListener() {} }
     };

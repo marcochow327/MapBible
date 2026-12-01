@@ -23,7 +23,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 
 目前瀏覽器由 `index.html` 載入傳統 JavaScript 功能模組；`src/modes/`、`src/components/`、`src/services/` 等 TypeScript 模組尚未完全接入這條執行路徑。Vite 以 `index.html` 為建置入口，`npm run build` 產生 `dist/` 靜態網站。
 
-專案已有本地聖經譯本 JSON（`json/`）及地點、旅程、族譜離線資料（`src/offline-data.json`），但目前 Service Worker 腳本及註冊／建置流程尚未整合驗證，因此不能保證重新載入頁面或清除瀏覽器快取後仍可離線使用。
+`index.html` 註冊唯一正式 Service Worker：`public/service-worker.js`；Vite 會將它複製到 `dist/service-worker.js`。安裝時會快取應用程式外殼與預設 CUV，其他譯本在成功載入時按需快取。離線重載及 CUV 閱讀已通過瀏覽器驗證；目前 Google Sheets 的地點、旅程及族譜資料仍未接入離線備援，因此完整離線功能尚未完成。
 
 #### 目標架構
 
@@ -52,7 +52,7 @@ GitHub 推送可觸發 Netlify 建置與部署；要啟用此流程，Netlify �
 - `src/services/`、`src/utils/`：資料服務、Google 試算表整合及資料驗證工具。
 - `src/offline-data.json`：地點、旅程與族譜的離線資料。
 - `src/styles/`：應用程式樣式。
-- `public/service-worker.js`：頁面嘗試註冊的 Service Worker 腳本；其快取策略與目前建置資源仍需整合驗證。
+- `public/service-worker.js`：唯一正式 Service Worker 原始檔；Vite 會複製到發布目錄根層，供 `index.html` 註冊。
 - `json/`：本地聖經譯本資料。
 - `asset/`：圖示、地圖背景與分享預覽圖片。
 - `tests/`：Node.js 結構測試與 Playwright E2E 測試檔案。
@@ -70,19 +70,19 @@ Vite 開發伺服器預設會開啟瀏覽器。其他目前可用的檢查指令
 
 ```bash
 npm run build
+npm test
 npm run lint
 npm run format:check
-node --test tests/priority3.test.js
 ```
 
-目前 `npm test` 尚未設定為實際測試執行器，執行時會回傳錯誤；Playwright E2E 測試亦尚未接入統一的測試指令。
+`npm test` 執行 Node.js 結構測試；Playwright E2E 測試尚未接入統一的測試指令。
 
 ### 後續實作方向
 
 建議依下列順序推進，先完成可驗證的離線閱讀與部署流程，再擴充使用者功能：
 
 1. **統一應用程式入口**：將目前由 `index.html` 載入的 JavaScript 功能逐步整合至 Vite／TypeScript 模組，並移除重複或未使用的啟動路徑。
-2. **完成離線閱讀**：修復並統一 Service Worker，快取應用程式外殼、聖經譯本與必要參照資料；測試首次連線、重新開啟、離線閱讀及重新連線更新。
+2. **完成離線閱讀**：將必要地點、旅程及族譜資料接入離線備援，並測試非預設譯本離線重載及重新連線更新。
 3. **設定 GitHub → Netlify 部署**：連結儲存庫與部署分支，確認 `npm run build`、`dist` 發布目錄及推送後的自動部署。
 4. **完成測試工作流程**：設定有效的 `npm test`、單元測試與 Playwright E2E 指令，讓建置及離線閱讀流程可重複驗證。
 5. **收斂資料介面**：讓現行功能統一使用資料服務及結構驗證，明確測試 Google 試算表、GitHub 發布資料與本地離線資料之間的更新及備援行為。
@@ -124,7 +124,7 @@ MapBible is a web application that uses interactive maps to support Bible readin
 
 The browser currently loads the legacy JavaScript feature modules directly from `index.html`; the TypeScript modules in `src/modes/`, `src/components/`, and `src/services/` are not fully connected to this runtime path. Vite uses `index.html` as its build entry, and `npm run build` generates the static site in `dist/`.
 
-The repository includes local Bible translation JSON files in `json/` and bundled offline location, journey, and family data in `src/offline-data.json`. However, the Service Worker script, registration, and build flow have not been fully integrated and verified, so reliable offline use is not guaranteed yet.
+`index.html` registers one production Service Worker, `public/service-worker.js`, which Vite copies to `dist/service-worker.js`. Installation caches the app shell and default CUV; other translations are cached on successful use. Offline reload and CUV reading have been browser-verified. Google Sheets location, journey, and family data are not yet integrated with an offline fallback, so complete offline functionality remains unfinished.
 
 #### Target Architecture
 
@@ -153,7 +153,7 @@ Core offline reading data should not depend on a CDN or a live API. Current map 
 - `src/services/`, `src/utils/`: Data services, Google Sheets integration, and validation utilities.
 - `src/offline-data.json`: Offline locations, journeys, and family data.
 - `src/styles/`: Application styles.
-- `public/service-worker.js`: Service Worker script the page attempts to register; its cache strategy and build assets still need integration and verification.
+- `public/service-worker.js`: the single production Service Worker source, copied by Vite to the root of the publish directory and registered by `index.html`.
 - `json/`: Local Bible translation data.
 - `asset/`: Icons, map background, and social preview images.
 - `tests/`: Node.js structural tests and Playwright E2E test files.
@@ -171,19 +171,19 @@ The Vite development server opens the browser by default. Other available checks
 
 ```bash
 npm run build
+npm test
 npm run lint
 npm run format:check
-node --test tests/priority3.test.js
 ```
 
-`npm test` is not yet connected to a test runner and currently exits with an error. Playwright E2E tests are also not yet wired into a unified test command.
+`npm test` runs the Node.js structural tests. Playwright E2E tests are not yet wired into a unified test command.
 
 ### Follow-up Implementation
 
 The recommended order is to deliver verifiable offline reading and deployment before expanding user-facing features:
 
 1. **Unify the application entry point**: Gradually integrate the JavaScript features currently loaded by `index.html` into the Vite/TypeScript modules, and remove duplicate or unused startup paths.
-2. **Deliver offline reading**: Repair and consolidate the Service Worker, cache the app shell, Bible translations, and essential reference data, then test first load, reload, offline reading, and updates after reconnecting.
+2. **Deliver offline reading**: Integrate essential location, journey, and family data with the offline fallback, then verify non-default translation reloads and updates after reconnecting.
 3. **Configure GitHub-to-Netlify deployment**: Connect the repository and deployment branch, verify the `npm run build` command and `dist` publish directory, and confirm automatic deployment after pushes.
 4. **Complete the test workflow**: Configure working `npm test`, unit-test, and Playwright E2E commands so the build and offline reading flow can be verified repeatedly.
 5. **Consolidate data access**: Move active features toward a shared data service and schema validation, and test update and fallback behavior across Google Sheets, GitHub-published data, and bundled offline data.

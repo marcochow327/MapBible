@@ -1,173 +1,208 @@
-/**
- * Service Worker v2 with Performance Optimizations
- * - Network-first for app shell
- * - Stale-while-revalidate for Bible translations
- * - Background sync for Google Sheets data
- * - Storage quota management
- */
-
-const CACHE_NAME = 'bible-map-v3';// App shell files to cache with cache-first strategy
-const APP_SHELL = [
-  '/',
-  '/index.html',
-  './main.js',
-  './asset/favicon.ico',
-  './asset/og-image.jpg',
-  './asset/map_bg.jpg',
-  './json/cuv.json'// Bible translations to cache with stale-while-revalidate
-const TRANSLATIONS = ['./json/cuv.json'];
-// Google Sheets data to sync in backgroundconst SHEETS_DATA = ['./src/offline-data.json'];// External CDN assets (not cached, use network)
-const EXTERNAL_ASSETS = [
-  'https://cdn.tailwindcss.com',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
-  'https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css',
-  'https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css',
-  'https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js'
+const CACHE_PREFIX = 'mapbible-';
+const APP_CACHE = `${CACHE_PREFIX}app-v1`;
+const DATA_CACHE = `${CACHE_PREFIX}data-v1`;
+const DEFAULT_TRANSLATION = '/json/cuv.json';
+const REQUIRED_ASSETS = ['/', '/index.html', DEFAULT_TRANSLATION];
+const LEGACY_CACHES = [
+  'bible-map-v2',
+  'bible-map-v3',
+  'bible-translations',
+  'translations',
+  'sheets-api',
+  'sheets-data',
+  'tile-cache',
 ];
+const CDN_HOSTS = new Set([
+  'cdn.tailwindcss.com',
+  'unpkg.com',
+  'cdnjs.cloudflare.com',
+  'fonts.googleapis.com',
+  'fonts.gstatic.com',
+]);
 
-// Storage quota managementconst STORAGE_QUOTA = {
-  maxCacheSize: 50 * 1024 * 1024, // 50MB
-  maxTranslationCache: 10 * 1024 * 1024, // 10MB
-};
-
-// Delete old cachescleanupOldCaches();
-async function cleanupOldCaches() {
-  const cacheNames = await caches.keys();
-  await Promise.all(cacheNames
-    .filter(name => name.startsWith('bible-map-') && name !== CACHE_NAME)
-    .map(name => caches.delete(name)));
-}
-
-// Check and manage storage quotaasync function checkStorageQuota() {
-  const cache = await caches.open(CACHE_NAME);
-  const usage = await cache.size();
-  if (usage > STORAGE_QUOTA.maxCacheSize) {
-    // Remove oldest entries first
-    const cachedRequests = await cache.keys();
-    await Promise.all(cachedRequests
-      .sort((a, b) => a.url.localeCompare(b.url))
-      .slice(0, cachedRequests.length - 100)
-      .map(request => caches.delete(request)));
-  }
-}
-
-// Cache-first strategy for app shellasync function cacheFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
-  if (cached) return cached;
-
+async function fetchAndCache(cache, request) {
   const response = await fetch(request);
-  if (response.ok) {
+  if (response.ok || response.type === 'opaque') {
     await cache.put(request, response.clone());
   }
   return response;
 }
 
-// Stale-while-revalidate for translationsasync function staleWhileRevalidate(request) {
-  const cache = await caches.open('translations');
-  const cached = await cache.match(request);
-  if (cached) return cached;
+function getPageAssets(html) {
+  const localAssets = new Set(REQUIRED_ASSETS);
+  const externalAssets = new Set();
+  const references = html.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/gi);
 
-  const response = await fetch(request);
-  if (response.ok) {
-    await cache.put(request, response.clone());
+  for (const [, reference] of references) {
+    const url = new URL(reference, self.location.origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+
+    if (url.origin === self.location.origin) {
+      localAssets.add(`${url.pathname}${url.search}`);
+    } else if (CDN_HOSTS.has(url.hostname)) {
+      externalAssets.add(url.href);
+    }
   }
-  return response;
+
+  return { localAssets, externalAssets };
 }
 
-// Background sync for Sheets datasync.addEventListener('sync', (event) => {
-  if (event.tag === 'sheets-sync') {
-    event.waitUntil(syncSheetsData());
+function getCssAssets(css, baseUrl) {
+  const localAssets = new Set();
+  const externalAssets = new Set();
+  const references = css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi);
+
+  for (const [, reference] of references) {
+    const url = new URL(reference.trim(), baseUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+
+    if (url.origin === self.location.origin) {
+      localAssets.add(`${url.pathname}${url.search}`);
+    } else if (CDN_HOSTS.has(url.hostname)) {
+      externalAssets.add(url.href);
+    }
   }
+
+  return { localAssets, externalAssets };
+}
+
+async function cacheOptionalExternalAsset(cache, asset, visited = new Set()) {
+  if (visited.has(asset)) return;
+  visited.add(asset);
+
+  const url = new URL(asset);
+  const isStylesheet = url.pathname.endsWith('.css')
+    || url.hostname === 'fonts.googleapis.com';
+  const request = new Request(asset, { mode: isStylesheet ? 'cors' : 'no-cors' });
+
+  try {
+    const response = await fetch(request);
+    if (!response.ok && response.type !== 'opaque') {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    await cache.put(request, response.clone());
+
+    if (isStylesheet && response.type !== 'opaque') {
+      const { externalAssets } = getCssAssets(await response.text(), asset);
+      await Promise.all(Array.from(externalAssets, (url) =>
+        cacheOptionalExternalAsset(cache, url, visited)
+      ));
+    }
+  } catch (error) {
+    console.warn(`Optional offline asset could not be cached: ${asset}`, error);
+  }
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const appCache = await caches.open(APP_CACHE);
+    const dataCache = await caches.open(DATA_CACHE);
+
+    for (const asset of REQUIRED_ASSETS) {
+      const cache = asset === DEFAULT_TRANSLATION ? dataCache : appCache;
+      const response = await fetch(asset, { cache: 'reload' });
+      if (!response.ok) {
+        throw new Error(`Failed to precache ${asset}: ${response.status}`);
+      }
+      await cache.put(asset, response);
+    }
+
+    const page = await appCache.match('/index.html');
+    const { localAssets, externalAssets } = getPageAssets(await page.text());
+    localAssets.delete('/');
+    localAssets.delete('/index.html');
+    localAssets.delete(DEFAULT_TRANSLATION);
+
+    const pendingAssets = Array.from(localAssets);
+    const cachedAssets = new Set();
+
+    while (pendingAssets.length > 0) {
+      const asset = pendingAssets.pop();
+      if (cachedAssets.has(asset)) continue;
+      cachedAssets.add(asset);
+
+      const response = await fetch(asset, { cache: 'reload' });
+      if (!response.ok) {
+        throw new Error(`Failed to precache ${asset}: ${response.status}`);
+      }
+      await appCache.put(asset, response.clone());
+
+      if (asset.endsWith('.css')) {
+        const { localAssets: nestedLocalAssets, externalAssets: nestedExternalAssets } =
+          getCssAssets(await response.text(), new URL(asset, self.location.origin));
+        for (const nestedAsset of nestedLocalAssets) {
+          if (!cachedAssets.has(nestedAsset)) pendingAssets.push(nestedAsset);
+        }
+        for (const nestedAsset of nestedExternalAssets) {
+          externalAssets.add(nestedAsset);
+        }
+      }
+    }
+
+    await Promise.all(Array.from(externalAssets, (asset) =>
+      cacheOptionalExternalAsset(appCache, asset)
+    ));
+
+    await self.skipWaiting();
+  })());
 });
 
-async function syncSheetsData() {
-  // Clear pending sync
-  const cache = await caches.open(CACHE_NAME);
-  await cleanupOldCaches();
-  await checkStorageQuota();
-  
-  // In a real implementation, this would sync with the Google Sheets API
-  // For now, we just verify the offline data is available
-  const sheetCache = await caches.open('sheets-data');
-  const existing = await sheetCache.match('./src/offline-data.json');
-  
-  // Dispatch a notification if needed
-  const permission = await Notification.requestPermission();
-  if (permission === 'granted') {
-    const title = 'MapBible Sync Complete';
-    const options = {
-      body: 'Google Sheets data has been synced successfully',
-      icon: '/asset/favicon.ico'
-    };
-    await self.registration.showNotification(title, options);
-  }
-}
-
-// Initialize service worker upon installation
-self.addEventListener('install', event => {
+self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    await cleanupOldCaches();
-    await checkStorageQuota();
-
-    const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(APP_SHELL);
-    await Promise.all(EXTERNAL_ASSETS.map(async url => {
-      try {
-        const request = new Request(url, { mode: 'no-cors' });
-        const response = await fetch(request);
-        if (response.ok || response.type === 'opaque') {
-          await cache.put(request, response);
-        }
-      } catch {
-        // Optional assets may fail
-      }
-    }));
+    const cacheNames = await caches.keys();
+    const staleCaches = cacheNames.filter((name) =>
+      (name.startsWith(CACHE_PREFIX) && name !== APP_CACHE && name !== DATA_CACHE)
+      || LEGACY_CACHES.includes(name)
+    );
+    await Promise.all(staleCaches.map((name) => caches.delete(name)));
     await self.clients.claim();
   })());
 });
 
-self.addEventListener('activate', event => {
-  event.waitUntil((async () => {
-    await cleanupOldCaches();
-    await clients.claim();
-  })());
-});
+async function networkFirst(event, cacheName) {
+  const cache = await caches.open(cacheName);
+  try {
+    return await fetchAndCache(cache, event.request);
+  } catch (error) {
+    const cached = await cache.match(event.request, { ignoreVary: true })
+      || await cache.match('/index.html', { ignoreVary: true });
+    if (cached) return cached;
+    throw error;
+  }
+}
 
-self.addEventListener('fetch', event => {
-  const request = event.request;
+function staleWhileRevalidate(event, cacheName) {
+  const cachePromise = caches.open(cacheName);
+  const cachedPromise = cachePromise.then((cache) =>
+    cache.match(event.request, { ignoreVary: new URL(event.request.url).origin === self.location.origin })
+  );
+  const updatePromise = cachePromise.then((cache) => fetchAndCache(cache, event.request));
+
+  event.waitUntil(updatePromise.catch((error) => {
+    console.warn(`Could not refresh cached resource: ${event.request.url}`, error);
+  }));
+
+  return cachedPromise.then((cached) => cached || updatePromise);
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (/^(?:[a-z0-9-]+\.)?tile\.openstreetmap\.org$/i.test(url.hostname)) return;
 
-  // Don't cache tile serverstile regex:/(^|\.)tile\.openstreetmap\.org$/i.test(url.hostname)) return;
-
-  // Determine caching strategy based on URL pattern
-  if (APP_SHELL.includes(request.url) || request.url.endsWith('/index.html')) {
-    // Network-first for app shell
-    event.respondWith((async () => { const response = await fetch(request); if (response.ok) { const cache = await caches.open(CACHE_NAME); await cache.put(request, response.clone()); } return response; })();
-  } else if (TRANSLATIONS.includes(request.url) || request.url.endsWith('.json')) {
-    // Stale-while-revalidate for translations/JSON
-    event.respondWith(staleWhileRevalidate(request));
-  } else if (EXTERNAL_ASSETS.some(asset => request.url.startsWith(asset))) {
-    // Network-first for external CDN assets
-    event.respondWith(fetch(request));
-  } else {
-    // Network-first with cache fallback for other resources
-    try {
-      const response = await fetch(request);
-      if (response.ok) {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.put(request, response.clone());
-      }
-      return response;
-    } catch {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(request);
-      if (cached) return cached;
-      throw error;
-    }
+  if (request.mode === 'navigate') {
+    event.respondWith(networkFirst(event, APP_CACHE));
+    return;
   }
+
+  const isLocalResource = url.origin === self.location.origin;
+  const isSupportedCdn = CDN_HOSTS.has(url.hostname);
+  if (!isLocalResource && !isSupportedCdn) return;
+
+  const isTranslation = isLocalResource
+    && url.pathname.startsWith('/json/')
+    && url.pathname.endsWith('.json');
+  event.respondWith(staleWhileRevalidate(event, isTranslation ? DATA_CACHE : APP_CACHE));
 });
