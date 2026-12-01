@@ -11,6 +11,7 @@ let allMarkers = []; // 存放所有 marker 對象，方便搜尋時 flyTo 和 o
 let bibleLocations = []; // 聖經地點數據，於同步完成後賦值
 let searchTimeout = null;
 let searchLogicAbortController = null;
+let sidebarVerseRequestId = 0;
 
 // 定義每個模式的 UI 配置
 const MODE_SETTINGS = {
@@ -1449,30 +1450,29 @@ function restoreClustering() {
 // 顯示地點資訊
 function showInfo(loc) {
     if (!loc) return;
+    const verseRequestId = ++sidebarVerseRequestId;
 
     // 1. 更新內容：地點名稱、英文、歷史背景
     document.getElementById('locName').innerText = loc.name;
     document.getElementById('locEn').innerText = loc.en || ""; 
     document.getElementById('locHistory').innerText = loc.history;
 
-    let verseText = loc.verse.text;
-    let verseRef = loc.verse.ref;
+    const verse = loc.verse || {};
+    let verseText = typeof verse.text === 'string' ? verse.text.trim() : '';
+    const verseRef = typeof verse.ref === 'string' ? verse.ref.trim() : '';
+    const needsCuvText = !verseText && Boolean(verseRef);
 
-    // --- 核心邏輯：如果 text 是空白但有 ref，則從快取找 ---
-    if ((!verseText || verseText.trim() === "") && verseRef) {
-        console.log(`檢測到經文內容空白，嘗試從快取搜尋: ${verseRef}`);
-        const cachedText = getVerseTextFromCache(verseRef);
-        if (cachedText) {
-            verseText = cachedText;
-        }
+    if (needsCuvText) {
+        verseText = getVerseTextFromCache(verseRef, 'cuv') || '';
     }
     
     // 2. 更新經文區塊
     const vBox = document.getElementById('verseBox');
-    if (loc.verse) {
-        const formattedRef = loc.verse.ref.replace(/(\D)(\d)/, '$1 $2');
+    if (verseRef || verseText) {
+        const formattedRef = verseRef.replace(/(\D)(\d)/, '$1 $2');
         vBox.style.display = "block";
-        document.getElementById('locVerseText').innerText = loc.verse.text;
+        document.getElementById('locVerseText').innerText =
+            verseText || (needsCuvText ? '正在載入和合本經文…' : '');
         document.getElementById('locVerseRef').innerText = formattedRef;
     } else { 
         vBox.style.display = "none"; 
@@ -1483,8 +1483,24 @@ function showInfo(loc) {
     const bibleRef = document.getElementById('bibleRef');
 
     if (historyText) historyText.textContent = loc.history || "";
-    if (bibleVerse) bibleVerse.textContent = verseText || "（暫無經文內容）";
+    if (bibleVerse) {
+        bibleVerse.textContent = verseText || (needsCuvText ? '正在載入和合本經文…' : "（暫無經文內容）");
+    }
     if (bibleRef) bibleRef.textContent = verseRef || "";
+
+    if (needsCuvText && !verseText) {
+        loadCuvVerseText(verseRef).then(cuvText => {
+            if (verseRequestId !== sidebarVerseRequestId) return;
+            document.getElementById('locVerseText').innerText = cuvText;
+            if (bibleVerse) bibleVerse.textContent = cuvText;
+        }).catch(error => {
+            if (verseRequestId !== sidebarVerseRequestId) return;
+            console.error(`無法載入和合本經文：${verseRef}`, error);
+            const message = '無法載入和合本經文';
+            document.getElementById('locVerseText').innerText = message;
+            if (bibleVerse) bibleVerse.textContent = message;
+        });
+    }
     
     // 3. 處理導覽按鈕 (journeyNav)
     const nav = document.getElementById('journeyNav');

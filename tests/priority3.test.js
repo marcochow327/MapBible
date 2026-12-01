@@ -529,7 +529,163 @@ test('duplicate person names require and honor a PersonID-specific first-appeara
     );
 });
 
-test('double-clicking family nodes opens first appearance; female nodes use pale red', async () => {
+test('missing sidebar scripture loads the referenced verse from CUV', async () => {
+    const requests = [];
+    const sandbox = {
+        navigator: {},
+        window: { addEventListener() {} },
+        document: {
+            readyState: 'loading',
+            addEventListener() {},
+            querySelectorAll() { return []; }
+        },
+        async fetch(url) {
+            requests.push(url);
+            return {
+                ok: true,
+                async json() {
+                    return [{ id: 'gn', chapters: [['起初，神創造天地。']] }];
+                }
+            };
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testLoadCuvVerseText = loadCuvVerseText;
+        globalThis.testBibleCache = bibleCache;`,
+        sandbox
+    );
+    sandbox.testBibleCache.kjv = [{ id: 'gn', chapters: [['In the beginning']] }];
+
+    assert.equal(
+        await sandbox.testLoadCuvVerseText('創世記 1:1'),
+        '起初，神創造天地。'
+    );
+    assert.deepEqual(requests, ['./json/cuv.json']);
+});
+
+test('Bible verse text supports native selection without opening the custom copy menu', () => {
+    const scheduledTimers = [];
+    const verseText = {};
+    let intersectsVerseText = true;
+    const sandbox = {
+        navigator: {},
+        clearTimeout() {},
+        window: {
+            addEventListener() {},
+            getSelection() {
+                return {
+                    isCollapsed: false,
+                    rangeCount: 1,
+                    getRangeAt() {
+                        return { intersectsNode: node => node === verseText && intersectsVerseText };
+                    }
+                };
+            },
+            setTimeout(callback, delay) {
+                scheduledTimers.push({ callback, delay });
+                return scheduledTimers.length;
+            }
+        },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testHasSelectedVerseText = hasSelectedVerseText;
+        globalThis.testSetupVerseCopyInteractions = setupVerseCopyInteractions;`,
+        sandbox
+    );
+
+    const listeners = {};
+    const row = {
+        dataset: {},
+        addEventListener(type, listener) { listeners[type] = listener; },
+        querySelector(selector) { return selector === '.verse-text' ? verseText : null; }
+    };
+    sandbox.testSetupVerseCopyInteractions(row);
+
+    const textTarget = { closest: selector => selector === '.verse-text' ? verseText : null };
+    listeners.pointerdown({
+        pointerType: 'touch',
+        button: 0,
+        clientX: 10,
+        clientY: 10,
+        target: textTarget
+    });
+    let defaultPrevented = false;
+    listeners.contextmenu({
+        target: textTarget,
+        preventDefault() { defaultPrevented = true; }
+    });
+
+    assert.equal(scheduledTimers.length, 0, 'long-press on text should be left to native selection');
+    assert.equal(defaultPrevented, false, 'native text context menu should remain available');
+    assert.equal(sandbox.testHasSelectedVerseText(row), true);
+    intersectsVerseText = false;
+    assert.equal(sandbox.testHasSelectedVerseText(row), false);
+    assert.match(
+        readProjectFile('src/styles/main.css'),
+        /\.verse-text\s*\{[^}]*cursor:\s*text;[^}]*-webkit-user-select:\s*text;[^}]*user-select:\s*text;/s
+    );
+});
+
+test('touch dragging selects Bible text without a long press', () => {
+    const verseText = {};
+    const anchorNode = { nodeType: 3, parentElement: { closest: () => verseText } };
+    const focusNode = { nodeType: 3, parentElement: { closest: () => verseText } };
+    const selections = [];
+    const listeners = {};
+    const selection = {
+        setBaseAndExtent(...positions) { selections.push(positions); }
+    };
+    const sandbox = {
+        navigator: {},
+        window: {
+            addEventListener() {},
+            getSelection() { return selection; }
+        },
+        document: {
+            readyState: 'loading',
+            addEventListener() {},
+            getElementById: () => ({ contains: node => node === verseText }),
+            caretPositionFromPoint: x => ({
+                offsetNode: x < 20 ? anchorNode : focusNode,
+                offset: x < 20 ? 1 : 3
+            })
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testSetupVerseTextSelection = setupVerseTextSelection;`,
+        sandbox
+    );
+
+    verseText.addEventListener = (type, listener) => { listeners[type] = listener; };
+    verseText.contains = node => node === anchorNode;
+    sandbox.testSetupVerseTextSelection(verseText);
+
+    listeners.pointerdown({
+        pointerType: 'touch',
+        button: 0,
+        clientX: 10,
+        clientY: 10
+    });
+    assert.equal(selections.length, 0, 'touching without moving should not select text');
+
+    let defaultPrevented = false;
+    listeners.pointermove({
+        clientX: 30,
+        clientY: 10,
+        preventDefault() { defaultPrevented = true; }
+    });
+    assert.equal(defaultPrevented, true);
+    assert.deepEqual(selections[0], [anchorNode, 1, focusNode, 3]);
+});
+
+test('family nodes open first appearance on double click and mobile double tap', async () => {
     const openedReferences = [];
     const sandbox = {
         console,
@@ -547,7 +703,9 @@ test('double-clicking family nodes opens first appearance; female nodes use pale
                 return {
                     style: {},
                     children: [],
+                    listeners: {},
                     classList: { add() {}, remove() {}, contains() { return false; } },
+                    addEventListener(type, listener) { this.listeners[type] = listener; },
                     querySelector() { return null; },
                     appendChild(child) { this.children.push(child); }
                 };
@@ -599,6 +757,33 @@ test('double-clicking family nodes opens first appearance; female nodes use pale
     assert.equal(defaultPrevented, true);
     assert.equal(propagationStopped, true);
     assert.deepEqual(openedReferences, ['創世記 5:32', '創世記 5:32']);
+
+    const touchPoint = (clientX, clientY) => ({ clientX, clientY });
+    const touchEvent = point => ({
+        target: { closest() { return null; } },
+        touches: [point],
+        changedTouches: [point],
+        preventDefault() { this.defaultPrevented = true; }
+    });
+    const singleTapNode = sandbox.testCreateMainNode({ personID: 'SingleTap001', name: '單擊' }, 1);
+    singleTapNode.listeners.touchstart(touchEvent(touchPoint(10, 10)));
+    await singleTapNode.listeners.touchend(touchEvent(touchPoint(10, 10)));
+    assert.equal(openedReferences.length, 2, 'a single tap should not open the first appearance');
+
+    const doubleTapNode = sandbox.testCreateMainNode({ personID: 'DoubleTap001', name: '雙擊' }, 1);
+    doubleTapNode.listeners.touchstart(touchEvent(touchPoint(10, 10)));
+    await doubleTapNode.listeners.touchend(touchEvent(touchPoint(10, 10)));
+    doubleTapNode.listeners.touchstart(touchEvent(touchPoint(10, 10)));
+    const secondTap = touchEvent(touchPoint(10, 10));
+    await doubleTapNode.listeners.touchend(secondTap);
+    assert.equal(secondTap.defaultPrevented, true);
+    let suppressedClick = false;
+    doubleTapNode.onclick({
+        preventDefault() { suppressedClick = true; },
+        stopPropagation() {}
+    });
+    assert.equal(suppressedClick, true, 'the second synthetic click should be suppressed');
+    assert.deepEqual(openedReferences, ['創世記 5:32', '創世記 5:32', '創世記 5:32']);
 });
 
 test('main startup has one load initializer and no eager Bible prefetch', () => {

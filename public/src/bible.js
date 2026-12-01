@@ -213,6 +213,7 @@ async function refreshOfflineVersionIndicators() {
     if (!('caches' in window)) {
         indicators.forEach(indicator => {
             indicator.textContent = '不可用';
+            indicator.dataset.offlineAvailable = 'false';
             indicator.classList.add('text-stone-500');
         });
         return;
@@ -229,6 +230,7 @@ async function refreshOfflineVersionIndicators() {
             const url = new URL(`${CONFIG.localBase}${fileName}`, document.baseURI);
             const cached = await caches.match(url.href, { ignoreVary: true });
             indicator.textContent = cached ? '離線可用' : '未快取';
+            indicator.dataset.offlineAvailable = String(Boolean(cached));
             indicator.classList.toggle('text-emerald-700', Boolean(cached));
             indicator.classList.toggle('text-stone-500', !cached);
         }));
@@ -236,6 +238,7 @@ async function refreshOfflineVersionIndicators() {
         console.error('無法檢查譯本離線狀態', error);
         indicators.forEach(indicator => {
             indicator.textContent = '狀態未知';
+            delete indicator.dataset.offlineAvailable;
             indicator.classList.remove('text-emerald-700');
             indicator.classList.add('text-stone-500');
         });
@@ -524,6 +527,7 @@ async function loadBibleContent(targetVerse = null) {
                     const verseText = document.createElement('span');
                     verseText.className = 'verse-text text-stone-800';
                     verseText.textContent = text;
+                    setupVerseTextSelection(verseText);
 
                     row.append(number, verseText);
                     row.addEventListener('click', (event) => {
@@ -533,6 +537,7 @@ async function loadBibleContent(targetVerse = null) {
                             delete row.dataset.longPressTriggered;
                             return;
                         }
+                        if (hasSelectedVerseText(row)) return;
                         toggleVerseHighlight(row);
                     });
                     fragment.appendChild(row);
@@ -560,6 +565,89 @@ async function loadBibleContent(targetVerse = null) {
     }
 }
 
+function hasSelectedVerseText(row) {
+    const selection = window.getSelection();
+    const verseText = row.querySelector('.verse-text');
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !verseText) return false;
+    return selection.getRangeAt(0).intersectsNode(verseText);
+}
+
+function getBibleCaretPosition(x, y) {
+    const position = document.caretPositionFromPoint?.(x, y);
+    if (position) return { node: position.offsetNode, offset: position.offset };
+
+    const range = document.caretRangeFromPoint?.(x, y);
+    return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+function isBibleVerseCaretPosition(position) {
+    if (!position?.node) return false;
+    const nodeElement = position.node.nodeType === 1 ? position.node : position.node.parentElement;
+    const verseText = nodeElement?.closest?.('.verse-text');
+    const readingArea = document.getElementById('bibleReadingArea');
+    return Boolean(verseText && readingArea?.contains(verseText));
+}
+
+function setBibleTextSelection(anchor, focus) {
+    const selection = window.getSelection();
+    if (!selection) return;
+
+    if (typeof selection.setBaseAndExtent === 'function') {
+        selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+        return;
+    }
+
+    selection.removeAllRanges();
+    selection.collapse(anchor.node, anchor.offset);
+    selection.extend(focus.node, focus.offset);
+}
+
+function setupVerseTextSelection(verseText) {
+    let anchor = null;
+    let startX = 0;
+    let startY = 0;
+    let selectionStarted = false;
+
+    verseText.addEventListener('pointerdown', (event) => {
+        if (event.pointerType !== 'touch' || event.button !== 0) return;
+
+        const position = getBibleCaretPosition(event.clientX, event.clientY);
+        if (!isBibleVerseCaretPosition(position) || !verseText.contains(position.node)) return;
+
+        anchor = position;
+        startX = event.clientX;
+        startY = event.clientY;
+        selectionStarted = false;
+    });
+
+    verseText.addEventListener('pointermove', (event) => {
+        if (!anchor || Math.hypot(event.clientX - startX, event.clientY - startY) < 5) return;
+
+        const focus = getBibleCaretPosition(event.clientX, event.clientY);
+        if (!isBibleVerseCaretPosition(focus)) return;
+
+        selectionStarted = true;
+        event.preventDefault();
+        setBibleTextSelection(anchor, focus);
+    });
+
+    const finishSelection = (event) => {
+        if (!anchor) return;
+
+        if (selectionStarted) {
+            const focus = getBibleCaretPosition(event.clientX, event.clientY);
+            if (isBibleVerseCaretPosition(focus)) setBibleTextSelection(anchor, focus);
+            event.preventDefault();
+        }
+
+        anchor = null;
+        selectionStarted = false;
+    };
+
+    verseText.addEventListener('pointerup', finishSelection);
+    verseText.addEventListener('pointercancel', finishSelection);
+}
+
 function setupVerseCopyInteractions(row) {
     let pressTimer = null;
     let resetLongPressTimer = null;
@@ -572,6 +660,7 @@ function setupVerseCopyInteractions(row) {
         if (pressTimer !== null) clearTimeout(pressTimer);
         if (resetLongPressTimer !== null) clearTimeout(resetLongPressTimer);
         delete row.dataset.longPressTriggered;
+        if (event.target?.closest?.('.verse-text')) return;
         startX = event.clientX;
         startY = event.clientY;
 
@@ -608,6 +697,7 @@ function setupVerseCopyInteractions(row) {
     row.addEventListener('pointerup', finishPress);
     row.addEventListener('pointercancel', finishPress);
     row.addEventListener('contextmenu', (event) => {
+        if (event.target?.closest?.('.verse-text')) return;
         event.preventDefault();
         if (row.dataset.longPressTriggered !== 'true') {
             showVerseCopyMenu(row, event.clientX, event.clientY);
@@ -1034,8 +1124,8 @@ function temporaryHighlightVerse(verseNum) {
  * @param {string} ref - 例如 "創世記 12:1" 或 "Gen 12:1"
  * @returns {string} 搜尋到的經文內容
  */
-function getVerseTextFromCache(ref) {
-    if (!ref || !Object.keys(bibleCache).length) return "";
+function getVerseTextFromCache(ref, requestedVersion = null) {
+    if (!ref) return "";
     
     // 簡單解析：假設格式為 "書名 章:節"
     const match = ref.match(/(.+?)\s*(\d+):(\d+)/);
@@ -1046,14 +1136,26 @@ function getVerseTextFromCache(ref) {
     const chapterIdx = Number.parseInt(chapter, 10) - 1;
     const verseIdx = Number.parseInt(verse, 10) - 1;
 
-    // 從快取的各個版本中尋找 (優先尋找和書名匹配的)
-    for (const version of Object.values(bibleCache)) {
-        if (!Array.isArray(version)) continue;
-        const bookData = version.find(book => String(book.id).toLowerCase() === bookId);
+    const versions = requestedVersion
+        ? [bibleCache[requestedVersion]]
+        : Object.values(bibleCache);
+    for (const books of versions) {
+        if (!Array.isArray(books)) continue;
+        const bookData = books.find(book => String(book.id).toLowerCase() === bookId);
         const verseText = bookData?.chapters?.[chapterIdx]?.[verseIdx];
         if (typeof verseText === 'string') return verseText;
     }
     return "";
+}
+
+async function loadCuvVerseText(ref) {
+    const cachedText = getVerseTextFromCache(ref, 'cuv');
+    if (cachedText) return cachedText;
+
+    await loadBibleVersionData('cuv');
+    const verseText = getVerseTextFromCache(ref, 'cuv');
+    if (!verseText) throw new Error(`CUV does not contain verse: ${ref}`);
+    return verseText;
 }
 
 // ====================== 【改進版】人物 / 地點 超連結（支援同時開啟） ======================

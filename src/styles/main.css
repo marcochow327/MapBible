@@ -956,9 +956,14 @@ body.geo-active #historyTimeline,
 .verse-row {
     word-break: break-word; 
     white-space: normal;
-    -webkit-touch-callout: none;
-    -webkit-user-select: none;
-    user-select: none;
+}
+
+.verse-text {
+    cursor: text;
+    touch-action: none;
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
 }
 
 #verseCopyMenu {
@@ -1341,6 +1346,42 @@ body.geo-active #historyTimeline,
     /* 這裡不需要 padding，因為 Tailwind 已經處理了 px-5 py-2.5 */
 }
 
+@media (max-width: 640px) {
+    #bibleVersionHeader [data-offline-status] {
+        position: relative;
+        display: inline-flex;
+        flex: 0 0 12px;
+        width: 12px;
+        height: 12px;
+        box-sizing: border-box;
+        padding: 0.5px;
+        border: 0.5px solid #535353;
+        border-radius: 0.5px;
+        background-color: #c9c6c6;
+        font-size: 0;
+        line-height: 0;
+    }
+
+    #bibleVersionHeader [data-offline-status]::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 6px;
+        height: 6px;
+        margin: auto;
+        border-radius: 0.5px;
+        background-color: #a8a29e;
+    }
+
+    #bibleVersionHeader [data-offline-available="true"]::before {
+        background-color: #16a34a;
+    }
+
+    #bibleVersionHeader [data-offline-available="false"]::before {
+        background-color: #dc2626;
+    }
+}
 
 
 /* =========================================================== */

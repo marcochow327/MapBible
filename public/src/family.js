@@ -102,6 +102,62 @@ async function openFirstPersonAppearance(person) {
     }
 }
 
+function bindFamilyNodeActions(node, person, onClick) {
+    let touchStart = null;
+    let lastTapAt = 0;
+    let ignoreClickUntil = 0;
+    let ignoreDoubleClickUntil = 0;
+    const isNestedControl = target => target?.closest?.('.journey-trigger, .toggle-arrow');
+
+    node.addEventListener('touchstart', event => {
+        if (event.touches.length !== 1 || isNestedControl(event.target)) {
+            touchStart = null;
+            lastTapAt = 0;
+            return;
+        }
+
+        const touch = event.touches[0];
+        touchStart = { x: touch.clientX, y: touch.clientY };
+    }, { passive: true });
+
+    node.addEventListener('touchend', event => {
+        const touch = event.changedTouches[0];
+        if (!touchStart || !touch || isNestedControl(event.target) ||
+            Math.hypot(touch.clientX - touchStart.x, touch.clientY - touchStart.y) > 12) {
+            touchStart = null;
+            lastTapAt = 0;
+            return;
+        }
+
+        touchStart = null;
+        const now = Date.now();
+        if (lastTapAt && now - lastTapAt <= 400) {
+            event.preventDefault();
+            lastTapAt = 0;
+            ignoreClickUntil = now + 500;
+            ignoreDoubleClickUntil = now + 500;
+            return openFirstPersonAppearance(person);
+        }
+
+        lastTapAt = now;
+    }, { passive: false });
+
+    node.onclick = event => {
+        if (Date.now() <= ignoreClickUntil) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        onClick(event);
+    };
+    node.ondblclick = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (Date.now() <= ignoreDoubleClickUntil) return;
+        return openFirstPersonAppearance(person);
+    };
+}
+
 function createMainNode(person, gen) {
     const node = document.createElement('div');
     node.className = ['main-axis-node', getGenderNodeClass(person)].filter(Boolean).join(' ');
@@ -147,14 +203,7 @@ function createMainNode(person, gen) {
         </div>
     `;
 
-    node.onclick = (e) => {
-        handleNodeClick(person, node, true);
-    };
-    node.ondblclick = event => {
-        event.preventDefault();
-        event.stopPropagation();
-        return openFirstPersonAppearance(person);
-    };
+    bindFamilyNodeActions(node, person, () => handleNodeClick(person, node, true));
 
     const journeyTrigger = node.querySelector('.journey-trigger');
     if (journeyTrigger) {
@@ -215,12 +264,7 @@ function createSiblingBranch(sib) {
         <div class="hide-on-zoom" style="font-size:0.7rem; opacity:0.8; margin-top:4px;">${window.escapeHTML(sib.desc || '')}</div>
     `;
 
-    node.onclick = () => handleNodeClick(sib, node, false);
-    node.ondblclick = event => {
-        event.preventDefault();
-        event.stopPropagation();
-        return openFirstPersonAppearance(sib);
-    };
+    bindFamilyNodeActions(node, sib, () => handleNodeClick(sib, node, false));
 
     const toggleArrow = node.querySelector('.toggle-arrow');
     if (toggleArrow) {
