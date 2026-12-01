@@ -23,7 +23,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 
 目前瀏覽器由 `index.html` 載入傳統 JavaScript 功能模組；`src/modes/`、`src/components/`、`src/services/` 等 TypeScript 模組尚未完全接入這條執行路徑。Vite 以 `index.html` 為建置入口，`npm run build` 產生 `dist/` 靜態網站。
 
-`index.html` 註冊唯一正式 Service Worker：`public/service-worker.js`；Vite 會將它複製到 `dist/service-worker.js`。安裝時會快取應用程式外殼與預設 CUV，其他譯本在成功載入時按需快取。離線重載及 CUV 閱讀已通過瀏覽器驗證；目前 Google Sheets 的地點、旅程及族譜資料仍未接入離線備援，因此完整離線功能尚未完成。
+`index.html` 註冊唯一正式 Service Worker：`public/service-worker.js`；Vite 會將它複製到 `dist/service-worker.js`。安裝時會快取應用程式外殼、CUV 與 KJV；NCV 和 BBE 則在成功載入後按需快取。離線重載及 CUV 閱讀已通過瀏覽器驗證；目前 Google Sheets 的地點、旅程及族譜資料仍未接入離線備援，因此完整離線功能尚未完成。
 
 #### 目標架構
 
@@ -124,7 +124,7 @@ MapBible is a web application that uses interactive maps to support Bible readin
 
 The browser currently loads the legacy JavaScript feature modules directly from `index.html`; the TypeScript modules in `src/modes/`, `src/components/`, and `src/services/` are not fully connected to this runtime path. Vite uses `index.html` as its build entry, and `npm run build` generates the static site in `dist/`.
 
-`index.html` registers one production Service Worker, `public/service-worker.js`, which Vite copies to `dist/service-worker.js`. Installation caches the app shell and default CUV; other translations are cached on successful use. Offline reload and CUV reading have been browser-verified. Google Sheets location, journey, and family data are not yet integrated with an offline fallback, so complete offline functionality remains unfinished.
+`index.html` registers one production Service Worker, `public/service-worker.js`, which Vite copies to `dist/service-worker.js`. Installation caches the app shell, CUV, and KJV; NCV and BBE are cached on successful use. Offline reload and CUV reading have been browser-verified. Google Sheets location, journey, and family data are not yet integrated with an offline fallback, so complete offline functionality remains unfinished.
 
 #### Target Architecture
 

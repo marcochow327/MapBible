@@ -32,16 +32,20 @@ test('local script references resolve with exact filename casing', () => {
     assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'sw', 'service-worker.ts')), false);
 });
 
-test('the production service worker precaches the shell and only the default translation', () => {
+test('the production service worker precaches the shell, CUV, and KJV', () => {
     const worker = readProjectFile('public/service-worker.js');
     const requiredAssetsDeclaration = worker.match(/const REQUIRED_ASSETS = \[([\s\S]*?)\];/);
     assert.ok(requiredAssetsDeclaration, 'REQUIRED_ASSETS should be declared');
-    const defaultTranslationDeclaration = worker.match(/const DEFAULT_TRANSLATION = ['"]([^'"]+)['"]/);
-    assert.ok(defaultTranslationDeclaration, 'DEFAULT_TRANSLATION should be declared');
+    const preCachedTranslationsDeclaration = worker.match(/const PRE_CACHED_TRANSLATIONS = \[([\s\S]*?)\];/);
+    assert.ok(preCachedTranslationsDeclaration, 'PRE_CACHED_TRANSLATIONS should be declared');
 
+    const preCachedTranslations = Array.from(
+        preCachedTranslationsDeclaration[1].matchAll(/["']([^"']+)["']/g),
+        match => match[1]
+    );
     const requiredAssets = [
         ...Array.from(requiredAssetsDeclaration[1].matchAll(/["']([^"']+)["']/g), match => match[1]),
-        defaultTranslationDeclaration[1]
+        ...preCachedTranslations
     ];
     for (const asset of requiredAssets) {
         const relativePath = asset === '/' ? 'index.html' : asset.replace(/^\/+/, '');
@@ -50,10 +54,10 @@ test('the production service worker precaches the shell and only the default tra
         assert.ok(existsInProject || existsInPublic, `${asset} must exist in the build inputs`);
     }
 
-    assert.ok(requiredAssets.includes('/json/cuv.json'));
+    assert.deepEqual(preCachedTranslations, ['/json/cuv.json', '/json/kjv.json']);
     assert.ok(!requiredAssets.includes('/json/bbe.json'));
-    assert.ok(!requiredAssets.includes('/json/kjv.json'));
     assert.ok(!requiredAssets.includes('/json/ncv.json'));
+    assert.ok(worker.includes('PRE_CACHED_TRANSLATIONS.includes(asset) ? dataCache : appCache'));
     assert.ok(worker.includes('tile\\.openstreetmap'));
     assert.ok(worker.includes("const APP_CACHE = `${CACHE_PREFIX}app-v1`;"));
     assert.ok(worker.includes("const DATA_CACHE = `${CACHE_PREFIX}data-v1`;"));

@@ -1,8 +1,8 @@
 const CACHE_PREFIX = 'mapbible-';
 const APP_CACHE = `${CACHE_PREFIX}app-v1`;
 const DATA_CACHE = `${CACHE_PREFIX}data-v1`;
-const DEFAULT_TRANSLATION = '/json/cuv.json';
-const REQUIRED_ASSETS = ['/', '/index.html', DEFAULT_TRANSLATION];
+const PRE_CACHED_TRANSLATIONS = ['/json/cuv.json', '/json/kjv.json'];
+const REQUIRED_ASSETS = ['/', '/index.html', ...PRE_CACHED_TRANSLATIONS];
 const LEGACY_CACHES = [
   'bible-map-v2',
   'bible-map-v3',
@@ -99,7 +99,7 @@ self.addEventListener('install', (event) => {
     const dataCache = await caches.open(DATA_CACHE);
 
     for (const asset of REQUIRED_ASSETS) {
-      const cache = asset === DEFAULT_TRANSLATION ? dataCache : appCache;
+      const cache = PRE_CACHED_TRANSLATIONS.includes(asset) ? dataCache : appCache;
       const response = await fetch(asset, { cache: 'reload' });
       if (!response.ok) {
         throw new Error(`Failed to precache ${asset}: ${response.status}`);
@@ -111,7 +111,9 @@ self.addEventListener('install', (event) => {
     const { localAssets, externalAssets } = getPageAssets(await page.text());
     localAssets.delete('/');
     localAssets.delete('/index.html');
-    localAssets.delete(DEFAULT_TRANSLATION);
+    for (const translation of PRE_CACHED_TRANSLATIONS) {
+      localAssets.delete(translation);
+    }
 
     const pendingAssets = Array.from(localAssets);
     const cachedAssets = new Set();

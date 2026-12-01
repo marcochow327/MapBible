@@ -17,8 +17,9 @@
 - [ ] **驗證離線閱讀完整流程**
   - [x] 已驗證斷線重載後應用程式外殼、樣式及預設 CUV 可用，讀經面板可顯示經文。
   - [x] 離線時可切換至馬太福音第 2 章並讀取 2:1。
-  - [x] 已採用「譯本首次成功載入後按需快取」策略；線上載入新譯本後確認 `/json/ncv.json` 已進入資料快取。
+  - [x] 離線策略：CUV 與 KJV 在 Service Worker 安裝時預先快取；NCV、BBE 首次成功載入後按需快取。Production preview 中，斷線後 KJV 檔案仍回傳 HTTP 200（4,855,738 bytes）。
   - [ ] 重新離線開啟後驗證非預設譯本可載入。
+  - [x] KJV JSON 已在離線狀態從 Service Worker 可用的資料快取讀取成功；讀經介面重新載入後顯示 KJV 經文仍待獨立確認。
   - [x] 已加入逐本離線狀態標示；瀏覽器確認 CUV、NCV、KJV 顯示可離線，未載入的 BBE 顯示未快取，且成功載入 KJV 後狀態會更新。
   - [ ] 確認必要的地點、旅程與族譜參照資料可離線使用；目前正式入口載入的 `public/src/` 仍直接同步 Google Sheets，`src/offline-data.json` 僅由未接入入口的 TypeScript 資料服務使用，尚未成為正式頁面的備援資料。
   - [ ] 驗證重新連線後可取得新版應用程式及資料；地圖圖磚等外部資源可列為非必要的離線功能。
@@ -79,7 +80,7 @@
 - `npm run build`：成功；產物包含 `dist/service-worker.js` 與公開的本地譯本檔案，但不代表正式網站更新流程已驗證。
 - `node --check public/service-worker.js`：成功。
 - 離線瀏覽器測試：應用程式外殼、樣式、預設 CUV、書卷／章節切換及馬太福音 2:1 均可使用。
-- 新譯本成功載入後已出現在資料快取；其重新離線載入仍待確認。Google Sheets 同步與 OpenStreetMap 圖磚離線不可用，屬預期限制。
+- KJV 已隨 Service Worker 安裝預快取，且斷線時由頁面請求回傳 HTTP 200；NCV 的重新離線讀經畫面仍待確認。Google Sheets 同步與 OpenStreetMap 圖磚離線不可用，屬預期限制。
 - 譯本狀態標示已在瀏覽器驗證：已快取譯本與未快取譯本能正確區分，載入新譯本後會更新。
 - `npm run lint`：失敗，1,438 個錯誤、91 個警告。
 - `npx tsc --noEmit`：仍失敗；包含無效 TypeScript 選項及多項既有 TypeScript 模組錯誤，已移除的 Service Worker 不再出現在診斷中。
@@ -106,8 +107,9 @@ This checklist records issues found during the project review that remain unreso
 - [ ] **Verify the complete offline-reading flow**
   - [x] An offline reload loads the app shell and styles; the Bible reader opens and shows cached CUV text.
   - [x] While offline, navigating to Matthew chapter 2 and reading verse 1 succeeds.
-  - [x] Chosen policy: cache each translation on first successful load; confirmed `json/ncv.json` appears in the data cache after loading it online.
+  - [x] Offline policy: precache CUV and KJV during Service Worker installation; cache NCV and BBE after their first successful load. In the production preview, the KJV request returned HTTP 200 while offline (4,855,738 bytes).
   - [ ] Verify that a non-default translation can be loaded after an offline reload.
+  - [x] The KJV JSON was successfully read from the Service Worker’s data cache while offline; verifying that the reader UI renders KJV after an offline reload remains separate.
   - [x] Added per-translation offline status indicators. The browser showed CUV, NCV, and KJV as ready, BBE as uncached, and updated KJV after it loaded successfully.
   - [ ] Verify essential location, journey, and family references offline. The active `public/src/` runtime still syncs Google Sheets directly; `src/offline-data.json` is only used by the TypeScript data service, which is not connected to the entry point, so it is not yet a production fallback.
   - [ ] Verify app/data updates after reconnecting. Map tiles and other external resources may remain optional offline features.
@@ -168,7 +170,7 @@ This checklist records issues found during the project review that remain unreso
 - `npm run build`: passed; `dist/service-worker.js` and the public translation files are present, but production update behavior is not yet verified.
 - `node --check public/service-worker.js`: passed.
 - Offline browser test: app shell, styles, default CUV, book/chapter navigation, and Matthew 2:1 worked offline.
-- The new translation loaded successfully and appeared in the data cache; reloading it offline remains unverified. Google Sheets sync and OpenStreetMap tiles are unavailable offline as expected.
+- KJV is precached during Service Worker installation, and a page request returned HTTP 200 while offline. Rendering KJV in the reader after an offline reload remains unverified; Google Sheets sync and OpenStreetMap tiles are unavailable offline as expected.
 - Translation status indicators correctly distinguished cached from uncached versions and updated after a new version loaded.
 - `node --check public/service-worker.js`: passed.
 - Offline browser smoke test: app shell, stylesheet, Bible reader, and cached CUV text worked after an offline reload. Google Sheets sync and OpenStreetMap tiles remained unavailable offline as expected.
