@@ -54,5 +54,3 @@ export class FamilyNode {
     return this.config.selected;
   }
 }
-
-export { FamilyNode, defaultFamilyNodeConfig }

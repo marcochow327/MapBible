@@ -30,7 +30,7 @@ export enum EventType {
 // Event type to handler map
 type EventHandlerMap = {
   [key: string]: ((...args: any[]) => void)[];
-}
+};
 
 // Event bus class
 export class EventBus {
@@ -47,13 +47,13 @@ export class EventBus {
   // Unsubscribe from an event type
   off(eventType: EventType | string, handler: (...args: any[]) => void) {
     if (!this.handlers[eventType]) return;
-    this.handlers[eventType] = this.handlers[eventType].filter(h => h !== handler);
+    this.handlers[eventType] = this.handlers[eventType].filter((h) => h !== handler);
   }
 
   // Dispatch an event to all subscribers
   emit(eventType: EventType | string, ...args: any[]) {
     if (!this.handlers[eventType]) return;
-    this.handlers[eventType].forEach(handler => handler(...args));
+    this.handlers[eventType].forEach((handler) => handler(...args));
   }
 
   // Check if there are subscribers for an event type
@@ -91,4 +91,3 @@ export const enum Events {
 }
 
 // Export types for use in components
-export type { EventType, EventHandlerMap, EventBus };

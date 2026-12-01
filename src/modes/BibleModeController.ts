@@ -90,5 +90,3 @@ export class BibleModeController {
     return this.bibleState.bibleVersion;
   }
 }
-
-export { BibleModeConfig, BibleState }

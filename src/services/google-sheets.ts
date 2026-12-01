@@ -20,10 +20,10 @@ export const RATE_LIMIT_CONFIG = {
   baseDelay: 1000,
   // Maximum delay for exponential backoff in ms
   maxDelay: 30000,
-}
+};
 
 // Track last request time per sheet type for rate limiting
-const lastRequestTime: Record<string, number> = {}
+const lastRequestTime: Record<string, number> = {};
 
 /**
  * Environment configuration for Google Sheets access
@@ -49,7 +49,7 @@ export const SHEETS_CONFIG = {
   enableSchemaVersioning: import.meta.env.SHEETS_ENABLE_SCHEMA_VERSIONING === 'true',
   // Enable conflict resolution (Phase 5)
   enableConflictResolution: import.meta.env.SHEETS_ENABLE_CONFLICT_RESOLUTION === 'true',
-}
+};
 
 // Check if OAuth2 auth is configured
 export const isSheetsAuthConfigured = (): boolean => {
@@ -61,14 +61,16 @@ export const isSheetsAuthConfigured = (): boolean => {
     SHEETS_CONFIG.sheetIds.journeys &&
     SHEETS_CONFIG.sheetIds.family
   );
-}
+};
 
 /**
  * Check if Google Sheets data has been modified (using ETag/If-Modified-Since)
  * @param sheetType - The type of sheet: 'locations', 'journeys', or 'family'
  * @returns True if data has been modified, false otherwise
  */
-export async function checkSheetsModified(sheetType: 'locations' | 'journeys' | 'family'): Promise<boolean> {
+export async function checkSheetsModified(
+  sheetType: 'locations' | 'journeys' | 'family'
+): Promise<boolean> {
   const sheetUrl = getSheetUrl(sheetType);
   if (!sheetUrl) return false;
 
@@ -81,7 +83,7 @@ export async function checkSheetsModified(sheetType: 'locations' | 'journeys' | 
       headers: {
         'Cache-Control': 'no-cache',
         Pragma: 'no-cache',
-      }
+      },
     });
 
     if (response.status === 304) {
@@ -99,27 +101,6 @@ export async function checkSheetsModified(sheetType: 'locations' | 'journeys' | 
   } catch (error) {
     console.warn(`⚠️ Failed to check modification for ${sheetType}`, error);
     return false; // Assume not modified on error
-  }
-}
-
-/**
- * Decode base64 private key for Service Account
- * @param base64Key - Base64 encoded private key
- * @returns Decoded private key string or null
- */
-const decodePrivateKey = (base64Key: string): string | null => {
-  try {
-    const privateKey = Buffer.from(base64Key, 'base64').toString('utf8');
-    // Basic validation - check for service_account type
-    if (
-      privateKey.includes('service_account') ||
-      privateKey.includes('\"type\":\"service_account\"')
-    ) {
-      return privateKey;
-    }
-    return null;
-  } catch {
-    return null;
   }
 }
 
@@ -146,10 +127,10 @@ const getSheetUrl = (sheetType: 'locations' | 'journeys' | 'family'): string => 
       'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1925847178&single=true&output=csv',
     family:
       'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1671657344&single=true&output=csv',
-  }
+  };
 
   return csvUrls[sheetType] || '';
-}
+};
 
 /**
  * Waits to respect rate limits before making a request
@@ -216,7 +197,7 @@ async function fetchFromSheets(sheetType: 'locations' | 'journeys' | 'family'): 
     return [];
   }
 
-  return withExponentialBackoff(async () => {
+  const rows = await withExponentialBackoff(async () => {
     await waitForRateLimit(sheetType);
 
     const fetchFn = fetch;
@@ -238,9 +219,9 @@ async function fetchFromSheets(sheetType: 'locations' | 'journeys' | 'family'): 
     }
 
     const csvText = await response.text();
-    const Papa = await import('papa-parse');
-    const results = Papa.default.parse(csvText, {
-      download: true,
+    const Papa = await import('papaparse');
+    const results = Papa.default.parse<Record<string, string>>(csvText, {
+      download: false,
       header: true,
       skipEmptyLines: true,
       transformHeader: (h) => h.trim(),
@@ -253,7 +234,12 @@ async function fetchFromSheets(sheetType: 'locations' | 'journeys' | 'family'): 
 
     return results.data || [];
   }, sheetType);
+  return rows ?? [];
 }
+
+export const fetchLocationsFromSheets = () => fetchFromSheets('locations');
+export const fetchJourneysFromSheets = () => fetchFromSheets('journeys');
+export const fetchFamilyFromSheets = () => fetchFromSheets('family');
 
 /**
  * Phase 5: Check sheet schema version and validate structure
@@ -270,7 +256,7 @@ const checkSheetSchema = (sheetType: 'locations' | 'journeys' | 'family', rows: 
     console.log(`⚠️ ${sheetType} sheet missing version marker - adding auto-detection`);
     // Could add version row automatically or flag for review
   }
-}
+};
 
 /**
  * Phase 5: Conflict resolution for sheet data
@@ -279,7 +265,7 @@ const checkSheetSchema = (sheetType: 'locations' | 'journeys' | 'family', rows: 
  * @param existingData - Previously cached data
  * @returns Merged data set
  */
-const resolveConflict = (newData: any[], existingData: any[]): any[] => {
+export const resolveConflict = (newData: any[], existingData: any[]): any[] => {
   console.log('🔄 Phase 5: Resolving data conflicts');
 
   const existingMap = new Map<string, any>();
@@ -293,8 +279,6 @@ const resolveConflict = (newData: any[], existingData: any[]): any[] => {
   });
 
   // Merge new data, resolving conflicts
-  const merged = [...existingData];
-
   newData.forEach((newItem) => {
     const id = newItem.id || newItem.ID || newItem.ID_Value;
     if (id && existingMap.has(String(id))) {
@@ -337,4 +321,4 @@ const resolveConflict = (newData: any[], existingData: any[]): any[] => {
   });
 
   return Array.from(existingMap.values());
-}
+};

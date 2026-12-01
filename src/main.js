@@ -19,85 +19,130 @@ const MODE_SETTINGS = {
     'bible':   { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' }
 };
 
-var location_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?output=csv";
-var Journey_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1925847178&single=true&output=csv";
-var Family_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1671657344&single=true&output=csv";
+var location_CSV_URL = window.MAPBIBLE_REFERENCE_FEEDS.locations.url;
+var Journey_CSV_URL = window.MAPBIBLE_REFERENCE_FEEDS.journeys.url;
+var Family_CSV_URL = window.MAPBIBLE_REFERENCE_FEEDS.family.url;
 
-// 1. 將雲端同步函數直接定義在這裡，確保 index 抓得到
+const REFERENCE_DATA_CACHE = 'mapbible-data-v1';
+
+async function openReferenceDataCache() {
+    if (!('caches' in window)) return null;
+
+    try {
+        return await caches.open(REFERENCE_DATA_CACHE);
+    } catch (error) {
+        console.warn("無法開啟參照資料快取", error);
+        return null;
+    }
+}
+
+async function loadReferenceCsvText(url) {
+    const cache = await openReferenceDataCache();
+    let networkError;
+
+    try {
+        const response = await fetch(url, { cache: 'no-cache' });
+        if (!response.ok) throw new Error(`Failed to load reference data (${response.status}): ${url}`);
+
+        if (cache) {
+            try {
+                await cache.put(url, response.clone());
+            } catch (error) {
+                console.warn(`無法快取參照資料: ${url}`, error);
+            }
+        }
+
+        return await response.text();
+    } catch (error) {
+        networkError = error;
+    }
+
+    if (cache) {
+        try {
+            const cached = await cache.match(url, { ignoreVary: true });
+            if (cached) {
+                console.warn(`使用已快取的參照資料: ${url}`);
+                return await cached.text();
+            }
+        } catch (error) {
+            console.error(`無法讀取參照資料快取: ${url}`, error);
+        }
+    }
+
+    const bundledFeed = Object.values(window.MAPBIBLE_REFERENCE_FEEDS)
+        .find(feed => feed.url === url);
+    if (bundledFeed) {
+        try {
+            const response = await fetch(bundledFeed.snapshotPath, { cache: 'no-cache' });
+            if (!response.ok) {
+                throw new Error(`Failed to load bundled reference data (${response.status}): ${bundledFeed.snapshotPath}`);
+            }
+            console.warn(`使用隨附的參照資料快照: ${bundledFeed.snapshotPath}`);
+            return await response.text();
+        } catch (error) {
+            console.error(`無法載入隨附的參照資料快照: ${bundledFeed.snapshotPath}`, error);
+            throw new Error(`Unable to load online or bundled reference data for ${url}`, { cause: error });
+        }
+    }
+
+    throw networkError;
+}
+
+function parseReferenceCsv(csvText, options = {}) {
+    return Papa.parse(csvText, {
+        download: false,
+        header: true,
+        skipEmptyLines: true,
+        ...options
+    }).data;
+}
+
 async function syncLocationData(url) {
-    return new Promise((resolve, reject) => {
-        Papa.parse(url, {
-            download: true,
-            header: true,
-            skipEmptyLines: true,
-            // 建議加上這行，防止 CSV 標題前後有空格導致讀不到資料
-            transformHeader: (h) => h.trim(), 
-            complete: (results) => {
-                const cloudData = results.data.map(row => ({
-                    id: parseInt(row.id),
-                    name: row.name,
-                    name_also: row.name_also || '', 
-                    exclusions: row.exclusions || '', // 建議也把排除詞帶進去
-                    en: row.en,
-                    pos: [parseFloat(row.lat), parseFloat(row.lng)],
-                    history: row.history,
-                    verse_confirm: row.verse_confirm || '', 
-                    verse: { ref: row.verse_ref, text: row.verse_text }
-                }));
-                resolve(cloudData);
-            },
-            error: (err) => reject(err)
-        });
+    const rows = parseReferenceCsv(await loadReferenceCsvText(url), {
+        transformHeader: (header) => header.trim()
     });
+
+    return rows.map(row => ({
+        id: parseInt(row.id),
+        name: row.name,
+        name_also: row.name_also || '',
+        exclusions: row.exclusions || '',
+        en: row.en,
+        pos: [parseFloat(row.lat), parseFloat(row.lng)],
+        history: row.history,
+        verse_confirm: row.verse_confirm || '',
+        verse: { ref: row.verse_ref, text: row.verse_text }
+    }));
 }
 
 async function syncJourneyData(url) {
-    return new Promise((resolve, reject) => {
-        Papa.parse(url, {
-            download: true,
-            header: true,
-            skipEmptyLines: true,
-            complete: (results) => {
-                if (results.data && results.data.length > 0) {
-                    if (typeof buildJourneyDataMap === 'function') {
-                        buildJourneyDataMap(results.data);
-                    } else {
-                        console.warn("⚠️ buildJourneyDataMap 函數未定義，無法建立分組地圖");
-                    }
-                    resolve(results.data);
-                } else {
-                    resolve([]);
-                }
-            },
-            error: (err) => {
-                console.error("Journey CSV 解析失敗", err);
-                reject(err);
+    try {
+        const data = parseReferenceCsv(await loadReferenceCsvText(url));
+        if (data.length > 0) {
+            if (typeof buildJourneyDataMap === 'function') {
+                buildJourneyDataMap(data);
+            } else {
+                console.warn("⚠️ buildJourneyDataMap 函數未定義，無法建立分組地圖");
             }
-        });
-    });
+        }
+        return data;
+    } catch (error) {
+        console.error("Journey CSV 解析失敗", error);
+        throw error;
+    }
 }
 
 async function syncFamilyData(url) {
-    return new Promise((resolve, reject) => {
-        Papa.parse(url, {
-            download: true,
-            header: true,
-            complete: function(results) {
-let processedData = results.data;
-                if (typeof buildFamilyDataMap === 'function') {
-                    processedData = buildFamilyDataMap(results.data);
-                } else {
-                    console.warn("⚠️ buildFamilyDataMap 函數未定義，無法處理離線資料");
-                }
-                window.bibleFamilyTree = processedData;
-                bibleFamilyTree = processedData; // 同時更新本地變數
-                resolve(window.bibleFamilyTree);
-            },
-            error: function(err) {
-                reject(err);
-            }
-        });
-    });
+    const rows = parseReferenceCsv(await loadReferenceCsvText(url));
+    let processedData = rows;
+    if (typeof buildFamilyDataMap === 'function') {
+        processedData = buildFamilyDataMap(rows);
+    } else {
+        console.warn("⚠️ buildFamilyDataMap 函數未定義，無法處理離線資料");
+    }
+    window.bibleFamilyTree = processedData;
+    bibleFamilyTree = processedData;
+    return window.bibleFamilyTree;
 }
 // 2. 初始化地圖 (只執行一次)
 function initApp() {    
@@ -1189,11 +1234,7 @@ function updateArrowPosition(currentYear, journeyName) {
     const displayName = journeyName || "";
 
     // 合併顯示：旅程名稱 | 年份（例如「伊甸園 - BC 4004」）
-    if (displayName) {
-        label.innerHTML = `<span class="text-amber-500 font-bold uppercase tracking-wider text-sm md:text-base">${window.escapeHTML(displayName)}</span> <span class="text-white">|</span> <span class="text-white font-bold text-sm md:text-base">${currentYearFormatted}</span>`;
-    } else {
-        label.innerText = currentYearFormatted;
-    }
+    label.innerHTML = `<span class="text-amber-500 font-bold uppercase tracking-wider text-sm md:text-base">${window.escapeHTML(displayName)}</span> <span class="text-white">|</span> <span class="text-white font-bold text-sm md:text-base">${currentYearFormatted}</span>`;
 }
 
 function showSidebar(content) {
@@ -1638,6 +1679,8 @@ window.addEventListener('load', async function() {
     isInitialized = true;
 
     try {
+        await window.MAPBIBLE_VENDOR_READY;
+
         // 1. 基礎 UI/地圖初始化
         if (typeof initApp === 'function') initApp();
 

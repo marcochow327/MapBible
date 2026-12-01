@@ -83,8 +83,8 @@ export class MapModeController {
   // Update body class
   setBodyClass(className: string) {
     document.body.className = document.body.className.replace(/\b\S+-active\b/g, '');
-    if (this.config.bodyClass) {
-      document.body.classList.add(this.config.bodyClass);
+    if (className) {
+      document.body.classList.add(className);
     }
   }
 
@@ -93,11 +93,11 @@ export class MapModeController {
     // Reset timeline animation
     const indicator = document.getElementById('timelineIndicator');
     const progress = document.getElementById('timelineProgress');
-    [indicator, progress].forEach(el => {
+    [indicator, progress].forEach((el) => {
       if (el) {
-        el.style.transition = "none";
-        el.style.left = "0%";
-        if (el.id === 'timelineProgress') el.style.width = "0%";
+        el.style.transition = 'none';
+        el.style.left = '0%';
+        if (el.id === 'timelineProgress') el.style.width = '0%';
       }
     });
 
@@ -118,5 +118,3 @@ export class MapModeController {
     if (typeof window.closeFamilyMode === 'function') window.closeFamilyMode();
   }
 }
-
-export { MapModeConfig, MapState }

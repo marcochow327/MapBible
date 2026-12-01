@@ -34,7 +34,7 @@ export class SearchBox {
     this.input.type = 'text';
     this.input.placeholder = this.config.placeholder;
     this.input.className = 'search-input';
-    this.input.addEventListener('input', (e) => this.onSearch(e.target.value));
+    this.input.addEventListener('input', () => this.onSearch(this.input.value));
     this.input.addEventListener('keydown', (e) => this.onKeyDown(e));
 
     // Result box setup
@@ -58,7 +58,7 @@ export class SearchBox {
 
   private onSearch(value: string) {
     if (value.trim() === '') {
-      this.showRecent(this.config.recentItems || []);
+      this.showResults(this.config.recentItems || []);
       this.clearBtn.style.display = 'none';
     } else {
       this.clearBtn.style.display = 'block';
@@ -81,7 +81,7 @@ export class SearchBox {
       this.resultBox.style.display = 'block';
       return;
     }
-    items.forEach(item => {
+    items.forEach((item) => {
       const div = document.createElement('div');
       div.className = 'result-item';
       div.textContent = item;
@@ -125,5 +125,3 @@ export class SearchBox {
     return this.input.value;
   }
 }
-
-export { SearchBox, defaultSearchConfig }

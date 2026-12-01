@@ -35,7 +35,9 @@ export class VerseRow {
     if (this.config.showText && this.config.verse.text) {
       const textEl = document.createElement('div');
       textEl.className = 'verse-text';
-      textEl.textContent = this.config.verse.text.substring(0, 100) + (this.config.verse.text.length > 100 ? '...' : '');
+      textEl.textContent =
+        this.config.verse.text.substring(0, 100) +
+        (this.config.verse.text.length > 100 ? '...' : '');
       this.element.appendChild(textEl);
     }
   }
@@ -45,5 +47,3 @@ export class VerseRow {
     this.render();
   }
 }
-
-export { VerseRow, defaultVerseConfig }

@@ -1,12 +1,13 @@
-
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 /* =========================================================== */
 /* ========================= 基礎設定 ========================= */
 /* =========================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&display=swap');
 body { 
-    font-family: 'Noto Serif TC', serif; 
+    font-family: 'Noto Serif TC', 'Noto Serif CJK TC', serif; 
     background-color: #fdfbf7; 
     margin: 0; 
 	padding: 0;
@@ -21,8 +22,7 @@ body {
     top: 0;
     left: 0;
     z-index: 10; 
-    /* 設定黑色箭頭游標 */
-    cursor: url('https://cur.cursors-4u.net/arrows/arr-2/arr112.cur'), auto !important;
+    cursor: auto !important;
 }
 
 .bible-marker-wrapper {

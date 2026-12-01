@@ -1,8 +1,16 @@
 const CACHE_PREFIX = 'mapbible-';
-const APP_CACHE = `${CACHE_PREFIX}app-v1`;
-const DATA_CACHE = `${CACHE_PREFIX}data-v1`;
+const BUILD_ID = '__BUILD_ID__';
+const APP_CACHE = `${CACHE_PREFIX}app-${BUILD_ID}`;
+const DATA_CACHE = `${CACHE_PREFIX}data-${BUILD_ID}`;
+const REFERENCE_CACHE = `${CACHE_PREFIX}data-v1`;
 const PRE_CACHED_TRANSLATIONS = ['/json/cuv.json', '/json/kjv.json'];
-const REQUIRED_ASSETS = ['/', '/index.html', ...PRE_CACHED_TRANSLATIONS];
+const PRE_CACHED_REFERENCE_DATA = [
+  '/data/locations.csv',
+  '/data/journeys.csv',
+  '/data/family.csv',
+];
+const PRE_CACHED_DATA = [...PRE_CACHED_TRANSLATIONS, ...PRE_CACHED_REFERENCE_DATA];
+const REQUIRED_ASSETS = ['/', '/index.html', ...PRE_CACHED_DATA];
 const LEGACY_CACHES = [
   'bible-map-v2',
   'bible-map-v3',
@@ -99,7 +107,7 @@ self.addEventListener('install', (event) => {
     const dataCache = await caches.open(DATA_CACHE);
 
     for (const asset of REQUIRED_ASSETS) {
-      const cache = PRE_CACHED_TRANSLATIONS.includes(asset) ? dataCache : appCache;
+      const cache = PRE_CACHED_DATA.includes(asset) ? dataCache : appCache;
       const response = await fetch(asset, { cache: 'reload' });
       if (!response.ok) {
         throw new Error(`Failed to precache ${asset}: ${response.status}`);
@@ -111,8 +119,8 @@ self.addEventListener('install', (event) => {
     const { localAssets, externalAssets } = getPageAssets(await page.text());
     localAssets.delete('/');
     localAssets.delete('/index.html');
-    for (const translation of PRE_CACHED_TRANSLATIONS) {
-      localAssets.delete(translation);
+    for (const dataAsset of PRE_CACHED_DATA) {
+      localAssets.delete(dataAsset);
     }
 
     const pendingAssets = Array.from(localAssets);
@@ -152,8 +160,9 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const cacheNames = await caches.keys();
+    const activeCaches = new Set([APP_CACHE, DATA_CACHE, REFERENCE_CACHE]);
     const staleCaches = cacheNames.filter((name) =>
-      (name.startsWith(CACHE_PREFIX) && name !== APP_CACHE && name !== DATA_CACHE)
+      (name.startsWith(CACHE_PREFIX) && !activeCaches.has(name))
       || LEGACY_CACHES.includes(name)
     );
     await Promise.all(staleCaches.map((name) => caches.delete(name)));
@@ -206,5 +215,10 @@ self.addEventListener('fetch', (event) => {
   const isTranslation = isLocalResource
     && url.pathname.startsWith('/json/')
     && url.pathname.endsWith('.json');
-  event.respondWith(staleWhileRevalidate(event, isTranslation ? DATA_CACHE : APP_CACHE));
+  const isPreCachedReferenceData = isLocalResource
+    && PRE_CACHED_REFERENCE_DATA.includes(url.pathname);
+  event.respondWith(staleWhileRevalidate(
+    event,
+    isTranslation || isPreCachedReferenceData ? DATA_CACHE : APP_CACHE
+  ));
 });

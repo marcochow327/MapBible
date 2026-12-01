@@ -130,13 +130,14 @@ function renderGeoStage(index) {
         indicator.style.left = `${endPercent}%`;
     }
 
-    // 更新文字 (這部分保持你原本的代碼)
+    // 更新文字 - 合併時期與年份顯示
     const yearLabel = document.getElementById('timeline-year');
     if (yearLabel) {
         const yearRange = `${formatYear(stage.startYear)} – ${formatYear(stage.endYear)}`;
+        const periodText = stage.period || "";
         yearLabel.innerHTML = `
             <div class="flex items-center space-x-2 whitespace-nowrap text-sm sm:text-base">
-                <span class="text-amber-500 font-bold">${stage.period}</span>
+                <span class="text-amber-500 font-bold">${window.escapeHTML(periodText)}</span>
                 <span class="text-white">|</span>
                 <span class="text-white font-bold">${yearRange}</span>
             </div>

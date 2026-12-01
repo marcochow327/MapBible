@@ -16,9 +16,9 @@ export const defaultTimelineConfig: TimelineConfig = {
 export class Timeline {
   private config: TimelineConfig;
   private element: HTMLDivElement;
-  private timelineSvg: SVGSVGElement;
-  private timelinePath: SVGPathElement;
-  private timelineMarker: SVGCircleElement;
+  private timelineSvg!: SVGSVGElement;
+  private timelinePath!: SVGPathElement;
+  private timelineMarker!: SVGCircleElement;
 
   constructor(config: TimelineConfig = defaultTimelineConfig) {
     this.config = config;
@@ -57,5 +57,3 @@ export class Timeline {
     }
   }
 }
-
-export { Timeline, defaultTimelineConfig }

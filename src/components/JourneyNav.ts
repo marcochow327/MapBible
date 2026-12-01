@@ -71,5 +71,3 @@ export class JourneyNav {
     return this.config.totalSteps;
   }
 }
-
-export { JourneyNav, defaultJourneyNavConfig }

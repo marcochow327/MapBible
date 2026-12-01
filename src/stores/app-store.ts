@@ -16,10 +16,10 @@ export interface AppState {
 }
 
 const initAppState: AppState = {
-  currentMode: "default",
+  currentMode: 'default',
   map: null,
-  searchQuery: "",
-  bibleVersion: "cuv",
+  searchQuery: '',
+  bibleVersion: 'cuv',
   uiVisibility: {
     sidebarOpen: false,
     timelineVisible: false,
@@ -27,15 +27,13 @@ const initAppState: AppState = {
   },
 };
 
-export type { AppState };
-
 export enum AppAction {
-  SET_MODE = "set-mode",
-  SET_SEARCH = "set-search",
-  SET_BIBLE_VERSION = "set-bible-version",
-  TOGGLE_SIDEBAR = "toggle-sidebar",
-  SET_MARKER_COUNT = "set-marker-count",
-};
+  SET_MODE = 'set-mode',
+  SET_SEARCH = 'set-search',
+  SET_BIBLE_VERSION = 'set-bible-version',
+  TOGGLE_SIDEBAR = 'toggle-sidebar',
+  SET_MARKER_COUNT = 'set-marker-count',
+}
 
 export interface AppStateUpdate {
   type: AppAction;
@@ -43,7 +41,7 @@ export interface AppStateUpdate {
 }
 
 class AppStore {
-  private state: AppState = initAppState;
+  private currentState: AppState = initAppState;
   private listeners: ((state: AppState) => void)[] = [];
 
   subscribe(listener: (state: AppState) => void) {
@@ -51,15 +49,13 @@ class AppStore {
   }
 
   get state() {
-    return this.state;
+    return this.currentState;
   }
 
   setState(partial: Partial<AppState>) {
-    this.state = { ...this.state, ...partial };
-    this.listeners.forEach(listener => listener(this.state));
+    this.currentState = { ...this.currentState, ...partial };
+    this.listeners.forEach((listener) => listener(this.currentState));
   }
 }
 
 export const appStore = new AppStore();
-
-export type { AppState };

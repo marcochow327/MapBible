@@ -67,5 +67,3 @@ export class Sidebar {
     this.toggleBtn.textContent = '切換側邊欄';
   }
 }
-
-export { Sidebar, defaultSidebarConfig }

@@ -73,5 +73,3 @@ export class FamilyModeController {
     return this.familyState.bibleFamilyTree;
   }
 }
-
-export { FamilyModeConfig, FamilyState }

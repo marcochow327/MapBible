@@ -77,13 +77,6 @@ export class GeoModeController {
   // Remove all geo layers
   clearAllLayers() {
     if (this.geoState.geoLayerGroup) this.geoState.geoLayerGroup.clearLayers();
-    if (window.forcesLayerGroup) window.forcesLayerGroup.clearLayers();
-  }
-
-  // Get configuration
-  getConfig(): GeoModeConfig {
-    return this.config;
+    if (this.geoState.forcesLayerGroup) this.geoState.forcesLayerGroup.clearLayers();
   }
 }
-
-export { GeoModeConfig, GeoState }

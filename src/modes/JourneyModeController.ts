@@ -74,5 +74,3 @@ export class JourneyModeController {
     return this.journeyState.currentStep;
   }
 }
-
-export { JourneyModeConfig, JourneyState }

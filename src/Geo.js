@@ -135,12 +135,13 @@ function renderGeoStage(index) {
     if (yearLabel) {
         const yearRange = `${formatYear(stage.startYear)} – ${formatYear(stage.endYear)}`;
         const periodText = stage.period || "";
-        // 合併顯示：時期 | 年份（例如「創世記 | BC 4004 – AD 2026」）
-        if (periodText) {
-            yearLabel.innerHTML = `<span class="text-amber-500 font-bold">${window.escapeHTML(periodText)}</span> <span class="text-white">|</span> <span class="text-white font-bold">${yearRange}</span>`;
-        } else {
-            yearLabel.innerText = yearRange;
-        }
+        yearLabel.innerHTML = `
+            <div class="flex items-center space-x-2 whitespace-nowrap text-sm sm:text-base">
+                <span class="text-amber-500 font-bold">${window.escapeHTML(periodText)}</span>
+                <span class="text-white">|</span>
+                <span class="text-white font-bold">${yearRange}</span>
+            </div>
+        `;
     }
 
     // --- 3. 地圖圖層渲染 (保持原邏輯並優化效能) ---

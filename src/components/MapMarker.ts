@@ -32,7 +32,7 @@ export class MapMarker {
     this.icon = L.circleMarker(this.config.position, {
       radius: this.config.radius,
       color: this.config.color,
-      fillOpacity: 1
+      fillOpacity: 1,
     });
 
     // Create hit area (larger transparent area for click detection)
@@ -40,10 +40,10 @@ export class MapMarker {
       radius: this.config.radius + 10,
       stroke: false,
       fillColor: 'transparent',
-      fillOpacity: 0
+      fillOpacity: 0,
     });
 
-    this.hitArea.on('click', (e) => {
+    this.hitArea.on('click', () => {
       const event = new CustomEvent('marker-click', {
         detail: { position: this.config.position, label: this.config.label },
       });
@@ -70,5 +70,3 @@ export class MapMarker {
     // but this provides the interface for future implementation
   }
 }
-
-export { MapMarker, defaultMapMarkerConfig }

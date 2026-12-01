@@ -11,13 +11,16 @@ export interface VirtualScrollConfig {
 }
 
 export const defaultVirtualScrollConfig: VirtualScrollConfig = {
+  items: [],
   itemHeight: 30,
   containerHeight: 400,
+  onItemRender: () => {},
 };
 
 export class VirtualScroll {
   private config: VirtualScrollConfig;
-  private container: HTMLDivElement;
+  private container!: HTMLDivElement;
+  private content!: HTMLDivElement;
   private visibleStart: number = 0;
   private visibleEnd: number = 0;
   private renderedItems: Map<number, HTMLElement> = new Map();
@@ -38,8 +41,8 @@ export class VirtualScroll {
     // Create spacer element for proper height calculation
     const spacer = document.createElement('div');
     spacer.style.position = 'absolute';
-    spacer.style.top = 0;
-    spacer.style.left = 0;
+    spacer.style.top = '0';
+    spacer.style.left = '0';
     spacer.style.width = '100%';
     spacer.style.height = this.config.items.length * this.config.itemHeight + 'px';
     this.container.appendChild(spacer);
@@ -47,8 +50,8 @@ export class VirtualScroll {
     // Add content wrapper
     this.content = document.createElement('div');
     this.content.style.position = 'absolute';
-    this.content.style.top = 0;
-    this.style.left = 0;
+    this.content.style.top = '0';
+    this.content.style.left = '0';
     this.content.style.width = '100%';
     this.container.appendChild(this.content);
 
@@ -74,7 +77,7 @@ export class VirtualScroll {
       this.renderRange(visibleStart, visibleEnd);
       this.visibleStart = visibleStart;
       this.visibleEnd = visibleEnd;
-      
+
       // Trigger onScroll callback if provided
       if (this.config.onScroll) {
         this.config.onScroll(scrollTop);
@@ -100,7 +103,7 @@ export class VirtualScroll {
         element.style.position = 'absolute';
         element.style.top = i * this.config.itemHeight + 'px';
         element.style.width = '100%';
-        
+
         // Call the render callback
         if (this.config.onItemRender) {
           this.config.onItemRender(item, i);
@@ -124,8 +127,9 @@ export class VirtualScroll {
     this.visibleStart = 0;
     this.visibleEnd = 0;
     this.renderedItems.clear();
-    this.renderRange(0, Math.min(this.config.items.length, this.config.containerHeight / this.config.itemHeight + 2));
+    this.renderRange(
+      0,
+      Math.min(this.config.items.length, this.config.containerHeight / this.config.itemHeight + 2)
+    );
   }
 }
-
-export { VirtualScroll, defaultVirtualScrollConfig }

@@ -32,23 +32,8 @@
 	
     <meta name="thumbnail" content="asset/favicon.png">
     <link rel="image_src" href="asset/favicon.png">
-    <script>
-    // Service Worker registration with graceful error handling
-    if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).then((registration) => {
-            console.log('SW registered: ', registration);
-        }).catch((err) => {
-            console.warn('SW registration failed: ', err);
-        });
-    }
-</script>
+    <script type="module" src="/src/register-service-worker.js"></script>
 
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
-    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
     <link rel="stylesheet" href="./src/styles/main.css" />
 
 </head>
@@ -265,7 +250,8 @@
 </div>
 
 
-	<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+	<script src="/reference-data-config.js"></script>
+	<script type="module" src="/src/vendor.js"></script>
     <script type="module" src="/src/utils.js"></script>
     <script src="/src/bible.js"></script>
     <script src="/src/Geo.js"></script>

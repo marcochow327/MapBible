@@ -1,55 +1,70 @@
 import { z } from 'zod';
 
 // Location schema - validates and migrates Google Sheets data to Location interface
-export const locationSchema = z.object({
-  id: z.number().int().positive(),
-  name: z.string().min(1, 'Location name is required'),
-  name_also: z.string().optional().default(''),
-  exclusions: z.string().optional().default(''),
-  en: z.string().min(1, 'English name is required'),
-  pos: z.tuple([
-    z.number().finite(),
-    z.number().finite(),
-  ]).refine(([lat, lng]) => !isNaN(lat) && !isNaN(lng), 'Position must be valid coordinates'),
-  history: z.string().optional().default(''),
-  verse_confirm: z.string().optional().default(''),
-  verse: z.object({
-    ref: z.string().min(1, 'Verse reference is required'),
-    text: z.string().optional().default(''),
-  }).optional(),
-}).strict();
+export const locationSchema = z
+  .object({
+    id: z.number().int().positive(),
+    name: z.string().min(1, 'Location name is required'),
+    name_also: z.string().optional().default(''),
+    exclusions: z.string().optional().default(''),
+    en: z.string().min(1, 'English name is required'),
+    pos: z
+      .tuple([z.number().finite(), z.number().finite()])
+      .refine(([lat, lng]) => !isNaN(lat) && !isNaN(lng), 'Position must be valid coordinates'),
+    history: z.string().optional().default(''),
+    verse_confirm: z.string().optional().default(''),
+    verse: z
+      .object({
+        ref: z.string().min(1, 'Verse reference is required'),
+        text: z.string().optional().default(''),
+      })
+      .optional(),
+  })
+  .strict();
 
 // JourneyPoint schema
-export const journeyPointSchema = z.object({
-  id: z.number().int().positive(),
-  name: z.string().min(1, 'Journey point name is required'),
-  description: z.string().optional().default(''),
-  locations: z.array(locationSchema).default([]),
-}).strict();
+export const journeyPointSchema = z
+  .object({
+    id: z.number().int().positive(),
+    name: z.string().min(1, 'Journey point name is required'),
+    description: z.string().optional().default(''),
+    locations: z.array(locationSchema).default([]),
+  })
+  .strict();
 
 // FamilyPerson schema
-export const familyPersonSchema = z.object({
-  id: z.number().int().positive(),
-  name: z.string().min(1, 'Person name is required'),
-  relationship: z.string().optional().default(''),
-  image: z.string().optional().default(''),
-}).strict();
+export const familyPersonSchema = z
+  .object({
+    id: z.number().int().positive(),
+    name: z.string().min(1, 'Person name is required'),
+    relationship: z.string().optional().default(''),
+    image: z.string().optional().default(''),
+  })
+  .strict();
 
 // BibleBook schema
-export const bibleBookSchema = z.object({
-  id: z.number().int().positive(),
-  name: z.string().min(1, 'Book name is required'),
-  abbreviation: z.string().regex(/^[A-Z]{1,4}$/, 'Abbreviation must be 1-4 uppercase letters').optional().default(''),
-}).strict();
+export const bibleBookSchema = z
+  .object({
+    id: z.number().int().positive(),
+    name: z.string().min(1, 'Book name is required'),
+    abbreviation: z
+      .string()
+      .regex(/^[A-Z]{1,4}$/, 'Abbreviation must be 1-4 uppercase letters')
+      .optional()
+      .default(''),
+  })
+  .strict();
 
 // BibleVerse schema
-export const bibleVerseSchema = z.object({
-  bookId: z.number().int().positive(),
-  chapter: z.number().int().positive(),
-  verse: z.number().int().positive(),
-  text: z.string().min(1, 'Verse text is required'),
-  reference: z.string().optional().default(''),
-}).strict();
+export const bibleVerseSchema = z
+  .object({
+    bookId: z.number().int().positive(),
+    chapter: z.number().int().positive(),
+    verse: z.number().int().positive(),
+    text: z.string().min(1, 'Verse text is required'),
+    reference: z.string().optional().default(''),
+  })
+  .strict();
 
 // Type-safe parsed types
 export type Location = z.infer<typeof locationSchema>;

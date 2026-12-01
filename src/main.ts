@@ -10,14 +10,14 @@ import './family.js';
 import './config.ts';
 
 // Initialize the application when the DOM is ready
-document.addEventListener("DOMContentLoaded", () => {
-    // Import and initialize main module
-    import('./main.js').then((mainModule) => {
-        // mainModule is the default export from main.js
-        // The main.js sets up global variables and functions
-        console.log('MapBible application initialized');
-    }).catch((err) => {
-        console.error('Failed to initialize main module:', err);
+document.addEventListener('DOMContentLoaded', () => {
+  // Import and initialize main module
+  import('./main.js')
+    .then(() => {
+      console.log('MapBible application initialized');
+    })
+    .catch((err) => {
+      console.error('Failed to initialize main module:', err);
     });
 });
 

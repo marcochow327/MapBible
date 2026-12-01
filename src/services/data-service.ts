@@ -4,35 +4,19 @@
  */
 
 // Offline fallback data from consolidated offline-data.json
-// @ts-ignore: Module resolution issue with paths configuration
 import offlineData from '../offline-data.json' assert { type: 'json' };
 import {
   fetchLocationsFromSheets,
   fetchJourneysFromSheets,
   fetchFamilyFromSheets,
-} from "./google-sheets";
-import { locationSchema, journeyPointSchema, familyPersonSchema } from './utils/validate-sheets';
-
-// Initialize offline fallback data
-const fallbackData = {
-  locations: offlineData.locations
-    ? offlineData.locations.map((loc) => ({
-        id: Number(loc.id),
-        name: loc.name || 'Unnamed',
-        name_also: loc.name_also || '',
-        exclusions: loc.exclusions || '',
-        en: loc.en || loc.name || '',
-        pos: loc.pos ? [Number(loc.pos[0]), Number(loc.pos[1])] : [0, 0],
-        history: loc.history || '',
-        verse_confirm: loc.verse?.ref || '',
-        verse: loc.verse
-          ? { ref: String(loc.verse.ref), text: String(loc.verse.text || '') }
-          : { ref: '', text: '' },
-      }))
-    : [],
-  journeys: offlineData.journeys || [],
-  family: offlineData.family || [],
-};
+  checkSheetsModified,
+} from './google-sheets';
+import {
+  migrateLegacyFamilyPerson,
+  migrateLegacyJourneyPoint,
+  migrateLegacyLocation,
+} from '../utils/validate-sheets';
+import { GITHUB } from '../config';
 
 // Export type-safe interfaces
 export interface Location {
@@ -43,7 +27,7 @@ export interface Location {
   en: string;
   pos: [number, number]; // [lat, lng]
   history: string;
-  verse: { ref: string; text: string };
+  verse?: { ref: string; text: string };
 }
 
 export interface JourneyPoint {
@@ -61,17 +45,48 @@ export interface FamilyPerson {
 }
 
 // Convenient accessors for offline data
-export const fallbackLocations = fallbackData.locations as Location[];
-export const fallbackJourneys = fallbackData.journeys as JourneyPoint[];
-export const fallbackFamily = fallbackData.family as FamilyPerson[];
+export const fallbackLocations = (offlineData.locations || []).map(migrateLegacyLocation);
+const locationsById = new Map(fallbackLocations.map((location) => [location.id, location]));
+export const fallbackJourneys = (offlineData.journeys || []).map((journey) =>
+  migrateLegacyJourneyPoint({
+    ...journey,
+    locations: (journey.locations || [])
+      .map((location) => (typeof location === 'number' ? locationsById.get(location) : location))
+      .filter((location) => location !== undefined),
+  })
+);
+export const fallbackFamily = (offlineData.family || []).map(migrateLegacyFamilyPerson);
 
 // Zod schemas for validation (re-exported from validate-sheets)
-export { locationSchema, journeyPointSchema, familyPersonSchema } from './utils/validate-sheets';
+export { locationSchema, journeyPointSchema, familyPersonSchema } from '../utils/validate-sheets';
 
 export class DataService {
   private cache: Map<string, any> = new Map();
   private retryCount = 0;
   private maxRetries = 3;
+
+  private async fetchFromGitHub(sheetType: 'locations' | 'journeys' | 'family'): Promise<any[]> {
+    const filenames = {
+      locations: 'locations.json',
+      journeys: 'journey-data.json',
+      family: 'family.json',
+    };
+    const url = `${GITHUB.baseUrl}/src/json/${filenames[sheetType]}?t=${Date.now()}`;
+    const response = await fetch(url, {
+      headers: { 'Cache-Control': 'no-cache' },
+    });
+
+    if (!response.ok) {
+      throw new Error(`GitHub fetch failed: ${response.status}`);
+    }
+
+    const data: unknown = await response.json();
+    if (!Array.isArray(data)) {
+      throw new Error(`GitHub returned invalid ${sheetType} data`);
+    }
+
+    return data;
+  }
 
   async fetchLocations(): Promise<Location[]> {
     const cached = this.cache.get('locations');
