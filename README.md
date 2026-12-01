@@ -1,123 +1,106 @@
 # 聖經地理全集 / MapBible
-> 探索聖經世界，追蹤先祖與使徒的蹤跡。  
-> Explore the biblical world and trace the footsteps of patriarchs and apostles.
+
+> 探索聖經世界，透過地圖、旅程與人物關係理解經文脈絡。  
+> Explore the biblical world through maps, journeys, and relationships between people.
 
 ## 繁體中文
+
 ### 專案簡介
-閱讀聖經若只有文字，可能較難產生興趣，也不容易掌握經文中的地理脈絡。本專案以地圖與地點資料作為閱讀輔助，幫助讀者在閱讀聖經時理解相關地點、人物關係與歷史背景。
 
-### 專案現狀（重構與開發進度）
-本專案已完成從傳統單體架構轉型為 **Vite + TypeScript** 模組化漸進式網頁應用程式（PWA）的核心重構：
+MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使用者可以探索聖經地點、查看旅程與歷史勢力範圍、瀏覽人物族譜，並在閱讀多種譯本時參照相關人物與地點。
 
-- **Phase 1：架構與建置系統** ✅ 已完成
-  - 建立 Vite + TypeScript 建置流程、ES Modules 模組化與嚴格型別檢查
-  - 從 `index.html` 抽離 1,300+ 行內嵌 CSS 至 `src/styles/`
-  - 建立集中式設定檔（`src/config.ts`）與環境變數（`.env`）管理
-  - 設定 ESLint + Prettier 程式碼規範，並移除重複全域函式
-- **Phase 2：資料層統一** ✅ 已完成
-  - 將舊版 `locations_offline.js`、`journey_offline.js`、`family_offline.js` 整併為單一 `src/offline-data.json`
-  - 建立統一資料服務（`src/services/data-service.ts`），支援 Google 試算表 CSV 解析、速率限制與指數退避重試（Exponential Backoff）、ETag 條件請求
-  - 整合 Zod Schema 資料驗證與舊格式自動遷移（`validate-sheets.ts`）
-  - 實作完整離線備援鏈：**Google Sheets → GitHub → 本地 JSON / `offline-data.json`**
-- **Phase 3：狀態管理與模組化** ✅ 已完成
-  - 建立集中式響應式狀態管理（`src/stores/app-store.ts`）與型別化事件匯流排（`src/event-bus.ts`）
-  - 拆分為五大模式控制器（`src/modes/`）與七大可重用 UI 元件（`src/components/`）
-- **Phase 4：效能與離線體驗** ✅ 核心完成
-  - 導入 Workbox Service Worker v2（應用程式外殼預快取、和合本快取優先、其他譯本 Stale-While-Revalidate、儲存配額管理）
-  - 支援依模式延遲載入（Lazy Loading）、長列表虛擬捲動（Virtual Scrolling）與打包體積分析
-- **Phase 5：Google 試算表整合強化** ✅ 核心完成
-  - 支援 Service Account 驗證設定、試算表結構版本檢查（Schema Versioning）與時間戳記衝突解決（Last-Write-Wins）；管理員同步介面持續完善中
-- **Phase 6：開發體驗與品質** ✅ 核心完成（E2E 測試待執行）
-  - 完成 ESLint + Prettier + TypeScript Strict Mode、Vitest 單元測試框架與 GitHub Actions CI/CD 自動部署至 Netlify
-  - Playwright 端對端（E2E）測試腳本已建立，待執行驗證
-- **Phase 7：進階功能增強** 🚧 規劃與開發中
-  - 深層連結路由（Deep Linking：`/map/:locationId`、`/journey/:journeyId/:step` 等）
-  - 模糊搜尋（Fuse.js）、跨模式搜尋紀錄與分類自動補全
-  - 旅程播放控制（速度滑桿、暫停／繼續、循環播放、匯出 GIF／影片）
-  - 家譜匯出（PNG／PDF、GEDCOM 格式、分享連結）
-  - 聖經閱讀增強（IndexedDB 筆記與畫線標記、讀經計畫、串珠交叉參照）
+### 主要功能
 
-### 功能模式
+- **全地圖模式**：在地圖上探索地點、歷史背景與經文參照。
+- **旅程模式**：依序瀏覽聖經人物或事件相關的路線與站點。
+- **勢力模式**：配合時間軸查看不同時期的歷史疆域。
+- **族譜模式**：瀏覽聖經人物與世代關係。
+- **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，並切換人物或地點標示。
 
-- **完整地圖模式（Full Map Mode）**：在地圖上探索聖經地點與歷史背景。
-- **旅程模式（Journey Mode）**：查看聖經人物或事件相關的移動路線與站點。
-- **勢力範圍模式（Sphere of Influence）**：搭配時間軸查看不同歷史時期的疆域與勢力範圍。
-- **家譜／祖先模式（Family Tree / Ancestor Mode）**：探索聖經人物家譜與世代關係。
-- **聖經閱讀模式（Bible Reading）**：搭配地圖與地點／人物經文參照閱讀聖經。
+### 架構與離線目標
 
-### 專案架構與資料流程
+#### 目前程式結構
 
-`index.html` 作為精簡的應用程式外殼，透過 Vite ES Modules 入口 `src/main.ts` 啟動。主程式初始化響應式狀態庫（`app-store.ts`）、事件匯流排（`event-bus.ts`）、資料服務（`data-service.ts`）與 Leaflet 地圖，先以內建離線資料快速渲染介面，再非同步從 Google 試算表同步最新地點、旅程與家譜資料；若同步失敗則自動降級保留離線資料。
+目前瀏覽器由 `index.html` 載入傳統 JavaScript 功能模組；`src/modes/`、`src/components/`、`src/services/` 等 TypeScript 模組尚未完全接入這條執行路徑。Vite 以 `index.html` 為建置入口，`npm run build` 產生 `dist/` 靜態網站。
 
-地圖地點、旅程站點與家譜人物透過共通的名稱、座標、經文與歷史描述相互串連。聖經閱讀模組優先讀取線上（GitHub）譯本資料，失敗時自動改用 `json/` 本地資料，並在資料更新時重建人物與地點別名索引供經文高亮標記使用。五大模式控制器（地圖、旅程、勢力範圍、家譜、聖經閱讀）採用模組化架構與按需載入設計。
+專案已有本地聖經譯本 JSON（`json/`）及地點、旅程、族譜離線資料（`src/offline-data.json`），但目前 Service Worker 腳本及註冊／建置流程尚未整合驗證，因此不能保證重新載入頁面或清除瀏覽器快取後仍可離線使用。
+
+#### 目標架構
+
+目標是讓使用者至少能在離線時開啟應用程式並閱讀已隨網站發布或已下載快取的聖經譯本。應用程式外殼、閱讀所需資料及基本參照資料應由正式建置提供，並由 Service Worker 快取；地圖圖磚等非閱讀核心資源可列為選擇性離線支援。
 
 ```text
-App Entry (src/main.ts)
-  → 初始化 App Store、Event Bus、Service Worker 與 Data Service
-    │
-    ├─── Data Service（單例資料層）
-    │    ├── Google Sheets API / CSV 同步
-    │    ├── 聖經譯本載入器（GitHub → 本地 json/）
-    │    └── 快取與離線備援（Cache API / offline-data.json）
-    │
-    ├─── App Store（響應式狀態）
-    │    └── Map / Journey / Family / Bible 狀態管理
-    │
-    └─── Event Bus（型別化事件）
-         └── Mode Controllers（五大模式控制器）
-              └── UI Components（SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav）
+GitHub（應用程式原始碼、本地譯本與離線資料）
+  └── 推送至 Netlify 已連結的部署分支
+        ↓ 自動建置與發布
+      Netlify：npm run build → dist/
+        ↓ HTTPS 網站
+      index.html + JavaScript/CSS + 本地 JSON 資料
+        ├── 線上：載入網站、同步可更新資料並更新快取
+        └── 離線：Service Worker 提供已快取的應用程式與閱讀資料
 ```
 
-### 發佈與離線使用
+GitHub 推送可觸發 Netlify 建置與部署；要啟用此流程，Netlify 專案需連結 GitHub 儲存庫，並設定建置指令 `npm run build` 與發布目錄 `dist`。放在 GitHub 並隨建置發布的譯本或資料，會在部署後供使用者取得。若資料只在 Google 試算表更新，該變更不會單靠 GitHub 推送觸發 Netlify 部署，必須另以應用程式線上同步或自動化建置流程處理。
 
-本專案透過 GitHub Actions CI/CD 流程執行 `npm run build` 打包至 `dist/`，並自動部署至 Netlify。Service Worker 會快取應用程式外殼與預設的和合本譯本；其他譯本會在使用者選取並成功載入後快取。地點、旅程與家譜模式均內建 `src/offline-data.json` 離線資料。
+離線可讀的核心資料應避免依賴 CDN 或即時 API。現有地圖圖磚來自外部服務，離線時不保證可用；這不應阻止已快取的聖經文字與基本參照資料繼續閱讀。Service Worker 更新亦需在使用者重新連線後取得新版本，才能更新離線快取。
 
-> **離線注意事項**：OpenStreetMap 地圖圖磚不會預先下載，離線時底圖可能無法完整顯示。Service Worker 需在 HTTPS 或 `localhost` 環境下運作，且需透過 `public/_headers` 套用根範圍權限（Netlify 會自動套用）；直接以 `file://` 開啟 HTML 不支援離線快取。
+### 主要目錄
 
-### 專案檔案結構
+- `index.html`：頁面結構、外部前端資源與目前的 JavaScript 載入入口。
+- `src/main.js`、`src/bible.js`、`src/Geo.js`、`src/journey.js`、`src/family.js`：目前的主要 JavaScript 功能模組。
+- `src/main.ts`、`src/stores/`、`src/modes/`、`src/components/`：TypeScript 啟動及模組化程式碼，仍待與現行載入路徑整合。
+- `src/services/`、`src/utils/`：資料服務、Google 試算表整合及資料驗證工具。
+- `src/offline-data.json`：地點、旅程與族譜的離線資料。
+- `src/styles/`：應用程式樣式。
+- `public/service-worker.js`：頁面嘗試註冊的 Service Worker 腳本；其快取策略與目前建置資源仍需整合驗證。
+- `json/`：本地聖經譯本資料。
+- `asset/`：圖示、地圖背景與分享預覽圖片。
+- `tests/`：Node.js 結構測試與 Playwright E2E 測試檔案。
 
-- `index.html`：精簡網頁外殼與 Vite 模組入口。
-- `vite.config.ts` / `tsconfig.json` / `package.json`：Vite 打包、TypeScript 嚴格模式與專案腳本設定。
-- `netlify.toml` 與 `public/_headers`、`public/_redirects`：Netlify 部署、路由與 Service Worker 標頭設定。
-- `src/main.ts`：應用程式啟動入口、地圖初始化與各模組整合。
-- `src/config.ts`：集中式設定（Google Sheets ID、GitHub 來源、譯本對照、模式與時間軸常數）。
-- `src/app-store.ts` / `src/event-bus.ts`：集中式狀態管理與事件匯流排。
-- `src/services/data-service.ts`：統一資料層、快取、重試與離線備援鏈。
-- `src/modes/`：五大模式控制器（`MapModeController`、`JourneyModeController`、`GeoModeController`、`FamilyModeController`、`BibleModeController`）。
-- `src/components/`：可重用 UI 元件（`SearchBox`、`Sidebar`、`Timeline`、`MapMarker`、`VerseRow`、`FamilyNode`、`JourneyNav`）。
-- `src/styles/`：模組化樣式表（`main.css`、`base.css`、`components.css`、`responsive.css` 與 `modes/*.css`）。
-- `src/offline-data.json`：整合後的離線地點、旅程與家譜資料。
-- `src/utils/validate-sheets.ts`：Zod Schema 驗證與資料遷移工具。
-- `src/sw/service-worker.ts`：Workbox 離線快取與資源策略。
-- `json/`：本地聖經譯本 JSON 檔，供離線閱讀與線上載入失敗時備援。
-- `tests/`：Vitest 單元測試、Playwright E2E 測試與整合檢查腳本。
-- `asset/`：地圖背景、Favicon、社群分享預覽圖等靜態素材。
+### 開始使用
 
-### 開發與測試指令
-
-需先安裝 Node.js，並在專案根目錄執行：
+需要安裝 Node.js，於專案根目錄執行：
 
 ```bash
-# 安裝依賴套件
 npm install
-
-# 啟動本機開發伺服器
-npm run dev
-
-# 執行單元測試（Vitest）
-npm test
-
-# 執行舊版資源與結構測試
-node --test tests/priority3.test.js
-
-# 打包正式環境產物至 dist/
-npm run build
+npx vite
 ```
 
-### 資料來源與授權
+Vite 開發伺服器預設會開啟瀏覽器。其他目前可用的檢查指令：
 
-- **主要線上內容來源**：Google 試算表與 GitHub 聖經譯本資料庫（詳細資料來源與授權資訊待補充）。
-- **專案授權**：待補充。
+```bash
+npm run build
+npm run lint
+npm run format:check
+node --test tests/priority3.test.js
+```
+
+目前 `npm test` 尚未設定為實際測試執行器，執行時會回傳錯誤；Playwright E2E 測試亦尚未接入統一的測試指令。
+
+### 後續實作方向
+
+建議依下列順序推進，先完成可驗證的離線閱讀與部署流程，再擴充使用者功能：
+
+1. **統一應用程式入口**：將目前由 `index.html` 載入的 JavaScript 功能逐步整合至 Vite／TypeScript 模組，並移除重複或未使用的啟動路徑。
+2. **完成離線閱讀**：修復並統一 Service Worker，快取應用程式外殼、聖經譯本與必要參照資料；測試首次連線、重新開啟、離線閱讀及重新連線更新。
+3. **設定 GitHub → Netlify 部署**：連結儲存庫與部署分支，確認 `npm run build`、`dist` 發布目錄及推送後的自動部署。
+4. **完成測試工作流程**：設定有效的 `npm test`、單元測試與 Playwright E2E 指令，讓建置及離線閱讀流程可重複驗證。
+5. **收斂資料介面**：讓現行功能統一使用資料服務及結構驗證，明確測試 Google 試算表、GitHub 發布資料與本地離線資料之間的更新及備援行為。
+6. **補齊來源與授權資訊**：記錄聖經譯本、地圖及其他外部資料的來源、使用條件與專案授權。
+7. **再擴充閱讀體驗**：在離線閱讀與部署流程穩定後，評估深層連結、進階搜尋、讀經筆記與標記、讀經計畫，以及旅程和族譜匯出等功能。
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 ---
 
@@ -125,118 +108,84 @@ npm run build
 
 ### Overview
 
-Bible reading can be difficult to engage with when presented only as text, and the geographical context can be hard to follow. MapBible uses interactive maps, historical timelines, and structured location/genealogy data to help readers interpret biblical places, relationships, and historical context while reading.
+MapBible is a web application that uses interactive maps to support Bible reading. Users can explore biblical locations, follow journeys and historical territories, browse genealogies, and reference related people and places while reading multiple translations.
 
-### Project Status
+### Features
 
-The project has completed its core modernization from a legacy monolithic setup to a modular **Vite + TypeScript** Progressive Web App (PWA):
+- **Full Map**: Explore locations, historical context, and Scripture references on a map.
+- **Journey**: Follow routes and stops associated with biblical people and events.
+- **Sphere of Influence**: View historical territories across periods using a timeline.
+- **Family Tree**: Browse biblical people and generational relationships.
+- **Bible Study**: Read the Chinese Union Version, New Chinese Version, KJV, and BBE, with optional highlighting of people and places.
 
-- **Phase 1: Architecture & Build System** ✅ Complete
-  - Vite + TypeScript setup with ES Modules, HMR, and strict type safety
-  - Extracted 1,300+ lines of inline CSS from `index.html` into modular `src/styles/` files
-  - Centralized configuration (`src/config.ts`) and environment variable support (`.env`)
-  - Configured ESLint + Prettier and eliminated duplicate global helpers
-- **Phase 2: Data Layer Unification** ✅ Complete
-  - Consolidated legacy `locations_offline.js`, `journey_offline.js`, and `family_offline.js` into a unified `src/offline-data.json`
-  - Built unified `DataService` (`src/services/data-service.ts`) with Google Sheets CSV parsing, rate limiting, exponential backoff with jitter, and ETag/If-Modified-Since conditional requests
-  - Integrated Zod schema validation and legacy format migration (`validate-sheets.ts`)
-  - Implemented full offline fallback chain: **Google Sheets → GitHub → local JSON / `offline-data.json`**
-- **Phase 3: State Management & Modularization** ✅ Complete
-  - Implemented reactive state management (`src/stores/app-store.ts`) and a typed Event Bus (`src/event-bus.ts`)
-  - Extracted 5 dedicated mode controllers (`src/modes/`) and 7 reusable UI components (`src/components/`)
-- **Phase 4: Performance & Offline Experience** ✅ Core Complete
-  - Workbox Service Worker v2 with app-shell precaching, cache-first assets, stale-while-revalidate Bible translations, and storage quota management
-  - Mode-based lazy loading, virtual scrolling for long lists, and bundle size analysis
-- **Phase 5: Google Sheets Integration Hardening** ✅ Core Complete
-  - Service Account authentication support, sheet schema versioning checks, and timestamp-based conflict resolution (last-write-wins); admin sync UI in progress
-- **Phase 6: Developer Experience & Quality** ✅ Core Complete (E2E Pending Execution)
-  - ESLint + Prettier + TypeScript strict mode, Vitest unit tests, and GitHub Actions CI/CD pipeline deploying to Netlify
-  - Playwright E2E test suite scaffolded and ready for execution
-- **Phase 7: Feature Enhancements** 🚧 Planned / In Progress
-  - Deep linking routes (`/map/:locationId`, `/journey/:journeyId/:step`, `/family/:personId`, `/bible/:book/:chapter/:verse`)
-  - Fuzzy search (Fuse.js), cross-mode search history sync, and categorized autocomplete
-  - Journey playback controls (speed slider, pause/resume, loop, GIF/video export)
-  - Family tree export (PNG/PDF, GEDCOM format, shareable links)
-  - Bible reading enhancements (IndexedDB notes & highlights, reading plans, cross-references)
+### Architecture and Offline Goal
 
-### Modes
+#### Current Implementation
 
-- **Full Map Mode**: Explore biblical locations and historical context on an interactive map.
-- **Journey Mode**: Follow routes and stops associated with biblical figures and events.
-- **Sphere of Influence**: Explore historical territories and areas of influence across eras via a timeline.
-- **Family Tree / Ancestor Mode**: Explore biblical genealogies and ancestral relationships.
-- **Bible Reading**: Read Scripture alongside interactive map, person, and location references.
+The browser currently loads the legacy JavaScript feature modules directly from `index.html`; the TypeScript modules in `src/modes/`, `src/components/`, and `src/services/` are not fully connected to this runtime path. Vite uses `index.html` as its build entry, and `npm run build` generates the static site in `dist/`.
 
-### Architecture and Data Flow
+The repository includes local Bible translation JSON files in `json/` and bundled offline location, journey, and family data in `src/offline-data.json`. However, the Service Worker script, registration, and build flow have not been fully integrated and verified, so reliable offline use is not guaranteed yet.
 
-`index.html` serves as a minimal HTML shell that loads the Vite ES Module entry `src/main.ts`. On startup, the application initializes the reactive store (`app-store.ts`), typed event bus (`event-bus.ts`), `DataService`, and Leaflet map, rendering immediately with bundled offline data while asynchronously syncing locations, journeys, and family records from Google Sheets. If online synchronization fails, bundled offline data remains seamlessly available.
+#### Target Architecture
 
-Map locations, journey stops, and family members connect through shared identifiers, coordinates, Scripture references, and historical descriptions. The Bible reader prefers online translations from GitHub and falls back to local files in `json/`, rebuilding person/location alias indexes whenever source data updates.
+The goal is to let users open the application and read Bible translations that are bundled with the deployed site or have already been downloaded and cached, even when offline. The app shell, reading content, and essential reference data should be available from the production build and cached by a Service Worker. Map tiles and other non-essential resources can remain optional offline features.
 
 ```text
-App Entry (src/main.ts)
-  → Initialize App Store, Event Bus, Service Worker & Data Service
-    │
-    ├─── Data Service (Singleton)
-    │    ├── Google Sheets API / CSV Client
-    │    ├── Bible Version Loader (GitHub → local json/)
-    │    └── Cache & Offline Fallback (Cache API / offline-data.json)
-    │
-    ├─── App Store (Reactive State)
-    │    └── Map / Journey / Family / Bible State
-    │
-    └─── Event Bus (Typed Events)
-         └── Mode Controllers
-              └── UI Components (SearchBox, Sidebar, Timeline, MapMarker, VerseRow, FamilyNode, JourneyNav)
+GitHub (application source, local translations, and offline data)
+  └── Push to the deployment branch connected to Netlify
+        ↓ Automatic build and deployment
+      Netlify: npm run build → dist/
+        ↓ HTTPS website
+      index.html + JavaScript/CSS + local JSON data
+        ├── Online: load the site, sync updateable data, and refresh caches
+        └── Offline: Service Worker serves the cached app and reading data
 ```
 
-### Deployment and Offline Use
+A push to GitHub can trigger a Netlify build and deployment. To enable this flow, the Netlify site must be connected to the repository and configured with `npm run build` as the build command and `dist` as the publish directory. Translations and data included in the GitHub build become available to users after deployment. Changes made only in Google Sheets do not trigger a Netlify deployment by themselves; they need runtime synchronization or an additional automated build workflow.
 
-Production builds run `npm run build` via GitHub Actions CI/CD to output `dist/` and deploy automatically to Netlify. The Service Worker caches the app shell and the default Chinese Union Version; additional translations are cached once selected and loaded online. Location, journey, and family modes include bundled offline data in `src/offline-data.json`.
+Core offline reading data should not depend on a CDN or a live API. Current map tiles come from an external service and are not guaranteed to work offline; this should not prevent users from reading cached Bible text and essential reference data. The Service Worker can receive a new version and refresh offline caches after the user reconnects.
 
-> **Offline Note**: OpenStreetMap tiles are not prefetched, so basemap tiles may not appear when offline. Service Workers require HTTPS or `localhost` and root-scope headers (`public/_headers`), which Netlify applies automatically; opening HTML directly via `file://` does not support offline caching.
+### Key Directories
 
-### Project Files
+- `index.html`: Page structure, external front-end assets, and the current JavaScript loading entry.
+- `src/main.js`, `src/bible.js`, `src/Geo.js`, `src/journey.js`, `src/family.js`: Main JavaScript feature modules currently loaded by the page.
+- `src/main.ts`, `src/stores/`, `src/modes/`, `src/components/`: TypeScript bootstrap and modular code still being integrated with the current loading path.
+- `src/services/`, `src/utils/`: Data services, Google Sheets integration, and validation utilities.
+- `src/offline-data.json`: Offline locations, journeys, and family data.
+- `src/styles/`: Application styles.
+- `public/service-worker.js`: Service Worker script the page attempts to register; its cache strategy and build assets still need integration and verification.
+- `json/`: Local Bible translation data.
+- `asset/`: Icons, map background, and social preview images.
+- `tests/`: Node.js structural tests and Playwright E2E test files.
 
-- `index.html`: Minimal application shell and Vite module entry.
-- `vite.config.ts` / `tsconfig.json` / `package.json`: Vite build configuration, TypeScript strict settings, and npm scripts.
-- `netlify.toml`, `public/_headers`, `public/_redirects`: Netlify deployment, routing, and Service Worker scope headers.
-- `src/main.ts`: Application bootstrap, map initialization, and module coordination.
-- `src/config.ts`: Centralized configuration (Google Sheets IDs, GitHub repo, Bible versions, modes, timeline bounds).
-- `src/app-store.ts` / `src/event-bus.ts`: Reactive state store and typed event bus.
-- `src/services/data-service.ts`: Unified data service with caching, retries, and offline fallback chain.
-- `src/modes/`: Mode controllers (`MapModeController`, `JourneyModeController`, `GeoModeController`, `FamilyModeController`, `BibleModeController`).
-- `src/components/`: Reusable UI components (`SearchBox`, `Sidebar`, `Timeline`, `MapMarker`, `VerseRow`, `FamilyNode`, `JourneyNav`).
-- `src/styles/`: Modular CSS stylesheets (`main.css`, `base.css`, `components.css`, `responsive.css`, `modes/*.css`).
-- `src/offline-data.json`: Consolidated offline dataset for locations, journeys, and family trees.
-- `src/utils/validate-sheets.ts`: Zod schema validation and data migration utilities.
-- `src/sw/service-worker.ts`: Workbox offline caching and runtime caching strategies.
-- `json/`: Local Bible translation JSON files for offline reading and fallback.
-- `tests/`: Vitest unit tests, Playwright E2E tests, and asset/integration checks.
-- `asset/`: Map backgrounds, favicons, social preview graphics, and static assets.
+### Getting Started
 
-### Development & Tests
-
-Requires Node.js. Run from the project root directory:
+Install Node.js, then run these commands from the project root:
 
 ```bash
-# Install dependencies
 npm install
-
-# Start local dev server
-npm run dev
-
-# Run unit tests (Vitest)
-npm test
-
-# Run legacy asset & structure test
-node --test tests/priority3.test.js
-
-# Build production bundle to dist/
-npm run build
+npx vite
 ```
 
-### Data Sources and License
+The Vite development server opens the browser by default. Other available checks:
 
-- **Primary Online Content Source**: Google Sheets and GitHub Bible datasets (detailed source attribution and data licensing to be added).
-- **Project License**: To be specified.
+```bash
+npm run build
+npm run lint
+npm run format:check
+node --test tests/priority3.test.js
+```
+
+`npm test` is not yet connected to a test runner and currently exits with an error. Playwright E2E tests are also not yet wired into a unified test command.
+
+### Follow-up Implementation
+
+The recommended order is to deliver verifiable offline reading and deployment before expanding user-facing features:
+
+1. **Unify the application entry point**: Gradually integrate the JavaScript features currently loaded by `index.html` into the Vite/TypeScript modules, and remove duplicate or unused startup paths.
+2. **Deliver offline reading**: Repair and consolidate the Service Worker, cache the app shell, Bible translations, and essential reference data, then test first load, reload, offline reading, and updates after reconnecting.
+3. **Configure GitHub-to-Netlify deployment**: Connect the repository and deployment branch, verify the `npm run build` command and `dist` publish directory, and confirm automatic deployment after pushes.
+4. **Complete the test workflow**: Configure working `npm test`, unit-test, and Playwright E2E commands so the build and offline reading flow can be verified repeatedly.
+5. **Consolidate data access**: Move active features toward a shared data service and schema validation, and test update and fallback behavior across Google Sheets, GitHub-published data, and bundled offline data.
+6. **Document sources and licensing**: Record the sources and usage terms for Bible translations, map data, and other external content, along with the project license.
+7. **Expand the reading experience**: Once offline reading and deployment are stable, evaluate deep links, advanced search, Bible notes and highlights, reading plans, and journey or family-tree exports.
