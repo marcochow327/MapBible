@@ -23,7 +23,6 @@ export interface Location {
   id: number;
   name: string;
   name_also: string;
-  exclusions: string;
   en: string;
   pos: [number, number]; // [lat, lng]
   history: string;

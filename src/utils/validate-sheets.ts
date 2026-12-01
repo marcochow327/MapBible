@@ -6,13 +6,11 @@ export const locationSchema = z
     id: z.number().int().positive(),
     name: z.string().min(1, 'Location name is required'),
     name_also: z.string().optional().default(''),
-    exclusions: z.string().optional().default(''),
     en: z.string().min(1, 'English name is required'),
     pos: z
       .tuple([z.number().finite(), z.number().finite()])
       .refine(([lat, lng]) => !isNaN(lat) && !isNaN(lng), 'Position must be valid coordinates'),
     history: z.string().optional().default(''),
-    verse_confirm: z.string().optional().default(''),
     verse: z
       .object({
         ref: z.string().min(1, 'Verse reference is required'),
@@ -98,11 +96,9 @@ export function migrateLegacyLocation(data: any): Location {
     id: data.id ?? 0,
     name: data.name || 'Unnamed Location',
     name_also: data.name_also || '',
-    exclusions: data.exclusions || '',
     en: data.en || data.name || '',
     pos: data.pos ? [Number(data.pos[0]), Number(data.pos[1])] : [0, 0],
     history: data.history || '',
-    verse_confirm: data.verse_confirm || '',
     verse: verseObj,
   });
 }

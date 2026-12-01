@@ -27,6 +27,7 @@ function buildFamilyDataMap(csvRows) {
         nodeMap.set(id, {
             ...row,
             name: (row.Name || row.en || '').trim(),
+            gender: String(row.Gender || '').trim().toUpperCase(),
             personID: id,
             parentID: (row.ParentID || '').trim(),
             // 🌟 確保 Desc 被正確讀取
@@ -79,9 +80,31 @@ function buildFamilyDataMap(csvRows) {
 }
 
 // ==================== 主軸節點 ====================
+function getGenderNodeClass(person) {
+    return person.gender === 'F' ? 'female-node' : '';
+}
+
+async function openFirstPersonAppearance(person) {
+    try {
+        const reference = await window.findFirstPersonBibleReference(person);
+        if (!reference) {
+            window.alert(`找不到「${person.name}」在聖經中的名稱。`);
+            return;
+        }
+        window.openBibleWithVerse(reference);
+    } catch (error) {
+        if (error?.code === 'DUPLICATE_PERSON_NAME') {
+            window.alert(`「${person.name}」有重複名稱，請在 Family 資料中為 ${person.personID} 設定 first_appearance_ref。`);
+            return;
+        }
+        console.error(`Unable to find the first Bible appearance for ${person.personID}`, error);
+        window.alert('搜尋聖經經文時發生錯誤，請稍後再試。');
+    }
+}
+
 function createMainNode(person, gen) {
     const node = document.createElement('div');
-    node.className = 'main-axis-node';
+    node.className = ['main-axis-node', getGenderNodeClass(person)].filter(Boolean).join(' ');
     node.id = `node-${person.personID}`;
     
     // 確保節點是定位基準
@@ -127,6 +150,11 @@ function createMainNode(person, gen) {
     node.onclick = (e) => {
         handleNodeClick(person, node, true);
     };
+    node.ondblclick = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        return openFirstPersonAppearance(person);
+    };
 
     const journeyTrigger = node.querySelector('.journey-trigger');
     if (journeyTrigger) {
@@ -148,7 +176,11 @@ function createSiblingBranch(sib) {
     branchWrapper.style.cssText = "display:flex; flex-direction:column; align-items:center; position:relative;";
 
     const node = document.createElement('div');
-    node.className = `sibling-node ${sib.children && sib.children.length > 0 ? 'has-children' : ''}`;
+    node.className = [
+        'sibling-node',
+        getGenderNodeClass(sib),
+        sib.children && sib.children.length > 0 ? 'has-children' : ''
+    ].filter(Boolean).join(' ');
     node.id = `node-${sib.personID}`;
     node.style.width = "160px";
     node.style.flexShrink = "0";
@@ -184,6 +216,11 @@ function createSiblingBranch(sib) {
     `;
 
     node.onclick = () => handleNodeClick(sib, node, false);
+    node.ondblclick = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        return openFirstPersonAppearance(sib);
+    };
 
     const toggleArrow = node.querySelector('.toggle-arrow');
     if (toggleArrow) {

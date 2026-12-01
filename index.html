@@ -38,6 +38,13 @@
 
 </head>
 <body>
+    <div id="startupLoader" class="fixed inset-0 z-[10000] flex items-center justify-center bg-white/90 backdrop-blur-sm" role="status" aria-live="polite">
+        <div class="flex flex-col items-center gap-4 text-stone-700">
+            <div id="startupSpinner" class="h-12 w-12 animate-spin rounded-full border-4 border-stone-200 border-t-amber-700" aria-hidden="true"></div>
+            <p id="startupMessage" class="text-sm font-medium">地圖與資料載入中，請稍候…</p>
+            <button id="startupRetry" class="hidden rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">重新載入</button>
+        </div>
+    </div>
     <div id="historyTimeline" class="fixed top-0 left-0 w-full z-[4500] bg-stone-900/95 backdrop-blur-md px-6 py-3 md:py-4 text-white transition-opacity duration-500 opacity-0 pointer-events-none border-b border-white/10">
 		<div class="flex flex-col items-center text-center">
 			<div id="timeline-year" class="flex items-center justify-center gap-3 tracking-wide">

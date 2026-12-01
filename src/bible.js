@@ -44,6 +44,8 @@ let bibleState = {
     currentVerse: 1,
     activeVersions: ['cuv']
 };
+let activeVerseCopyRow = null;
+let verseCopyToastTimer = null;
 
 const BIBLE_BOOK_GROUPS = [
     {
@@ -475,6 +477,7 @@ async function loadBibleContent(targetVerse = null) {
 
     const area = document.getElementById('bibleReadingArea');
     if (!area) return;
+    closeVerseCopyMenu();
 
     // ... (讀取譯本設定與建立骨架，與原本代碼相同) ...
     const checkboxes = document.querySelectorAll('#bibleVersionHeader input:checked');
@@ -512,17 +515,26 @@ async function loadBibleContent(targetVerse = null) {
                 verses.forEach((text, verseIndex) => {
                     const row = document.createElement('div');
                     row.className = `verse-row verse-line-${verseIndex + 1} p-1`;
-                    row.addEventListener('click', () => toggleVerseHighlight(row));
+                    setupVerseCopyInteractions(row);
 
                     const number = document.createElement('span');
                     number.className = 'text-amber-700 font-bold mr-2';
                     number.textContent = verseIndex + 1;
 
                     const verseText = document.createElement('span');
-                    verseText.className = 'text-stone-800';
+                    verseText.className = 'verse-text text-stone-800';
                     verseText.textContent = text;
 
                     row.append(number, verseText);
+                    row.addEventListener('click', (event) => {
+                        if (row.dataset.longPressTriggered === 'true') {
+                            event.preventDefault();
+                            event.stopImmediatePropagation();
+                            delete row.dataset.longPressTriggered;
+                            return;
+                        }
+                        toggleVerseHighlight(row);
+                    });
                     fragment.appendChild(row);
                 });
                 col.replaceChildren(fragment);
@@ -530,7 +542,9 @@ async function loadBibleContent(targetVerse = null) {
         });
 
         // UI 同步
-        processBibleLinks();
+        processBibleLinks().catch(error => {
+            console.error('Failed to process Bible links', error);
+        });
         if (document.getElementById('btnSelectBook')) document.getElementById('btnSelectBook').innerText = `${bibleState.CNname} ▼`;
         if (document.getElementById('btnSelectChapter')) document.getElementById('btnSelectChapter').innerText = `第 ${bibleState.currentChapter} 章 ▼`;
 
@@ -544,6 +558,203 @@ async function loadBibleContent(targetVerse = null) {
     } catch (err) {
         area.innerHTML = `<div class="p-10 text-red-600">載入失敗</div>`;
     }
+}
+
+function setupVerseCopyInteractions(row) {
+    let pressTimer = null;
+    let resetLongPressTimer = null;
+    let startX = 0;
+    let startY = 0;
+
+    row.addEventListener('pointerdown', (event) => {
+        if (event.pointerType !== 'touch' || event.button !== 0) return;
+
+        if (pressTimer !== null) clearTimeout(pressTimer);
+        if (resetLongPressTimer !== null) clearTimeout(resetLongPressTimer);
+        delete row.dataset.longPressTriggered;
+        startX = event.clientX;
+        startY = event.clientY;
+
+        const x = event.clientX;
+        const y = event.clientY;
+        pressTimer = window.setTimeout(() => {
+            pressTimer = null;
+            row.dataset.longPressTriggered = 'true';
+            showVerseCopyMenu(row, x, y);
+        }, 550);
+    });
+
+    row.addEventListener('pointermove', (event) => {
+        if (pressTimer === null) return;
+        if (Math.hypot(event.clientX - startX, event.clientY - startY) > 12) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+        }
+    });
+
+    const finishPress = () => {
+        if (pressTimer !== null) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+        }
+        if (row.dataset.longPressTriggered === 'true') {
+            resetLongPressTimer = window.setTimeout(() => {
+                delete row.dataset.longPressTriggered;
+                resetLongPressTimer = null;
+            }, 500);
+        }
+    };
+
+    row.addEventListener('pointerup', finishPress);
+    row.addEventListener('pointercancel', finishPress);
+    row.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        if (row.dataset.longPressTriggered !== 'true') {
+            showVerseCopyMenu(row, event.clientX, event.clientY);
+        }
+    });
+}
+
+function showVerseCopyMenu(row, x, y) {
+    const menu = getVerseCopyMenu();
+    activeVerseCopyRow = row;
+    menu.hidden = false;
+    menu.setAttribute('aria-hidden', 'false');
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+
+    const { width, height } = menu.getBoundingClientRect();
+    let left = x + 12;
+    let top = y + 12;
+    if (left + width > window.innerWidth - 8) left = x - width - 12;
+    if (top + height > window.innerHeight - 8) top = y - height - 12;
+
+    menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
+}
+
+function getVerseCopyMenu() {
+    let menu = document.getElementById('verseCopyMenu');
+    if (menu) return menu;
+
+    menu = document.createElement('div');
+    menu.id = 'verseCopyMenu';
+    menu.hidden = true;
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', '複製經文');
+    menu.innerHTML = `
+        <button type="button" data-copy-action="current">複製此譯本</button>
+        <button type="button" data-copy-action="all">複製所有已開啟譯本</button>
+    `;
+    menu.addEventListener('click', async (event) => {
+        const button = event.target instanceof Element
+            ? event.target.closest('button[data-copy-action]')
+            : null;
+        if (!button || !activeVerseCopyRow) return;
+
+        try {
+            const copyAll = button.dataset.copyAction === 'all';
+            await writeVerseToClipboard(buildVerseCopyText(activeVerseCopyRow, copyAll));
+            closeVerseCopyMenu();
+            announceVerseCopy(copyAll ? '已複製所有已開啟譯本' : '已複製經文');
+        } catch (error) {
+            console.error('複製經文失敗:', error);
+            announceVerseCopy('複製失敗，請檢查剪貼簿權限後重試', true);
+        }
+    });
+
+    document.addEventListener('pointerdown', (event) => {
+        if (!menu.contains(event.target)) closeVerseCopyMenu();
+    }, true);
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeVerseCopyMenu();
+    });
+
+    document.body.appendChild(menu);
+    return menu;
+}
+
+function closeVerseCopyMenu() {
+    const menu = document.getElementById('verseCopyMenu');
+    if (menu) {
+        menu.hidden = true;
+        menu.setAttribute('aria-hidden', 'true');
+    }
+    activeVerseCopyRow = null;
+}
+
+function buildVerseCopyText(row, copyAll) {
+    const verseNumber = getVerseNumber(row);
+    if (verseNumber === null) throw new Error('無法識別經文節數');
+
+    const reference = `${getFullBookName(bibleState.CNname)} ${bibleState.currentChapter}:${verseNumber}`;
+    const verseRows = copyAll
+        ? Array.from(document.querySelectorAll(`#bibleReadingArea .verse-line-${verseNumber}`))
+        : [row];
+
+    if (verseRows.length === 0) throw new Error('找不到要複製的經文');
+
+    return verseRows.map(verseRow => {
+        const column = verseRow.closest('.bible-column');
+        const version = column?.querySelector('.bible-header')?.textContent.trim()
+            || column?.id.replace(/^col-/, '').toUpperCase()
+            || '譯本';
+        const text = verseRow.querySelector('.verse-text')?.textContent.trim();
+        if (!text) throw new Error(`找不到${version}的經文內容`);
+        const versionLabel = copyAll ? `（${version}）` : '';
+        return `${reference}${versionLabel}\n${text}`;
+    }).join('\n\n');
+}
+
+async function writeVerseToClipboard(text) {
+    let clipboardError = null;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+            await navigator.clipboard.writeText(text);
+            return;
+        } catch (error) {
+            clipboardError = error;
+        }
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+
+    let copied = false;
+    try {
+        copied = document.execCommand('copy');
+    } finally {
+        textarea.remove();
+    }
+
+    if (!copied) {
+        throw clipboardError || new Error('瀏覽器未能複製經文');
+    }
+}
+
+function announceVerseCopy(message, isError = false) {
+    let toast = document.getElementById('verseCopyToast');
+    if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'verseCopyToast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+        document.body.appendChild(toast);
+    }
+
+    toast.textContent = message;
+    toast.dataset.error = String(isError);
+    toast.classList.add('is-visible');
+    if (verseCopyToastTimer !== null) clearTimeout(verseCopyToastTimer);
+    verseCopyToastTimer = window.setTimeout(() => {
+        toast.classList.remove('is-visible');
+        verseCopyToastTimer = null;
+    }, 2200);
 }
 
 // 輔助函式與其他功能維持不變...
@@ -710,9 +921,10 @@ function highlightVerseAcrossVersions(verseNum, isHighlight) {
 /**
  * 點擊經文區塊 → 跳轉到聖經模式並開啟對應經文
  */
-function openBibleWithVerse() {
+function openBibleWithVerse(reference = '') {
     const refElement = document.getElementById('locVerseRef');
-    const refText = refElement ? refElement.innerText.trim() : '';
+    const refText = (typeof reference === 'string' ? reference.trim() : '') ||
+        (refElement ? refElement.innerText.trim() : '');
 
     if (!refText) {
         changeMode('bible');
@@ -885,7 +1097,6 @@ function flattenTree(nodes) {
             name: (n.name || '').trim(),
             en: (n.en || '').trim(),
             Name_also: n.Name_also || '',
-            exclusions: n.exclusions || '', 
             verse_refs: n.verse_ref || n.Verse_ref || '',
             OT_NT: (n.OT_NT || '').toUpperCase()
         });
@@ -898,22 +1109,63 @@ function flattenTree(nodes) {
 }
 
 let bibleLinkSearchIndex = null;
+let bibleLinkProcessingRevision = 0;
+const anchorBibleDataPromises = new Map();
 
 function escapeRegex(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function splitNameAliases(value) {
+    return String(value || '')
+        .split(/[,，、;；\r\n]+/)
+        .map(alias => alias.trim())
+        .filter(Boolean);
+}
+
+function isSingleHanCharacter(value) {
+    return Array.from(value).length === 1 && /^\p{Script=Han}$/u.test(value);
+}
+
+function createNameAliasRegex(name, isEnglish) {
+    const pattern = isEnglish
+        ? `${/^[A-Za-z0-9_]/.test(name) ? '\\b' : ''}${escapeRegex(name)}${/[A-Za-z0-9_]$/.test(name) ? '\\b' : ''}`
+        : Array.from(name, escapeRegex).join('\\s*');
+    return new RegExp(pattern, 'giu');
+}
+
+function nameAliasMatches(text, alias) {
+    if (!text || !alias?.regex) return false;
+    alias.regex.lastIndex = 0;
+    return alias.regex.test(text);
+}
+
+function areVerseCountsAligned(currentVerseCount, anchorVerses) {
+    return Number.isInteger(currentVerseCount) &&
+        Array.isArray(anchorVerses) &&
+        currentVerseCount === anchorVerses.length;
+}
+
+function isAliasConfirmed(alias, anchorText, verseCountsAligned) {
+    if (!alias.requiresCrossVersionConfirmation) return true;
+    if (!verseCountsAligned || typeof anchorText !== 'string') return false;
+    return alias.counterpartAliases.some(counterpart => nameAliasMatches(anchorText, counterpart));
+}
+
 function buildBibleLinkSearchIndex(familyTree, locations) {
     const peopleByName = new Map();
     flattenTree(familyTree).forEach(person => {
-        const names = new Set([person.name, person.en]);
-        if (person.Name_also) {
-            person.Name_also.split(/[,,，\s]+/).forEach(name => names.add(name.trim()));
-        }
-
-        const exclusions = person.exclusions
-            ? person.exclusions.split(/[,,，\s]+/).map(value => value.trim()).filter(Boolean)
-            : [];
+        const names = new Set([
+            person.name,
+            person.en,
+            ...splitNameAliases(person.Name_also)
+        ].map(name => typeof name === 'string' ? name.trim() : '').filter(Boolean));
+        const counterpartAliases = Array.from(names)
+            .filter(name => /^[A-Za-z]/.test(name) && name.length >= 2)
+            .map(name => ({
+                name,
+                regex: createNameAliasRegex(name, true)
+            }));
 
         names.forEach(name => {
             if (!name) return;
@@ -929,7 +1181,7 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                     isEnglish,
                     regex: new RegExp(pattern, 'gui'),
                     entries: [],
-                    exclusions
+                    requiresCrossVersionConfirmation: isSingleHanCharacter(name)
                 });
             }
 
@@ -939,7 +1191,8 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                     personID: person.personID,
                     refs: (person.verse_refs || person.Verse_refs || '').split(/[,,，;；\s]+/).filter(Boolean),
                     otNtType: (person.OT_NT || '').trim().toUpperCase(),
-                    isDefault: group.entries.length === 0
+                    isDefault: group.entries.length === 0,
+                    counterpartAliases
                 });
             }
         });
@@ -947,14 +1200,17 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
 
     const locationSearchList = [];
     locations.forEach(location => {
-        const names = new Set([location.name, location.en]);
-        if (location.name_also) {
-            location.name_also.split(/[,,，\s]+/).forEach(name => names.add(name.trim()));
-        }
-
-        const exclusions = location.exclusions
-            ? location.exclusions.split(/[,,，\s]+/).map(value => value.trim()).filter(Boolean)
-            : [];
+        const names = new Set([
+            location.name,
+            location.en,
+            ...splitNameAliases(location.name_also)
+        ].map(name => typeof name === 'string' ? name.trim() : '').filter(Boolean));
+        const counterpartAliases = Array.from(names)
+            .filter(name => /^[A-Za-z]/.test(name) && name.length >= 3)
+            .map(name => ({
+                name,
+                regex: createNameAliasRegex(name, true)
+            }));
 
         names.forEach(name => {
             if (!name) return;
@@ -969,8 +1225,8 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 isEnglish,
                 regex: new RegExp(pattern, 'gui'),
                 mainName: location.name,
-                exclusions,
-                originalLoc: location
+                requiresCrossVersionConfirmation: isSingleHanCharacter(name),
+                counterpartAliases
             });
         });
     });
@@ -979,6 +1235,24 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
         people: Array.from(peopleByName.values()).sort((a, b) => b.name.length - a.name.length),
         locations: locationSearchList.sort((a, b) => b.name.length - a.name.length)
     };
+}
+
+async function loadAnchorBibleData(version) {
+    if (bibleCache[version]) return bibleCache[version];
+
+    let request = anchorBibleDataPromises.get(version);
+    if (!request) {
+        request = loadBibleVersionData(version);
+        anchorBibleDataPromises.set(version, request);
+    }
+
+    try {
+        return await request;
+    } finally {
+        if (anchorBibleDataPromises.get(version) === request) {
+            anchorBibleDataPromises.delete(version);
+        }
+    }
 }
 
 function getBibleLinkSearchIndex() {
@@ -994,6 +1268,106 @@ function getBibleLinkSearchIndex() {
     return bibleLinkSearchIndex;
 }
 
+async function findFirstPersonBibleReference(person) {
+    if (!person?.personID) throw new Error('A person ID is required to search for a first Bible appearance');
+
+    const explicitReference = String(person.first_appearance_ref || '').trim();
+    if (explicitReference) {
+        const referenceMatch = explicitReference.match(/^(.+?)\s*(\d+):(\d+)$/);
+        const bookName = referenceMatch?.[1]?.trim();
+        const chapter = Number(referenceMatch?.[2]);
+        const verse = Number(referenceMatch?.[3]);
+        const bookId = bookName ? BIBLE_ID_MAP[bookName] : null;
+        if (!bookId || !Number.isInteger(chapter) || chapter < 1 || !Number.isInteger(verse) || verse < 1) {
+            throw new Error(`Invalid first_appearance_ref for ${person.personID}: ${explicitReference}`);
+        }
+
+        const cuvBooks = await loadBibleVersionData('cuv');
+        const book = cuvBooks.find(item => String(item.id).toLowerCase() === bookId.toLowerCase());
+        if (typeof book?.chapters?.[chapter - 1]?.[verse - 1] !== 'string') {
+            throw new Error(`first_appearance_ref does not exist in CUV for ${person.personID}: ${explicitReference}`);
+        }
+
+        return `${bookName} ${chapter}:${verse}`;
+    }
+
+    const personAliases = getBibleLinkSearchIndex().people
+        .map(alias => ({
+            alias,
+            entry: alias.entries.find(candidate => candidate.personID === person.personID)
+        }))
+        .filter(candidate => candidate.entry);
+    if (personAliases.length === 0) return null;
+
+    const duplicateAlias = personAliases.find(({ alias }) =>
+        alias.entries.some(entry => entry.personID !== person.personID)
+    );
+    if (duplicateAlias) {
+        const error = new Error(
+            `The name "${duplicateAlias.alias.name}" is shared by multiple people; set first_appearance_ref for ${person.personID}`
+        );
+        error.code = 'DUPLICATE_PERSON_NAME';
+        throw error;
+    }
+
+    const cuvBooks = await loadBibleVersionData('cuv');
+    let kjvBooks = null;
+    if (personAliases.some(({ alias }) => alias.requiresCrossVersionConfirmation)) {
+        kjvBooks = await loadBibleVersionData('kjv');
+    }
+
+    const indexBooks = books => new Map(
+        books.map(book => [String(book.id).toLowerCase(), book])
+    );
+    const cuvBooksById = indexBooks(cuvBooks);
+
+    const findInTranslation = (books, anchorBooksById) => {
+        for (const book of books) {
+            const bookId = String(book.id).toLowerCase();
+            const bookName = Object.keys(BIBLE_ID_MAP).find(
+                name => String(BIBLE_ID_MAP[name]).toLowerCase() === bookId
+            );
+            if (!bookName) throw new Error(`Unknown Bible book ID: ${book.id}`);
+
+            const anchorChapters = anchorBooksById?.get(bookId)?.chapters;
+            for (let chapterIndex = 0; chapterIndex < book.chapters.length; chapterIndex++) {
+                const verses = book.chapters[chapterIndex];
+                if (!Array.isArray(verses)) continue;
+
+                const anchorVerses = anchorChapters?.[chapterIndex];
+                const verseCountsAligned = areVerseCountsAligned(verses.length, anchorVerses);
+                for (let verseIndex = 0; verseIndex < verses.length; verseIndex++) {
+                    for (const { alias, entry } of personAliases) {
+                        alias.regex.lastIndex = 0;
+                        if (!alias.regex.test(verses[verseIndex])) continue;
+
+                        if (alias.requiresCrossVersionConfirmation && !isAliasConfirmed(
+                            {
+                                requiresCrossVersionConfirmation: true,
+                                counterpartAliases: entry.counterpartAliases
+                            },
+                            anchorVerses?.[verseIndex],
+                            verseCountsAligned
+                        )) {
+                            continue;
+                        }
+
+                        return `${bookName} ${chapterIndex + 1}:${verseIndex + 1}`;
+                    }
+                }
+            }
+        }
+
+        return null;
+    };
+
+    const cuvReference = findInTranslation(cuvBooks, indexBooks(kjvBooks || []));
+    if (cuvReference) return cuvReference;
+
+    kjvBooks = kjvBooks || await loadBibleVersionData('kjv');
+    return findInTranslation(kjvBooks, cuvBooksById);
+}
+
 /**
  * 處理聖經經文中的人物與地點連結
  * 邏輯優先級：
@@ -1005,7 +1379,8 @@ function getBibleLinkSearchIndex() {
  * 處理聖經經文中的人物與地點連結
  * 支援「雙重身份」(既是地點也是人物)的高亮與彈出選擇
  */
-function processBibleLinks() {
+async function processBibleLinks() {
+    const processingRevision = ++bibleLinkProcessingRevision;
     if (typeof bibleHighlightModes === 'undefined' || bibleHighlightModes.size === 0) return;
 
     const verseRows = document.querySelectorAll('.verse-row');
@@ -1016,18 +1391,92 @@ function processBibleLinks() {
     const currentTestament = (typeof getTestament === 'function') ? getTestament() : 'OT';
 
     const searchIndex = getBibleLinkSearchIndex();
-    const finalPeopleList = searchIndex.people;
+    const finalPeopleList = bibleHighlightModes.has('people') ? searchIndex.people : [];
     const locationSearchList = bibleHighlightModes.has('locations') ? searchIndex.locations : [];
 
-    // --- 3. 執行匹配 ---
-    verseRows.forEach(row => {
+    const currentBookId = BIBLE_ID_MAP[currentBookName] || bibleState.currentBook;
+    const chapterIndex = Math.max(0, currentChapter - 1);
+    const rowInfos = Array.from(verseRows).map(row => {
         const textSpan = row.querySelector('.text-stone-800');
-        if (!textSpan) return;
+        const verseMatch = row.className.match(/verse-line-(\d+)/);
+        if (!textSpan || !verseMatch) return null;
 
-        const vMatch = row.className.match(/verse-line-(\d+)/);
-        const vNum = vMatch ? vMatch[1] : null;
+        const versionContainer = row.parentElement;
+        const containerId = versionContainer?.id || '';
+        const version = containerId.startsWith('col-')
+            ? containerId.slice(4).toLowerCase()
+            : String(bibleState.activeVersions?.[0] || 'cuv').toLowerCase();
+
+        return {
+            row,
+            textSpan,
+            verseIndex: Number.parseInt(verseMatch[1], 10) - 1,
+            verseText: textSpan.textContent,
+            version,
+            currentVerseCount: versionContainer?.querySelectorAll('.verse-row').length || 0
+        };
+    }).filter(Boolean);
+
+    const anchorVersionsNeeded = new Set();
+    rowInfos.forEach(rowInfo => {
+        const hasAmbiguousPeople = finalPeopleList.some(alias =>
+            alias.requiresCrossVersionConfirmation && nameAliasMatches(rowInfo.verseText, alias)
+        );
+        const hasAmbiguousLocations = locationSearchList.some(alias =>
+            alias.requiresCrossVersionConfirmation && nameAliasMatches(rowInfo.verseText, alias)
+        );
+        const hasAmbiguousAlias = hasAmbiguousPeople || hasAmbiguousLocations;
+        if (hasAmbiguousAlias) {
+            anchorVersionsNeeded.add(rowInfo.version === 'kjv' ? 'cuv' : 'kjv');
+        }
+    });
+
+    const anchorChapters = new Map();
+    for (const version of anchorVersionsNeeded) {
+        try {
+            const data = await loadAnchorBibleData(version);
+            const bookData = data.find(book => String(book.id).toLowerCase() === String(currentBookId).toLowerCase());
+            const verses = bookData?.chapters?.[chapterIndex];
+            if (Array.isArray(verses)) {
+                anchorChapters.set(version, verses);
+            } else {
+                console.warn(`No ${version.toUpperCase()} anchor chapter for ${currentBookId} ${currentChapter}; ambiguous name matches will be skipped`);
+            }
+        } catch (error) {
+            console.warn(`Unable to load ${version.toUpperCase()} anchor data; ambiguous name matches will be skipped`, error);
+        }
+    }
+
+    if (processingRevision !== bibleLinkProcessingRevision) return;
+    const unalignedChaptersLogged = new Set();
+    const isAliasConfirmedForRow = (alias, counterpartAliases, rowInfo) => {
+        if (!alias.requiresCrossVersionConfirmation) return true;
+
+        const anchorVersion = rowInfo.version === 'kjv' ? 'cuv' : 'kjv';
+        const anchorVerses = anchorChapters.get(anchorVersion);
+        const verseCountsAligned = areVerseCountsAligned(rowInfo.currentVerseCount, anchorVerses);
+        const confirmed = isAliasConfirmed(
+            { requiresCrossVersionConfirmation: true, counterpartAliases },
+            anchorVerses?.[rowInfo.verseIndex],
+            verseCountsAligned
+        );
+
+        if (!confirmed && anchorVerses && !verseCountsAligned) {
+            const chapterKey = `${anchorVersion}:${currentBookId}:${currentChapter}`;
+            if (!unalignedChaptersLogged.has(chapterKey)) {
+                console.warn(`Skipping ambiguous name matches because CUV/KJV verse counts differ in ${currentBookId} ${currentChapter}`);
+                unalignedChaptersLogged.add(chapterKey);
+            }
+        }
+
+        return confirmed;
+    };
+
+    // --- 3. 執行匹配 ---
+    rowInfos.forEach(rowInfo => {
+        const { row, textSpan, verseIndex, verseText } = rowInfo;
+        const vNum = verseIndex + 1;
         const cleanRef = `${currentBookName}${currentChapter}:${vNum}`.replace(/\s+/g, '');
-        const verseText = textSpan.textContent;
         
         let allMatches = []; // 統一存放所有匹配
 
@@ -1038,21 +1487,14 @@ function processBibleLinks() {
                 regex.lastIndex = 0;
                 let m;
                 while ((m = regex.exec(verseText)) !== null) {
-                    const isExcluded = p.exclusions.some(ex => {
-                        let exIdx = verseText.indexOf(ex);
-                        while (exIdx !== -1) {
-                            if (m.index >= exIdx && (m.index + m[0].length) <= (exIdx + ex.length)) return true;
-                            exIdx = verseText.indexOf(ex, exIdx + 1);
-                        }
-                        return false;
-                    });
-                    if (isExcluded) continue;
+                    const selectedEntry =
+                        p.entries.find(e => e.refs.some(r => r.replace(/\s+/g, '') === cleanRef)) ||
+                        p.entries.find(e => e.otNtType === currentTestament) ||
+                        p.entries.find(e => e.isDefault) ||
+                        p.entries[0];
+                    if (!isAliasConfirmedForRow(p, selectedEntry.counterpartAliases, rowInfo)) continue;
 
-                    let finalID = p.entries.find(e => e.refs.some(r => r.replace(/\s+/g, '') === cleanRef))?.personID;
-                    if (!finalID) finalID = p.entries.find(e => e.otNtType === currentTestament)?.personID;
-                    if (!finalID) finalID = (p.entries.find(e => e.isDefault) || p.entries[0]).personID;
-
-                    allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: finalID, type: 'person' });
+                    allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: selectedEntry.personID, type: 'person' });
                 }
             });
         }
@@ -1060,27 +1502,12 @@ function processBibleLinks() {
         // B. 匹配地點
         if (bibleHighlightModes.has('locations')) {
             locationSearchList.forEach(loc => {
-                const isEnglish = loc.isEnglish;
                 const regex = loc.regex;
                 regex.lastIndex = 0;
                 let m;
 
                 while ((m = regex.exec(verseText)) !== null) {
-                    if (!isEnglish && loc.name.length === 1) {
-                        const rawConfirm = loc.originalLoc.verse_confirm || "";
-                        const confirmedRefs = rawConfirm.split(/[,,，;；\s]+/).map(r => r.trim());
-                        if (!confirmedRefs.includes(cleanRef)) continue; 
-                    }
-
-                    const isExcluded = loc.exclusions.some(ex => {
-                        let exIdx = verseText.indexOf(ex);
-                        while (exIdx !== -1) {
-                            if (m.index >= exIdx && (m.index + m[0].length) <= (exIdx + ex.length)) return true;
-                            exIdx = verseText.indexOf(ex, exIdx + 1);
-                        }
-                        return false;
-                    });
-                    if (isExcluded) continue;
+                    if (!isAliasConfirmedForRow(loc, loc.counterpartAliases, rowInfo)) continue;
 
                     allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: loc.mainName, type: 'location' });
                 }
@@ -1491,3 +1918,5 @@ document.addEventListener('click', (e) => {
 window.selectBook = selectBook;
 window.toggleBibleHighlight = toggleBibleHighlight;
 window.processBibleLinks = processBibleLinks;
+window.findFirstPersonBibleReference = findFirstPersonBibleReference;
+window.openBibleWithVerse = openBibleWithVerse;

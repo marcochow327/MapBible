@@ -691,6 +691,13 @@ body.geo-active #historyTimeline,
     box-shadow: 0 10px 25px rgba(0,0,0,0.2) !important;
 }
 
+.main-axis-node.female-node,
+.sibling-node.female-node,
+#treeContent.zoom-out-mode .main-axis-node.female-node,
+#treeContent.zoom-out-mode .sibling-node.female-node {
+    background: #fce4ec;
+}
+
 .node-name-text {
     font-size: 12px; /* 這是你的基礎字體大小 */
     transform-origin: center center;
@@ -949,6 +956,74 @@ body.geo-active #historyTimeline,
 .verse-row {
     word-break: break-word; 
     white-space: normal;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+#verseCopyMenu {
+    position: fixed;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 190px;
+    padding: 6px;
+    border: 1px solid #d6cbb3;
+    border-radius: 12px;
+    background: #fffdf7;
+    box-shadow: 0 8px 24px rgba(41, 31, 18, 0.24);
+}
+
+#verseCopyMenu[hidden] {
+    display: none;
+}
+
+#verseCopyMenu button {
+    min-height: 44px;
+    padding: 9px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #4a3522;
+    font: inherit;
+    text-align: left;
+    touch-action: manipulation;
+}
+
+#verseCopyMenu button:active,
+#verseCopyMenu button:hover {
+    background: #f5e8ca;
+}
+
+#verseCopyToast {
+    position: fixed;
+    z-index: 10001;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    left: 16px;
+    width: fit-content;
+    max-width: calc(100vw - 32px);
+    margin: 0 auto;
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: #3f3428;
+    color: #fff;
+    font-size: 14px;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+#verseCopyToast.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+#verseCopyToast[data-error="true"] {
+    background: #9f1239;
 }
 
 /* 桌面版 */

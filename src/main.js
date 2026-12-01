@@ -4,6 +4,8 @@ let map;
 let marker;
 let markerCluster;
 let layers = {}; // 解決 ReferenceError: layers is not defined
+let offlineWorldCountriesLayer;
+let offlineRegionalCountriesLayer;
 let mode = 'default';
 let allMarkers = []; // 存放所有 marker 對象，方便搜尋時 flyTo 和 openPopup
 let bibleLocations = []; // 聖經地點數據，於同步完成後賦值
@@ -97,6 +99,61 @@ function parseReferenceCsv(csvText, options = {}) {
     }).data;
 }
 
+const OFFLINE_COUNTRY_COLORS = [
+    '#d8e6d3',
+    '#f0e2b4',
+    '#d9d2e8',
+    '#f0d0bd',
+    '#c9dfe5',
+    '#e9d8c8',
+    '#d7dfb3'
+];
+
+function getOfflineCountryStyle(feature) {
+    const mapColor = Number(feature?.properties?.mapColor);
+    const colorIndex = Number.isFinite(mapColor) ? Math.abs(mapColor) % OFFLINE_COUNTRY_COLORS.length : 0;
+
+    return {
+        color: '#89979a',
+        weight: 0.7,
+        opacity: 0.9,
+        fillColor: OFFLINE_COUNTRY_COLORS[colorIndex],
+        fillOpacity: 0.88
+    };
+}
+
+function updateOfflineBasemapDetail() {
+    if (!map || !offlineRegionalCountriesLayer) return;
+
+    if (map.getZoom() >= 4 && !map.hasLayer(offlineRegionalCountriesLayer)) {
+        offlineRegionalCountriesLayer.addTo(map);
+    } else if (map.getZoom() < 4 && map.hasLayer(offlineRegionalCountriesLayer)) {
+        map.removeLayer(offlineRegionalCountriesLayer);
+    }
+}
+
+async function loadOfflineBasemap() {
+    const assets = [
+        {
+            url: '/data/natural-earth-50m-countries.geojson',
+            layer: offlineWorldCountriesLayer
+        },
+        {
+            url: '/data/natural-earth-10m-biblical-region.geojson',
+            layer: offlineRegionalCountriesLayer
+        }
+    ];
+
+    const datasets = await Promise.all(assets.map(async ({ url }) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Failed to load offline map data (${response.status}): ${url}`);
+        return response.json();
+    }));
+
+    assets.forEach(({ layer }, index) => layer.addData(datasets[index]));
+    updateOfflineBasemapDetail();
+}
+
 async function syncLocationData(url) {
     const rows = parseReferenceCsv(await loadReferenceCsvText(url), {
         transformHeader: (header) => header.trim()
@@ -106,11 +163,9 @@ async function syncLocationData(url) {
         id: parseInt(row.id),
         name: row.name,
         name_also: row.name_also || '',
-        exclusions: row.exclusions || '',
         en: row.en,
         pos: [parseFloat(row.lat), parseFloat(row.lng)],
         history: row.history,
-        verse_confirm: row.verse_confirm || '',
         verse: { ref: row.verse_ref, text: row.verse_text }
     }));
 }
@@ -152,8 +207,32 @@ function initApp() {
     const northEast = L.latLng(70, 500);
     const bounds = L.latLngBounds(southWest, northEast);
 
-    map = L.map('map', { attributionControl: false, zoomControl: false }).setView([31.5, 35], 5);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    map = L.map('map', { attributionControl: true, zoomControl: false }).setView([31.5, 35], 5);
+    map.getContainer().style.backgroundColor = '#b8d3df';
+
+    const offlineWorldPane = map.createPane('offlineWorldPane');
+    offlineWorldPane.style.zIndex = '190';
+    const offlineRegionalPane = map.createPane('offlineRegionalPane');
+    offlineRegionalPane.style.zIndex = '191';
+
+    const offlineAttribution = 'Made with <a href="https://www.naturalearthdata.com/">Natural Earth</a>.';
+    offlineWorldCountriesLayer = L.geoJSON(null, {
+        pane: 'offlineWorldPane',
+        style: getOfflineCountryStyle,
+        interactive: false,
+        attribution: offlineAttribution
+    }).addTo(map);
+    offlineRegionalCountriesLayer = L.geoJSON(null, {
+        pane: 'offlineRegionalPane',
+        style: getOfflineCountryStyle,
+        interactive: false
+    });
+
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    window.OFFLINE_BASEMAP_READY = loadOfflineBasemap();
+    map.on('zoomend', updateOfflineBasemapDetail);
 
     map.setMaxBounds(bounds);
     map.options.minZoom = 3; //
@@ -1651,9 +1730,7 @@ function addMapClickLogger() {
         const lat = e.latlng.lat.toFixed(6);   // 保留6位小數
         const lng = e.latlng.lng.toFixed(6);
         
-        console.log(`📍 點擊位置經緯度: lat = `);        
-        // 可選：同時用更清楚的格式輸出，方便複製
-        console.log(`%c lat: ${lat}, lng: ${lng}`, 'color: #f59e0b; font-weight: bold; font-size: 14px;');
+        console.log(`📍 點擊位置經緯度: lat: ${lat}, lng: ${lng}`);
     });
 }
 
@@ -1673,16 +1750,43 @@ window.createLocalFamilyBackup = function() {
         console.log("ℹ️ 家譜離線資料未載入，將使用線上同步或離線備援。");
     }
 }
+
+function hideStartupLoader() {
+    const loader = document.getElementById('startupLoader');
+    if (loader) loader.classList.add('hidden');
+}
+
+function showStartupError() {
+    const loader = document.getElementById('startupLoader');
+    const spinner = document.getElementById('startupSpinner');
+    const message = document.getElementById('startupMessage');
+    const retryButton = document.getElementById('startupRetry');
+    if (!loader || !message) return;
+
+    loader.setAttribute('role', 'alert');
+    spinner?.classList.add('hidden');
+    message.textContent = '地圖載入失敗，請檢查網路連線後重新載入。';
+    retryButton?.classList.remove('hidden');
+    if (retryButton) retryButton.onclick = () => window.location.reload();
+}
+
 // ====================== 載入初始化（支援本機測試 Online CSV） ======================
 window.addEventListener('load', async function() {
     if (isInitialized) return;
     isInitialized = true;
 
     try {
+        if (!window.MAPBIBLE_VENDOR_READY) {
+            throw new Error('Leaflet vendor readiness promise is missing');
+        }
         await window.MAPBIBLE_VENDOR_READY;
+        if (typeof window.L?.markerClusterGroup !== 'function') {
+            throw new Error('Leaflet.markercluster is not available');
+        }
 
         // 1. 基礎 UI/地圖初始化
         if (typeof initApp === 'function') initApp();
+        await window.OFFLINE_BASEMAP_READY;
 
         const menuBtn = document.getElementById('menuBtn');
         const menuDropdown = document.getElementById('menuDropdown');
@@ -1743,6 +1847,14 @@ window.addEventListener('load', async function() {
                 }
             ];
 
+            tasks[0].promise.then(
+                hideStartupLoader,
+                error => {
+                    console.error('❌ 地點資料載入失敗:', error);
+                    showStartupError();
+                }
+            );
+
             const results = await Promise.allSettled(tasks.map(t => t.promise));
 
             results.forEach((result, index) => {
@@ -1757,10 +1869,12 @@ window.addEventListener('load', async function() {
 
         } else {
             console.log("📁 純本地模式：直接使用已載入的備援資料");
+            hideStartupLoader();
         }
 
     } catch (error) {
         console.error("❌ 初始化嚴重錯誤:", error);
+        showStartupError();
     }
 
     setTimeout(() => {

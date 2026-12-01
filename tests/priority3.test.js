@@ -48,6 +48,8 @@ test('the production service worker precaches the shell, core translations, and 
     assert.ok(preCachedTranslationsDeclaration, 'PRE_CACHED_TRANSLATIONS should be declared');
     const preCachedReferenceDeclaration = worker.match(/const PRE_CACHED_REFERENCE_DATA = \[([\s\S]*?)\];/);
     assert.ok(preCachedReferenceDeclaration, 'PRE_CACHED_REFERENCE_DATA should be declared');
+    const preCachedMapDeclaration = worker.match(/const PRE_CACHED_MAP_DATA = \[([\s\S]*?)\];/);
+    assert.ok(preCachedMapDeclaration, 'PRE_CACHED_MAP_DATA should be declared');
 
     const preCachedTranslations = Array.from(
         preCachedTranslationsDeclaration[1].matchAll(/["']([^"']+)["']/g),
@@ -57,10 +59,15 @@ test('the production service worker precaches the shell, core translations, and 
         preCachedReferenceDeclaration[1].matchAll(/["']([^"']+)["']/g),
         match => match[1]
     );
+    const preCachedMapData = Array.from(
+        preCachedMapDeclaration[1].matchAll(/["']([^"']+)["']/g),
+        match => match[1]
+    );
     const requiredAssets = [
         ...Array.from(requiredAssetsDeclaration[1].matchAll(/["']([^"']+)["']/g), match => match[1]),
         ...preCachedTranslations,
-        ...preCachedReferenceData
+        ...preCachedReferenceData,
+        ...preCachedMapData
     ];
     for (const asset of requiredAssets) {
         const relativePath = asset === '/' ? 'index.html' : asset.replace(/^\/+/, '');
@@ -71,6 +78,10 @@ test('the production service worker precaches the shell, core translations, and 
 
     assert.deepEqual(preCachedTranslations, ['/json/cuv.json', '/json/kjv.json']);
     assert.deepEqual(preCachedReferenceData, ['/data/locations.csv', '/data/journeys.csv', '/data/family.csv']);
+    assert.deepEqual(preCachedMapData, [
+        '/data/natural-earth-50m-countries.geojson',
+        '/data/natural-earth-10m-biblical-region.geojson'
+    ]);
     assert.ok(!requiredAssets.includes('/json/bbe.json'));
     assert.ok(!requiredAssets.includes('/json/ncv.json'));
     assert.ok(worker.includes('PRE_CACHED_DATA.includes(asset) ? dataCache : appCache'));
@@ -301,9 +312,305 @@ test('Bible matcher index compiles literal aliases and caches by source arrays',
     assert.notEqual(sandbox.testGetBibleLinkSearchIndex(), firstIndex);
 });
 
+test('single-character Han aliases require matching anchor aliases and aligned verses', () => {
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testBuildBibleLinkSearchIndex = buildBibleLinkSearchIndex;
+        globalThis.testIsAliasConfirmed = isAliasConfirmed;
+        globalThis.testAreVerseCountsAligned = areVerseCountsAligned;`,
+        sandbox
+    );
+
+    const index = sandbox.testBuildBibleLinkSearchIndex([{
+        personID: 'Dan001',
+        name: '但',
+        en: 'Dan',
+        Name_also: '但支派, Tribe of Dan',
+        verse_ref: '出埃及記31:6',
+        OT_NT: 'OT',
+        children: [],
+        olderSiblings: [],
+        youngerSiblings: []
+    }, {
+        personID: 'Shem001',
+        name: '閃',
+        en: 'Shem',
+        Name_also: '',
+        verse_ref: '路加福音3:36',
+        OT_NT: 'OT',
+        children: [],
+        olderSiblings: [],
+        youngerSiblings: []
+    }], [
+        { name: '但', en: 'Dan', name_also: '但支派, Tribe of Dan', exclusions: '但', verse_confirm: '創世記1:1' },
+        { name: '耶路撒冷', en: 'Jerusalem', name_also: 'Old City, Yerushalayim' }
+    ]);
+    const danPerson = index.people.find(person => person.name === '但');
+    const shemPerson = index.people.find(person => person.name === '閃');
+    const danAlias = index.locations.find(alias => alias.name === '但');
+    const jerusalemAlias = index.locations.find(alias => alias.name === '耶路撒冷');
+    const cuvBooks = JSON.parse(readProjectFile('json/cuv.json'));
+    const kjvBooks = JSON.parse(readProjectFile('json/kjv.json'));
+    const cuvGenesis = cuvBooks.find(book => book.id === 'gn');
+    const kjvGenesis = kjvBooks.find(book => book.id === 'gn');
+    const kjvGenesis28Chapter = kjvGenesis.chapters[27];
+    const kjvGenesis28Verse19 = kjvGenesis28Chapter[18];
+    const cuvGenesis5Chapter = cuvGenesis.chapters[4];
+    const kjvGenesis5Chapter = kjvGenesis.chapters[4];
+    const cuvExodus19Chapter = cuvBooks.find(book => book.id === 'ex').chapters[18];
+    const kjvExodus19Chapter = kjvBooks.find(book => book.id === 'ex').chapters[18];
+    const personAliasConfirmation = {
+        requiresCrossVersionConfirmation: danPerson.requiresCrossVersionConfirmation,
+        counterpartAliases: danPerson.entries[0].counterpartAliases
+    };
+    const shemAliasConfirmation = {
+        requiresCrossVersionConfirmation: shemPerson.requiresCrossVersionConfirmation,
+        counterpartAliases: shemPerson.entries[0].counterpartAliases
+    };
+
+    assert.equal(danPerson.entries[0].personID, 'Dan001');
+    assert.equal(danPerson.entries[0].refs.join(','), '出埃及記31:6');
+    assert.equal(sandbox.testAreVerseCountsAligned(22, kjvGenesis28Chapter), true);
+    assert.equal(sandbox.testIsAliasConfirmed(personAliasConfirmation, kjvGenesis28Verse19, true), false);
+    assert.equal(sandbox.testIsAliasConfirmed(danAlias, kjvGenesis28Verse19, true), false);
+    assert.match(cuvExodus19Chapter[15], /閃/);
+    assert.equal(sandbox.testAreVerseCountsAligned(cuvExodus19Chapter.length, kjvExodus19Chapter), true);
+    assert.equal(sandbox.testIsAliasConfirmed(shemAliasConfirmation, kjvExodus19Chapter[15], true), false);
+    assert.match(cuvGenesis5Chapter[31], /閃/);
+    assert.equal(sandbox.testAreVerseCountsAligned(cuvGenesis5Chapter.length, kjvGenesis5Chapter), true);
+    assert.equal(sandbox.testIsAliasConfirmed(shemAliasConfirmation, kjvGenesis5Chapter[31], true), true);
+    assert.equal(danAlias.requiresCrossVersionConfirmation, true);
+    for (const alias of [danAlias, personAliasConfirmation]) {
+        assert.equal(sandbox.testIsAliasConfirmed(alias, 'The tribe of Dan settled there.', true), true);
+        assert.equal(sandbox.testIsAliasConfirmed(alias, 'Daniel went there.', true), false);
+        assert.equal(sandbox.testIsAliasConfirmed(alias, 'But he went there.', true), false);
+        assert.equal(sandbox.testIsAliasConfirmed(alias, 'The tribe of Dan settled there.', false), false);
+        assert.equal(sandbox.testIsAliasConfirmed(alias, undefined, false), false);
+    }
+    assert.equal(sandbox.testIsAliasConfirmed(jerusalemAlias, undefined, false), true);
+    assert.ok(index.locations.some(alias => alias.name === 'Old City'));
+    assert.equal(Object.hasOwn(danAlias, 'exclusions'), false);
+    assert.equal(Object.hasOwn(danAlias, 'originalLoc'), false);
+    assert.equal(Object.hasOwn(danPerson, 'exclusions'), false);
+    assert.equal(sandbox.testAreVerseCountsAligned(42, Array(42)), true);
+    assert.equal(sandbox.testAreVerseCountsAligned(42, Array(43)), false);
+});
+
+test('first-appearance search skips unconfirmed single-Han aliases and returns a Bible reference', async () => {
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testFindFirstPersonBibleReference = findFirstPersonBibleReference;
+        globalThis.setTestBibleData = (cuv, kjv) => {
+            bibleCache.cuv = cuv;
+            bibleCache.kjv = kjv;
+        };`,
+        sandbox
+    );
+
+    const makeGenesisChapters = () => Array.from(
+        { length: 5 },
+        (_, chapterIndex) => Array(chapterIndex === 4 ? 32 : 1).fill('')
+    );
+    const cuvChapters = makeGenesisChapters();
+    cuvChapters[0][0] = '閃電劃過天空。';
+    cuvChapters[4][31] = '挪亞生了閃、含、雅弗。';
+    const kjvChapters = makeGenesisChapters();
+    kjvChapters[0][0] = 'Lightning crossed the sky.';
+    kjvChapters[4][31] = 'Noah begat Shem, Ham, and Japheth.';
+
+    sandbox.setTestBibleData(
+        [{ id: 'gn', chapters: cuvChapters }],
+        [{ id: 'gn', chapters: kjvChapters }]
+    );
+    sandbox.bibleFamilyTree = [{
+        personID: 'Shem001',
+        name: '閃',
+        en: 'Shem',
+        Name_also: '',
+        verse_ref: '路加福音3:36',
+        OT_NT: '',
+        children: [],
+        olderSiblings: [],
+        youngerSiblings: []
+    }];
+    sandbox.bibleLocations = [];
+
+    assert.equal(
+        await sandbox.testFindFirstPersonBibleReference(sandbox.bibleFamilyTree[0]),
+        '創世記 5:32'
+    );
+
+    sandbox.setTestBibleData(
+        JSON.parse(readProjectFile('json/cuv.json').replace(/^\uFEFF/, '')),
+        JSON.parse(readProjectFile('json/kjv.json').replace(/^\uFEFF/, ''))
+    );
+    assert.equal(
+        await sandbox.testFindFirstPersonBibleReference(sandbox.bibleFamilyTree[0]),
+        '創世記 5:32'
+    );
+});
+
+test('duplicate person names require and honor a PersonID-specific first-appearance reference', async () => {
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testFindFirstPersonBibleReference = findFirstPersonBibleReference;
+        globalThis.setTestBibleData = cuv => { bibleCache.cuv = cuv; };`,
+        sandbox
+    );
+
+    const chapters = Array.from({ length: 5 }, (_, index) =>
+        Array(index === 3 ? 17 : index === 4 ? 18 : 1).fill('Enoch')
+    );
+    sandbox.setTestBibleData([{ id: 'gn', chapters }]);
+    sandbox.bibleFamilyTree = [{
+        personID: 'Enoch001',
+        name: '以諾',
+        en: 'Enoch',
+        Name_also: '',
+        verse_ref: '創世記4:17,創世記4:18',
+        first_appearance_ref: '創世記4:17',
+        children: [],
+        olderSiblings: [],
+        youngerSiblings: []
+    }, {
+        personID: 'Enoch002',
+        name: '以諾',
+        en: 'Enoch',
+        Name_also: '',
+        verse_ref: '路加福音3:37',
+        first_appearance_ref: '創世記5:18',
+        children: [],
+        olderSiblings: [],
+        youngerSiblings: []
+    }];
+    sandbox.bibleLocations = [];
+
+    assert.equal(
+        await sandbox.testFindFirstPersonBibleReference(sandbox.bibleFamilyTree[0]),
+        '創世記 4:17'
+    );
+    assert.equal(
+        await sandbox.testFindFirstPersonBibleReference(sandbox.bibleFamilyTree[1]),
+        '創世記 5:18'
+    );
+    await assert.rejects(
+        sandbox.testFindFirstPersonBibleReference({
+            ...sandbox.bibleFamilyTree[1],
+            first_appearance_ref: ''
+        }),
+        error => error.code === 'DUPLICATE_PERSON_NAME'
+    );
+});
+
+test('double-clicking family nodes opens first appearance; female nodes use pale red', async () => {
+    const openedReferences = [];
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        window: {
+            addEventListener() {},
+            escapeHTML: value => String(value ?? ''),
+            async findFirstPersonBibleReference() { return '創世記 5:32'; },
+            openBibleWithVerse(reference) { openedReferences.push(reference); }
+        },
+        document: {
+            addEventListener() {},
+            createElement() {
+                return {
+                    style: {},
+                    children: [],
+                    classList: { add() {}, remove() {}, contains() { return false; } },
+                    querySelector() { return null; },
+                    appendChild(child) { this.children.push(child); }
+                };
+            }
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/family.js')}
+        globalThis.testBuildFamilyDataMap = buildFamilyDataMap;
+        globalThis.testCreateMainNode = createMainNode;
+        globalThis.testCreateSiblingBranch = createSiblingBranch;`,
+        sandbox
+    );
+
+    const [female] = sandbox.testBuildFamilyDataMap([{
+        PersonID: 'Eve001',
+        Name: '夏娃',
+        Gender: ' f ',
+        Main: 'Y',
+        Generation: '1'
+    }]);
+    const femaleMainNode = sandbox.testCreateMainNode(female, 1);
+    const femaleSiblingBranch = sandbox.testCreateSiblingBranch({
+        personID: 'Sarah001',
+        name: '撒拉',
+        gender: 'F',
+        children: []
+    });
+    const maleMainNode = sandbox.testCreateMainNode({ personID: 'Adam001', name: '亞當', gender: 'M' }, 1);
+    const styles = readProjectFile('src/styles/main.css');
+
+    assert.equal(female.gender, 'F');
+    assert.equal(femaleMainNode.className, 'main-axis-node female-node');
+    assert.equal(femaleSiblingBranch.children[0].className, 'sibling-node female-node');
+    assert.equal(maleMainNode.className, 'main-axis-node');
+    assert.match(styles, /\.main-axis-node\.female-node,[\s\S]*?background:\s*#fce4ec;/);
+
+    let defaultPrevented = false;
+    let propagationStopped = false;
+    await femaleMainNode.ondblclick({
+        preventDefault() { defaultPrevented = true; },
+        stopPropagation() { propagationStopped = true; }
+    });
+    await femaleSiblingBranch.children[0].ondblclick({
+        preventDefault() {},
+        stopPropagation() {}
+    });
+    assert.equal(defaultPrevented, true);
+    assert.equal(propagationStopped, true);
+    assert.deepEqual(openedReferences, ['創世記 5:32', '創世記 5:32']);
+});
+
 test('main startup has one load initializer and no eager Bible prefetch', () => {
     const main = readProjectFile('src/main.js');
+    const vendor = readProjectFile('src/vendor.js');
+    const html = readProjectFile('index.html');
     assert.equal((main.match(/window\.addEventListener\(['"]load['"]/g) || []).length, 1);
     assert.doesNotMatch(main, /window\.onload\s*=/);
     assert.doesNotMatch(main, /prefetchOtherVersions/);
+    assert.ok(vendor.includes("import 'leaflet.markercluster'"));
+    assert.ok(main.includes('await window.MAPBIBLE_VENDOR_READY'));
+    assert.ok(main.includes("typeof window.L?.markerClusterGroup !== 'function'"));
+    assert.ok(html.includes('id="startupLoader"'));
+    assert.ok(main.includes('function showStartupError()'));
 });

@@ -29,14 +29,16 @@ Vite 將 `index.html` 建置為靜態網站。現行瀏覽器功能仍由傳統 
 
 執行 `npm run sync:data` 可更新這些 CSV 快照；此命令會下載並驗證已設定的試算表資料。建置本身不會自動下載快照。Service Worker 版本更新會保留參照資料快取；若更新安裝失敗，現有版本仍可繼續使用。重新連線後，瀏覽器才能取得新版網站及快取。
 
-地圖圖磚來自外部 OpenStreetMap 服務，並不保證離線可用；這不影響已快取的應用程式、聖經文字及參照資料。譯本及資料集的來源與再散布條件尚待確認，請勿據此推定其授權。
+新增地點資料採用 [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data)，依 CC BY 4.0 授權並附來源標示；本專案只採用該資料集標示為 Wikidata 來源的點座標。該資料集另含 ODbL 1.0 的 OpenStreetMap 衍生資料，本次未採用其座標。 [聖經地理資訊網－聖經地名簡介](https://biblegeography.holylight.org.tw/index/condensedbible_list)僅作地名及座標交叉查核，不批次複製其內容。
+
+離線底圖使用隨網站發布並由 Service Worker 預先快取的 Natural Earth 國界資料：50m 全球圖層及 10m 聖經地區圖層。它提供國界與區域色彩，沒有道路及詳細地名；網路可用時，OpenStreetMap 圖磚會顯示在離線底圖之上。OpenStreetMap 標準圖磚服務禁止批次下載供離線使用，因此本專案不預先下載該服務的圖磚，並保留地圖來源標示。執行 `npm run sync:map` 可從 Natural Earth 更新離線地圖資料；Natural Earth 資料屬公有領域。譯本及其他資料集的來源與再散布條件尚待確認，請勿據此推定其授權。
 
 ```text
 GitHub 原始碼、譯本與參照資料
   └── Netlify（需連結 GitHub 儲存庫及部署分支）
         └── npm run build → dist/
               ├── 線上：同步資料並更新快取
-              └── 離線：Service Worker 提供已快取的網站、譯本與參照資料
+              └── 離線：Service Worker 提供網站、譯本、參照資料及 Natural Earth 國界底圖
 ```
 
 `netlify.toml` 已設定建置指令 `npm run build` 及發布目錄 `dist`。Netlify 帳戶是否已連結 GitHub，以及推送是否實際觸發部署，需在 Netlify 專案中確認。
@@ -46,9 +48,9 @@ GitHub 原始碼、譯本與參照資料
 - `index.html`：網站頁面及目前的 JavaScript 載入入口。
 - `src/`：現行 JavaScript 功能、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
 - `json/`：四種本地聖經譯本；建置前會同步至 `public/json/`。
-- `public/data/`：提供新安裝離線使用的參照 CSV 快照。
+- `public/data/`：參照 CSV 快照及預先快取的 Natural Earth 離線國界資料。
 - `public/service-worker.js`：正式 Service Worker。
-- `scripts/`：同步執行檔案及更新參照資料快照的工具。
+- `scripts/`：同步執行檔案、參照資料快照及離線地圖資料的工具。
 - `tests/`：Node.js 測試及 Playwright 瀏覽器端測試。
 - `netlify.toml`：Netlify 建置及發布設定。
 
@@ -61,7 +63,13 @@ npm install
 npm run dev
 ```
 
-若要使用 5500 埠，執行 `npm run dev:5500`，並開啟 `http://127.0.0.1:5500/`。如果 Vite 回報埠號已被佔用，請停止 VS Code Live Server 或選擇其他埠。請使用 Vite 而非 Live Server；Live Server 直接提供原始檔案，無法解析本專案的 npm 模組或 `public/` 資產路徑。
+若要使用 5500 埠，請改用以下指令啟動 Vite：
+
+```bash
+npm run dev:5500
+```
+
+接著開啟 `http://127.0.0.1:5500/`。如果 Vite 回報埠號已被佔用，請停止 VS Code Live Server 或選擇其他埠。請使用 Vite 而非 Live Server；Live Server 直接提供原始檔案，無法解析本專案的 npm 模組或 `public/` 資產路徑。
 
 可用的檢查指令：
 
@@ -108,14 +116,16 @@ The production Service Worker is `public/service-worker.js`. Each build receives
 
 Run `npm run sync:data` to refresh the CSV snapshots. The command downloads and validates the configured spreadsheet data; the build does not download new snapshots automatically. Service Worker updates preserve the reference-data cache. If an update installation fails, the existing version remains available. The browser must reconnect to receive a new site version and refresh its caches.
 
-Map tiles come from an external OpenStreetMap service and are not guaranteed to work offline. This does not prevent access to the cached app, Bible text, or reference data. The sources and redistribution terms for translations and datasets still need confirmation; do not infer their licenses from this repository.
+New place records use [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data), licensed under CC BY 4.0 with attribution. This project uses only point coordinates marked as Wikidata-sourced; the dataset also contains OpenStreetMap-derived data under ODbL 1.0, whose coordinates are not used here. [Bible Geography — Condensed Bible Place List](https://biblegeography.holylight.org.tw/index/condensedbible_list) is used only for cross-checking names and coordinates, not for bulk copying.
+
+Offline maps use Natural Earth country-boundary data shipped with the site and precached by the Service Worker: a 50m global layer and a 10m biblical-region layer. These provide country borders and colored territories, not roads or detailed place labels. When online, OpenStreetMap tiles render above this offline base. The standard OpenStreetMap tile service prohibits bulk downloading tiles for offline use, so this project does not prefetch its tiles and keeps the required map attribution visible. Run `npm run sync:map` to refresh the offline map data from Natural Earth, which is public domain. The sources and redistribution terms for Bible translations and other datasets still need confirmation; do not infer their licenses from this repository.
 
 ```text
 GitHub source, translations, and reference data
   └── Netlify (requires a linked GitHub repository and deployment branch)
         └── npm run build → dist/
               ├── Online: synchronize data and refresh caches
-              └── Offline: Service Worker serves cached app, translations, and references
+              └── Offline: Service Worker serves the app, translations, references, and Natural Earth basemap
 ```
 
 `netlify.toml` sets the build command to `npm run build` and the publish directory to `dist`. Whether the Netlify account is linked to GitHub and whether pushes trigger deployments must be verified in the Netlify project.
@@ -125,7 +135,7 @@ GitHub source, translations, and reference data
 - `index.html`: Website markup and current JavaScript loading entry.
 - `src/`: Active JavaScript features, styles, type-checked TypeScript modules, and local front-end dependency entry.
 - `json/`: The four local Bible translations, synchronized to `public/json/` before builds.
-- `public/data/`: Reference CSV snapshots for fresh offline installations.
+- `public/data/`: Reference CSV snapshots and precached Natural Earth offline country boundaries.
 - `public/service-worker.js`: Production Service Worker.
 - `scripts/`: Runtime/data synchronization utilities.
 - `tests/`: Node.js and Playwright browser tests.
@@ -140,7 +150,13 @@ npm install
 npm run dev
 ```
 
-To use port 5500, run `npm run dev:5500` and open `http://127.0.0.1:5500/`. If Vite reports that the port is already in use, stop VS Code Live Server or choose another Vite port. Use Vite rather than Live Server: Live Server serves the source files directly and cannot resolve this project's npm modules or `public/` asset paths.
+To use port 5500, start Vite with:
+
+```bash
+npm run dev:5500
+```
+
+Then open `http://127.0.0.1:5500/`. If Vite reports that the port is already in use, stop VS Code Live Server or choose another Vite port. Use Vite rather than Live Server: Live Server serves the source files directly and cannot resolve this project's npm modules or `public/` asset paths.
 
 Available checks:
 

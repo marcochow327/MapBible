@@ -9,7 +9,15 @@ const PRE_CACHED_REFERENCE_DATA = [
   '/data/journeys.csv',
   '/data/family.csv',
 ];
-const PRE_CACHED_DATA = [...PRE_CACHED_TRANSLATIONS, ...PRE_CACHED_REFERENCE_DATA];
+const PRE_CACHED_MAP_DATA = [
+  '/data/natural-earth-50m-countries.geojson',
+  '/data/natural-earth-10m-biblical-region.geojson',
+];
+const PRE_CACHED_DATA = [
+  ...PRE_CACHED_TRANSLATIONS,
+  ...PRE_CACHED_REFERENCE_DATA,
+  ...PRE_CACHED_MAP_DATA,
+];
 const REQUIRED_ASSETS = ['/', '/index.html', ...PRE_CACHED_DATA];
 const LEGACY_CACHES = [
   'bible-map-v2',
@@ -217,8 +225,10 @@ self.addEventListener('fetch', (event) => {
     && url.pathname.endsWith('.json');
   const isPreCachedReferenceData = isLocalResource
     && PRE_CACHED_REFERENCE_DATA.includes(url.pathname);
+  const isPreCachedMapData = isLocalResource
+    && PRE_CACHED_MAP_DATA.includes(url.pathname);
   event.respondWith(staleWhileRevalidate(
     event,
-    isTranslation || isPreCachedReferenceData ? DATA_CACHE : APP_CACHE
+    isTranslation || isPreCachedReferenceData || isPreCachedMapData ? DATA_CACHE : APP_CACHE
   ));
 });
