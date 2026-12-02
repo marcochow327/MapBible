@@ -97,24 +97,8 @@ body {
 @media (max-width: 767px) {
     #menuDropdown {
         top: 4.75rem !important;
-    }
-
-    #menuDropdown > div:first-child {
-        padding: 0.5rem 1rem !important;
-    }
-
-    #mainModeList {
-        gap: 0 !important;
-    }
-
-    #mainModeList > button {
-        min-height: 2rem;
-        padding: 0.25rem 1rem !important;
-    }
-
-    #mainModeList > label {
-        margin-top: 0.125rem !important;
-        padding-block: 0.125rem !important;
+        width: 18rem;
+        max-width: calc(100vw - 2rem);
     }
 
     #sidebar {
@@ -1791,7 +1775,15 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 @media (max-width: 639px) {
     body.bible-active:not(.bible-information-active) #searchContainer {
-        width: calc(100% - 88px) !important;
+        width: calc(100vw - 200px) !important;
+    }
+
+    body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
+        position: fixed;
+        top: 1rem;
+        right: 0.75rem;
+        height: 50px;
+        z-index: 3001;
     }
 
     #bibleLinkModeGroup {

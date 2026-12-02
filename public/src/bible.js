@@ -642,7 +642,10 @@ function appendCcbibleStudyLink(container, bookName, chapter = null) {
 
     const link = document.createElement('a');
     link.className = 'bible-information-reference';
-    const pageNumber = chapter === null ? '00' : String(chapter).padStart(2, '0');
+    const pageDigits = bookName === "詩篇" ? 3 : 2;
+    const pageNumber = chapter === null
+        ? '0'.repeat(pageDigits)
+        : String(chapter).padStart(pageDigits, '0');
     link.href = `https://www.ccbiblestudy.org/${bookPath}${pageNumber}.htm`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -2435,19 +2438,93 @@ function updateUIAndLoad() {
     loadBibleContent(1);
 }
 
+function hasSelectedBibleText(readerArea) {
+    const selection = window.getSelection();
+    return Boolean(
+        selection &&
+        !selection.isCollapsed &&
+        selection.rangeCount > 0 &&
+        readerArea.contains(selection.anchorNode) &&
+        readerArea.contains(selection.focusNode)
+    );
+}
+
+function changeBibleInformationByOffset(offset) {
+    if (bibleViewMode !== 'information') return;
+
+    const currentBookIndex = BIBLE_BOOKS.findIndex(book => book.name === bibleState.CNname);
+    if (currentBookIndex === -1) return;
+
+    let nextBookIndex = currentBookIndex;
+    let nextChapter = bibleState.currentChapter;
+
+    if (bibleInformationTab === 'book') {
+        nextBookIndex += offset;
+        if (nextBookIndex < 0 || nextBookIndex >= BIBLE_BOOKS.length) return;
+        nextChapter = 1;
+    } else {
+        nextChapter += offset;
+        if (nextChapter < 1) {
+            nextBookIndex -= 1;
+            if (nextBookIndex < 0) return;
+            nextChapter = BIBLE_BOOKS[nextBookIndex].chapters;
+        } else if (nextChapter > BIBLE_BOOKS[currentBookIndex].chapters) {
+            nextBookIndex += 1;
+            if (nextBookIndex >= BIBLE_BOOKS.length) return;
+            nextChapter = 1;
+        }
+    }
+
+    const nextBookName = BIBLE_BOOKS[nextBookIndex].name;
+    bibleState.CNname = nextBookName;
+    bibleState.currentBook = getBookId(nextBookName);
+    bibleState.currentChapter = nextChapter;
+    bibleState.currentVerse = 1;
+    activeBibleTestament = getBookTestament(nextBookName);
+    updateBibleTestamentButtons();
+
+    const bookButton = document.getElementById('btnSelectBook');
+    const chapterButton = document.getElementById('btnSelectChapter');
+    if (bookButton) bookButton.innerText = `${nextBookName} ▼`;
+    if (chapterButton) chapterButton.innerText = `第 ${nextChapter} 章 ▼`;
+
+    const informationArea = document.getElementById('bibleInformationArea');
+    if (informationArea) informationArea.scrollTop = 0;
+    renderBibleInformation().catch(error => {
+        console.error('無法顯示聖經資料', error);
+    });
+}
+
 
 function initSwipeFeature() {
     const readerArea = document.getElementById('bibleReadingArea');
-    if (!readerArea) return;
+    if (readerArea) {
+        readerArea.addEventListener('touchstart', e => {
+            touchstartX = e.changedTouches[0].screenX;
+        }, {passive: true});
 
-    readerArea.addEventListener('touchstart', e => {
-        touchstartX = e.changedTouches[0].screenX;
-    }, {passive: true});
+        readerArea.addEventListener('touchend', e => {
+            touchendX = e.changedTouches[0].screenX;
+            if (hasSelectedBibleText(readerArea)) return;
+            handleGesture();
+        }, {passive: true});
+    }
 
-    readerArea.addEventListener('touchend', e => {
-        touchendX = e.changedTouches[0].screenX;
-        handleGesture();
-    }, {passive: true});
+    const informationArea = document.getElementById('bibleInformationArea');
+    if (informationArea) {
+        let informationTouchStartX = null;
+        informationArea.addEventListener('touchstart', e => {
+            informationTouchStartX = e.changedTouches[0].screenX;
+        }, {passive: true});
+
+        informationArea.addEventListener('touchend', e => {
+            if (informationTouchStartX === null) return;
+            const swipeDistance = e.changedTouches[0].screenX - informationTouchStartX;
+            informationTouchStartX = null;
+            if (Math.abs(swipeDistance) <= 80 || hasSelectedBibleText(informationArea)) return;
+            changeBibleInformationByOffset(swipeDistance > 0 ? -1 : 1);
+        }, {passive: true});
+    }
 }
 
 // 啟動監聽

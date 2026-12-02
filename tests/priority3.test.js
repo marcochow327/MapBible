@@ -295,6 +295,43 @@ test('CCBibleStudy commentary paths cover all 66 Bible books', () => {
     }
 });
 
+test('CCBibleStudy Psalm links use the site three-digit page numbers', () => {
+    const source = readProjectFile('src/bible.js');
+    const declaration = source.match(
+        /function appendCcbibleStudyLink\(container, bookName, chapter = null\) \{[\s\S]*?\n\}/
+    );
+    assert.ok(declaration, 'appendCcbibleStudyLink should be declared in src/bible.js');
+    const studyPaths = (() => {
+        const match = source.match(/const CCBIBLE_STUDY_BOOK_PATHS = (\{[\s\S]*?\n\});/);
+        assert.ok(match, 'CCBIBLE_STUDY_BOOK_PATHS should be declared in src/bible.js');
+        return vm.runInNewContext(`(${match[1]})`);
+    })();
+    const document = {
+        createElement: () => ({ children: [], appendChild(child) { this.children.push(child); } }),
+        createTextNode: text => ({ textContent: text })
+    };
+    const context = { CCBIBLE_STUDY_BOOK_PATHS: studyPaths, document };
+    vm.runInNewContext(`${declaration[0]}\nglobalThis.testAppendCcbibleStudyLink = appendCcbibleStudyLink;`, context);
+    const linkFor = chapter => {
+        const container = { children: [], appendChild(child) { this.children.push(child); } };
+        context.testAppendCcbibleStudyLink(container, '詩篇', chapter);
+        return container.children[0].children[1].href;
+    };
+
+    assert.equal(
+        linkFor(null),
+        'https://www.ccbiblestudy.org/Old%20Testament/19Psa/19CT000.htm'
+    );
+    assert.equal(
+        linkFor(1),
+        'https://www.ccbiblestudy.org/Old%20Testament/19Psa/19CT001.htm'
+    );
+    assert.equal(
+        linkFor(119),
+        'https://www.ccbiblestudy.org/Old%20Testament/19Psa/19CT119.htm'
+    );
+});
+
 test('production runtime and Bible files stay synchronized from canonical sources', () => {
     for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'main.js']) {
         assert.equal(
@@ -874,6 +911,118 @@ test('touch dragging selects Bible text without a long press', () => {
     });
     assert.equal(defaultPrevented, true);
     assert.deepEqual(selections[0], [anchorNode, 1, focusNode, 3]);
+});
+
+test('Bible chapter swipe is ignored while verse text is selected', () => {
+    const listeners = {};
+    const informationListeners = {};
+    let selectionIsActive = true;
+    const readerArea = {
+        addEventListener(type, listener) { listeners[type] = listener; },
+        contains(node) { return node === verseAnchor || node === verseFocus; }
+    };
+    const informationArea = {
+        addEventListener(type, listener) { informationListeners[type] = listener; },
+        contains() { return false; },
+        scrollTop: 100
+    };
+    const verseAnchor = {};
+    const verseFocus = {};
+    const selectedOffsets = [];
+    const sandbox = {
+        navigator: {},
+        window: {
+            addEventListener() {},
+            getSelection() {
+                return {
+                    isCollapsed: !selectionIsActive,
+                    rangeCount: selectionIsActive ? 1 : 0,
+                    anchorNode: selectionIsActive ? verseAnchor : null,
+                    focusNode: selectionIsActive ? verseFocus : null
+                };
+            }
+        },
+        document: {
+            readyState: 'loading',
+            addEventListener() {},
+            getElementById: id => {
+                if (id === 'bibleReadingArea') return readerArea;
+                if (id === 'bibleInformationArea') return informationArea;
+                return null;
+            }
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        changeChapterByOffset = offset => globalThis.testSelectedOffsets.push(offset);
+        updateBibleTestamentButtons = () => {};
+        renderBibleInformation = () => Promise.resolve();
+        globalThis.testSelectedOffsets = [];
+        globalThis.testInitSwipeFeature = initSwipeFeature;`,
+        sandbox
+    );
+
+    sandbox.testInitSwipeFeature();
+    listeners.touchstart({ changedTouches: [{ screenX: 200 }] });
+    listeners.touchend({ changedTouches: [{ screenX: 50 }] });
+    assert.deepEqual(Array.from(sandbox.testSelectedOffsets), []);
+
+    selectionIsActive = false;
+    listeners.touchstart({ changedTouches: [{ screenX: 200 }] });
+    listeners.touchend({ changedTouches: [{ screenX: 50 }] });
+    assert.deepEqual(Array.from(sandbox.testSelectedOffsets), [1]);
+});
+
+test('Bible information swipe navigates books and chapters in their respective tabs', () => {
+    const informationListeners = {};
+    const informationArea = {
+        addEventListener(type, listener) { informationListeners[type] = listener; },
+        contains() { return false; },
+        scrollTop: 100
+    };
+    const sandbox = {
+        navigator: {},
+        window: { addEventListener() {}, getSelection: () => null },
+        document: {
+            readyState: 'loading',
+            addEventListener() {},
+            getElementById: id => id === 'bibleInformationArea' ? informationArea : null
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        updateBibleTestamentButtons = () => {};
+        renderBibleInformation = () => Promise.resolve();
+        globalThis.testInitSwipeFeature = initSwipeFeature;
+        globalThis.testBibleState = bibleState;
+        globalThis.testSetInformationTab = tab => { bibleInformationTab = tab; };
+        globalThis.testSetViewMode = mode => { bibleViewMode = mode; };`,
+        sandbox
+    );
+
+    sandbox.testSetViewMode('information');
+    sandbox.testInitSwipeFeature();
+    informationListeners.touchstart({ changedTouches: [{ screenX: 200 }] });
+    informationListeners.touchend({ changedTouches: [{ screenX: 50 }] });
+    assert.equal(sandbox.testBibleState.CNname, '出埃及記');
+    assert.equal(sandbox.testBibleState.currentChapter, 1);
+    assert.equal(informationArea.scrollTop, 0);
+
+    sandbox.testSetInformationTab('chapter');
+    informationListeners.touchstart({ changedTouches: [{ screenX: 200 }] });
+    informationListeners.touchend({ changedTouches: [{ screenX: 50 }] });
+    assert.equal(sandbox.testBibleState.CNname, '出埃及記');
+    assert.equal(sandbox.testBibleState.currentChapter, 2);
+
+    informationListeners.touchstart({ changedTouches: [{ screenX: 50 }] });
+    informationListeners.touchend({ changedTouches: [{ screenX: 200 }] });
+    assert.equal(sandbox.testBibleState.currentChapter, 1);
+    informationListeners.touchstart({ changedTouches: [{ screenX: 50 }] });
+    informationListeners.touchend({ changedTouches: [{ screenX: 200 }] });
+    assert.equal(sandbox.testBibleState.CNname, '創世記');
+    assert.equal(sandbox.testBibleState.currentChapter, 50);
 });
 
 test('family nodes open first appearance on double click and mobile double tap', async () => {

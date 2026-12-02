@@ -8,15 +8,16 @@
 - 應用程式使用的 CSV 匯出網址及必要標頭：[`public/reference-data-config.js`](../public/reference-data-config.js)。
 - 每列代表一卷書；工作表有 160 個欄位：兩個書名欄、八個全書資料欄，以及 `Chapter 1` 至 `Chapter 150`。
 - 聖經選書及書名對應：[`BIBLE_BOOK_GROUPS`](../src/bible.js#L51)、[`BIBLE_ID_MAP`](../src/bible.js#L104) 和 [`getFullBookName`](../src/bible.js#L896)。
+- 聖經文本參考來源：[bible-sources](https://github.com/tobias-graf-p/bible-sources)；備用來源：[bible](https://github.com/thiagobodruk/bible/tree/master)。匯入或散佈任何文本前，須先核對具體譯本、檔案及其授權與署名要求。
 
-`Bible` 工作表已設定為參照資料來源，並透過 `src/bible.js` 的資料模式載入。創世記已填入範例：全書資料、50 章原創摘要及經文參照；其餘 65 卷目前仍待填寫。書卷全名已對齊聖經讀經程式使用的標準名稱。網站使用 Google Sheets 的 CSV 匯出，離線時使用 [`public/data/bible.csv`](../public/data/bible.csv) 快照。修改試算表不會自動更新快照或部署；完成編輯後，執行 `npm run sync:data` 並檢查快照差異。
+`Bible` 工作表已設定為參照資料來源，並透過 `src/bible.js` 的資料模式載入。66 卷聖經書卷均已填入全書資料、逐章原創摘要及經文參照；創世記資料已重新編訂，猶大書與啟示錄亦已完成。書卷全名已對齊聖經讀經程式使用的標準名稱。網站使用 Google Sheets 的 CSV 匯出，離線時使用 [`public/data/bible.csv`](../public/data/bible.csv) 快照。修改試算表不會自動更新快照或部署；完成編輯後，執行 `npm run sync:data` 並檢查快照差異。
 
 ## 資料畫面
 
 - 「全書」分為三組：全書概要、背景、主要主題及全書大綱；成書時期、作者及原始讀者；資料來源。第一組依此順序顯示；只有「全書大綱」欄位會在中文分號「；」後換行。
 - 開啟資料模式時預設顯示「全書」；「本章」只顯示目前選定書卷與章節的摘要及經文參照。
 - 「全書大綱」中每個章節範圍的起始經文會連結至讀經畫面。
-- 書卷與章節摘要底部會連至對應的 CCBibleStudy 頁面：全書為 `CT00.htm`，本章為 `CT` 加兩位數章碼；66 卷書的路徑依該站查經索引整理。來源欄及章節資料中的網址會顯示為可點擊連結。來源欄只記錄本頁聖經摘要所用資料，不需加入地圖來源。
+- 書卷與章節摘要底部會連至對應的 CCBibleStudy 頁面：一般書卷全書為 `CT00.htm`、本章為 `CT` 加兩位數章碼；詩篇使用三位數章碼（全書 `CT000.htm`、本篇 `CT001.htm` 等）。66 卷書的路徑依該站查經索引整理。來源欄及章節資料中的網址會顯示為可點擊連結。來源欄只記錄本頁聖經摘要所用資料，不需加入地圖來源。
 
 ## 欄位
 
@@ -133,15 +134,16 @@ finally {
 - The tab has 160 columns: two book-name columns, eight whole-book information columns, and `Chapter 1` through `Chapter 150`; each row represents one book.
 - The application feed URL and required headers are configured in [`public/reference-data-config.js`](../public/reference-data-config.js).
 - Bible book selection and name mapping: [`BIBLE_BOOK_GROUPS`](../src/bible.js#L51), [`BIBLE_ID_MAP`](../src/bible.js#L104), and [`getFullBookName`](../src/bible.js#L896).
+- Bible text references for future research: [bible-sources](https://github.com/tobias-graf-p/bible-sources); backup: [bible](https://github.com/thiagobodruk/bible/tree/master). Before importing or redistributing any text, verify the specific translation, file, license, and attribution requirements.
 
-The `Bible` tab is configured as a reference-data feed and is loaded by the information view in `src/bible.js`. Genesis is now populated as an example with book-level information, original summaries for all 50 chapters, and Scripture references; the other 65 books remain to be filled. Book names have been aligned with the canonical names used by the Bible reader. The site uses the live Google Sheets CSV export online and [`public/data/bible.csv`](../public/data/bible.csv) offline. Spreadsheet edits do not automatically refresh the snapshot or deploy the site; run `npm run sync:data` and review the snapshot diff after editing.
+The `Bible` tab is configured as a reference-data feed and is loaded by the information view in `src/bible.js`. All 66 canonical books now have whole-book information, original chapter summaries, and Scripture references. Genesis has been refreshed, and Jude and Revelation are complete. Book names are aligned with the canonical names used by the Bible reader. The site uses the live Google Sheets CSV export online and [`public/data/bible.csv`](../public/data/bible.csv) offline. Spreadsheet edits do not automatically refresh the snapshot or deploy the site; run `npm run sync:data` and review the snapshot diff after editing.
 
 ## Data view
 
 - The “Whole Book” tab groups the book summary, background, key themes, and outline; authorship/date/audience details; and sources into three sections. The first section displays fields in that order; only the outline field starts a new line after each Chinese semicolon (“；”).
 - The “Whole Book” tab is selected by default when opening Data mode. “This Chapter” shows only the selected book and chapter summary with Scripture references.
 - Each outline range links its starting verse to the Bible reader.
-- Links below each summary point to its matching CCBibleStudy page: whole-book links use `CT00.htm`, and chapter links use `CT` plus a two-digit chapter number. The 66 book paths were taken from that site's study index. URLs in source and chapter data are clickable; keep the sources relevant to Bible summaries, not maps.
+- Links below each summary point to its matching CCBibleStudy page: most whole-book links use `CT00.htm`, and chapter links use `CT` plus a two-digit chapter number. Psalms is the exception, using three-digit numbers (`CT000.htm` for the whole book and `CT001.htm` for Psalm 1). The 66 book paths were taken from that site's study index. URLs in source and chapter data are clickable; keep the sources relevant to Bible summaries, not maps.
 
 ## Fields
 
