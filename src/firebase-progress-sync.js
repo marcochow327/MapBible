@@ -41,6 +41,12 @@ function setCloudStatus(message, state = 'info') {
 
 function formatFirebaseError(error) {
     const code = typeof error?.code === 'string' ? error.code : '';
+    if (code === 'auth/configuration-not-found') {
+        return 'Firebase Authentication 尚未在目前設定的專案中完成啟用，或 Firebase 網頁設定值並非來自同一專案。請在 Firebase Console 啟用 Authentication，並確認 Google 登入提供者已啟用；同時核對 Netlify 的 API key、Auth domain、Project ID 和 App ID 都來自該 Firebase 專案。';
+    }
+    if (code === 'unavailable') {
+        return 'Firestore 目前無法連線。請確認 Firebase 專案已建立 Cloud Firestore 的 (default) 資料庫，並檢查網路或瀏覽器擴充功能是否封鎖 firestore.googleapis.com；完成設定或網路恢復後，重新載入頁面。讀經進度仍保存在此裝置。';
+    }
     const message = typeof error?.message === 'string'
         ? error.message
         : '請檢查網路、Firebase 設定及 Firestore 規則。';

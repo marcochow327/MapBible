@@ -2544,6 +2544,10 @@ body.geo-active #historyTimeline,
         font-size: 1.2rem;
     }
 
+    .progress-cloud-button {
+        left: calc(50% - 7rem);
+    }
+
     .progress-read-button {
         padding: 0.65rem;
         font-size: 0.8rem;

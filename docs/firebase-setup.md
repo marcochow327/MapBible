@@ -24,6 +24,14 @@
 
 第一次設定 Firebase 時，應檢查 Google 登入同意畫面及專案支援電子郵件。此應用程式只使用 Google 帳戶登入識別，不會要求 Gmail 信箱內容權限。
 
+### Firebase 登入錯誤排查
+
+若登入顯示 `auth/configuration-not-found` 或 `CONFIGURATION_NOT_FOUND`，表示 Firebase Authentication 找不到目前網頁設定所對應的登入設定。請先確認 Firebase Console 選取了正確專案，並完成 Authentication 初始化；接著在 **Authentication → Sign-in method** 啟用 **Google**、選擇支援電子郵件並儲存。再次核對 Netlify 中的 API key、Auth domain、Project ID、App ID 全部取自該專案的同一個 Web app。修改 Netlify 變數後，需觸發新的 production deploy，因為這些 `VITE_*` 值會在建置時嵌入前端。
+
+若錯誤碼是 `auth/unauthorized-domain`，則另外到 **Authentication → Settings → Authorized domains** 加入 `mapbible.netlify.app`（以及實際使用的自訂網域）。
+
+若 Google 登入成功，但讀取進度出現 `unavailable` 或「client is offline」，請到 **Databases and storage → Firestore Database** 確認已建立 **(default)** Cloud Firestore 資料庫。建立後在 **Rules** 頁面發布 [`firestore.rules`](../firestore.rules)，再重新載入網站。若資料庫已存在，請確認目前網路或瀏覽器擴充功能沒有封鎖 `firestore.googleapis.com`；同步恢復前，讀經進度仍會保存在本機。
+
 Google Authentication 和 Firestore 有免付費方案／用量額度；是否免費取決於實際用量及 Firebase 當時的方案限制。上線前請在 Firebase Console 確認最新額度與計費規則。
 
 ### 同步與衝突處理
@@ -46,5 +54,13 @@ Reading progress continues to save locally. Once Firebase is configured, players
 7. Restart the dev server and test with `npm run dev:5500`. Without Firebase configuration, guest mode and local progress continue to work.
 
 Google sign-in uses account identity only; the app does not request access to Gmail messages. Google Authentication and Firestore have no-cost usage tiers, but actual charges depend on usage and Firebase's current limits. Verify current pricing in the Firebase Console before launch.
+
+### Firebase sign-in troubleshooting
+
+For `auth/configuration-not-found` or `CONFIGURATION_NOT_FOUND`, Firebase Authentication cannot find a sign-in configuration for the project used by the web app. In Firebase Console, select the matching project, initialize Authentication, then enable **Google** under **Authentication → Sign-in method**, choose a support email, and save. Verify that Netlify's API key, Auth domain, Project ID, and App ID all belong to the same Firebase project's Web app. Trigger a new production deploy after changing Netlify variables because `VITE_*` values are embedded at build time.
+
+For `auth/unauthorized-domain`, add `mapbible.netlify.app` (and the actual custom domain, if used) under **Authentication → Settings → Authorized domains**.
+
+If Google sign-in succeeds but loading progress returns `unavailable` or says the client is offline, open **Databases and storage → Firestore Database** and confirm that the **(default)** Cloud Firestore database has been created. Publish [`firestore.rules`](../firestore.rules) in its **Rules** tab, then reload the site. If the database already exists, check whether the network or a browser extension is blocking `firestore.googleapis.com`. Reading progress remains saved locally while sync is unavailable.
 
 Local progress remains in the origin-scoped `localStorage` key `mapbible-reading-progress`, so normal site deployments and Service Worker updates do not erase it. Firebase is an additional account-based copy for cross-device sync and backup.
