@@ -14,14 +14,15 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 - **地圖模式**：探索地點、歷史背景及經文參照。
 - **旅程模式**：瀏覽聖經人物或事件相關路線與站點。
 - **勢力模式**：配合時間軸查看不同時期的歷史疆域。
-- **族譜模式**：瀏覽人物及世代關係。
-- **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，並查看人物或地點標示。
+- **族譜模式**：切換路加與馬太家譜，瀏覽人物及世代關係。路加家譜以亞當為主軸起點，馬太家譜以亞伯拉罕為起點。
+- **生平模式**：依族譜人物查看簡介、生平內容及可點擊的經文索引，並可切換人物或使用左右滑動瀏覽。
+- **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文參照可返回對應章節。
 
 ### 架構與離線支援
 
 Vite 將 `index.html` 建置為靜態網站。現行瀏覽器功能仍由傳統 JavaScript 模組執行；`src/` 是執行程式的來源，`json/` 是譯本資料的來源。`prebuild` 和 `pretest` 會透過 `scripts/sync-static-assets.js` 將這些檔案同步至 `public/`。TypeScript 模組可由型別檢查，但尚未取代現行瀏覽器執行入口。
 
-正式 Service Worker 位於 `public/service-worker.js`，Vite 建置時會為每個版本產生獨立的應用程式及譯本快取。安裝時會預先快取應用程式外殼、CUV、KJV，以及地點、旅程和族譜 CSV；NCV、BBE 則在成功載入後快取。參照資料使用以下備援順序：
+正式 Service Worker 位於 `public/service-worker.js`，Vite 建置時會為每個版本產生獨立的應用程式快取。安裝時會預先快取應用程式外殼，以及地點、旅程、族譜和聖經書卷信息 CSV；參照資料使用以下備援順序：
 
 1. 從 Google Sheets 載入最新資料。
 2. 網路失敗時使用先前成功載入的 CacheStorage 副本。
@@ -29,16 +30,18 @@ Vite 將 `index.html` 建置為靜態網站。現行瀏覽器功能仍由傳統 
 
 執行 `npm run sync:data` 可更新這些 CSV 快照；此命令會下載並驗證已設定的試算表資料。建置本身不會自動下載快照。Service Worker 版本更新會保留參照資料快取；若更新安裝失敗，現有版本仍可繼續使用。重新連線後，瀏覽器才能取得新版網站及快取。
 
+主選單底部的「離線存取」核取方塊預設啟用。啟用時，Service Worker 會下載和合本、KJV 及離線底圖；新譯本與 BBE 則在成功開啟後快取。取消勾選會刪除已快取的譯本和底圖，但保留應用程式及參照 CSV 快取。下載狀態會顯示於選單中；首次下載需要網路連線及足夠的瀏覽器儲存空間。
+
 新增地點資料採用 [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data)，依 CC BY 4.0 授權並附來源標示；本專案只採用該資料集標示為 Wikidata 來源的點座標。該資料集另含 ODbL 1.0 的 OpenStreetMap 衍生資料，本次未採用其座標。 [聖經地理資訊網－聖經地名簡介](https://biblegeography.holylight.org.tw/index/condensedbible_list)僅作地名及座標交叉查核，不批次複製其內容。
 
-離線底圖使用隨網站發布並由 Service Worker 預先快取的 Natural Earth 國界資料：50m 全球圖層及 10m 聖經地區圖層。它提供國界與區域色彩，沒有道路及詳細地名；網路可用時，OpenStreetMap 圖磚會顯示在離線底圖之上。OpenStreetMap 標準圖磚服務禁止批次下載供離線使用，因此本專案不預先下載該服務的圖磚，並保留地圖來源標示。執行 `npm run sync:map` 可從 Natural Earth 更新離線地圖資料；Natural Earth 資料屬公有領域。譯本及其他資料集的來源與再散布條件尚待確認，請勿據此推定其授權。
+離線底圖使用 Natural Earth 國界資料：50m 全球圖層在地圖初始化時載入，10m 聖經地區圖層則在介面就緒後延遲渲染，或於使用者放大地圖時載入。勾選離線存取時，兩種資料都會快取供離線使用。底圖提供國界與區域色彩，沒有道路及詳細地名；網路可用時，OpenStreetMap 圖磚會顯示在離線底圖之上。OpenStreetMap 標準圖磚服務禁止批次下載供離線使用，因此本專案不預先下載該服務的圖磚，並保留地圖來源標示。執行 `npm run sync:map` 可從 Natural Earth 更新離線地圖資料；Natural Earth 資料屬公有領域。譯本及其他資料集的來源與再散布條件尚待確認，請勿據此推定其授權。更多來源與授權資訊請見應用程式選單中的「致謝與授權」。
 
 ```text
 GitHub 原始碼、譯本與參照資料
   └── Netlify（需連結 GitHub 儲存庫及部署分支）
         └── npm run build → dist/
-              ├── 線上：同步資料並更新快取
-              └── 離線：Service Worker 提供網站、譯本、參照資料及 Natural Earth 國界底圖
+              ├── 線上：同步參照資料；勾選離線存取時下載譯本及底圖
+              └── 離線：Service Worker 提供網站、已快取譯本、參照資料及底圖
 ```
 
 `netlify.toml` 已設定建置指令 `npm run build` 及發布目錄 `dist`。Netlify 帳戶是否已連結 GitHub，以及推送是否實際觸發部署，需在 Netlify 專案中確認。
@@ -46,9 +49,9 @@ GitHub 原始碼、譯本與參照資料
 ### 主要目錄
 
 - `index.html`：網站頁面及目前的 JavaScript 載入入口。
-- `src/`：現行 JavaScript 功能、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
+- `src/`：現行 JavaScript 功能（`main.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`Bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
 - `json/`：四種本地聖經譯本；建置前會同步至 `public/json/`。
-- `public/data/`：參照 CSV 快照及預先快取的 Natural Earth 離線國界資料。
+- `public/data/`：地點、旅程、族譜和聖經書卷信息 CSV 快照，以及預先快取的 Natural Earth 離線國界資料。
 - `public/service-worker.js`：正式 Service Worker。
 - `scripts/`：同步執行檔案、參照資料快照及離線地圖資料的工具。
 - `tests/`：Node.js 測試及 Playwright 瀏覽器端測試。
@@ -101,14 +104,15 @@ MapBible is a web application that supports Bible reading with an interactive ma
 - **Map mode**: Explore locations, historical context, and Scripture references.
 - **Journey mode**: Browse routes and stops associated with biblical people and events.
 - **Sphere mode**: View historical territories across periods using a timeline.
-- **Family mode**: Browse people and generational relationships.
-- **Bible study**: Read CUV, NCV, KJV, and BBE, with optional highlighting of people and places.
+- **Family mode**: Switch between Luke's and Matthew's genealogies and browse people and generations. Luke's tree starts from Adam; Matthew's starts from Abraham.
+- **Bio mode**: Read family members' biographies and follow linked Scripture references. Select people or swipe left and right to browse.
+- **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. Scripture references link back to the relevant passage.
 
 ### Architecture and Offline Support
 
 Vite builds `index.html` into a static website. The active browser features still run through legacy JavaScript modules; `src/` is the runtime source and `json/` is the translation-data source. The `prebuild` and `pretest` hooks use `scripts/sync-static-assets.js` to synchronize these files into `public/`. The TypeScript modules are type-checked but have not replaced the active browser entry point.
 
-The production Service Worker is `public/service-worker.js`. Each build receives separate application and translation caches. Installation precaches the app shell, CUV, KJV, and the location, journey, and family CSV files. NCV and BBE are cached after successful use. Reference data follows this fallback order:
+The production Service Worker is `public/service-worker.js`. Each build receives a separate application cache. Installation precaches the app shell and the location, journey, family, and Bible information CSV files. Reference data follows this fallback order:
 
 1. Load the latest data from Google Sheets.
 2. If the network fails, use the last successful CacheStorage copy.
@@ -116,16 +120,18 @@ The production Service Worker is `public/service-worker.js`. Each build receives
 
 Run `npm run sync:data` to refresh the CSV snapshots. The command downloads and validates the configured spreadsheet data; the build does not download new snapshots automatically. Service Worker updates preserve the reference-data cache. If an update installation fails, the existing version remains available. The browser must reconnect to receive a new site version and refresh its caches.
 
+The **Offline Access** checkbox at the bottom of the main menu is enabled by default. When enabled, the Service Worker downloads CUV, KJV, and the offline basemap; NCV and BBE are cached after successful use. Unchecking it deletes cached Bible translations and map data while retaining the app shell and reference CSV cache. The menu shows download status; the initial download requires a network connection and sufficient browser storage.
+
 New place records use [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data), licensed under CC BY 4.0 with attribution. This project uses only point coordinates marked as Wikidata-sourced; the dataset also contains OpenStreetMap-derived data under ODbL 1.0, whose coordinates are not used here. [Bible Geography — Condensed Bible Place List](https://biblegeography.holylight.org.tw/index/condensedbible_list) is used only for cross-checking names and coordinates, not for bulk copying.
 
-Offline maps use Natural Earth country-boundary data shipped with the site and precached by the Service Worker: a 50m global layer and a 10m biblical-region layer. These provide country borders and colored territories, not roads or detailed place labels. When online, OpenStreetMap tiles render above this offline base. The standard OpenStreetMap tile service prohibits bulk downloading tiles for offline use, so this project does not prefetch its tiles and keeps the required map attribution visible. Run `npm run sync:map` to refresh the offline map data from Natural Earth, which is public domain. The sources and redistribution terms for Bible translations and other datasets still need confirmation; do not infer their licenses from this repository.
+Offline maps use Natural Earth country-boundary data: the 50m global layer loads during map initialization, while the 10m biblical-region layer is rendered after the interface is ready or when the user zooms in. Both datasets are cached for offline use when Offline Access is enabled. They provide country borders and colored territories, not roads or detailed place labels. When online, OpenStreetMap tiles render above this offline base. The standard OpenStreetMap tile service prohibits bulk downloading tiles for offline use, so this project does not prefetch its tiles and keeps the required map attribution visible. Run `npm run sync:map` to refresh the offline map data from Natural Earth, which is public domain. Sources and licensing notes are available in the app’s **Acknowledgements & Licenses** menu item. The sources and redistribution terms for Bible translations still need confirmation; do not infer their licenses from this repository.
 
 ```text
 GitHub source, translations, and reference data
   └── Netlify (requires a linked GitHub repository and deployment branch)
         └── npm run build → dist/
-              ├── Online: synchronize data and refresh caches
-              └── Offline: Service Worker serves the app, translations, references, and Natural Earth basemap
+              ├── Online: synchronize references; download translations and basemap when Offline Access is enabled
+              └── Offline: Service Worker serves the app, cached translations, references, and basemap
 ```
 
 `netlify.toml` sets the build command to `npm run build` and the publish directory to `dist`. Whether the Netlify account is linked to GitHub and whether pushes trigger deployments must be verified in the Netlify project.
@@ -133,9 +139,9 @@ GitHub source, translations, and reference data
 ### Key Directories
 
 - `index.html`: Website markup and current JavaScript loading entry.
-- `src/`: Active JavaScript features, styles, type-checked TypeScript modules, and local front-end dependency entry.
+- `src/`: Active JavaScript features (`main.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `Bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
 - `json/`: The four local Bible translations, synchronized to `public/json/` before builds.
-- `public/data/`: Reference CSV snapshots and precached Natural Earth offline country boundaries.
+- `public/data/`: Location, journey, family, and Bible-information CSV snapshots, plus Natural Earth offline country boundaries.
 - `public/service-worker.js`: Production Service Worker.
 - `scripts/`: Runtime/data synchronization utilities.
 - `tests/`: Node.js and Playwright browser tests.

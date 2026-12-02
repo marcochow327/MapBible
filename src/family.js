@@ -1,5 +1,7 @@
 let bibleFamilyTree = [];
 let nodePosCache = new Map();
+let familyDataRows = [];
+let activeFamilyGenealogy = 'luke';
 
 const TREE_CONFIG = {
     mainNodeWidth: 280,      // 主軸格仔闊度 (px)
@@ -16,14 +18,42 @@ function getVerticalGap(node) {
 }
 
 // ==================== 1. 資料處理：確保 Desc 與 ID 完整 ====================
-function buildFamilyDataMap(csvRows) {
+function updateFamilyGenealogySelect(rows = familyDataRows, genealogy = activeFamilyGenealogy) {
+    if (typeof document.querySelectorAll !== 'function') return;
+
+    const select = document.getElementById('familyGenealogySelect');
+    const options = document.querySelectorAll('option[data-family-genealogy]');
+    options.forEach(option => {
+        const optionGenealogy = option.dataset.familyGenealogy;
+        const hasMainLine = rows.some(row => {
+            const mainValue = optionGenealogy === 'matthew' ? row.Main_Matthew : row.Main;
+            return String(mainValue || '').trim().toUpperCase() === 'Y';
+        });
+        option.disabled = !hasMainLine;
+    });
+    if (select) select.value = genealogy;
+}
+
+function buildFamilyDataMap(csvRows, genealogy = 'luke') {
+    if (!['luke', 'matthew'].includes(genealogy)) {
+        throw new Error(`Unknown family genealogy view: ${genealogy}`);
+    }
+
+    familyDataRows = csvRows;
+    activeFamilyGenealogy = genealogy;
     const nodeMap = new Map();
     const childrenByParent = new Map();
 
     csvRows.forEach(row => {
+        const sourceView = String(row.SourceView || '').trim().toLowerCase();
+        if (sourceView && sourceView !== genealogy) return;
+
         const id = (row.PersonID || '').trim();
         if (!id) return;
         
+        const isMain = genealogy === 'matthew'
+            ? String(row.Main_Matthew || '').trim().toUpperCase() === 'Y'
+            : String(row.Main || '').trim().toUpperCase() === 'Y';
         nodeMap.set(id, {
             ...row,
             name: (row.Name || row.en || '').trim(),
@@ -32,7 +62,7 @@ function buildFamilyDataMap(csvRows) {
             parentID: (row.ParentID || '').trim(),
             // 🌟 確保 Desc 被正確讀取
             desc: (row.Desc || row.desc || row.Description || '').trim(), 
-            isMain: (row.Main || '').toUpperCase() === 'Y',
+            isMain,
             motherName: (row.MotherName || row.Mother || '').trim(),
             journeyID: (row.JourneyID || row.journeyID || '').trim(),
             isExpanded: false,
@@ -61,6 +91,8 @@ function buildFamilyDataMap(csvRows) {
         .filter(n => n.isMain)
         .sort((a, b) => (parseInt(a.Generation) || 0) - (parseInt(b.Generation) || 0));
 
+    updateFamilyGenealogySelect(csvRows, genealogy);
+
     bibleFamilyTree = mainNodes.map(person => {
         const pID = person.parentID;
         if (pID && childrenByParent.has(pID)) {
@@ -77,6 +109,33 @@ function buildFamilyDataMap(csvRows) {
     });
 
     return bibleFamilyTree;
+}
+
+function setFamilyGenealogy(genealogy) {
+    if (!familyDataRows.length) {
+        throw new Error('Family data is not loaded yet.');
+    }
+
+    const mainColumn = genealogy === 'matthew' ? 'Main_Matthew' : 'Main';
+    if (!familyDataRows.some(row => String(row[mainColumn] || '').trim().toUpperCase() === 'Y')) {
+        throw new Error(`Family data has no main line for ${genealogy}.`);
+    }
+
+    const tree = buildFamilyDataMap(familyDataRows, genealogy);
+    window.bibleFamilyTree = tree;
+    renderTree();
+    resetToAdam(tree[0]?.personID || null);
+    if (typeof initSearchLogic === 'function') initSearchLogic();
+    return tree;
+}
+
+function initFamilyGenealogySelect() {
+    const select = document.getElementById('familyGenealogySelect');
+    if (!select) return;
+
+    select.addEventListener('change', () => {
+        if (select.value !== activeFamilyGenealogy) setFamilyGenealogy(select.value);
+    });
 }
 
 // ==================== 主軸節點 ====================
@@ -512,11 +571,13 @@ function getMainAxisNeighborBuffer(sibNode) {
 
 // ==================== 2. 渲染邏輯：主軸置中 + 顯示 Desc ====================
 let renderVisited = new Set(); // 🌟 核心：防止渲染時無限遞迴
+let connectionRedrawTimeout = null;
 
 function renderTree() {
     const content = document.getElementById('treeContent');
     if (!content) return;
     
+    nodePosCache.clear();
     renderVisited.clear();
     content.innerHTML = '<svg id="treeSvgCanvas" ...></svg>';
 
@@ -548,7 +609,7 @@ function renderTree() {
 
         const mainContainer = document.createElement('div');
         mainContainer.style.flexShrink = '0';
-        mainContainer.appendChild(createMainNode(person, index + 1));
+        mainContainer.appendChild(createMainNode(person, parseInt(person.Generation, 10) || index + 1));
 
         // ================= 右側 (Younger Siblings) =================
         const rightSide = document.createElement('div');
@@ -576,16 +637,29 @@ function renderTree() {
         content.appendChild(levelRow);
     });
 
-    setTimeout(drawAllConnections, 500);
+    drawAllConnections();
 }
 
 // 全域變數
+function getTreeTransformState(treeContent) {
+    const matrix = getComputedStyle(treeContent).transform.match(/^matrix\(([^)]+)\)$/);
+    if (!matrix) return { scale: 1, translateX: 0, translateY: 0 };
+
+    const values = matrix[1].split(',').map(Number);
+    return {
+        scale: Math.hypot(values[0], values[1]) || 1,
+        translateX: values[4] || 0,
+        translateY: values[5] || 0
+    };
+}
+
 function updateNodePosCache() {
     const treeContent = document.getElementById('treeContent');
     if (!treeContent) return;
     
     nodePosCache.clear();
     const nodes = treeContent.querySelectorAll('.main-axis-node, .sibling-node');
+    const currentScale = getTreeTransformState(treeContent).scale;
     
     // 獲取容器目前的邊界（作為基準）
     const contentRect = treeContent.getBoundingClientRect();
@@ -596,8 +670,8 @@ function updateNodePosCache() {
         
         // 關鍵：將目前的螢幕位置還原成「未縮放前」相對於 treeContent 左上角的座標
         nodePosCache.set(id, {
-            x: (rect.left - contentRect.left) / scale + (rect.width / scale / 2),
-            y: (rect.top - contentRect.top) / scale + (rect.height / scale / 2)
+            x: (rect.left - contentRect.left) / currentScale + (rect.width / currentScale / 2),
+            y: (rect.top - contentRect.top) / currentScale + (rect.height / currentScale / 2)
         });
     });
 }
@@ -613,7 +687,7 @@ function drawAllConnections() {
     
     const wrapper = document.getElementById('treeContent');
     const wrapRect = wrapper.getBoundingClientRect();
-    const currentScale = typeof scale !== 'undefined' ? scale : 1;
+    const currentScale = getTreeTransformState(wrapper).scale;
 
     function trace(list) {
         if (!list) return;
@@ -675,9 +749,7 @@ function drawAllConnections() {
     });
 }
 
-// ==================== 最終版：使用視覺位置直接置中（徹底解決 scale + 布局問題） ====================
-let highlightDebounceTimer = null;
-
+// ==================== 以視覺位置平滑置中人物 ====================
 function highlightFamilyNode(personID) {
     if (!personID) return;
     const node = document.getElementById(`node-${personID}`);
@@ -689,6 +761,7 @@ function highlightFamilyNode(personID) {
     if (!nodePosCache.has(personID)) updateNodePosCache();
     
     const pos = nodePosCache.get(personID);
+    if (!pos) return;
     const wrapperRect = wrapper.getBoundingClientRect();
 
     const targetX = wrapperRect.width / 2;
@@ -699,14 +772,18 @@ function highlightFamilyNode(personID) {
     translateX = targetX - (pos.x * scale);
     translateY = targetY - (pos.y * scale);
 
-    treeContent.style.transition = 'none';
+    treeContent.style.transition = 'transform 700ms ease-in-out';
     applyTransform(treeContent);
-    drawAllConnections();
 
     // 高亮等 UI 邏輯...
     document.querySelectorAll('.main-axis-node, .sibling-node').forEach(n => n.classList.remove('selected'));
     node.classList.add('selected');
-    treeContent.style.transition = 'transform 0.05s cubic-bezier(0.4, 0, 0.2, 1)';
+    if (connectionRedrawTimeout) clearTimeout(connectionRedrawTimeout);
+    connectionRedrawTimeout = setTimeout(() => {
+        connectionRedrawTimeout = null;
+        drawAllConnections();
+    }, 750);
+
 }
 
 // ==================== 點擊處理：放大 5 秒 + 置中 + 可擴充提示 ====================
@@ -755,6 +832,7 @@ let translateY = 0;
 let scale = 0.8;
 let focusedPersonID = null;     // ←←← 新增這一行
 let zoomTimeout = null;         // ←←← 新增這一行（防止連續 zoom 卡頓）
+let cancelFamilyPanInertia = () => {};
 
 function initZoomAndPan() {
     const wrapper = document.getElementById('zoomWrapper');
@@ -767,39 +845,105 @@ function initZoomAndPan() {
     translateY = 0;
     applyTransform(treeContent);
 
-    // 用於手機雙指縮放的變數
     let lastTouchDistance = 0;
+    let velocityX = 0;
+    let velocityY = 0;
+    let lastPanSample = null;
+    let inertiaFrame = 0;
 
-    // ==================== 拖曳功能 ====================
-    wrapper.addEventListener('mousedown', (e) => {
-        if (e.button !== 0) return;
+    function cancelInertia() {
+        if (inertiaFrame) cancelAnimationFrame(inertiaFrame);
+        inertiaFrame = 0;
+        velocityX = 0;
+        velocityY = 0;
+    }
+
+    cancelFamilyPanInertia = cancelInertia;
+
+    function startPan(clientX, clientY) {
+        cancelInertia();
         isDragging = true;
-        startMouseX = e.clientX - translateX;
-        startMouseY = e.clientY - startMouseY; // 修正: 原本代碼這裡可能有誤，應為 startMouseY = e.clientY - translateY;
-        startMouseY = e.clientY - translateY; 
+        startMouseX = clientX - translateX;
+        startMouseY = clientY - translateY;
+        lastPanSample = { x: clientX, y: clientY, time: performance.now() };
+    }
+
+    function movePan(clientX, clientY) {
+        const now = performance.now();
+        if (lastPanSample) {
+            const elapsed = now - lastPanSample.time;
+            if (elapsed > 0 && elapsed <= 100) {
+                const sampleX = Math.max(-2, Math.min(2, (clientX - lastPanSample.x) / elapsed));
+                const sampleY = Math.max(-2, Math.min(2, (clientY - lastPanSample.y) / elapsed));
+                velocityX = velocityX * 0.65 + sampleX * 0.35;
+                velocityY = velocityY * 0.65 + sampleY * 0.35;
+            } else {
+                velocityX = 0;
+                velocityY = 0;
+            }
+        }
+        lastPanSample = { x: clientX, y: clientY, time: now };
+        translateX = clientX - startMouseX;
+        translateY = clientY - startMouseY;
+        treeContent.style.transition = 'none';
+        applyTransform(treeContent);
+    }
+
+    function startInertia() {
+        if (Math.hypot(velocityX, velocityY) < 0.025) return;
+
+        let previousTime = performance.now();
+        const animate = now => {
+            const elapsed = Math.min(now - previousTime, 32);
+            previousTime = now;
+            const friction = Math.exp(-elapsed / 220);
+            velocityX *= friction;
+            velocityY *= friction;
+            translateX += velocityX * elapsed;
+            translateY += velocityY * elapsed;
+            applyTransform(treeContent);
+
+            if (Math.hypot(velocityX, velocityY) < 0.025) {
+                inertiaFrame = 0;
+                velocityX = 0;
+                velocityY = 0;
+                if (typeof drawAllConnections === 'function') drawAllConnections();
+                return;
+            }
+            inertiaFrame = requestAnimationFrame(animate);
+        };
+        inertiaFrame = requestAnimationFrame(animate);
+    }
+
+    function stopPan(withInertia = false) {
+        isDragging = false;
+        lastPanSample = null;
+        wrapper.style.cursor = 'grab';
+        if (withInertia) startInertia();
+        else cancelInertia();
+    }
+
+    wrapper.style.cursor = 'grab';
+    wrapper.addEventListener('mousedown', e => {
+        if (e.button !== 0) return;
+        startPan(e.clientX, e.clientY);
         wrapper.style.cursor = 'grabbing';
     });
 
-    window.addEventListener('mousemove', (e) => {
+    window.addEventListener('mousemove', e => {
         if (!isDragging) return;
-        translateX = e.clientX - startMouseX;
-        translateY = e.clientY - startMouseY;
-        applyTransform(treeContent);
+        movePan(e.clientX, e.clientY);
     });
 
     window.addEventListener('mouseup', () => {
-        isDragging = false;
-        wrapper.style.cursor = 'grab';
+        stopPan(true);
     });
 
-    // ==================== Touch 支援 (含雙指縮放) ====================
-    wrapper.addEventListener('touchstart', (e) => {
+    wrapper.addEventListener('touchstart', e => {
         if (e.touches.length === 1) {
-            isDragging = true;
-            startMouseX = e.touches[0].clientX - translateX;
-            startMouseY = e.touches[0].clientY - translateY;
+            startPan(e.touches[0].clientX, e.touches[0].clientY);
         } else if (e.touches.length === 2) {
-            isDragging = false; // 雙指時停止單指拖曳
+            stopPan();
             lastTouchDistance = Math.hypot(
                 e.touches[0].clientX - e.touches[1].clientX,
                 e.touches[0].clientY - e.touches[1].clientY
@@ -807,88 +951,74 @@ function initZoomAndPan() {
         }
     }, { passive: true });
 
-    wrapper.addEventListener('touchmove', (e) => {
+    wrapper.addEventListener('touchmove', e => {
         if (e.touches.length === 1 && isDragging) {
-            translateX = e.touches[0].clientX - startMouseX;
-            translateY = e.touches[0].clientY - startMouseY;
-            applyTransform(treeContent);
+            e.preventDefault();
+            movePan(e.touches[0].clientX, e.touches[0].clientY);
         } else if (e.touches.length === 2) {
-            e.preventDefault(); // 阻止瀏覽器預設縮放
-            
+            e.preventDefault();
             const wrapperRect = wrapper.getBoundingClientRect();
-            // 1. 計算兩指中點作為中心
             const touchCenterX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - wrapperRect.left;
             const touchCenterY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - wrapperRect.top;
-
-            // 2. 計算縮放比例
             const distance = Math.hypot(
                 e.touches[0].clientX - e.touches[1].clientX,
                 e.touches[0].clientY - e.touches[1].clientY
             );
-            
+            if (!lastTouchDistance) {
+                lastTouchDistance = distance;
+                return;
+            }
             const zoomFactor = distance / lastTouchDistance;
             lastTouchDistance = distance;
-
-            // 3. 執行縮放邏輯
             handleZoomLogic(touchCenterX, touchCenterY, zoomFactor);
         }
     }, { passive: false });
 
-    wrapper.addEventListener('touchend', () => { 
-        isDragging = false; 
+    wrapper.addEventListener('touchend', e => {
+        if (e.touches.length === 1) {
+            startPan(e.touches[0].clientX, e.touches[0].clientY);
+            lastTouchDistance = 0;
+            return;
+        }
+        if (e.touches.length === 0) stopPan(true);
+        else stopPan();
+        lastTouchDistance = e.touches.length === 2
+            ? Math.hypot(
+                e.touches[0].clientX - e.touches[1].clientX,
+                e.touches[0].clientY - e.touches[1].clientY
+            )
+            : 0;
+    });
+    wrapper.addEventListener('touchcancel', () => {
+        stopPan();
         lastTouchDistance = 0;
     });
 
-    // ==================== 滾輪縮放 ====================
-    wrapper.addEventListener('wheel', function(e) {
+    wrapper.addEventListener('wheel', e => {
         e.preventDefault();
 
         const wrapperRect = wrapper.getBoundingClientRect();
-        // 永遠以滑鼠當前位置為中心
         const mouseX = e.clientX - wrapperRect.left;
         const mouseY = e.clientY - wrapperRect.top;
-
-        const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9; 
-        handleZoomLogic(mouseX, mouseY, zoomFactor);
+        const zoomDelta = Math.max(-200, Math.min(200, e.deltaY));
+        handleZoomLogic(mouseX, mouseY, Math.exp(-zoomDelta * 0.001));
     }, { passive: false });
 
-    /**
-     * 核心縮放演算法：以 (centerX, centerY) 為中心進行縮放
-     */
     function handleZoomLogic(centerX, centerY, factor) {
+        cancelInertia();
         const oldScale = scale;
         let newScale = Math.max(0.3, Math.min(1.5, oldScale * factor));
-        
         if (newScale === oldScale) return;
 
-        // --- DEBUG LOG ---
-        // console.log(`[Zoom] Center:(${centerX},${centerY}), OldScale:${oldScale.toFixed(2)}, NewScale:${newScale.toFixed(2)}`);
-
-        // 1. 找出中心點在「未縮放」狀態下相對於內容層 (treeContent) 左上角的絕對位置
-        // 公式：(當前屏幕位置 - 當前位移) / 當前比例
         const contentX = (centerX - translateX) / oldScale;
         const contentY = (centerY - translateY) / oldScale;
-
-        // 2. 計算在「新比例」下，這個點應該在哪個位移量才能維持在同一個屏幕中心點
-        // 公式：屏幕中心點 - (內容層絕對位置 * 新比例)
-        let newTranslateX = centerX - (contentX * newScale);
-        let newTranslateY = centerY - (contentY * newScale);
-
-        // --- DEBUG LOG: 檢查位移變化 ---
-        // console.log(`[Pos] OldY:${translateY.toFixed(2)}, NewY:${newTranslateY.toFixed(2)}, DeltaY:${(newTranslateY - translateY).toFixed(2)}`);
-
-        // 3. 套用邊界保護
-        const maxLimit = 100000; // 放大時邊界可以設寬一點
-        translateX = Math.max(-maxLimit, Math.min(maxLimit, newTranslateX));
-        translateY = Math.max(-maxLimit, Math.min(maxLimit, newTranslateY));
-        
+        translateX = centerX - contentX * newScale;
+        translateY = centerY - contentY * newScale;
         scale = newScale;
 
-        // 4. 即時套用
-        treeContent.style.transition = 'none'; // 縮放時必須禁用 transition，否則會感覺延遲跳動
+        treeContent.style.transition = 'none';
         applyTransform(treeContent);
 
-        // 延遲重繪連線
         if (zoomTimeout) clearTimeout(zoomTimeout);
         zoomTimeout = setTimeout(() => {
             if (typeof drawAllConnections === 'function') drawAllConnections();
@@ -902,19 +1032,29 @@ function resetToAdam(targetPersonID = null) {
     const treeContent = document.getElementById('treeContent');
     if (!wrapper || !treeContent) return;
 
-    translateX = 0;
-    translateY = 0;
-    scale = (window.innerWidth <= 767) ? 0.72 : 0.82;
+    const rootPersonID = targetPersonID || bibleFamilyTree?.[0]?.personID;
+    cancelFamilyPanInertia();
+    const renderedTransform = getTreeTransformState(treeContent);
+    updateNodePosCache();
+    const previousScrollLeft = wrapper.scrollLeft;
+    const previousScrollTop = wrapper.scrollTop;
+    wrapper.scrollTop = 0;
+    wrapper.scrollLeft = 0;
+    translateX = renderedTransform.translateX - previousScrollLeft;
+    translateY = renderedTransform.translateY - previousScrollTop;
+    scale = renderedTransform.scale;
+    treeContent.style.transition = 'none';
+    applyTransform(treeContent);
+    void treeContent.offsetWidth;
 
-    setTimeout(() => {
-        if (targetPersonID) {
-            focusedPersonID = targetPersonID;
-            highlightFamilyNode(targetPersonID);
-        } else if (bibleFamilyTree && bibleFamilyTree.length > 0) {
-            focusedPersonID = bibleFamilyTree[0].personID;
-            highlightFamilyNode(focusedPersonID);
-        }
-    }, 150);
+    scale = (window.innerWidth <= 767) ? 0.72 : 0.82;
+    if (rootPersonID) {
+        focusedPersonID = rootPersonID;
+        highlightFamilyNode(rootPersonID);
+    } else {
+        treeContent.style.transition = 'transform 700ms ease-in-out';
+        applyTransform(treeContent);
+    }
 }
 
 function applyTransform(treeContent) {
@@ -985,9 +1125,11 @@ window.toggleBranch = function(personID) {
 window.renderTree = renderTree;
 window.resetToAdam = resetToAdam;
 window.buildFamilyDataMap = buildFamilyDataMap;
+window.setFamilyGenealogy = setFamilyGenealogy;
 window.highlightFamilyNode = highlightFamilyNode;
 window.handleNodeClick = handleNodeClick;
 window.bibleFamilyTree = bibleFamilyTree;
 document.addEventListener('DOMContentLoaded', () => {
     initZoomAndPan();
+    initFamilyGenealogySelect();
 });

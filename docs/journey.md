@@ -38,6 +38,57 @@
 - 現行路線建構程式不使用 `en` 和 `location_search`；修改這些欄位不一定會改變介面。
 - 將旅程資料與停靠點拆分可減少重複，但必須修改執行程式；目前程式預期每個停靠點列都包含旅程資料。
 
+## 透過 Apps Script 更新主試算表
+
+主試算表可透過已部署的 Google Apps Script Web App 以 JSON `POST` 更新。將部署網址及有效 token 設為本機環境變數 `MAPBIBLE_SHEETS_SCRIPT_URL` 和 `MAPBIBLE_SHEETS_TOKEN`；不要將 token 寫入文件、程式碼或版本控制。
+
+以下 PowerShell 範例會更新一列兩欄。將範圍及值換成已確認的目標；`range` 和 `values` 的列／欄數必須相符。`mode: update` 會覆寫指定範圍，勿用標題列做測試。程式會跟隨 Apps Script 重新導向，並檢查 JSON 回應的 `ok`，因為錯誤也可能以 HTTP 200 回傳。
+
+```powershell
+$endpoint = $env:MAPBIBLE_SHEETS_SCRIPT_URL
+$token = $env:MAPBIBLE_SHEETS_TOKEN
+if ([string]::IsNullOrWhiteSpace($endpoint) -or [string]::IsNullOrWhiteSpace($token)) {
+    throw 'Set MAPBIBLE_SHEETS_SCRIPT_URL and MAPBIBLE_SHEETS_TOKEN locally first.'
+}
+
+$body = [ordered]@{
+    token = $token
+    sheetName = 'Journey'
+    mode = 'update'
+    range = 'REPLACE_WITH_EXACT_RANGE'
+    values = ,@('REPLACE_WITH_VALUE_1', 'REPLACE_WITH_VALUE_2')
+}
+$json = ConvertTo-Json -InputObject $body -Depth 5 -Compress
+$tempFile = Join-Path $env:TEMP ([guid]::NewGuid().ToString() + '.json')
+try {
+    [System.IO.File]::WriteAllText(
+        $tempFile,
+        $json,
+        (New-Object System.Text.UTF8Encoding($false))
+    )
+    $payloadFile = '@' + $tempFile
+    $responseText = & curl.exe -sS -L $endpoint `
+        -H 'Content-Type: application/json' `
+        --data-binary $payloadFile
+    if ($LASTEXITCODE -ne 0) {
+        throw "curl.exe failed with exit code $LASTEXITCODE."
+    }
+
+    $response = $responseText | ConvertFrom-Json
+    if ($response.ok -ne $true) {
+        throw "Apps Script rejected the update: $responseText"
+    }
+    $response
+}
+finally {
+    if (Test-Path -LiteralPath $tempFile) {
+        Remove-Item -LiteralPath $tempFile -Force
+    }
+}
+```
+
+更新成功後，Apps Script 應回傳 `{"ok":true}`。確認主試算表內容後，執行 `npm run sync:data` 更新本機 CSV 快照，並檢查變更。
+
 ---
 
 # Journey CSV field reference
@@ -79,3 +130,54 @@ Rows are grouped by `names`. A row without valid numeric latitude or longitude i
 - Keep `lat` and `lng` numeric and in separate columns; the runtime uses `[lat, lng]`.
 - `en` and `location_search` are not currently consumed by the active route builder. Don't assume changes to those columns will change the UI.
 - Splitting route metadata from stop rows could reduce repetition, but requires a runtime change; the current code expects route metadata on the stop rows.
+
+## Updating the master workbook via Apps Script
+
+The master workbook can be updated by sending JSON with `POST` to the deployed Google Apps Script web app. Set its deployment URL and valid token in local environment variables named `MAPBIBLE_SHEETS_SCRIPT_URL` and `MAPBIBLE_SHEETS_TOKEN`; never put the token in documentation, source code, or version control.
+
+This PowerShell example updates one row of two cells. Replace the range and values with the confirmed target; the dimensions of `range` and `values` must match. `mode: update` overwrites the selected cells, so do not use the header row for testing. The script follows the Apps Script redirect and validates the JSON `ok` field, since an application error may still return HTTP 200.
+
+```powershell
+$endpoint = $env:MAPBIBLE_SHEETS_SCRIPT_URL
+$token = $env:MAPBIBLE_SHEETS_TOKEN
+if ([string]::IsNullOrWhiteSpace($endpoint) -or [string]::IsNullOrWhiteSpace($token)) {
+    throw 'Set MAPBIBLE_SHEETS_SCRIPT_URL and MAPBIBLE_SHEETS_TOKEN locally first.'
+}
+
+$body = [ordered]@{
+    token = $token
+    sheetName = 'Journey'
+    mode = 'update'
+    range = 'REPLACE_WITH_EXACT_RANGE'
+    values = ,@('REPLACE_WITH_VALUE_1', 'REPLACE_WITH_VALUE_2')
+}
+$json = ConvertTo-Json -InputObject $body -Depth 5 -Compress
+$tempFile = Join-Path $env:TEMP ([guid]::NewGuid().ToString() + '.json')
+try {
+    [System.IO.File]::WriteAllText(
+        $tempFile,
+        $json,
+        (New-Object System.Text.UTF8Encoding($false))
+    )
+    $payloadFile = '@' + $tempFile
+    $responseText = & curl.exe -sS -L $endpoint `
+        -H 'Content-Type: application/json' `
+        --data-binary $payloadFile
+    if ($LASTEXITCODE -ne 0) {
+        throw "curl.exe failed with exit code $LASTEXITCODE."
+    }
+
+    $response = $responseText | ConvertFrom-Json
+    if ($response.ok -ne $true) {
+        throw "Apps Script rejected the update: $responseText"
+    }
+    $response
+}
+finally {
+    if (Test-Path -LiteralPath $tempFile) {
+        Remove-Item -LiteralPath $tempFile -Force
+    }
+}
+```
+
+On success, Apps Script should return `{"ok":true}`. Verify the master workbook, then run `npm run sync:data` to refresh the local CSV snapshot and inspect the resulting changes.

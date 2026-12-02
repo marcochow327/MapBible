@@ -12,6 +12,17 @@ let bibleLocations = []; // 聖經地點數據，於同步完成後賦值
 let searchTimeout = null;
 let searchLogicAbortController = null;
 let sidebarVerseRequestId = 0;
+const STARTUP_RETRY_STORAGE_KEY = 'mapbible-startup-retried';
+const STARTUP_RETRY_DELAY_MS = 2000;
+const OFFLINE_ACCESS_STORAGE_KEY = 'mapbible-offline-access';
+const OFFLINE_ACCESS_ASSETS = [
+    '/json/cuv.json',
+    '/json/kjv.json',
+    '/data/natural-earth-50m-countries.geojson',
+    '/data/natural-earth-10m-biblical-region.geojson'
+];
+let startupRetryTimer = null;
+let regionalBasemapLoad = null;
 
 // 定義每個模式的 UI 配置
 const MODE_SETTINGS = {
@@ -19,7 +30,8 @@ const MODE_SETTINGS = {
     'journey': { showSearch: false, showTimeline: true,  showMap: true,  bodyClass: 'journey-active' },
     'geo':     { showSearch: false, showTimeline: true,  showMap: true,  bodyClass: 'geo-active' }, 
     'family':  { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' },
-    'bible':   { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' }
+    'bio':     { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' },
+    'bible':   { showSearch: true,  showTimeline: false, showMap: false, bodyClass: 'bible-active' }
 };
 
 var location_CSV_URL = window.MAPBIBLE_REFERENCE_FEEDS.locations.url;
@@ -126,33 +138,145 @@ function getOfflineCountryStyle(feature) {
 function updateOfflineBasemapDetail() {
     if (!map || !offlineRegionalCountriesLayer) return;
 
-    if (map.getZoom() >= 4 && !map.hasLayer(offlineRegionalCountriesLayer)) {
-        offlineRegionalCountriesLayer.addTo(map);
-    } else if (map.getZoom() < 4 && map.hasLayer(offlineRegionalCountriesLayer)) {
+    if (map.getZoom() >= 4) {
+        if (offlineRegionalCountriesLayer.getLayers().length > 0 && !map.hasLayer(offlineRegionalCountriesLayer)) {
+            offlineRegionalCountriesLayer.addTo(map);
+        }
+        loadRegionalBasemap();
+    } else if (map.hasLayer(offlineRegionalCountriesLayer)) {
         map.removeLayer(offlineRegionalCountriesLayer);
     }
 }
 
+async function fetchGeoJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Failed to load offline map data (${response.status}): ${url}`);
+    return response.json();
+}
+
+async function loadRegionalBasemap() {
+    if (regionalBasemapLoad) return regionalBasemapLoad;
+
+    regionalBasemapLoad = fetchGeoJson('/data/natural-earth-10m-biblical-region.geojson')
+        .then(data => {
+            offlineRegionalCountriesLayer.addData(data);
+            if (map.getZoom() >= 4) offlineRegionalCountriesLayer.addTo(map);
+            performance.mark('mapbible:regional-basemap-ready');
+        })
+        .catch(error => {
+            regionalBasemapLoad = null;
+            console.warn('Detailed offline map could not be loaded:', error);
+        });
+
+    return regionalBasemapLoad;
+}
+
 async function loadOfflineBasemap() {
-    const assets = [
-        {
-            url: '/data/natural-earth-50m-countries.geojson',
-            layer: offlineWorldCountriesLayer
-        },
-        {
-            url: '/data/natural-earth-10m-biblical-region.geojson',
-            layer: offlineRegionalCountriesLayer
-        }
-    ];
+    const data = await fetchGeoJson('/data/natural-earth-50m-countries.geojson');
+    offlineWorldCountriesLayer.addData(data);
+    performance.mark('mapbible:global-basemap-ready');
+}
 
-    const datasets = await Promise.all(assets.map(async ({ url }) => {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Failed to load offline map data (${response.status}): ${url}`);
-        return response.json();
-    }));
+function scheduleRegionalBasemapLoad() {
+    if (!map || map.getZoom() < 4 || regionalBasemapLoad) return;
+    window.setTimeout(() => {
+        if (map?.getZoom() >= 4) loadRegionalBasemap();
+    }, 1200);
+}
 
-    assets.forEach(({ layer }, index) => layer.addData(datasets[index]));
-    updateOfflineBasemapDetail();
+function getOfflineAccessEnabled() {
+    try {
+        return localStorage.getItem(OFFLINE_ACCESS_STORAGE_KEY) !== 'false';
+    } catch (error) {
+        console.warn('Could not read offline access preference; keeping offline access enabled.', error);
+        return true;
+    }
+}
+
+function sendOfflineAccessPreference(enabled) {
+    if (!('serviceWorker' in navigator)) return;
+
+    navigator.serviceWorker.ready.then(registration => {
+        const worker = navigator.serviceWorker.controller || registration.active;
+        worker?.postMessage({ type: 'SET_OFFLINE_ACCESS', enabled });
+    }).catch(error => {
+        console.warn('Could not update offline access setting:', error);
+    });
+}
+
+window.setOfflineAccess = function(enabled) {
+    const checkbox = document.getElementById('offlineAccessCheckbox');
+    if (checkbox) checkbox.checked = Boolean(enabled);
+
+    try {
+        localStorage.setItem(OFFLINE_ACCESS_STORAGE_KEY, String(Boolean(enabled)));
+    } catch (error) {
+        console.error('Could not save offline access setting:', error);
+        if (checkbox) checkbox.checked = getOfflineAccessEnabled();
+        return;
+    }
+
+    const status = document.getElementById('offlineAccessStatus');
+    if (status) status.textContent = enabled ? '準備離線資料…' : '已關閉離線下載';
+    sendOfflineAccessPreference(Boolean(enabled));
+};
+
+function initializeOfflineAccessControl() {
+    const checkbox = document.getElementById('offlineAccessCheckbox');
+    if (!checkbox) return;
+
+    checkbox.checked = getOfflineAccessEnabled();
+    checkbox.addEventListener('change', () => window.setOfflineAccess(checkbox.checked));
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', event => {
+            if (event.data?.type !== 'OFFLINE_ACCESS_STATUS') return;
+            const status = document.getElementById('offlineAccessStatus');
+            if (!status) return;
+            const messages = {
+                downloading: '正在下載離線資料…',
+                ready: '地圖及和合本、KJV 可離線使用',
+                disabled: '已關閉並清除離線資料',
+                failed: '下載失敗，請檢查網路或儲存空間'
+            };
+            status.textContent = messages[event.data.status] || '狀態未知';
+            if (typeof refreshOfflineVersionIndicators === 'function') {
+                refreshOfflineVersionIndicators();
+            }
+        });
+    }
+
+    const status = document.getElementById('offlineAccessStatus');
+    if (status && !('serviceWorker' in navigator)) {
+        status.textContent = '此瀏覽器不支援離線快取';
+    } else if (status) {
+        status.textContent = checkbox.checked ? '離線存取已啟用' : '離線存取已關閉';
+    }
+}
+
+function initializeAcknowledgements() {
+    const dialog = document.getElementById('acknowledgementsDialog');
+    const openButton = document.getElementById('acknowledgementsBtn');
+    const closeButton = document.getElementById('closeAcknowledgements');
+    if (!dialog || !openButton || !closeButton) return;
+
+    openButton.addEventListener('click', () => {
+        document.getElementById('menuDropdown')?.classList.add('hidden');
+        dialog.classList.remove('hidden');
+        dialog.classList.add('flex');
+        closeButton.focus();
+    });
+    const closeDialog = () => {
+        dialog.classList.add('hidden');
+        dialog.classList.remove('flex');
+        openButton.focus();
+    };
+    closeButton.addEventListener('click', closeDialog);
+    dialog.addEventListener('click', event => {
+        if (event.target === dialog) closeDialog();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !dialog.classList.contains('hidden')) closeDialog();
+    });
 }
 
 async function syncLocationData(url) {
@@ -189,7 +313,29 @@ async function syncJourneyData(url) {
 }
 
 async function syncFamilyData(url) {
-    const rows = parseReferenceCsv(await loadReferenceCsvText(url));
+    let rows = parseReferenceCsv(await loadReferenceCsvText(url));
+    window.familyDataRows = rows;
+    const missingBiographies = rows.filter(row => !String(row.Biography || '').trim());
+    if (missingBiographies.length && typeof window.mergeFamilyBiographyRows === 'function') {
+        const familyFeed = window.MAPBIBLE_REFERENCE_FEEDS.family;
+        try {
+            const snapshotResponse = await fetch(familyFeed.snapshotPath, { cache: 'no-cache' });
+            if (!snapshotResponse.ok) {
+                throw new Error(`Failed to load Family snapshot (${snapshotResponse.status}).`);
+            }
+            const snapshotRows = parseReferenceCsv(await snapshotResponse.text());
+            rows = window.mergeFamilyBiographyRows(rows, snapshotRows);
+            const stillMissing = rows.filter(row => !String(row.Biography || '').trim()).length;
+            if (stillMissing) {
+                console.error(`Family feed and snapshot are missing Biography for ${stillMissing} people.`);
+            } else {
+                console.warn(`Filled Biography from the bundled Family snapshot for ${missingBiographies.length} people.`);
+            }
+        } catch (error) {
+            console.error('Unable to load Biography from the bundled Family snapshot.', error);
+        }
+    }
+    window.familyDataRows = rows;
     let processedData = rows;
     if (typeof buildFamilyDataMap === 'function') {
         processedData = buildFamilyDataMap(rows);
@@ -233,7 +379,8 @@ function initApp() {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
     window.OFFLINE_BASEMAP_READY = loadOfflineBasemap();
-    map.on('zoomend', updateOfflineBasemapDetail);
+    map.on('zoomend moveend', updateOfflineBasemapDetail);
+    performance.mark('mapbible:map-created');
 
     map.setMaxBounds(bounds);
     map.options.minZoom = 3; //
@@ -354,6 +501,11 @@ function hideAllExtraUI() {
     // 隱藏族譜容器
     const familyTree = document.getElementById('familyTreeContainer');
     if (familyTree) familyTree.style.display = 'none';
+    const bioContainer = document.getElementById('bioModeContainer');
+    if (bioContainer) {
+        bioContainer.style.display = 'none';
+        bioContainer.classList.remove('active');
+    }
 
     // 隱藏勢力範圍控制條 (如果有的話)
     const geoControls = document.getElementById('geoControls');
@@ -457,6 +609,21 @@ const modeConfigs = {
             checkAndRender();
         }
     },
+    'bio': {
+        setup: () => {
+            if (markerCluster && map) map.removeLayer(markerCluster);
+            document.body.style.overflow = 'hidden';
+
+            const bioContainer = document.getElementById('bioModeContainer');
+            if (bioContainer) {
+                bioContainer.style.display = 'flex';
+                bioContainer.classList.add('active');
+            }
+            if (typeof window.initBioMode === 'function') {
+                window.initBioMode(window.familyDataRows || []);
+            }
+        }
+    },
 	'bible' :{
 		setup: () => {
 			// 1. 地圖清理
@@ -472,8 +639,10 @@ const modeConfigs = {
 			document.getElementById('btnSelectBook').innerText = `${bibleState.CNname} ▼`;
 			document.getElementById('btnSelectChapter').innerText = `第 ${bibleState.currentChapter} 章 ▼`;
 			
-			if (typeof loadBibleContent === 'function') {
-				loadBibleContent(); 
+			if (typeof refreshBibleReaderContent === 'function') {
+				refreshBibleReaderContent();
+			} else if (typeof loadBibleContent === 'function') {
+				loadBibleContent();
 			}
 		}
 	}
@@ -648,6 +817,8 @@ function updateSearchPlaceholder() {
 
     if (mode === 'family') {
         input.placeholder = "搜尋人名...";
+    } else if (mode === 'bio') {
+        input.placeholder = "搜尋人物...";
     } else if (mode === 'bible') {
         input.placeholder = "搜尋經文...";
     } else {
@@ -700,6 +871,8 @@ function initSearchLogic() {
         } 
         else if (mode === 'bible') {
             html = renderBibleRecommendations();
+        } else if (mode === 'bio') {
+            html = renderBioRecommendations();
         }
 
         // 防止出現 undefined
@@ -717,6 +890,8 @@ function initSearchLogic() {
             attachFamilyClickHandler();
         } else if (mode === 'bible') {
             attachBibleClickHandler();
+        } else if (mode === 'bio') {
+            attachBioClickHandler();
         }
     }
 
@@ -795,6 +970,24 @@ function initSearchLogic() {
         return html;
     }
 
+    function renderBioRecommendations(term = '') {
+        const people = typeof window.filterBioPeople === 'function'
+            ? window.filterBioPeople(window.familyDataRows || [], term)
+            : [];
+        if (!people.length) {
+            return `<div class="p-5 text-center text-stone-500">${term ? '找不到相關人物' : '暫無人物資料'}</div>`;
+        }
+
+        const label = term ? '人物搜尋結果' : '推薦人物';
+        return `<div class="px-4 py-2 text-xs text-stone-500 bg-stone-100 font-medium">${label}</div>` +
+            people.slice(0, 15).map(person => `
+                <div class="result-item" data-bio-person-id="${window.escapeHTML(person.PersonID)}">
+                    <span>${window.escapeHTML(person.Name || person.en)}</span>
+                    ${person.en ? `<span class="ml-2 text-xs text-stone-500">${window.escapeHTML(person.en)}</span>` : ''}
+                </div>
+            `).join('');
+    }
+
     // ====================== 核心搜尋處理（已拆分） ======================
     function handleSearch(val) {
         if (!val) return;
@@ -805,7 +998,15 @@ function initSearchLogic() {
             handleMapSearch(term);
         } else if (mode === 'bible') {
             handleBibleSearch(term);
+        } else if (mode === 'bio') {
+            handleBioSearch(term);
         }
+    }
+
+    function handleBioSearch(term) {
+        resultBox.innerHTML = renderBioRecommendations(term);
+        resultBox.style.display = 'block';
+        attachBioClickHandler();
     }
 
     // ====================== 各模式獨立搜尋函數 ======================
@@ -1005,6 +1206,21 @@ function initSearchLogic() {
         };
 
         resultBox.onclick = handleBibleClick;
+    }
+
+    function attachBioClickHandler() {
+        resultBox.onclick = event => {
+            const item = event.target.closest('[data-bio-person-id]');
+            if (!item || typeof window.selectBioPerson !== 'function') return;
+            const person = (window.familyDataRows || []).find(
+                row => row.PersonID === item.dataset.bioPersonId
+            );
+            if (!person) return;
+
+            input.value = person.Name || person.en || '';
+            resultBox.style.display = 'none';
+            window.selectBioPerson(person.PersonID);
+        };
     }
 
     // ====================== 聖經搜尋函數 ======================
@@ -1767,12 +1983,30 @@ window.createLocalFamilyBackup = function() {
     }
 }
 
+function clearStartupRetryState() {
+    try {
+        sessionStorage.removeItem(STARTUP_RETRY_STORAGE_KEY);
+    } catch (error) {
+        console.warn('無法清除啟動重試狀態', error);
+    }
+}
+
 function hideStartupLoader() {
     const loader = document.getElementById('startupLoader');
     if (loader) loader.classList.add('hidden');
+    if (!performance.getEntriesByName('mapbible:app-ready').length) {
+        performance.mark('mapbible:app-ready');
+    }
+    scheduleRegionalBasemapLoad();
+    sendOfflineAccessPreference(getOfflineAccessEnabled());
+    if (startupRetryTimer !== null) {
+        window.clearTimeout(startupRetryTimer);
+        startupRetryTimer = null;
+    }
+    clearStartupRetryState();
 }
 
-function showStartupError() {
+function showStartupError(errorMessage = '地圖載入失敗，請檢查網路連線後重新載入。') {
     const loader = document.getElementById('startupLoader');
     const spinner = document.getElementById('startupSpinner');
     const message = document.getElementById('startupMessage');
@@ -1781,10 +2015,50 @@ function showStartupError() {
 
     loader.setAttribute('role', 'alert');
     spinner?.classList.add('hidden');
-    message.textContent = '地圖載入失敗，請檢查網路連線後重新載入。';
+    message.textContent = errorMessage;
     retryButton?.classList.remove('hidden');
-    if (retryButton) retryButton.onclick = () => window.location.reload();
+    if (retryButton) {
+        retryButton.onclick = () => {
+            clearStartupRetryState();
+            window.location.reload();
+        };
+    }
 }
+
+function handleStartupTimeout() {
+    startupRetryTimer = null;
+    const loader = document.getElementById('startupLoader');
+    if (!loader || loader.classList.contains('hidden')) {
+        clearStartupRetryState();
+        return;
+    }
+
+    let alreadyRetried;
+    try {
+        alreadyRetried = sessionStorage.getItem(STARTUP_RETRY_STORAGE_KEY) === 'true';
+    } catch (error) {
+        console.error('無法讀取啟動重試狀態', error);
+        showStartupError('啟動逾時，無法安全地自動重新整理，請手動重新載入。');
+        return;
+    }
+
+    if (alreadyRetried) {
+        showStartupError('啟動超過 2 秒且自動重新整理後仍未完成，請檢查連線後手動重新載入。');
+        return;
+    }
+
+    try {
+        sessionStorage.setItem(STARTUP_RETRY_STORAGE_KEY, 'true');
+    } catch (error) {
+        console.error('無法記錄啟動重試狀態', error);
+        showStartupError('啟動超過 2 秒；無法安全自動重新整理，請手動重新載入。');
+        return;
+    }
+
+    window.location.reload();
+}
+
+startupRetryTimer = window.setTimeout(handleStartupTimeout, STARTUP_RETRY_DELAY_MS);
 
 // ====================== 載入初始化（支援本機測試 Online CSV） ======================
 window.addEventListener('load', async function() {
@@ -1799,6 +2073,9 @@ window.addEventListener('load', async function() {
         if (typeof window.L?.markerClusterGroup !== 'function') {
             throw new Error('Leaflet.markercluster is not available');
         }
+
+        initializeOfflineAccessControl();
+        initializeAcknowledgements();
 
         // 1. 基礎 UI/地圖初始化
         if (typeof initApp === 'function') initApp();
@@ -1815,7 +2092,6 @@ window.addEventListener('load', async function() {
             document.addEventListener('click', () => menuDropdown.classList.add('hidden'));
             if (map) map.on('mousedown', () => menuDropdown.classList.add('hidden'));
         }
-
         const closeButton = document.getElementById('closeBtn');
         if (closeButton) {
             closeButton.onclick = event => {

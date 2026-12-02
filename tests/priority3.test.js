@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import Papa from 'papaparse';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -40,7 +41,7 @@ test('local script references resolve with exact filename casing', () => {
     assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'sw', 'service-worker.ts')), false);
 });
 
-test('the production service worker precaches the shell, core translations, and reference snapshots', () => {
+test('the production service worker keeps offline downloads optional and precaches reference snapshots', () => {
     const worker = readProjectFile('public/service-worker.js');
     const requiredAssetsDeclaration = worker.match(/const REQUIRED_ASSETS = \[([\s\S]*?)\];/);
     assert.ok(requiredAssetsDeclaration, 'REQUIRED_ASSETS should be declared');
@@ -50,6 +51,8 @@ test('the production service worker precaches the shell, core translations, and 
     assert.ok(preCachedReferenceDeclaration, 'PRE_CACHED_REFERENCE_DATA should be declared');
     const preCachedMapDeclaration = worker.match(/const PRE_CACHED_MAP_DATA = \[([\s\S]*?)\];/);
     assert.ok(preCachedMapDeclaration, 'PRE_CACHED_MAP_DATA should be declared');
+    const optionalOfflineDeclaration = worker.match(/const PRE_CACHED_OFFLINE_ASSETS = \[([\s\S]*?)\];/);
+    assert.ok(optionalOfflineDeclaration, 'PRE_CACHED_OFFLINE_ASSETS should be declared');
 
     const preCachedTranslations = Array.from(
         preCachedTranslationsDeclaration[1].matchAll(/["']([^"']+)["']/g),
@@ -63,13 +66,15 @@ test('the production service worker precaches the shell, core translations, and 
         preCachedMapDeclaration[1].matchAll(/["']([^"']+)["']/g),
         match => match[1]
     );
-    const requiredAssets = [
-        ...Array.from(requiredAssetsDeclaration[1].matchAll(/["']([^"']+)["']/g), match => match[1]),
-        ...preCachedTranslations,
-        ...preCachedReferenceData,
-        ...preCachedMapData
-    ];
-    for (const asset of requiredAssets) {
+    const optionalOfflineAssets = Array.from(
+        optionalOfflineDeclaration[1].matchAll(/["']([^"']+)["']/g),
+        match => match[1]
+    );
+    const requiredAssets = Array.from(
+        requiredAssetsDeclaration[1].matchAll(/["']([^"']+)["']/g),
+        match => match[1]
+    );
+    for (const asset of [...requiredAssets, ...preCachedTranslations, ...preCachedReferenceData, ...preCachedMapData]) {
         const relativePath = asset === '/' ? 'index.html' : asset.replace(/^\/+/, '');
         const existsInProject = fs.existsSync(path.join(projectRoot, relativePath));
         const existsInPublic = fs.existsSync(path.join(projectRoot, 'public', relativePath));
@@ -77,18 +82,31 @@ test('the production service worker precaches the shell, core translations, and 
     }
 
     assert.deepEqual(preCachedTranslations, ['/json/cuv.json', '/json/kjv.json']);
-    assert.deepEqual(preCachedReferenceData, ['/data/locations.csv', '/data/journeys.csv', '/data/family.csv']);
+    assert.deepEqual(preCachedReferenceData, [
+        '/data/locations.csv',
+        '/data/journeys.csv',
+        '/data/family.csv',
+        '/data/geo.csv',
+        '/data/bible.csv'
+    ]);
     assert.deepEqual(preCachedMapData, [
         '/data/natural-earth-50m-countries.geojson',
-        '/data/natural-earth-10m-biblical-region.geojson'
+        '/data/natural-earth-10m-biblical-region.geojson',
+        '/data/geo-timeline.geojson'
     ]);
-    assert.ok(!requiredAssets.includes('/json/bbe.json'));
-    assert.ok(!requiredAssets.includes('/json/ncv.json'));
+    assert.deepEqual(optionalOfflineAssets, ['/json/cuv.json', '/json/kjv.json']);
+    assert.ok(worker.includes('...PRE_CACHED_MAP_DATA'));
+    assert.ok(!requiredAssets.includes('/json/cuv.json'));
+    assert.ok(!requiredAssets.includes('/json/kjv.json'));
+    assert.ok(!requiredAssets.includes('/data/natural-earth-50m-countries.geojson'));
+    assert.ok(!requiredAssets.includes('/data/natural-earth-10m-biblical-region.geojson'));
     assert.ok(worker.includes('PRE_CACHED_DATA.includes(asset) ? dataCache : appCache'));
     assert.ok(worker.includes('tile\\.openstreetmap'));
     assert.ok(worker.includes("const BUILD_ID = '__BUILD_ID__';"));
     assert.ok(worker.includes("const APP_CACHE = `${CACHE_PREFIX}app-${BUILD_ID}`;"));
     assert.ok(worker.includes("const DATA_CACHE = `${CACHE_PREFIX}data-${BUILD_ID}`;"));
+    assert.ok(worker.includes("event.data?.type !== 'SET_OFFLINE_ACCESS'"));
+    assert.ok(worker.includes('.then(removeOfflineAccessAssets)'));
 });
 
 test('a failed Service Worker update leaves the previous build cache untouched', async () => {
@@ -175,6 +193,105 @@ test('all packaged Bible translations parse and contain 66 books', () => {
         const books = JSON.parse(readProjectFile(`json/${version}.json`).replace(/^\uFEFF/, ''));
         assert.equal(books.length, 66, `${version} should contain 66 books`);
         assert.ok(books.every(book => Array.isArray(book.chapters)), `${version} chapters should be arrays`);
+    }
+});
+
+test('Bible book picker filters all 66 books by testament', () => {
+    const bookSelection = { innerHTML: '' };
+    const sandbox = {
+        bookSelection,
+        document: {
+            addEventListener() {},
+            getElementById(id) {
+                return id === 'menuBookSelection' ? bookSelection : null;
+            }
+        },
+        window: { addEventListener() {} },
+        navigator: {},
+        console,
+        setTimeout,
+        clearTimeout
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testRenderBibleBooks = testament => {
+            activeBibleTestament = testament;
+            renderBookList();
+            return bookSelection.innerHTML;
+        };`,
+        sandbox
+    );
+
+    const oldTestament = sandbox.testRenderBibleBooks('OT');
+    const newTestament = sandbox.testRenderBibleBooks('NT');
+
+    assert.equal(Array.from(oldTestament.matchAll(/onclick="selectBook\('/g)).length, 39);
+    assert.equal(Array.from(newTestament.matchAll(/onclick="selectBook\('/g)).length, 27);
+    assert.match(oldTestament, /創世記/);
+    assert.doesNotMatch(oldTestament, /馬太福音/);
+    assert.match(newTestament, /馬太福音/);
+    assert.doesNotMatch(newTestament, /創世記/);
+});
+
+test('Bible information snapshot contains 66 book mappings and the full information schema', () => {
+    const parsed = Papa.parse(readProjectFile('public/data/bible.csv'), {
+        header: true,
+        skipEmptyLines: 'greedy'
+    });
+    const bookFields = [
+        'books',
+        'CNname',
+        'BookSummary',
+        'Background',
+        'Outline',
+        'KeyThemes',
+        'Author',
+        'DateWritten',
+        'Audience',
+        'Source'
+    ];
+    const expectedHeaders = [
+        ...bookFields,
+        ...Array.from({ length: 150 }, (_, index) => `Chapter ${index + 1}`)
+    ];
+    assert.deepEqual(parsed.meta.fields, expectedHeaders);
+    assert.equal(parsed.errors.length, 0);
+    assert.equal(parsed.data.length, 66);
+    assert.ok(parsed.data.every(row => row.books && row.CNname));
+    assert.equal(new Set(parsed.data.map(row => row.books)).size, 66);
+    assert.equal(new Set(parsed.data.map(row => row.CNname)).size, 66);
+    const genesis = parsed.data.find(row => row.books === '創');
+    assert.equal(genesis?.CNname, '創世記');
+    assert.ok(genesis?.BookSummary?.trim());
+    for (let chapter = 1; chapter <= 50; chapter += 1) {
+        assert.ok(genesis?.[`Chapter ${chapter}`]?.trim(), `Genesis chapter ${chapter} should have a summary`);
+        assert.ok(
+            genesis[`Chapter ${chapter}`].includes(`創世記${chapter}:`),
+            `Genesis chapter ${chapter} should include a Scripture reference`
+        );
+    }
+    assert.equal(genesis?.['Chapter 51'], '');
+    assert.equal(genesis?.['Chapter 150'], '');
+});
+
+test('CCBibleStudy commentary paths cover all 66 Bible books', () => {
+    const source = readProjectFile('src/bible.js');
+    const readObject = name => {
+        const match = source.match(new RegExp(`const ${name} = (\\{[\\s\\S]*?\\n\\});`));
+        assert.ok(match, `${name} should be declared in src/bible.js`);
+        return vm.runInNewContext(`(${match[1]})`);
+    };
+    const bookNames = Object.keys(readObject('BIBLE_ID_MAP'));
+    const studyPaths = readObject('CCBIBLE_STUDY_BOOK_PATHS');
+
+    assert.deepEqual(Object.keys(studyPaths), bookNames);
+    assert.equal(bookNames.length, 66);
+    assert.equal(studyPaths['創世記'], 'Old%20Testament/01Gen/01CT');
+    assert.equal(studyPaths['約翰福音'], 'New%20Testament/43John/43CT');
+    for (const path of Object.values(studyPaths)) {
+        assert.match(path, /^(Old|New)%20Testament\/\d{2}[^/]+\/\d{2}CT$/);
+        assert.equal(path.match(/\/(\d{2})CT$/)?.[1], path.match(/\/(\d{2})[^/]+\/\d{2}CT$/)?.[1]);
     }
 });
 
@@ -565,6 +682,80 @@ test('missing sidebar scripture loads the referenced verse from CUV', async () =
     assert.deepEqual(requests, ['./json/cuv.json']);
 });
 
+test('journey years honor history eras and default Adam to BC 4004', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/journey.js')}
+        globalThis.testBuildJourneyDataMap = buildJourneyDataMap;
+        globalThis.testGetJourneyData = getJourneyData;`,
+        sandbox
+    );
+
+    sandbox.testBuildJourneyDataMap([
+        {
+            names: 'adam',
+            name: '伊甸園',
+            locations: '底格里斯河',
+            period: '4004',
+            history: '伊甸園四河之一，底格里斯河。',
+            lat: '35.51',
+            lng: '43.55'
+        },
+        {
+            names: 'abraham',
+            name: '亞伯拉罕',
+            locations: '吾珥',
+            period: '2090',
+            history: 'BC 2090 | 亞伯拉罕的家鄉',
+            lat: '30.96',
+            lng: '46.10'
+        },
+        {
+            names: 'modern-journey',
+            locations: '耶路撒冷',
+            period: '30',
+            history: 'AD 30 | 旅程開始',
+            lat: '31.78',
+            lng: '35.23'
+        },
+        {
+            names: 'period-fallback',
+            locations: '未知',
+            period: '4004',
+            history: '沒有標示年代',
+            lat: '31',
+            lng: '35'
+        }
+    ]);
+
+    assert.equal(sandbox.testGetJourneyData('adam').points[0].year, -4004);
+    assert.equal(sandbox.testGetJourneyData('abraham').points[0].year, -2090);
+    assert.equal(sandbox.testGetJourneyData('modern-journey').points[0].year, 30);
+    assert.equal(sandbox.testGetJourneyData('period-fallback').points[0].year, 4004);
+});
+
+test('journey points preserve English location names for the sidebar', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/journey.js')}
+        globalThis.testBuildJourneyDataMap = buildJourneyDataMap;
+        globalThis.testGetJourneyData = getJourneyData;`,
+        sandbox
+    );
+
+    sandbox.testBuildJourneyDataMap([{
+        names: 'adam',
+        locations: '伊甸園 (上游學說)',
+        en: 'Eden',
+        lat: '38.8568',
+        lng: '39.9463'
+    }]);
+
+    assert.equal(sandbox.testGetJourneyData('adam').points[0].en, 'Eden');
+});
+
 test('Bible verse text supports native selection without opening the custom copy menu', () => {
     const scheduledTimers = [];
     const verseText = {};
@@ -786,6 +977,235 @@ test('family nodes open first appearance on double click and mobile double tap',
     assert.deepEqual(openedReferences, ['創世記 5:32', '創世記 5:32', '創世記 5:32']);
 });
 
+test('family genealogy views select separate Luke and Matthew lines and reset Matthew to Abraham', () => {
+    const sandbox = {
+        window: { addEventListener() {} },
+        document: {
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll() { return []; }
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/family.js')}
+        globalThis.testBuildFamilyDataMap = buildFamilyDataMap;
+        globalThis.testSetFamilyGenealogy = setFamilyGenealogy;`,
+        sandbox
+    );
+
+    const rows = [
+        { PersonID: 'Abraham001', Name: '亞伯拉罕', Main: 'Y', Main_Matthew: 'Y', Generation: '21' },
+        { PersonID: 'David001', Name: '大衛', ParentID: 'Abraham001', Main: 'Y', Main_Matthew: 'Y', Generation: '34' },
+        { PersonID: 'Nathan001', Name: '拿單', ParentID: 'David001', Main: 'Y', SourceView: 'Luke', Generation: '35' },
+        { PersonID: 'Solomon001', Name: '所羅門', ParentID: 'David001', Main_Matthew: 'Y', SourceView: 'Matthew', Generation: '35' },
+        { PersonID: 'JosephLuke001', Name: '約瑟', ParentID: 'Nathan001', Main: 'Y', SourceView: 'Luke', Generation: '36' },
+        { PersonID: 'JosephMatthew001', Name: '約瑟', ParentID: 'Solomon001', Main_Matthew: 'Y', SourceView: 'Matthew', Generation: '36' }
+    ];
+
+    const luke = sandbox.testBuildFamilyDataMap(rows);
+    assert.deepEqual(Array.from(luke, person => person.personID), [
+        'Abraham001', 'David001', 'Nathan001', 'JosephLuke001'
+    ]);
+
+    const matthew = sandbox.testBuildFamilyDataMap(rows, 'matthew');
+    assert.deepEqual(Array.from(matthew, person => person.personID), [
+        'Abraham001', 'David001', 'Solomon001', 'JosephMatthew001'
+    ]);
+
+    const resetTargets = [];
+    sandbox.resetToAdam = personID => resetTargets.push(personID);
+    sandbox.renderTree = () => {};
+    sandbox.testSetFamilyGenealogy('matthew');
+    assert.deepEqual(resetTargets, ['Abraham001']);
+
+    const html = readProjectFile('index.html');
+    assert.match(html, /data-family-genealogy="luke">路加福音的家譜/);
+    assert.match(html, /data-family-genealogy="matthew">馬太福音家譜/);
+});
+
+test('Bio mode searches Family rows by Chinese name, English name, and stable ID', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/Bio.js')}
+        globalThis.testFilterBioPeople = filterBioPeople;`,
+        sandbox
+    );
+
+    const people = [
+        { Name: '亞當', en: 'Adam', PersonID: 'Adam001' },
+        { Name: '夏娃', en: 'Eve', PersonID: 'Eve001' }
+    ];
+    assert.deepEqual(
+        Array.from(sandbox.testFilterBioPeople(people, 'adam'), person => person.PersonID),
+        ['Adam001']
+    );
+    assert.deepEqual(
+        Array.from(sandbox.testFilterBioPeople(people, '夏娃'), person => person.PersonID),
+        ['Eve001']
+    );
+    assert.deepEqual(
+        Array.from(sandbox.testFilterBioPeople(people, 'EVE001'), person => person.PersonID),
+        ['Eve001']
+    );
+});
+
+test('Bio mode fills missing Biography values from the bundled Family snapshot only', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/Bio.js')}
+        globalThis.testMergeFamilyBiographyRows = mergeFamilyBiographyRows;`,
+        sandbox
+    );
+
+    const onlineRows = [
+        { PersonID: 'Adam001', Biography: '' },
+        { PersonID: 'Eve001', Biography: 'Online biography' },
+        { PersonID: 'Cain001', Biography: '' }
+    ];
+    const snapshotRows = [
+        { PersonID: 'Adam001', Biography: 'Bundled biography' },
+        { PersonID: 'Eve001', Biography: 'Older bundled biography' },
+        { PersonID: 'Abel001', Biography: 'Unmatched biography' }
+    ];
+
+    assert.deepEqual(
+        Array.from(sandbox.testMergeFamilyBiographyRows(onlineRows, snapshotRows), row => row.Biography),
+        ['Bundled biography', 'Online biography', '']
+    );
+});
+
+test('Bio scripture index references render as interactive Bible links', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/Bio.js')}
+        globalThis.testRenderBioReferenceIndex = renderBioReferenceIndex;`,
+        sandbox
+    );
+
+    const html = sandbox.testRenderBioReferenceIndex('《創世記17:5》、《路加福音 3:34》。');
+    assert.match(html, /data-bio-reference="創世記17:5"/);
+    assert.match(html, /data-bio-reference="路加福音3:34"/);
+    assert.equal((html.match(/class="bio-reference-link"/g) || []).length, 2);
+    assert.doesNotMatch(html, /<script/);
+});
+
+test('Bio left and right navigation follows Family sheet order without wrapping', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/Bio.js')}
+        globalThis.testGetBioPersonAtOffset = getBioPersonAtOffset;`,
+        sandbox
+    );
+
+    const people = [
+        { PersonID: 'Adam001' },
+        { PersonID: 'Cain001' },
+        { PersonID: 'Abel001' }
+    ];
+    assert.equal(sandbox.testGetBioPersonAtOffset(people, 'Cain001', -1).PersonID, 'Adam001');
+    assert.equal(sandbox.testGetBioPersonAtOffset(people, 'Cain001', 1).PersonID, 'Abel001');
+    assert.equal(sandbox.testGetBioPersonAtOffset(people, 'Adam001', -1), null);
+    assert.equal(sandbox.testGetBioPersonAtOffset(people, 'Abel001', 1), null);
+});
+
+test('all Family records have biography content and Bio mode reference wiring', () => {
+    const parsedFamily = Papa.parse(readProjectFile('public/data/family.csv'), {
+        header: true,
+        skipEmptyLines: 'greedy'
+    });
+    assert.deepEqual(parsedFamily.errors, []);
+    assert.ok(parsedFamily.meta.fields.includes('Biography'), 'Family CSV should include Biography');
+    assert.equal(parsedFamily.data.length, 270, 'Family CSV should contain all 270 records');
+    for (const person of parsedFamily.data) {
+        assert.ok(person.Biography?.trim(), `${person.PersonID} should include Biography`);
+    }
+
+    const config = readProjectFile('public/reference-data-config.js');
+    assert.match(config, /requiredHeaders:\s*\[[^\]]*'Biography'/);
+    const html = readProjectFile('index.html');
+    assert.match(html, /onclick="changeMode\('bio'/);
+    assert.match(html, /src="\/src\/Bio\.js"/);
+    assert.doesNotMatch(html, /id="biomode"[^>]*\bpl-12\b/);
+    assert.doesNotMatch(html, /id="bioSearchInput"/);
+    assert.match(html, /id="bioPersonSelect"/);
+    assert.match(html, /id="bioPersonSelect" aria-label="選擇人物"/);
+    assert.doesNotMatch(html, /<span>選擇人物<\/span>/);
+    assert.doesNotMatch(html, /id="bioPeopleList"/);
+    assert.doesNotMatch(readProjectFile('src/Bio.js'), /在聖經研讀中開啟/);
+    const main = readProjectFile('src/main.js');
+    assert.match(main, /'bio':\s*\{\s*showSearch:\s*true/);
+    assert.match(main, /else if \(mode === 'bio'\) \{\s*handleBioSearch/);
+    const styles = readProjectFile('src/styles/main.css');
+    assert.match(styles, /#bioModeContainer\s*\{[^}]*inset:\s*4\.5rem 0 0;/s);
+});
+
+test('startup loader auto-retries once after 2 seconds and then offers manual retry', () => {
+    const main = readProjectFile('src/main.js');
+    const functionStart = main.indexOf('function clearStartupRetryState()');
+    const functionEnd = main.indexOf('\nstartupRetryTimer = window.setTimeout', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'startup retry functions should be present');
+
+    let reloadCount = 0;
+    const values = new Map();
+    const loader = {
+        classList: { contains: () => false, add() {} },
+        setAttribute() {}
+    };
+    const spinner = { classList: { add() {} } };
+    const message = { textContent: '' };
+    const retryButton = {
+        classList: { remove() {} },
+        onclick: null
+    };
+    const sandbox = {
+        STARTUP_RETRY_STORAGE_KEY: 'mapbible-startup-retried',
+        startupRetryTimer: null,
+        sessionStorage: {
+            getItem(key) { return values.get(key) ?? null; },
+            setItem(key, value) { values.set(key, value); },
+            removeItem(key) { values.delete(key); }
+        },
+        window: {
+            clearTimeout() {},
+            location: { reload() { reloadCount += 1; } }
+        },
+        document: {
+            getElementById(id) {
+                return {
+                    startupLoader: loader,
+                    startupSpinner: spinner,
+                    startupMessage: message,
+                    startupRetry: retryButton
+                }[id] || null;
+            }
+        },
+        console
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${main.slice(functionStart, functionEnd)}
+        globalThis.testHandleStartupTimeout = handleStartupTimeout;`,
+        sandbox
+    );
+
+    sandbox.testHandleStartupTimeout();
+    assert.equal(reloadCount, 1, 'the first timeout should automatically reload once');
+    assert.equal(values.get('mapbible-startup-retried'), 'true');
+
+    sandbox.testHandleStartupTimeout();
+    assert.equal(reloadCount, 1, 'a second timeout should not create a reload loop');
+    assert.match(message.textContent, /自動重新整理後仍未完成/);
+    assert.equal(typeof retryButton.onclick, 'function');
+    retryButton.onclick();
+    assert.equal(reloadCount, 2, 'the user can still manually retry');
+    assert.equal(values.has('mapbible-startup-retried'), false);
+});
+
 test('main startup has one load initializer and no eager Bible prefetch', () => {
     const main = readProjectFile('src/main.js');
     const vendor = readProjectFile('src/vendor.js');
@@ -797,5 +1217,8 @@ test('main startup has one load initializer and no eager Bible prefetch', () => 
     assert.ok(main.includes('await window.MAPBIBLE_VENDOR_READY'));
     assert.ok(main.includes("typeof window.L?.markerClusterGroup !== 'function'"));
     assert.ok(html.includes('id="startupLoader"'));
-    assert.ok(main.includes('function showStartupError()'));
+    assert.match(main, /function showStartupError\(/);
+    assert.ok(main.includes('const STARTUP_RETRY_DELAY_MS = 2000;'));
+    assert.ok(main.includes("sessionStorage.getItem(STARTUP_RETRY_STORAGE_KEY) === 'true'"));
+    assert.ok(main.includes('if (alreadyRetried)'));
 });

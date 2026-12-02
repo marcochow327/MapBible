@@ -44,6 +44,11 @@ let bibleState = {
     currentVerse: 1,
     activeVersions: ['cuv']
 };
+let activeBibleTestament = 'OT';
+let bibleViewMode = 'scripture';
+let bibleInformationTab = 'book';
+let bibleInformationRows = null;
+let bibleInformationLoadPromise = null;
 let activeVerseCopyRow = null;
 let verseCopyToastTimer = null;
 
@@ -115,6 +120,75 @@ const BIBLE_ID_MAP = {
     "提摩太後書": "2tm", "提多書": "tt", "腓利門書": "phm", "希伯來書": "hb", "雅各書": "jm",
     "彼得前書": "1pe", "彼得後書": "2pe", "約翰一書": "1jo", "約翰二書": "2jo", "約翰三書": "3jo",
     "猶大書": "jd", "啟示錄": "re"
+};
+
+const CCBIBLE_STUDY_BOOK_PATHS = {
+    "創世記": "Old%20Testament/01Gen/01CT",
+    "出埃及記": "Old%20Testament/02Exo/02CT",
+    "利未記": "Old%20Testament/03Lev/03CT",
+    "民數記": "Old%20Testament/04Num/04CT",
+    "申命記": "Old%20Testament/05Deut/05CT",
+    "約書亞記": "Old%20Testament/06Josh/06CT",
+    "士師記": "Old%20Testament/07Judg/07CT",
+    "路得記": "Old%20Testament/08Ruth/08CT",
+    "撒母耳記上": "Old%20Testament/09%201Sam/09CT",
+    "撒母耳記下": "Old%20Testament/10%202Sam/10CT",
+    "列王紀上": "Old%20Testament/11%201King/11CT",
+    "列王紀下": "Old%20Testament/12%202King/12CT",
+    "歷代志上": "Old%20Testament/13%201Chro/13CT",
+    "歷代志下": "Old%20Testament/14%202Chro/14CT",
+    "以斯拉記": "Old%20Testament/15Ezra/15CT",
+    "尼希米記": "Old%20Testament/16Neh/16CT",
+    "以斯帖記": "Old%20Testament/17Esth/17CT",
+    "約伯記": "Old%20Testament/18Job/18CT",
+    "詩篇": "Old%20Testament/19Psa/19CT",
+    "箴言": "Old%20Testament/20Prov/20CT",
+    "傳道書": "Old%20Testament/21Eccl/21CT",
+    "雅歌": "Old%20Testament/22Song/22CT",
+    "以賽亞書": "Old%20Testament/23Isa/23CT",
+    "耶利米書": "Old%20Testament/24Jer/24CT",
+    "耶利米哀歌": "Old%20Testament/25Lam/25CT",
+    "以西結書": "Old%20Testament/26Ezek/26CT",
+    "但以理書": "Old%20Testament/27Dan/27CT",
+    "何西阿書": "Old%20Testament/28Hosea/28CT",
+    "約珥書": "Old%20Testament/29Joel/29CT",
+    "阿摩司書": "Old%20Testament/30Amos/30CT",
+    "俄巴底亞書": "Old%20Testament/31Obad/31CT",
+    "約拿書": "Old%20Testament/32Jonah/32CT",
+    "彌迦書": "Old%20Testament/33Mic/33CT",
+    "那鴻書": "Old%20Testament/34Nah/34CT",
+    "哈巴谷書": "Old%20Testament/35Habak/35CT",
+    "西番雅書": "Old%20Testament/36Zeph/36CT",
+    "哈該書": "Old%20Testament/37Hagg/37CT",
+    "撒迦利亞書": "Old%20Testament/38Zech/38CT",
+    "瑪拉基書": "Old%20Testament/39Mal/39CT",
+    "馬太福音": "New%20Testament/40Matt/40CT",
+    "馬可福音": "New%20Testament/41Mark/41CT",
+    "路加福音": "New%20Testament/42Luke/42CT",
+    "約翰福音": "New%20Testament/43John/43CT",
+    "使徒行傳": "New%20Testament/44Acts/44CT",
+    "羅馬書": "New%20Testament/45Rom/45CT",
+    "哥林多前書": "New%20Testament/46%201Cor/46CT",
+    "哥林多後書": "New%20Testament/47%202Cor/47CT",
+    "加拉太書": "New%20Testament/48Gal/48CT",
+    "以弗所書": "New%20Testament/49Eph/49CT",
+    "腓立比書": "New%20Testament/50Phil/50CT",
+    "歌羅西書": "New%20Testament/51Col/51CT",
+    "帖撒羅尼迦前書": "New%20Testament/52%201Thes/52CT",
+    "帖撒羅尼迦後書": "New%20Testament/53%202Thes/53CT",
+    "提摩太前書": "New%20Testament/54%201Tim/54CT",
+    "提摩太後書": "New%20Testament/55%202Tim/55CT",
+    "提多書": "New%20Testament/56Titus/56CT",
+    "腓利門書": "New%20Testament/57Philem/57CT",
+    "希伯來書": "New%20Testament/58Heb/58CT",
+    "雅各書": "New%20Testament/59James/59CT",
+    "彼得前書": "New%20Testament/60%201Pet/60CT",
+    "彼得後書": "New%20Testament/61%202Pet/61CT",
+    "約翰一書": "New%20Testament/62%201John/62CT",
+    "約翰二書": "New%20Testament/63%202John/63CT",
+    "約翰三書": "New%20Testament/64%203John/64CT",
+    "猶大書": "New%20Testament/65Jude/65CT",
+    "啟示錄": "New%20Testament/66Rev/66CT"
 };
 
 // --- 聖經章節數據表 (判斷邊界用) ---
@@ -252,6 +326,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnBook) btnBook.onclick = () => toggleDropdown(1);
     if (btnChapter) btnChapter.onclick = () => toggleDropdown(2);
+    document.getElementById('btnSelectOldTestament')?.addEventListener('click', () => selectBibleTestament('OT'));
+    document.getElementById('btnSelectNewTestament')?.addEventListener('click', () => selectBibleTestament('NT'));
+    document.getElementById('btnBibleScriptureMode')?.addEventListener('click', () => setBibleViewMode('scripture'));
+    document.getElementById('btnBibleInformationMode')?.addEventListener('click', () => setBibleViewMode('information'));
+    document.getElementById('btnBibleBookInformationTab')?.addEventListener('click', () => setBibleInformationTab('book'));
+    document.getElementById('btnBibleChapterInformationTab')?.addEventListener('click', () => setBibleInformationTab('chapter'));
+    updateBibleTestamentButtons();
+    updateBibleViewModeButtons();
+    updateBibleInformationTabButtons();
     refreshOfflineVersionIndicators();
 });
 
@@ -298,6 +381,11 @@ function renderBookList() {
     `;
 
     BIBLE_BOOK_GROUPS.forEach(group => {
+        const books = group.books.filter(shortName =>
+            getBookTestament(getFullBookName(shortName)) === activeBibleTestament
+        );
+        if (books.length === 0) return;
+
         // 從 group.color 中取出主色，自動生成淺色版本給按鈕
         const mainColorClass = group.color;                    // 分類標題顏色
         const lightColorClass = group.color.replace('100', '50').replace('800', '700'); // 按鈕淺色
@@ -315,7 +403,7 @@ function renderBookList() {
                 
                 <!-- 經卷按鈕 -->
                 <div class="grid grid-cols-6 sm:grid-cols-6 md:grid-cols-8 gap-2.5">
-                    ${group.books.map(shortName => {
+                    ${books.map(shortName => {
                         const fullName = getFullBookName(shortName);
                         return `
                             <button onclick="selectBook('${fullName}')" 
@@ -330,6 +418,424 @@ function renderBookList() {
     });
 
     container.innerHTML = html;
+}
+
+function getBookTestament(bookName) {
+    const bookIndex = Object.keys(BIBLE_ID_MAP).indexOf(bookName);
+    return bookIndex >= 39 ? 'NT' : 'OT';
+}
+
+function updateBibleTestamentButtons() {
+    const buttons = [
+        ['OT', document.getElementById('btnSelectOldTestament')],
+        ['NT', document.getElementById('btnSelectNewTestament')]
+    ];
+    buttons.forEach(([testament, button]) => {
+        if (!button) return;
+        const selected = testament === activeBibleTestament;
+        button.setAttribute('aria-pressed', String(selected));
+        button.classList.toggle('active', selected);
+    });
+}
+
+function selectBibleTestament(testament) {
+    if (testament !== 'OT' && testament !== 'NT') {
+        throw new Error(`Unknown Bible testament: ${testament}`);
+    }
+
+    activeBibleTestament = testament;
+    updateBibleTestamentButtons();
+
+    const overlay = document.getElementById('bibleDropdownOverlay');
+    if (bibleState.level === 1 && overlay && !overlay.classList.contains('hidden')) {
+        renderBookList();
+    } else {
+        toggleDropdown(1);
+    }
+}
+
+function updateBibleViewModeButtons() {
+    const buttons = [
+        ['scripture', document.getElementById('btnBibleScriptureMode')],
+        ['information', document.getElementById('btnBibleInformationMode')]
+    ];
+    buttons.forEach(([viewMode, button]) => {
+        if (!button) return;
+        const selected = viewMode === bibleViewMode;
+        button.setAttribute('aria-pressed', String(selected));
+        button.classList.toggle('active', selected);
+    });
+}
+
+function updateBibleInformationTabButtons() {
+    const buttons = [
+        ['book', document.getElementById('btnBibleBookInformationTab')],
+        ['chapter', document.getElementById('btnBibleChapterInformationTab')]
+    ];
+    buttons.forEach(([tab, button]) => {
+        if (!button) return;
+        button.setAttribute('aria-selected', String(tab === bibleInformationTab));
+    });
+}
+
+function setBibleInformationTab(tab) {
+    if (tab !== 'book' && tab !== 'chapter') {
+        throw new Error(`Unknown Bible information tab: ${tab}`);
+    }
+
+    bibleInformationTab = tab;
+    updateBibleInformationTabButtons();
+    if (bibleViewMode === 'information') {
+        renderBibleInformation().catch(error => {
+            console.error('無法顯示聖經資料', error);
+        });
+    }
+}
+
+function setBibleViewMode(viewMode, { reloadScripture = true } = {}) {
+    if (viewMode !== 'scripture' && viewMode !== 'information') {
+        throw new Error(`Unknown Bible view mode: ${viewMode}`);
+    }
+
+    const previousMode = bibleViewMode;
+    bibleViewMode = viewMode;
+    document.body.classList.toggle('bible-information-active', viewMode === 'information');
+
+    const reader = document.getElementById('bibleReaderContainer');
+    reader?.classList.toggle('information-mode', viewMode === 'information');
+    updateBibleViewModeButtons();
+
+    const overlay = document.getElementById('bibleDropdownOverlay');
+    overlay?.classList.add('hidden');
+
+    if (viewMode === 'information') {
+        updateBibleInformationTabButtons();
+        renderBibleInformation().catch(error => {
+            console.error('無法顯示聖經資料', error);
+        });
+    } else if (reloadScripture && previousMode !== 'scripture') {
+        loadBibleContent();
+    }
+}
+
+function refreshBibleReaderContent() {
+    document.body.classList.toggle('bible-information-active', bibleViewMode === 'information');
+    if (bibleViewMode === 'information') {
+        return renderBibleInformation().catch(error => {
+            console.error('無法顯示聖經信息', error);
+        });
+    }
+    return loadBibleContent();
+}
+
+async function loadBibleInformationRows() {
+    if (bibleInformationRows) return bibleInformationRows;
+    if (bibleInformationLoadPromise) return bibleInformationLoadPromise;
+
+    const feed = window.MAPBIBLE_REFERENCE_FEEDS?.bible;
+    if (!feed?.url || typeof loadReferenceCsvText !== 'function') {
+        throw new Error('Bible information feed is not configured.');
+    }
+
+    bibleInformationLoadPromise = (async () => {
+        const csvText = await loadReferenceCsvText(feed.url);
+        const parsed = Papa.parse(csvText, {
+            header: true,
+            skipEmptyLines: 'greedy',
+            transformHeader: header => header.trim()
+        });
+        if (parsed.errors.length > 0) {
+            throw new Error(`Invalid Bible information CSV: ${parsed.errors[0].message}`);
+        }
+
+        const headers = parsed.meta.fields || [];
+        const missingHeaders = ['books', 'CNname'].filter(header => !headers.includes(header));
+        if (missingHeaders.length > 0) {
+            throw new Error(`Bible information CSV is missing headers: ${missingHeaders.join(', ')}`);
+        }
+
+        const rows = parsed.data.filter(row => row.books?.trim() || row.CNname?.trim());
+        if (rows.length === 0) {
+            throw new Error('Bible information CSV contains no book records.');
+        }
+
+        const seenBooks = new Set();
+        rows.forEach(row => {
+            const bookName = row.CNname?.trim();
+            if (!row.books?.trim() || !bookName || !BIBLE_ID_MAP[bookName]) {
+                throw new Error(`Invalid Bible book mapping: ${row.books || '(empty)'} / ${bookName || '(empty)'}`);
+            }
+            if (seenBooks.has(bookName)) {
+                throw new Error(`Duplicate Bible book name: ${bookName}`);
+            }
+            seenBooks.add(bookName);
+        });
+
+        bibleInformationRows = rows;
+        return rows;
+    })().catch(error => {
+        bibleInformationLoadPromise = null;
+        throw error;
+    });
+
+    return bibleInformationLoadPromise;
+}
+
+function appendBibleInformationText(container, value) {
+    const text = String(value || '');
+    const bookNames = Object.keys(BIBLE_ID_MAP)
+        .sort((left, right) => right.length - left.length)
+        .map(escapeRegex)
+        .join('|');
+    const referencePattern = new RegExp(
+        `(${bookNames})\\s*(\\d{1,3}):(\\d{1,3})(?:\\s*[-–—]\\s*\\d{1,3})?`,
+        'g'
+    );
+    const urlPattern = /https?:\/\/[^\s<>"'，。；,]+/g;
+    let cursor = 0;
+    let referenceMatch;
+    let urlMatch;
+
+    while (true) {
+        referencePattern.lastIndex = cursor;
+        urlPattern.lastIndex = cursor;
+        referenceMatch = referencePattern.exec(text);
+        urlMatch = urlPattern.exec(text);
+        if (!referenceMatch && !urlMatch) break;
+
+        const isUrl = urlMatch && (!referenceMatch || urlMatch.index < referenceMatch.index);
+        const match = isUrl ? urlMatch : referenceMatch;
+        container.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+        const link = document.createElement('a');
+        link.className = 'bible-information-reference';
+        link.href = '#';
+        if (isUrl) {
+            link.href = match[0];
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = '開啟來源';
+            link.setAttribute('aria-label', `開啟外部來源：${match[0]}`);
+        } else {
+            const [, bookName, chapter, verse] = match;
+            link.textContent = match[0];
+            link.addEventListener('click', event => {
+                event.preventDefault();
+                openBibleInformationReference(bookName, Number(chapter), Number(verse));
+            });
+        }
+        container.appendChild(link);
+        cursor = match.index + match[0].length;
+    }
+
+    container.appendChild(document.createTextNode(text.slice(cursor)));
+}
+
+function appendCcbibleStudyLink(container, bookName, chapter = null) {
+    const bookPath = CCBIBLE_STUDY_BOOK_PATHS[bookName];
+    if (!bookPath) {
+        throw new Error(`Missing CCBibleStudy link for ${bookName}.`);
+    }
+
+    const paragraph = document.createElement('p');
+    paragraph.className = 'bible-information-text bible-information-source-link';
+    paragraph.appendChild(document.createTextNode('延伸查經資料：'));
+
+    const link = document.createElement('a');
+    link.className = 'bible-information-reference';
+    const pageNumber = chapter === null ? '00' : String(chapter).padStart(2, '0');
+    link.href = `https://www.ccbiblestudy.org/${bookPath}${pageNumber}.htm`;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = chapter === null
+        ? `CCBibleStudy《${bookName}》全書提要`
+        : `CCBibleStudy《${bookName}》第 ${chapter} 章註解`;
+    paragraph.appendChild(link);
+    container.appendChild(paragraph);
+}
+
+function appendBibleOutlineText(container, value, bookName) {
+    const text = String(value || '').replace(/；(?!\r?\n)/g, '；\n');
+    const startingVersePattern = /(^|；)(\s*)(\d{1,3}):(\d{1,3})(?=\s*[-–—]\s*\d{1,3}:\d{1,3})/g;
+    let cursor = 0;
+    let match;
+
+    while ((match = startingVersePattern.exec(text)) !== null) {
+        const referenceStart = match.index + match[1].length + match[2].length;
+        const reference = `${match[3]}:${match[4]}`;
+        const chapter = Number(match[3]);
+        const verse = Number(match[4]);
+        const referenceEnd = referenceStart + reference.length;
+        container.appendChild(document.createTextNode(text.slice(cursor, referenceStart)));
+
+        const link = document.createElement('a');
+        link.className = 'bible-information-reference';
+        link.href = '#';
+        link.textContent = reference;
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            openBibleInformationReference(bookName, chapter, verse);
+        });
+        container.appendChild(link);
+        cursor = referenceEnd;
+    }
+
+    container.appendChild(document.createTextNode(text.slice(cursor)));
+}
+
+function createBibleInformationCard(title, value, emptyMessage, bookName, chapter) {
+    const card = document.createElement('article');
+    card.className = 'bible-information-card';
+
+    const heading = document.createElement('h3');
+    heading.className = 'bible-information-title';
+    heading.textContent = title;
+    card.appendChild(heading);
+
+    const body = document.createElement('p');
+    body.className = value ? 'bible-information-text' : 'bible-information-text bible-information-empty';
+    if (value) {
+        appendBibleInformationText(body, value);
+    } else {
+        body.textContent = emptyMessage;
+    }
+    card.appendChild(body);
+    appendCcbibleStudyLink(card, bookName, chapter);
+    return card;
+}
+
+function createBibleInformationSection(title, fields, emptyMessage, outlineBookName = '') {
+    const section = document.createElement('section');
+    section.className = 'bible-information-section';
+
+    const heading = document.createElement('h3');
+    heading.className = 'bible-information-section-title';
+    heading.textContent = title;
+    section.appendChild(heading);
+
+    const availableFields = fields.filter(([, value]) => value);
+    if (availableFields.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'bible-information-text bible-information-empty';
+        empty.textContent = emptyMessage;
+        section.appendChild(empty);
+        return section;
+    }
+
+    availableFields.forEach(([fieldTitle, value, fieldType]) => {
+        const field = document.createElement('div');
+        field.className = 'bible-information-field';
+
+        if (fieldTitle) {
+            const fieldHeading = document.createElement('h4');
+            fieldHeading.className = 'bible-information-field-title';
+            fieldHeading.textContent = fieldTitle;
+            field.appendChild(fieldHeading);
+        }
+
+        const body = document.createElement('p');
+        body.className = 'bible-information-text';
+        if (fieldType === 'outline') {
+            appendBibleOutlineText(body, value, outlineBookName);
+        } else {
+            appendBibleInformationText(body, value);
+        }
+        field.appendChild(body);
+        section.appendChild(field);
+    });
+
+    return section;
+}
+
+async function renderBibleInformation() {
+    const panel = document.getElementById('bibleInformationArea');
+    if (!panel) return;
+
+    panel.replaceChildren();
+    const loading = document.createElement('p');
+    loading.className = 'bible-information-empty';
+    loading.textContent = '正在載入書卷資料…';
+    panel.appendChild(loading);
+
+    try {
+        const rows = await loadBibleInformationRows();
+        const row = rows.find(item => item.CNname?.trim() === bibleState.CNname);
+        if (!row) {
+            throw new Error(`No Bible information row found for ${bibleState.CNname}.`);
+        }
+
+        const content = document.createElement('div');
+        content.className = 'bible-information-content';
+        const title = document.createElement('h2');
+        title.className = 'mb-4 text-2xl font-bold text-amber-950';
+        title.textContent = row.CNname.trim();
+        content.appendChild(title);
+
+        if (bibleInformationTab === 'book') {
+            content.appendChild(createBibleInformationSection(
+                '全書概要與主題',
+                [
+                    ['全書概要', row.BookSummary?.trim()],
+                    ['背景與脈絡', row.Background?.trim()],
+                    ['主要主題', row.KeyThemes?.trim()],
+                    ['全書大綱', row.Outline?.trim(), 'outline']
+                ],
+                '本卷全書概要資料尚未填寫。',
+                row.CNname.trim()
+            ));
+            content.appendChild(createBibleInformationSection(
+                '作者與成書背景',
+                [
+                    ['成書時期', row.DateWritten?.trim()],
+                    ['作者', row.Author?.trim()],
+                    ['原始讀者', row.Audience?.trim()]
+                ],
+                '本卷作者、成書時期及讀者資料尚未填寫。'
+            ));
+            const sourceSection = createBibleInformationSection(
+                '資料來源',
+                [['', row.Source?.trim()]],
+                '本卷資料來源尚未填寫。'
+            );
+            appendCcbibleStudyLink(sourceSection, row.CNname.trim());
+            content.appendChild(sourceSection);
+        } else {
+            const chapterKey = `Chapter ${bibleState.currentChapter}`;
+            const chapterSummary = row[chapterKey]?.trim() || row[`Chapter${bibleState.currentChapter}`]?.trim();
+            content.appendChild(createBibleInformationCard(
+                `${row.CNname.trim()} 第 ${bibleState.currentChapter} 章`,
+                chapterSummary,
+                `本章摘要尚未填寫；請在 Bible 工作表的「${chapterKey}」欄補上摘要、重點及經文參照。`,
+                row.CNname.trim(),
+                bibleState.currentChapter
+            ));
+        }
+
+        panel.replaceChildren(content);
+    } catch (error) {
+        panel.replaceChildren();
+        const message = document.createElement('p');
+        message.className = 'bible-information-empty';
+        message.setAttribute('role', 'alert');
+        message.textContent = `聖經資料載入失敗：${error.message}`;
+        panel.appendChild(message);
+        throw error;
+    }
+}
+
+function openBibleInformationReference(bookName, chapter, verse) {
+    bibleState.CNname = bookName;
+    bibleState.currentBook = getBookId(bookName);
+    bibleState.currentChapter = chapter;
+    bibleState.currentVerse = verse;
+    bibleState.level = 3;
+    activeBibleTestament = getBookTestament(bookName);
+    updateBibleTestamentButtons();
+
+    document.getElementById('btnSelectBook').innerText = `${bookName} ▼`;
+    document.getElementById('btnSelectChapter').innerText = `第 ${chapter} 章 ▼`;
+    document.getElementById('bibleDropdownOverlay').classList.add('hidden');
+    setBibleViewMode('scripture', { reloadScripture: false });
+    loadBibleContent(verse);
 }
 
 function toggleVerseHighlight(element) {
@@ -358,6 +864,14 @@ function toggleVerseHighlight(element) {
 function selectBook(bookName) {
     bibleState.CNname = bookName;                    // 更新中文書名
     bibleState.currentBook = getBookId(bookName);    // ← 關鍵：同步內部 ID
+    activeBibleTestament = getBookTestament(bookName);
+    updateBibleTestamentButtons();
+    if (bibleViewMode === 'information') {
+        bibleState.currentChapter = 1;
+        bibleState.currentVerse = 1;
+        const btnChapter = document.getElementById('btnSelectChapter');
+        if (btnChapter) btnChapter.innerText = '第 1 章 ▼';
+    }
 
     // 更新頂部按鈕顯示
     const btnBook = document.getElementById('btnSelectBook');
@@ -403,6 +917,17 @@ function selectChapter(chapter) {
     const btnBook = document.getElementById('btnSelectBook');
     if (btnBook) {
         bibleState.CNname = btnBook.innerText.replace(' ▼', '').trim();   // 從按鈕取最新書名
+    }
+
+    if (bibleViewMode === 'information') {
+        bibleState.currentVerse = 1;
+        document.getElementById('bibleDropdownOverlay').classList.add('hidden');
+        document.getElementById('menuChapterSelection').classList.add('hidden');
+        document.getElementById('menuVerseSelection').classList.add('hidden');
+        renderBibleInformation().catch(error => {
+            console.error('無法顯示聖經資料', error);
+        });
+        return;
     }
 
     // 切換面板：隱藏章節，顯示節數
@@ -1170,8 +1695,16 @@ function toggleBibleHighlight(mode) {
 
     const pBtn = document.getElementById('btnBiblePeople');
     const lBtn = document.getElementById('btnBibleLocations');
-    if (pBtn) pBtn.classList.toggle('active-people', bibleHighlightModes.has('people'));
-    if (lBtn) lBtn.classList.toggle('active-locations', bibleHighlightModes.has('locations'));
+    if (pBtn) {
+        const active = bibleHighlightModes.has('people');
+        pBtn.classList.toggle('active-people', active);
+        pBtn.setAttribute('aria-pressed', String(active));
+    }
+    if (lBtn) {
+        const active = bibleHighlightModes.has('locations');
+        lBtn.classList.toggle('active-locations', active);
+        lBtn.setAttribute('aria-pressed', String(active));
+    }
 
     // === 關鍵修改：重新載入經文後，重新高亮目前這一節 ===
     const currentVerse = bibleState.currentVerse || 1;
@@ -1186,9 +1719,7 @@ function toggleBibleHighlight(mode) {
 
 // ====================== 【最終最強版】最長匹配優先 + 避免重疊替換 ======================
 function getTestament() {
-    const bookNames = Object.keys(BIBLE_ID_MAP);
-    const currentIndex = bookNames.indexOf(bibleState.CNname);
-    return (currentIndex < 39) ? 'OT' : 'NT'; // 0-38 是舊約，39 之後是新約
+    return getBookTestament(bibleState.CNname);
 }
 
 function flattenTree(nodes) {
@@ -1699,7 +2230,7 @@ function bindBibleLinkEvents() {
         dualPopup.className = 'absolute z-[9999] hidden shadow-xl rounded-lg flex overflow-hidden border border-stone-200 text-sm font-bold bg-white transition-opacity duration-200 w-auto';
         dualPopup.innerHTML = `
             <button id="btnDualPerson" class="px-5 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border-r border-stone-200 border-b-4 border-blue-300 transition-colors flex items-center justify-center whitespace-nowrap">
-                👤人物
+                🧔🏻人物
             </button>
             <button id="btnDualLocation" class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-b-4 border-emerald-300 transition-colors flex items-center justify-center whitespace-nowrap">
                 📍地點

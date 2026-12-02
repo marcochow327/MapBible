@@ -3,22 +3,42 @@ const BUILD_ID = '__BUILD_ID__';
 const APP_CACHE = `${CACHE_PREFIX}app-${BUILD_ID}`;
 const DATA_CACHE = `${CACHE_PREFIX}data-${BUILD_ID}`;
 const REFERENCE_CACHE = `${CACHE_PREFIX}data-v1`;
+const OFFLINE_CACHE = `${CACHE_PREFIX}offline-v1`;
+const OFFLINE_SETTINGS_CACHE = `${CACHE_PREFIX}settings-v1`;
+const OFFLINE_SETTINGS_URL = '/__mapbible_offline_access__';
+const OFFLINE_BUILD_MARKER_URL = '/__mapbible_offline_build__';
 const PRE_CACHED_TRANSLATIONS = ['/json/cuv.json', '/json/kjv.json'];
 const PRE_CACHED_REFERENCE_DATA = [
   '/data/locations.csv',
   '/data/journeys.csv',
   '/data/family.csv',
+  '/data/geo.csv',
+  '/data/bible.csv',
 ];
 const PRE_CACHED_MAP_DATA = [
   '/data/natural-earth-50m-countries.geojson',
   '/data/natural-earth-10m-biblical-region.geojson',
+  '/data/geo-timeline.geojson',
 ];
-const PRE_CACHED_DATA = [
-  ...PRE_CACHED_TRANSLATIONS,
-  ...PRE_CACHED_REFERENCE_DATA,
+const PRE_CACHED_OFFLINE_ASSETS = [
+  '/json/cuv.json',
+  '/json/kjv.json',
   ...PRE_CACHED_MAP_DATA,
 ];
-const REQUIRED_ASSETS = ['/', '/index.html', ...PRE_CACHED_DATA];
+const OFFLINE_ACCESS_ASSETS = [
+  ...PRE_CACHED_OFFLINE_ASSETS,
+  '/json/ncv.json',
+  '/json/bbe.json',
+];
+const PRE_CACHED_DATA = [...PRE_CACHED_REFERENCE_DATA];
+const REQUIRED_ASSETS = [
+  '/',
+  '/index.html',
+  '/asset/marker-icon.png',
+  '/asset/marker-icon-2x.png',
+  '/asset/marker-shadow.png',
+  ...PRE_CACHED_DATA,
+];
 const LEGACY_CACHES = [
   'bible-map-v2',
   'bible-map-v3',
@@ -35,6 +55,110 @@ const CDN_HOSTS = new Set([
   'fonts.googleapis.com',
   'fonts.gstatic.com',
 ]);
+let offlineAccessEnabled = null;
+let offlineAccessSettingPromise = null;
+let offlineAccessOperation = Promise.resolve();
+let offlineDownloadController = null;
+let offlineAccessRequestId = 0;
+
+async function loadOfflineAccessPreference() {
+  if (offlineAccessEnabled !== null) return offlineAccessEnabled;
+  if (!offlineAccessSettingPromise) {
+    offlineAccessSettingPromise = (async () => {
+      try {
+        const cache = await caches.open(OFFLINE_SETTINGS_CACHE);
+        const saved = await cache.match(OFFLINE_SETTINGS_URL);
+        offlineAccessEnabled = saved ? (await saved.text()) !== 'false' : true;
+      } catch (error) {
+        console.warn('Could not read offline access preference; defaulting to enabled.', error);
+        offlineAccessEnabled = true;
+      }
+      return offlineAccessEnabled;
+    })();
+  }
+  return offlineAccessSettingPromise;
+}
+
+async function sendOfflineStatus(source, status, errorMessage) {
+  if (!source || typeof source.postMessage !== 'function') return;
+  source.postMessage({
+    type: 'OFFLINE_ACCESS_STATUS',
+    enabled: offlineAccessEnabled,
+    status,
+    error: errorMessage || null,
+  });
+}
+
+async function cacheOfflineAccessAssets(requestId, signal) {
+  const cache = await caches.open(OFFLINE_CACHE);
+  const marker = await cache.match(OFFLINE_BUILD_MARKER_URL);
+  const allPresent = await Promise.all(PRE_CACHED_OFFLINE_ASSETS.map(asset => cache.match(asset)));
+  if (marker && await marker.text() === BUILD_ID && allPresent.every(Boolean)) return;
+
+  for (const asset of PRE_CACHED_OFFLINE_ASSETS) {
+    if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
+    if (!marker && await cache.match(asset)) continue;
+    const response = await fetch(asset, { cache: 'reload', signal });
+    if (!response.ok) {
+      throw new Error(`Failed to cache offline asset ${asset}: ${response.status}`);
+    }
+    if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
+    await cache.put(asset, response);
+  }
+  if (requestId === offlineAccessRequestId && offlineAccessEnabled) {
+    await cache.put(OFFLINE_BUILD_MARKER_URL, new Response(BUILD_ID));
+  }
+}
+
+async function removeOfflineAccessAssets() {
+  const cacheNames = await caches.keys();
+  const relevantCaches = cacheNames.filter(name =>
+    name === OFFLINE_CACHE || name.startsWith(`${CACHE_PREFIX}data-`)
+  );
+  await Promise.all(relevantCaches.map(async name => {
+    const cache = await caches.open(name);
+    await Promise.all(OFFLINE_ACCESS_ASSETS.map(asset =>
+      cache.delete(new URL(asset, self.location.origin).href)
+    ));
+  }));
+}
+
+async function setOfflineAccess(enabled, source) {
+  const requestId = ++offlineAccessRequestId;
+  offlineAccessEnabled = Boolean(enabled);
+  offlineAccessSettingPromise = Promise.resolve(offlineAccessEnabled);
+  const settings = await caches.open(OFFLINE_SETTINGS_CACHE);
+  await settings.put(OFFLINE_SETTINGS_URL, new Response(String(offlineAccessEnabled)));
+  if (requestId !== offlineAccessRequestId) return;
+
+  if (!offlineAccessEnabled) {
+    offlineDownloadController?.abort();
+    offlineAccessOperation = offlineAccessOperation.catch(() => {})
+      .then(removeOfflineAccessAssets);
+    await offlineAccessOperation;
+    await sendOfflineStatus(source, 'disabled');
+    return;
+  }
+
+  offlineDownloadController?.abort();
+  offlineDownloadController = new AbortController();
+  const downloadController = offlineDownloadController;
+  await sendOfflineStatus(source, 'downloading');
+  try {
+    offlineAccessOperation = offlineAccessOperation.catch(() => {})
+      .then(() => cacheOfflineAccessAssets(requestId, downloadController.signal));
+    await offlineAccessOperation;
+    if (requestId === offlineAccessRequestId && offlineAccessEnabled) {
+      await sendOfflineStatus(source, 'ready');
+    }
+  } catch (error) {
+    if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
+    console.error('Offline data download failed:', error);
+    await sendOfflineStatus(source, 'failed', error instanceof Error ? error.message : String(error));
+  } finally {
+    if (offlineDownloadController === downloadController) offlineDownloadController = null;
+  }
+}
 
 async function fetchAndCache(cache, request) {
   const response = await fetch(request);
@@ -168,7 +292,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const cacheNames = await caches.keys();
-    const activeCaches = new Set([APP_CACHE, DATA_CACHE, REFERENCE_CACHE]);
+    const activeCaches = new Set([APP_CACHE, DATA_CACHE, REFERENCE_CACHE, OFFLINE_CACHE, OFFLINE_SETTINGS_CACHE]);
     const staleCaches = cacheNames.filter((name) =>
       (name.startsWith(CACHE_PREFIX) && !activeCaches.has(name))
       || LEGACY_CACHES.includes(name)
@@ -176,6 +300,11 @@ self.addEventListener('activate', (event) => {
     await Promise.all(staleCaches.map((name) => caches.delete(name)));
     await self.clients.claim();
   })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'SET_OFFLINE_ACCESS') return;
+  event.waitUntil(setOfflineAccess(event.data.enabled, event.source));
 });
 
 async function networkFirst(event, cacheName) {
@@ -223,12 +352,37 @@ self.addEventListener('fetch', (event) => {
   const isTranslation = isLocalResource
     && url.pathname.startsWith('/json/')
     && url.pathname.endsWith('.json');
+  const isOfflineAccessAsset = isLocalResource
+    && (OFFLINE_ACCESS_ASSETS.includes(url.pathname) || isTranslation);
+  if (isOfflineAccessAsset) {
+    event.respondWith((async () => {
+      const enabled = await loadOfflineAccessPreference();
+      if (!enabled) return fetch(request);
+
+      const offlineCache = await caches.open(OFFLINE_CACHE);
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          try {
+            await offlineCache.put(request, response.clone());
+          } catch (error) {
+            console.warn(`Could not cache offline resource: ${url.pathname}`, error);
+          }
+        }
+        return response;
+      } catch (error) {
+        const cached = await offlineCache.match(request, { ignoreVary: true });
+        if (cached) return cached;
+        throw error;
+      }
+    })());
+    return;
+  }
+
   const isPreCachedReferenceData = isLocalResource
     && PRE_CACHED_REFERENCE_DATA.includes(url.pathname);
-  const isPreCachedMapData = isLocalResource
-    && PRE_CACHED_MAP_DATA.includes(url.pathname);
   event.respondWith(staleWhileRevalidate(
     event,
-    isTranslation || isPreCachedReferenceData || isPreCachedMapData ? DATA_CACHE : APP_CACHE
+    isPreCachedReferenceData ? DATA_CACHE : APP_CACHE
   ));
 });

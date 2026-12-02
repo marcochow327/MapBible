@@ -81,7 +81,7 @@
                 <h3 id="menuTitle" class="font-bold text-stone-800 flex items-center gap-2">📖 聖經地理導航</h3>
                 <button id="backToMain" class="hidden text-sm text-emerald-600 font-bold hover:text-emerald-700">← 返回</button>
             </div>
-            <div class="max-h-[60vh] overflow-y-auto custom-scroll">
+            <div id="menuContent">
                 <div id="mainModeList" class="p-2 grid grid-cols-1 gap-1">
 					<button id="mapmode" onclick="changeMode('default', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-blue-50 rounded-xl transition-all group">
 						<span class="w-8 text-xl">🌍</span>
@@ -102,22 +102,87 @@
 						<span class="w-8 text-xl">📜</span>
 						<span class="font-medium text-stone-700 group-hover:text-orange-700">族譜模式</span>
 					</button>
+
+                    <button id="biomode" onclick="changeMode('bio', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
+                        <span class="w-8 text-xl">👤</span>
+                        <span class="font-medium text-stone-700 group-hover:text-orange-700">生平模式</span>
+                    </button>
 					
 					<button id="biblemode" onclick="changeMode('bible', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
 						<span class="w-8 text-xl">📖</span>
 						<span class="font-medium text-stone-700 group-hover:text-orange-700">聖經研讀</span>
 					</button>
+                    <button id="acknowledgementsBtn" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-stone-100 rounded-xl transition-all group">
+                        <span class="w-8 text-xl">📄</span>
+                        <span class="font-medium text-stone-700 group-hover:text-stone-900">致謝</span>
+                    </button>
+                    <label for="offlineAccessCheckbox" class="mt-1 flex cursor-pointer items-center gap-3 border-t border-stone-200 px-4 py-4">
+                        <span class="flex-1">
+                            <span class="block font-medium text-stone-700">離線存取</span>
+                            <span id="offlineAccessStatus" class="block text-xs text-stone-500" aria-live="polite">已啟用</span>
+                        </span>
+                        <input id="offlineAccessCheckbox" type="checkbox" checked class="h-5 w-5 accent-amber-700">
+                    </label>
 				</div>
                 <div id="journeySubList" class="hidden flex flex-col"></div>
             </div>
         </div>
     </div>
 
+    <div id="acknowledgementsDialog" class="fixed inset-0 z-[10002] hidden items-center justify-center bg-stone-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="acknowledgementsTitle">
+        <section class="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-[#fffdf7] p-5 shadow-2xl md:p-7">
+            <header class="mb-5 flex items-center justify-between gap-4 border-b border-stone-200 pb-3">
+                <h2 id="acknowledgementsTitle" class="text-xl font-bold text-stone-800">致謝與授權</h2>
+                <button id="closeAcknowledgements" type="button" class="rounded-lg px-3 py-2 text-stone-600 hover:bg-stone-100" aria-label="關閉">✕</button>
+            </header>
+            <div class="space-y-5 text-sm leading-6 text-stone-700">
+                <section>
+                    <h3 class="mb-2 font-bold text-stone-800">繁體中文</h3>
+                    <ul class="list-disc space-y-2 pl-5">
+                        <li><a class="text-blue-700 underline" href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> 國界資料屬公有領域。</li>
+                        <li>古代歷史疆界：<a class="text-blue-700 underline" href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC 政治疆界資料</a>採 ODbL 1.0，依 Talbert 編《Barrington Atlas of the Greek and Roman World》(2000) 並經 AWMC 修訂。</li>
+                        <li><a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a>資料預設為 CC0，個別圖徵的 license 標籤優先。使用腓尼基 <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a>（Woolmer 與 Markoe，2017）、新亞述 <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a>、<a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a>（van de Mieroop，2005；後者另參 Karen Radner，UCL，2012），以及阿爾扎瓦 <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a>（van de Mieroop，2004）。</li>
+                        <li>敘利亞與埃及行省圖徵分別見 OHM <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a>、<a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>；兩者未附歷史文獻來源，地圖中標示為較低可信度。完整來源審查與未採用候選資料見 <code>docs/geo.md</code>。</li>
+                        <li><a class="text-blue-700 underline" href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>；本專案採用 Wikidata 來源的座標，資料集採 CC BY 4.0。</li>
+                        <li>線上地圖圖磚：© <a class="text-blue-700 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 貢獻者</a>，依 ODbL 1.0 提供；圖磚使用遵循<a class="text-blue-700 underline" href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">服務政策</a>。</li>
+                        <li><a class="text-blue-700 underline" href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> 採 BSD-2-Clause；Leaflet.markercluster 及 PapaParse 採 MIT。</li>
+                        <li>隨附聖經譯本的來源及再散布授權仍待確認；請勿假設其為公有領域或可自由再散布。</li>
+                        <li>本儲存庫目前未提供專案程式碼的整體授權聲明。</li>
+                    </ul>
+                </section>
+                <section class="border-t border-stone-200 pt-4">
+                    <h3 class="mb-2 font-bold text-stone-800">English</h3>
+                    <ul class="list-disc space-y-2 pl-5">
+                        <li><a class="text-blue-700 underline" href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> country-boundary data is public domain.</li>
+                        <li>Ancient boundaries: the <a class="text-blue-700 underline" href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC political-shading data</a> is ODbL 1.0, based on Talbert, ed., <i>Barrington Atlas of the Greek and Roman World</i> (2000), with AWMC modifications.</li>
+                        <li><a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a> data is CC0 by default; feature-level license tags take precedence. Used Phoenicia <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a> (Woolmer and Markoe, 2017), Neo-Assyria <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a> and <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a> (van de Mieroop, 2005; the latter also cites Karen Radner, UCL, 2012), and Arzawa <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a> (van de Mieroop, 2004).</li>
+                        <li>The Syria and Egypt province features are OHM relations <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a> and <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>; neither includes a historical bibliography, so both are marked lower-confidence. See <code>docs/geo.md</code> for the full source review and rejected candidates.</li>
+                        <li><a class="text-blue-700 underline" href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>; this project uses Wikidata-sourced coordinates. The dataset is licensed CC BY 4.0.</li>
+                        <li>Online map tiles © <a class="text-blue-700 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>, available under ODbL 1.0; tile usage follows the <a class="text-blue-700 underline" href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">service policy</a>.</li>
+                        <li><a class="text-blue-700 underline" href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> is BSD-2-Clause; Leaflet.markercluster and PapaParse are MIT.</li>
+                        <li>Sources and redistribution terms for bundled Bible translations remain to be confirmed. Do not assume they are public domain or freely redistributable.</li>
+                        <li>This repository does not currently declare an overall license for its own source code.</li>
+                    </ul>
+                </section>
+            </div>
+        </section>
+    </div>
+
     <div id="searchContainer" class="fixed top-4 left-[80px] md:left-[100px] z-[3000] w-[calc(90%-80px)] max-w-sm">
-        <div class="relative bg-white/95 backdrop-blur-md rounded-full shadow-lg border border-stone-200 flex items-center p-1">
-            <input id="searchInput" type="text" placeholder="搜尋地點..." class="flex-1 p-2.5 pl-5 border-none rounded-full focus:outline-none bg-transparent text-sm">
-            <button id="clearSearch" class="px-3 text-stone-300 hover:text-stone-500 hidden">✕</button>
-            <div id="searchResult" class="absolute top-full left-0 w-full bg-white mt-2 rounded-xl shadow-xl hidden max-h-60 overflow-y-auto"></div>
+        <div class="flex items-center gap-2">
+            <div id="searchInputShell" class="relative flex-1 min-w-0 bg-white/95 backdrop-blur-md rounded-full shadow-lg border border-stone-200 flex items-center p-1">
+                <input id="searchInput" type="text" placeholder="搜尋地點..." class="flex-1 min-w-0 p-2.5 pl-5 border-none rounded-full focus:outline-none bg-transparent text-sm">
+                <button id="clearSearch" class="px-3 text-stone-300 hover:text-stone-500 hidden">✕</button>
+                <div id="searchResult" class="absolute top-full left-0 w-full bg-white mt-2 rounded-xl shadow-xl hidden max-h-60 overflow-y-auto"></div>
+            </div>
+            <div id="bibleLinkModeGroup" role="group" aria-label="經文標示">
+                <button id="btnBiblePeople" type="button" aria-label="切換人物標示" aria-pressed="true" title="人物" onclick="toggleBibleHighlight('people')" class="bible-link-btn active-people">
+                    <span aria-hidden="true">🧔🏻</span><span class="hidden sm:inline">人物</span>
+                </button>
+                <button id="btnBibleLocations" type="button" aria-label="切換地點標示" aria-pressed="true" title="地點" onclick="toggleBibleHighlight('locations')" class="bible-link-btn active-locations">
+                    <span aria-hidden="true">📍</span><span class="hidden sm:inline">地點</span>
+                </button>
+            </div>
         </div>
     </div>
 
@@ -192,6 +257,10 @@
 <div id="familyTreeContainer">
     <div id="familyHeader">
         <h2 id="familyTitle">聖經家族譜系</h2>
+        <select id="familyGenealogySelect" aria-label="選擇家譜來源">
+            <option value="luke" data-family-genealogy="luke">路加福音的家譜</option>
+            <option value="matthew" data-family-genealogy="matthew">馬太福音家譜</option>
+        </select>
         <button id="backToMainBtn" onclick="resetToAdam()">回主軸 </button>
     </div>
     
@@ -200,26 +269,34 @@
     </div>
 </div>
 
+<div id="bioModeContainer" aria-label="人物生平">
+    <header id="bioHeader">
+        <h2>人物生平</h2>
+        <label id="bioPersonSelectLabel" for="bioPersonSelect">
+            <select id="bioPersonSelect" aria-label="選擇人物"></select>
+        </label>
+    </header>
+    <div id="bioModeContent">
+        <section id="bioPersonDetails" aria-live="polite">
+            <p class="bio-empty-state">選擇人物以查看生平資料。</p>
+        </section>
+    </div>
+</div>
+
 <div id="bibleReaderContainer" style="display: none; opacity: 0; visibility: hidden;">
     <div id="bibleNavHeader">
         <div id="bibleSelectorGroup">
+        <div id="bibleTestamentGroup" role="group" aria-label="選擇新約或舊約">
+            <button id="btnSelectOldTestament" type="button" class="bible-testament-btn" aria-pressed="true">舊約</button>
+            <button id="btnSelectNewTestament" type="button" class="bible-testament-btn" aria-pressed="false">新約</button>
+        </div>
             <button id="btnSelectBook" class="bible-nav-btn">創世記 ▼</button>
             <button id="btnSelectChapter" class="bible-nav-btn">第 1 章 ▼</button>
         </div>
 
-        <!-- 右側：人物與地點按鈕 -->
-        <div id="bibleLinkModeGroup" class="flex items-center gap-2">
-            <button onclick="toggleBibleHighlight('people')" 
-                    id="btnBiblePeople" 
-                    class="bible-link-btn flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-2xl border-2 border-transparent transition-all active-people">
-                🧔🏻 <span class="hidden sm:inline">人物</span>
-            </button>
-            
-            <button onclick="toggleBibleHighlight('locations')" 
-                    id="btnBibleLocations" 
-                    class="bible-link-btn flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-2xl border-2 border-transparent transition-all active-locations">
-                📍 <span class="hidden sm:inline">地點</span>
-            </button>
+        <div id="bibleViewModeGroup" role="group" aria-label="選擇經文或資料">
+            <button id="btnBibleScriptureMode" type="button" class="bible-view-btn active" aria-pressed="true">經文</button>
+            <button id="btnBibleInformationMode" type="button" class="bible-view-btn" aria-pressed="false">資料</button>
         </div>
     </div>
 
@@ -230,6 +307,11 @@
     </div>
 
     <main class="flex-1 flex flex-col overflow-hidden">
+        <div id="bibleInformationTabs" role="tablist" aria-label="資料範圍">
+            <button id="btnBibleBookInformationTab" type="button" role="tab" aria-selected="true" class="bible-information-tab">全書</button>
+            <button id="btnBibleChapterInformationTab" type="button" role="tab" aria-selected="false" class="bible-information-tab">本章</button>
+        </div>
+
         <header id="bibleVersionHeader" class="p-4 bg-white/50 border-b border-stone-300 flex gap-4 overflow-x-auto">
             <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked value="cuv" onchange="updateBibleVersions()"> 和合本 <span data-offline-status="cuv" class="text-[9px] text-stone-500">檢查中</span></label>
             <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="ncv" onchange="updateBibleVersions()"> 新譯本 <span data-offline-status="ncv" class="text-[9px] text-stone-500">檢查中</span></label>
@@ -237,6 +319,7 @@
             <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="bbe" onchange="updateBibleVersions()"> BBE <span data-offline-status="bbe" class="text-[9px] text-stone-500">檢查中</span></label>
         </header>
 
+        <section id="bibleInformationArea" class="hidden flex-1 overflow-y-auto custom-scroll" aria-live="polite"></section>
 
         <button id="btnPrevChapter" onclick="changeChapterByOffset(-1)" 
                 class="hidden md:flex fixed left-1 top-1/2 -translate-y-1/2 z-50 w-12 h-12 items-center justify-center bg-white/10 hover:bg-white/20 border border-white/20 rounded-full transition-all group-hover:opacity-100 text-stone-600">
@@ -264,6 +347,7 @@
     <script src="/src/Geo.js"></script>
     <script src="/src/journey.js"></script>
     <script src="/src/family.js"></script>
+    <script src="/src/Bio.js"></script>
     <script src="/src/main.js"></script>
 
     <script>

@@ -3,6 +3,23 @@ let categoryOrder = [];
 let currentPointIndex = 0;
 if (typeof window.journeyLayers === 'undefined') {window.journeyLayers = [];}
 
+function parseJourneyYear(period, history, journeyId) {
+    const eraMatch = String(history || '').match(
+        /\b(BC|BCE|AD|CE)\s*(-?\d+)\b|\b(-?\d+)\s*(BC|BCE|AD|CE)\b/i
+    );
+    if (eraMatch) {
+        const era = (eraMatch[1] || eraMatch[4]).toUpperCase();
+        const year = Math.abs(Number.parseInt(eraMatch[2] || eraMatch[3], 10));
+        if (Number.isFinite(year) && year !== 0) {
+            return era === 'BC' || era === 'BCE' ? -year : year;
+        }
+    }
+
+    const periodYear = Number.parseInt(period, 10);
+    if (!Number.isFinite(periodYear) || periodYear === 0) return null;
+    return journeyId === 'adam' ? -Math.abs(periodYear) : periodYear;
+}
+
 function buildJourneyDataMap(csvRows) {
     journeyDataMap = {};
     categoryOrder = []; // 每次解析前清空，確保順序從 CSV 第一列開始計算
@@ -39,7 +56,8 @@ function buildJourneyDataMap(csvRows) {
 
         const point = {
             name: row.locations || row.name || '未知地點',
-            year: parseInt(row.period) || null,
+            en: row.en || '',
+            year: parseJourneyYear(row.period, row.history, id),
             pos: [lat, lng], // 確保這裡一定有值
             history: row.history || '',
             verse: {

@@ -14,6 +14,28 @@ window.MAPBIBLE_REFERENCE_FEEDS = Object.freeze({
     family: Object.freeze({
         url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1671657344&single=true&output=csv',
         snapshotPath: '/data/family.csv',
-        requiredHeaders: ['Name', 'PersonID']
+        requiredHeaders: ['Name', 'PersonID', 'Main_Matthew', 'SourceView', 'Biography']
+    }),
+    geo: Object.freeze({
+        url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1958212770&single=true&output=csv',
+        snapshotPath: '/data/geo.csv',
+        requiredHeaders: ['id', 'StartYear', 'EndYear', 'Name', 'nation', 'type']
+    }),
+    bible: Object.freeze({
+        url: 'https://docs.google.com/spreadsheets/d/1XyB4R7emKGLbF3Bu6Jp8gBNsn9fA7Lco12cG01RP98w/gviz/tq?tqx=out:csv&gid=1533549894',
+        snapshotPath: '/data/bible.csv',
+        requiredHeaders: [
+            'books',
+            'CNname',
+            'BookSummary',
+            'Background',
+            'Outline',
+            'KeyThemes',
+            'Author',
+            'DateWritten',
+            'Audience',
+            'Source',
+            ...Array.from({ length: 150 }, (_, index) => `Chapter ${index + 1}`)
+        ]
     })
 });

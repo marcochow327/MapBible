@@ -95,6 +95,28 @@ body {
 
 /* 側邊欄：手機版 (Mobile) */
 @media (max-width: 767px) {
+    #menuDropdown {
+        top: 4.75rem !important;
+    }
+
+    #menuDropdown > div:first-child {
+        padding: 0.5rem 1rem !important;
+    }
+
+    #mainModeList {
+        gap: 0 !important;
+    }
+
+    #mainModeList > button {
+        min-height: 2rem;
+        padding: 0.25rem 1rem !important;
+    }
+
+    #mainModeList > label {
+        margin-top: 0.125rem !important;
+        padding-block: 0.125rem !important;
+    }
+
     #sidebar {
         /* 重要：重置桌機版的定位，確保它是從底部算起 */
         top: auto !important; 
@@ -436,9 +458,11 @@ body.geo-active #historyTimeline,
     background-color: #3d2b1f !important; /* 啡色配色 */
     color: #f4e4bc;
     display: flex;
-    justify-content: center; /* 電腦版標題置中 */
+    justify-content: flex-start;
     align-items: center;
     position: relative;
+    gap: 1rem;
+    padding: 0 7rem 0 1.5rem;
     box-shadow: 0 2px 10px rgba(0,0,0,0.3);
     z-index: 2001;
 }
@@ -447,6 +471,208 @@ body.geo-active #historyTimeline,
     font-size: 1.2rem;
     letter-spacing: 2px;
     margin: 0;
+}
+
+#familyGenealogySelect {
+    width: min(13rem, 34vw);
+    min-width: 10rem;
+    margin-left: auto;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid rgba(244, 228, 188, 0.55);
+    border-radius: 0.5rem;
+    background: #3d2b1f;
+    color: #f4e4bc;
+    font: inherit;
+    cursor: pointer;
+}
+
+#familyGenealogySelect option {
+    background: #fffdf7;
+    color: #3d2b1f;
+}
+
+#bioModeContainer {
+    position: fixed;
+    inset: 4.5rem 0 0;
+    z-index: 2000;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    background: #f5f0e5;
+}
+
+#bioModeContainer.active {
+    display: flex !important;
+}
+
+#bioHeader {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    height: 5.5rem;
+    padding: 1rem 1.5rem;
+    box-sizing: border-box;
+    color: #f4e4bc;
+    background: #3d2b1f;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+#bioHeader h2 {
+    margin: 0;
+    font-size: 1.2rem;
+    letter-spacing: 0.08em;
+}
+
+#bioPersonSelectLabel {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+#bioPersonSelect {
+    width: min(22rem, 55vw);
+    padding: 0.55rem 2rem 0.55rem 0.8rem;
+    border: 1px solid rgba(244, 228, 188, 0.55);
+    border-radius: 0.6rem;
+    color: #3d2b1f;
+    background: #fffdf7;
+}
+
+#bioModeContent {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+#bioPersonDetails {
+    overflow-y: auto;
+    padding: clamp(1rem, 4vw, 2.5rem);
+}
+
+.bio-person-card {
+    max-width: 56rem;
+    margin: 0 auto;
+    padding: clamp(1rem, 3vw, 2rem);
+    border: 1px solid #e8dfd0;
+    border-radius: 1.25rem;
+    background: #fffdf8;
+    box-shadow: 0 12px 30px rgba(61, 43, 31, 0.08);
+}
+
+.bio-person-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid #eee8dd;
+}
+
+.bio-person-heading h3 {
+    margin: 0;
+    color: #3d2b1f;
+    font-size: clamp(1.5rem, 4vw, 2rem);
+    font-weight: 700;
+}
+
+.bio-person-heading p {
+    margin: 0.25rem 0 0;
+    color: #8b5a2b;
+    font-style: italic;
+}
+
+.bio-metadata {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    margin: 1rem 0;
+}
+
+.bio-metadata div {
+    display: flex;
+    gap: 0.4rem;
+    color: #5f574c;
+}
+
+.bio-metadata dt {
+    color: #8a8174;
+}
+
+.bio-copy {
+    margin-top: 1.5rem;
+}
+
+.bio-copy h4 {
+    margin: 0 0 0.5rem;
+    color: #704526;
+    font-weight: 700;
+}
+
+.bio-copy p {
+    margin: 0;
+    color: #514a41;
+    line-height: 1.75;
+    white-space: pre-wrap;
+}
+
+.bio-source-note {
+    margin-bottom: 0.75rem !important;
+}
+
+.bio-source-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.bio-source-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid #e4d6c1;
+    border-radius: 0.7rem;
+    color: #704526;
+    font-size: 0.875rem;
+    text-decoration: none;
+    background: #fbf5e9;
+}
+
+.bio-source-link:hover {
+    background: #f3e5c9;
+}
+
+.bio-reference-link {
+    padding: 0;
+    border: 0;
+    color: #8b5a2b;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    background: transparent;
+    cursor: pointer;
+}
+
+.bio-reference-link:hover {
+    color: #a45b20;
+}
+
+.bio-empty-state {
+    padding: 1rem;
+    color: #8a8174;
+    text-align: center;
+}
+
+@media (max-width: 640px) {
+    #bioHeader {
+        gap: 0.5rem;
+        padding: 0.8rem;
+    }
+
+    #bioPersonSelect {
+        width: min(12rem, 48vw);
+        min-width: 0;
+    }
 }
 
 #backToMainBtn {
@@ -475,7 +701,10 @@ body.geo-active #historyTimeline,
     justify-content: flex-start;     /* 保持 */
     align-items: flex-start;
     overflow: hidden;
-    scroll-behavior: smooth;     /* ← 新增，讓 scrollIntoView 更順 */
+    scroll-behavior: auto;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
     -webkit-overflow-scrolling: touch;
 }
 
@@ -622,12 +851,35 @@ body.geo-active #historyTimeline,
 }
 
 /* === 手機版特別優化（大幅縮小）=== */
+@media (min-width: 768px) {
+    #familyTitle {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        white-space: nowrap;
+    }
+}
+
 @media (max-width: 767px) {
     #familyHeader {
         height: 3.8rem;
         margin-top: 5rem;
         justify-content: flex-start;
-        padding-left: 1rem;
+        gap: 0.5rem;
+        padding: 0 6rem 0 1rem;
+    }
+
+    #familyTitle {
+        flex-shrink: 0;
+        font-size: 0.95rem;
+        letter-spacing: 1px;
+    }
+
+    #familyGenealogySelect {
+        width: min(10rem, 36vw);
+        min-width: 0;
+        padding: 0.35rem 0.4rem;
+        font-size: 0.8rem;
     }
 
     #backToMainBtn {
@@ -834,6 +1086,93 @@ body.geo-active #historyTimeline,
     flex-shrink: 0; /* 確保版本選單也固定 */
     background-color: #4e3b2c; /* 根據你的設計調整顏色 */
     padding: 5px 10px;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+#bibleViewModeGroup {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 2px;
+    margin-left: auto;
+    padding: 3px;
+    border: 1px solid rgba(244, 228, 188, 0.3);
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.12);
+}
+
+#bibleInformationTabs {
+    display: none;
+    flex-shrink: 0;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid #e6d9c4;
+    background: #f8f5f0;
+}
+
+.bible-information-tab {
+    min-width: 5rem;
+    padding: 0.35rem 1rem;
+    border: 1px solid #d6c6ad;
+    border-radius: 0.4rem;
+    background: #fffdf7;
+    color: #704b2b;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.bible-information-tab[aria-selected="true"] {
+    border-color: #4e3b2c;
+    background: #4e3b2c;
+    color: #f4e4bc;
+}
+
+.bible-view-btn {
+    border: 0;
+    border-radius: 4px;
+    padding: 0.4rem 0.85rem;
+    background: transparent;
+    color: rgba(244, 228, 188, 0.8);
+    font-size: 0.9rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+.bible-view-btn.active,
+.bible-view-btn[aria-pressed="true"] {
+    background: #f4e4bc;
+    color: #4e3b2c;
+}
+
+#bibleTestamentGroup {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid rgba(244, 228, 188, 0.3);
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.12);
+}
+
+.bible-testament-btn {
+    border: 0;
+    border-radius: 4px;
+    padding: 0.35rem 0.55rem;
+    background: transparent;
+    color: rgba(244, 228, 188, 0.8);
+    font-size: 0.85rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+.bible-testament-btn.active,
+.bible-testament-btn[aria-pressed="true"] {
+    background: #f4e4bc;
+    color: #4e3b2c;
 }
 
 .bible-nav-btn {
@@ -844,6 +1183,92 @@ body.geo-active #historyTimeline,
     border-radius: 4px;
     font-size: 1rem;
     cursor: pointer;
+}
+
+#bibleInformationArea {
+    padding: 1.25rem;
+    background: #f8f5f0;
+}
+
+#bibleInformationArea .bible-information-content {
+    max-width: 64rem;
+    margin: 0 auto;
+}
+
+#bibleInformationArea .bible-information-card {
+    margin-bottom: 1rem;
+    padding: 1.25rem;
+    border: 1px solid #e6d9c4;
+    border-radius: 1rem;
+    background: rgba(255, 253, 247, 0.96);
+    box-shadow: 0 2px 8px rgba(78, 59, 44, 0.06);
+}
+
+#bibleInformationArea .bible-information-section {
+    margin-bottom: 1rem;
+    padding: 1.25rem;
+    border: 1px solid #e6d9c4;
+    border-radius: 1rem;
+    background: rgba(255, 253, 247, 0.96);
+    box-shadow: 0 2px 8px rgba(78, 59, 44, 0.06);
+}
+
+#bibleInformationArea .bible-information-section-title {
+    margin: 0 0 1rem;
+    color: #704b2b;
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+#bibleInformationArea .bible-information-field + .bible-information-field {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid #eee4d5;
+}
+
+#bibleInformationArea .bible-information-field-title {
+    margin: 0 0 0.4rem;
+    color: #704b2b;
+    font-weight: 600;
+}
+
+#bibleInformationArea .bible-information-title {
+    margin: 0 0 0.65rem;
+    color: #704b2b;
+    font-weight: 700;
+}
+
+#bibleInformationArea .bible-information-text {
+    color: #44403c;
+    line-height: 1.8;
+    white-space: pre-line;
+}
+
+#bibleInformationArea .bible-information-reference {
+    color: #9a5b1d;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+#bibleInformationArea .bible-information-empty {
+    color: #78716c;
+    font-style: italic;
+}
+
+#bibleReaderContainer.information-mode #bibleVersionHeader,
+#bibleReaderContainer.information-mode #bibleReadingArea,
+#bibleReaderContainer.information-mode #btnPrevChapter,
+#bibleReaderContainer.information-mode #btnNextChapter {
+    display: none !important;
+}
+
+#bibleReaderContainer.information-mode #bibleInformationArea {
+    display: block !important;
+}
+
+#bibleReaderContainer.information-mode #bibleInformationTabs {
+    display: flex;
 }
 
 /* B. 下拉選單遮罩層 - 這是遮蔽經文區的關鍵 */
@@ -1147,25 +1572,56 @@ body.geo-active #historyTimeline,
         height: 2.5rem !important;     /* 強制設定為 2.5rem */
         min-height: 2.5rem !important; 
         max-height: 2.5rem !important;
-        padding: 0px 8px !important;
+       padding: 0px 4px !important;
         display: flex !important;
         align-items: center !important;
-        gap: 12px !important;              /* 按鈕之間的間距 */
+       gap: 4px !important;
         overflow-x: auto !important;   /* 防止按鈕太多撐開高度 */
     }
 
     #bibleSelectorGroup button {
         font-size: 15px !important;
-        padding: 2px 15px !important;
+       padding: 2px 8px !important;
         height: 1.8rem !important;     /* 確保按鈕矮於 2.5rem */
         line-height: 1 !important;
         white-space: nowrap !important;
+    }
+
+    #bibleViewModeGroup {
+        gap: 1px;
+        margin-left: auto;
+        padding: 2px;
+    }
+
+    #bibleSelectorGroup ~ #bibleViewModeGroup .bible-view-btn {
+        font-size: 12px !important;
+        padding: 2px 7px !important;
+        height: 1.8rem !important;
+    }
+
+    #bibleTestamentGroup {
+       gap: 1px;
+       padding: 1px;
+    }
+
+    #bibleSelectorGroup .bible-testament-btn {
+       font-size: 12px !important;
+       padding: 2px 5px !important;
+       height: 1.8rem !important;
     }
 
     #bibleVersionHeader {
         height: 3rem !important;     /* 強制設定為 2.5rem */
         font-size: 15px !important;
         font-weight: bold;
+    }
+
+    #bibleInformationArea {
+        padding: 0.85rem;
+    }
+
+    #bibleInformationArea .bible-information-card {
+        padding: 1rem;
     }
 
     /* --- B. 譯本內容區 --- */
@@ -1253,10 +1709,35 @@ body.geo-active #historyTimeline,
 }
 
 #bibleLinkModeGroup {
-    display: flex;
+    display: none;
+    align-items: center;
     gap: 8px;
     flex-shrink: 0;
-    margin-left: auto;           /* 推到最右邊 */
+}
+
+body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
+    display: flex;
+}
+
+@media (min-width: 640px) {
+    body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
+        position: fixed;
+        top: 0;
+        right: 1rem;
+        height: 5rem;
+        z-index: 3001;
+    }
+
+    #bibleLinkModeGroup .bible-link-btn {
+        width: 68px;
+    }
+}
+
+#bibleLinkModeGroup .bible-link-btn {
+    margin-left: 0;
+    min-width: 52px;
+    transform: none;
+    transform-origin: center;
 }
 
 /* 按鈕基礎樣式 */
@@ -1306,6 +1787,23 @@ body.geo-active #historyTimeline,
     background-color: #0a7700 !important;
     color: white !important;
     border-color: #0a7700 !important;
+}
+
+@media (max-width: 639px) {
+    body.bible-active:not(.bible-information-active) #searchContainer {
+        width: calc(100% - 88px) !important;
+    }
+
+    #bibleLinkModeGroup {
+        gap: 4px;
+    }
+
+    #bibleLinkModeGroup .bible-link-btn {
+        width: 44px;
+        min-width: 44px;
+        height: 40px;
+        padding: 0;
+    }
 }
 
 /* 確保雙重模式彈出框永遠在最頂層 */
