@@ -379,6 +379,17 @@ function selectJourney(journeyId, index = 0) {
     }
 }
 
+window.startRandomBibleJourney = function() {
+    if (typeof journeyDataMap === 'undefined' || !journeyDataMap) return null;
+    const journeys = Object.values(journeyDataMap).filter(journey =>
+        Array.isArray(journey.points) && journey.points.length > 0
+    );
+    if (journeys.length === 0) return null;
+
+    const journey = journeys[Math.floor(Math.random() * journeys.length)];
+    selectJourney(journey.id);
+    return journey.title;
+};
 
 function nextPoint() {
     if (currentPointIndex < activeJourneyData.length - 1) {

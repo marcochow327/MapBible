@@ -31,7 +31,8 @@ const MODE_SETTINGS = {
     'geo':     { showSearch: false, showTimeline: true,  showMap: true,  bodyClass: 'geo-active' }, 
     'family':  { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' },
     'bio':     { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' },
-    'bible':   { showSearch: true,  showTimeline: false, showMap: false, bodyClass: 'bible-active' }
+    'bible':   { showSearch: true,  showTimeline: false, showMap: false, bodyClass: 'bible-active' },
+    'progress': { showSearch: false, showTimeline: false, showMap: false, bodyClass: 'progress-active' }
 };
 
 var location_CSV_URL = window.MAPBIBLE_REFERENCE_FEEDS.locations.url;
@@ -354,7 +355,7 @@ function initApp() {
     const northEast = L.latLng(70, 500);
     const bounds = L.latLngBounds(southWest, northEast);
 
-    map = L.map('map', { attributionControl: true, zoomControl: false }).setView([31.5, 35], 5);
+    map = L.map('map', { attributionControl: false, zoomControl: false }).setView([31.5, 35], 5);
     map.getContainer().style.backgroundColor = '#b8d3df';
 
     const offlineWorldPane = map.createPane('offlineWorldPane');
@@ -490,6 +491,16 @@ function searchLocation(name) {
     }
 }
 
+window.openRandomBibleLocation = function() {
+    changeMode('default');
+    if (!map || !markerCluster || !Array.isArray(allMarkers) || allMarkers.length === 0) return null;
+
+    map.stop();
+    const targetMarker = allMarkers[Math.floor(Math.random() * allMarkers.length)];
+    searchLocation(targetMarker.locData.name);
+    return targetMarker.locData.name;
+};
+
 function hideAllExtraUI() {
     // 新增：離開詳細模式時恢復 clustering
     restoreClustering();
@@ -506,6 +517,8 @@ function hideAllExtraUI() {
         bioContainer.style.display = 'none';
         bioContainer.classList.remove('active');
     }
+    const progressContainer = document.getElementById('readingProgressContainer');
+    if (progressContainer) progressContainer.classList.remove('active');
 
     // 隱藏勢力範圍控制條 (如果有的話)
     const geoControls = document.getElementById('geoControls');
@@ -645,6 +658,13 @@ const modeConfigs = {
 				loadBibleContent();
 			}
 		}
+	},
+    'progress': {
+        setup: () => {
+            const progressContainer = document.getElementById('readingProgressContainer');
+            if (progressContainer) progressContainer.classList.add('active');
+            if (typeof window.renderReadingProgress === 'function') window.renderReadingProgress();
+        }
 	}
 };
 
@@ -2174,14 +2194,28 @@ window.addEventListener('load', async function() {
     }, 800);
 });
 
-// 在 src/main.js 的 jumpToBible 邏輯中
 window.jumpToBible = function(book, chapter, verse) {
-    changeMode('bible'); // 切換到聖經模式
+    const bookName = getFullBookName(book);
+    const bookInfo = BIBLE_BOOKS.find(item => item.name === bookName);
+    const chapterNumber = Number(chapter);
+    const verseNumber = verse == null ? 1 : Number(verse);
+    if (!bookInfo
+        || !Number.isInteger(chapterNumber)
+        || chapterNumber < 1
+        || chapterNumber > bookInfo.chapters
+        || !Number.isInteger(verseNumber)
+        || verseNumber < 1) {
+        throw new Error(`Invalid Bible reference: ${book} ${chapter}:${verse}`);
+    }
 
-    changeMode('bible'); // 切換到聖經模式
-    
-    // 呼叫我們修改後的同步載入函數
-    loadBibleChapter(book, chapter, verse);
+    bibleState.currentBook = getBookId(bookName);
+    bibleState.CNname = bookName;
+    bibleState.currentChapter = chapterNumber;
+    bibleState.currentVerse = verseNumber;
+    bibleState.level = 3;
+    isFirstTimeBible = false;
+    setBibleViewMode('scripture', { reloadScripture: false });
+    changeMode('bible');
 };
 
 // 跨模組橋樑：從家譜啟動旅程

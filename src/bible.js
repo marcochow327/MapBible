@@ -217,6 +217,20 @@ const BIBLE_BOOKS = [
     { name: "約翰三書", chapters: 1 }, { name: "猶大書", chapters: 1 }, { name: "啟示錄", chapters: 22 }
 ];
 
+window.getBibleBookChapterCounts = function() {
+    return BIBLE_BOOKS.map(book => ({ name: book.name, chapters: book.chapters }));
+};
+
+window.findFirstUnreadBibleReference = function(completedChapters) {
+    const completed = new Set(completedChapters);
+    for (const book of BIBLE_BOOKS) {
+        for (let chapter = 1; chapter <= book.chapters; chapter += 1) {
+            if (!completed.has(`${book.name}:${chapter}`)) return { book: book.name, chapter };
+        }
+    }
+    return null;
+};
+
 function getBookId(input) {
     if (!input) return "gn"; // 預設創世記
 
@@ -1016,14 +1030,22 @@ async function loadBibleContent(targetVerse = null) {
 
     const versionNames = { 'cuv': '和合本', 'ncv': '新譯本', 'kjv': 'KJV', 'bbe': 'BBE' };
 
-    area.innerHTML = bibleState.activeVersions.map(v => {
+    area.innerHTML = bibleState.activeVersions.map((v, index) => {
         const displayName = versionNames[v.toLowerCase()] || v.toUpperCase();
+        const progressCheck = index === 0 ? `
+                    <label class="bible-progress-check" for="bibleChapterReadCheckbox">
+                        <input id="bibleChapterReadCheckbox" type="checkbox" onchange="setBibleChapterRead(this.checked)">
+                        <span>標記本章已讀</span>
+                    </label>` : '';
         return `
             <div class="bible-column">
-                <div class="bible-header text-center font-bold sticky top-0 z-20">${displayName}</div>
+                <div class="bible-header bible-header-with-progress font-bold sticky top-0 z-20">
+                    <span>${displayName}</span>${progressCheck}
+                </div>
                 <div id="col-${v}" class="p-5 space-y-5 flex-1 overflow-y-auto">讀取中...</div>
             </div>`;
     }).join('');
+    if (typeof window.updateBibleChapterProgress === 'function') window.updateBibleChapterProgress();
 
     try {
         const bookId = bibleState.currentBook;
@@ -1080,6 +1102,7 @@ async function loadBibleContent(targetVerse = null) {
         });
         if (document.getElementById('btnSelectBook')) document.getElementById('btnSelectBook').innerText = `${bibleState.CNname} ▼`;
         if (document.getElementById('btnSelectChapter')) document.getElementById('btnSelectChapter').innerText = `第 ${bibleState.currentChapter} 章 ▼`;
+        if (typeof window.updateBibleChapterProgress === 'function') window.updateBibleChapterProgress();
 
         // --- 滾動到記憶的位置 ---
         setTimeout(() => {
@@ -2630,3 +2653,4 @@ window.toggleBibleHighlight = toggleBibleHighlight;
 window.processBibleLinks = processBibleLinks;
 window.findFirstPersonBibleReference = findFirstPersonBibleReference;
 window.openBibleWithVerse = openBibleWithVerse;
+window.loadBibleInformationRows = loadBibleInformationRows;

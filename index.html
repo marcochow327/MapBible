@@ -112,6 +112,10 @@
 						<span class="w-8 text-xl">📖</span>
 						<span class="font-medium text-stone-700 group-hover:text-orange-700">聖經研讀</span>
 					</button>
+                    <button id="progressmode" onclick="changeMode('progress', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+                        <span class="w-8 text-xl">🌱</span>
+                        <span class="font-medium text-stone-700 group-hover:text-emerald-700">我的進度</span>
+                    </button>
                     <button id="acknowledgementsBtn" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-stone-100 rounded-xl transition-all group">
                         <span class="w-8 text-xl">📄</span>
                         <span class="font-medium text-stone-700 group-hover:text-stone-900">致謝</span>
@@ -339,6 +343,197 @@
     </main>
 </div>
 
+<section id="readingProgressContainer" aria-label="我的進度">
+    <header class="progress-header">
+        <div>
+            <p class="progress-eyebrow">MY READING JOURNEY</p>
+            <h1>我的進度</h1>
+            <p>在磐石上建造，讓村莊隨著讀經一起成長。</p>
+        </div>
+        <button id="progressGoogleSignIn" class="progress-cloud-button" type="button"
+            aria-label="使用 Google 登入並同步進度" title="使用 Google 登入並同步進度">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7.5 18.2a4.5 4.5 0 0 1-.7-8.95A6 6 0 0 1 18 8.1a4.7 4.7 0 0 1 .5 9.35" />
+                <path d="M12 19v-7m0 0-2.5 2.5M12 12l2.5 2.5" />
+            </svg>
+        </button>
+        <button type="button" class="progress-read-button" onclick="changeMode('bible')">📖 繼續讀經</button>
+    </header>
+
+    <main class="progress-content">
+        <section class="progress-world-card" aria-label="建造在磐石上的村莊">
+            <div class="progress-world-copy">
+                <h2 id="progressHouseName">風雨棚屋</h2>
+                <p id="progressHouseDescription">每完成一章，就收集建屋材料；讓信仰與村莊一同成長。</p>
+                <div class="progress-house-actions">
+                    <button id="progressUpgradeHouse" type="button">
+                        <span id="progressUpgradeLabel" class="progress-action-label">升級房屋</span>
+                        <span id="progressUpgradeRequirements" class="progress-button-requirements"></span>
+                    </button>
+                    <button id="progressRecruitVillager" type="button">
+                        <span id="progressRecruitLabel" class="progress-action-label">招募村民</span>
+                        <span id="progressRecruitRequirements" class="progress-button-requirements"></span>
+                    </button>
+                </div>
+                <p id="progressHouseStatus" class="progress-house-status" role="status"></p>
+            </div>
+            <div id="progressVillageScene" class="progress-village-scene" data-house-level="0" role="img" aria-label="磐石村莊：風雨棚屋，1 位村民">
+                <span id="progressHouseNameOverlay" class="progress-house-name-mobile" aria-hidden="true">風雨棚屋</span>
+                <span class="progress-world-label">⛰️ 建造在磐石上</span>
+                <div class="village-sky">
+                    <span class="village-cloud village-cloud-one">☁️</span>
+                    <span class="village-cloud village-cloud-two">☁️</span>
+                    <span class="village-sun">☀️</span>
+                </div>
+                <div class="village-hill village-hill-back"></div>
+                <div class="village-hill village-hill-front"></div>
+                <div class="village-tree village-tree-one">🌲</div>
+                <div class="village-tree village-tree-two">🌳</div>
+                <div class="village-house" aria-hidden="true">
+                    <div class="village-chimney"></div>
+                    <div class="village-roof"></div>
+                    <div class="village-wall">
+                        <span class="village-window village-window-one"></span>
+                        <span class="village-window village-window-two"></span>
+                        <span class="village-door"></span>
+                    </div>
+                    <div class="village-columns"><span></span><span></span></div>
+                </div>
+                <div class="village-rock village-rock-back"></div>
+                <div class="village-rock village-rock-front"></div>
+                <div id="progressVillagerWalkers" class="progress-villager-walkers" aria-hidden="true"></div>
+                <span id="progressVillagerCount" class="progress-villager-count">村民 1 / 8</span>
+                <span class="progress-foundation-label">磐石根基</span>
+            </div>
+        </section>
+
+        <section class="progress-overview-card" aria-label="讀經總進度">
+            <div class="progress-card-heading">
+                <div>
+                    <span class="progress-section-label">READING PROGRESS</span>
+                    <h2>聖經閱讀進度</h2>
+                </div>
+                <span id="progressPercent" class="progress-percent">0%</span>
+            </div>
+            <div class="progress-bar-track" role="progressbar" aria-label="聖經閱讀進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="progressBar" class="progress-bar-fill"></div>
+            </div>
+            <p id="progressChapterCount" class="progress-chapter-count">已完成 0 / 1,189 章</p>
+            <div class="progress-stats">
+                <div class="progress-stat"><span>🥜</span><strong id="progressTokens">0</strong><small>食物（嗎哪）</small></div>
+                <div class="progress-stat"><span>💧</span><strong id="progressSeeds">0</strong><small>活水</small></div>
+                <div class="progress-stat"><span>⏳</span><strong id="progressActiveTime">0 分鐘</strong><small>陪伴時間</small></div>
+            </div>
+            <div class="progress-material-grid" aria-label="建屋材料">
+                <div class="progress-material"><span>🪵 木材（香柏木）</span><strong id="progressWood">0</strong></div>
+                <div class="progress-material"><span>🪨 石材</span><strong id="progressStone">0</strong></div>
+                <div class="progress-material"><span>🥈 銀幣（他連得）</span><strong id="progressSilver">0</strong></div>
+                <div class="progress-material"><span>🥇 金幣</span><strong id="progressGold">0</strong></div>
+            </div>
+            <p id="progressStorageStatus" class="progress-storage-status" role="status" hidden></p>
+            <div class="progress-sync-controls">
+                <p id="progressCloudStatus" role="status" aria-live="polite">訪客模式：進度、資源與村莊只儲存在這部裝置中。</p>
+                <div class="progress-sync-buttons">
+                    <button id="progressGoogleSignOut" type="button" hidden>登出 Google</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="progress-recent-card">
+            <div class="progress-card-heading">
+                <div>
+                    <span class="progress-section-label">RECENT CHECK-INS</span>
+                    <h2>最近完成</h2>
+                </div>
+                <div class="progress-recent-actions">
+                    <button id="openProgressChecklist" type="button">修改進度</button>
+                    <span class="progress-chapter-reward">每章獎勵只領取一次</span>
+                </div>
+            </div>
+            <ul id="progressRecentList" class="progress-recent-list">
+                <li>完成第一章後，旅程記錄就會出現在這裡。</li>
+            </ul>
+        </section>
+
+        <section class="progress-achievements-card" aria-labelledby="progressAchievementsTitle">
+            <div class="progress-card-heading">
+                <div>
+                    <span class="progress-section-label">BIBLE MILESTONES</span>
+                    <h2 id="progressAchievementsTitle">經文成就</h2>
+                </div>
+                <span id="progressAchievementCount" class="progress-achievement-count">載入中…</span>
+            </div>
+            <p id="progressAchievementStatus" class="progress-achievement-status" role="status">正在載入章節大綱…</p>
+            <div id="progressAchievementGrid" class="progress-achievement-grid"></div>
+        </section>
+    </main>
+</section>
+
+<div id="achievementToast" class="achievement-toast" role="status" aria-live="polite" hidden>
+    <span class="achievement-toast-icon" aria-hidden="true">🏆</span>
+    <div>
+        <span class="achievement-toast-label">經文成就解鎖</span>
+        <strong id="achievementToastTitle"></strong>
+        <p id="achievementToastDescription"></p>
+    </div>
+    <button id="achievementToastClose" type="button" aria-label="關閉成就通知">×</button>
+</div>
+
+<div id="bibleChatWidget" class="bible-chat-widget">
+    <section id="bibleChatPanel" class="bible-chat-panel" role="dialog" aria-labelledby="bibleChatTitle" aria-hidden="true" hidden>
+        <header class="bible-chat-header">
+            <div>
+                <h2 id="bibleChatTitle">聖經小幫手</h2>
+                <p>問題會傳送至 OpenRouter AI</p>
+            </div>
+            <button id="bibleChatClose" type="button" class="bible-chat-close" aria-label="關閉聊天視窗">×</button>
+        </header>
+        <div id="bibleChatMessages" class="bible-chat-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+        <div class="bible-chat-suggestions" aria-label="建議問題">
+            <button type="button" data-chat-suggestion="每日靈修">每日靈修</button>
+            <button type="button" data-chat-suggestion="繼續讀經">繼續讀經</button>
+            <button type="button" data-chat-suggestion="隨機地點">隨機地點</button>
+        </div>
+        <form id="bibleChatForm" class="bible-chat-form">
+            <label class="sr-only" for="bibleChatInput">輸入聖經問題或介面指令</label>
+            <input id="bibleChatInput" type="text" autocomplete="off" placeholder="問聖經問題，或輸入介面指令…">
+            <button type="submit">送出</button>
+        </form>
+    </section>
+    <button id="bibleChatToggle" type="button" class="bible-chat-toggle" aria-label="開啟聖經小幫手" aria-expanded="false" aria-controls="bibleChatPanel">
+        <img src="/asset/bible-chatbot-icon.png" alt="" aria-hidden="true">
+    </button>
+</div>
+
+<dialog id="progressSignInDialog" class="progress-sync-dialog" aria-labelledby="progressSignInTitle">
+    <h2 id="progressSignInTitle">登入以同步讀經進度</h2>
+    <p>使用 Google 帳戶備份進度並在不同裝置同步；也可以繼續以訪客模式使用，資料只會儲存在此裝置。</p>
+    <div class="progress-sync-dialog-actions">
+        <button id="progressEntrySignIn" type="button">使用 Google 登入</button>
+        <button id="progressEntryGuest" type="button" class="is-secondary">以訪客模式繼續</button>
+    </div>
+</dialog>
+
+<dialog id="progressChecklistDialog" class="progress-sync-dialog progress-checklist-dialog" aria-labelledby="progressChecklistTitle">
+    <h2 id="progressChecklistTitle">修改進度</h2>
+    <section id="progressBookListView">
+        <p class="progress-checklist-intro">點一下書卷標記整卷已讀；整卷已讀時再點可取消。長按書卷，或按 Shift+Enter，可逐章修正。完成後按右下「儲存進度」套用；「關閉」會放棄修改。每章獎勵只領取一次，取消勾選不會扣回已領取的獎勵。</p>
+        <div id="progressBookChecklist" class="progress-book-groups"></div>
+    </section>
+    <p id="progressChecklistFeedback" class="progress-checklist-feedback" role="status" aria-live="polite"></p>
+    <section id="progressChapterEditorView" hidden>
+        <p class="progress-checklist-intro">勾選已讀章節後按「儲存進度」返回書卷清單；再按一次儲存才會套用。按「關閉」會放棄修改；取消勾選不會扣回已領取的獎勵。</p>
+        <div class="progress-checklist-book-status">
+            <span id="progressChecklistSummary">已讀 0 章</span>
+        </div>
+        <div id="progressChapterChecklist" class="progress-chapter-checklist" aria-label="章節讀經清單"></div>
+    </section>
+    <div id="progressChecklistActions" class="progress-sync-dialog-actions">
+        <button id="progressChecklistCancel" type="button" class="is-secondary">關閉</button>
+        <button id="progressChecklistSave" type="button">儲存進度</button>
+    </div>
+</dialog>
 
 	<script src="/reference-data-config.js"></script>
 	<script type="module" src="/src/vendor.js"></script>
@@ -348,7 +543,10 @@
     <script src="/src/journey.js"></script>
     <script src="/src/family.js"></script>
     <script src="/src/Bio.js"></script>
+    <script type="module" src="/src/reading-progress.js"></script>
+    <script type="module" src="/src/firebase-progress-sync.js"></script>
     <script src="/src/main.js"></script>
+    <script src="/src/bible-chatbot.js"></script>
 
     <script>
 

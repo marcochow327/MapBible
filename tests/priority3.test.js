@@ -12,6 +12,107 @@ function readProjectFile(relativePath) {
     return fs.readFileSync(path.join(projectRoot, relativePath), 'utf8');
 }
 
+function createReadingProgressSandbox(savedProgress = null) {
+    const storedValues = new Map(
+        savedProgress ? [['mapbible-reading-progress', JSON.stringify(savedProgress)]] : []
+    );
+    const nodes = new Map();
+    const writes = [];
+    const dispatchedEvents = [];
+    const createNode = () => ({
+        textContent: '',
+        disabled: false,
+        hidden: false,
+        style: {},
+        dataset: {},
+        children: [],
+        nextElementSibling: { textContent: '' },
+        classList: {
+            add() {},
+            remove() {},
+            toggle() {}
+        },
+        setAttribute() {},
+        replaceChildren(...children) {
+            this.children = children;
+        },
+        appendChild(child) {
+            this.children.push(child);
+        },
+        append(...children) {
+            this.children.push(...children);
+        }
+    });
+    const document = {
+        addEventListener() {},
+        getElementById(id) {
+            if (!nodes.has(id)) nodes.set(id, createNode());
+            return nodes.get(id);
+        },
+        querySelector() {
+            return createNode();
+        },
+        createElement() {
+            return createNode();
+        }
+    };
+    const sandbox = {
+        document,
+        CustomEvent: class {
+            constructor(type, options = {}) {
+                this.type = type;
+                this.detail = options.detail;
+            }
+        },
+        window: {
+            setTimeout() { return 1; },
+            clearTimeout() {},
+            requestAnimationFrame: callback => callback(),
+            dispatchEvent(event) {
+                dispatchedEvents.push(event);
+            }
+        },
+        localStorage: {
+            getItem(key) {
+                return storedValues.get(key) || null;
+            },
+            setItem(key, value) {
+                writes.push([key, value]);
+                storedValues.set(key, value);
+            },
+            removeItem(key) {
+                storedValues.delete(key);
+            }
+        },
+        console
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/reading-progress.js')}
+        globalThis.testLoadReadingProgress = loadReadingProgress;
+        globalThis.testGrantChapterRewards = grantChapterRewards;
+        globalThis.testParseBibleOutline = parseBibleOutline;
+        globalThis.testBuildBibleAchievements = buildBibleAchievements;
+        globalThis.testPrepareGenesisAchievements = outline => {
+            BIBLE_ACHIEVEMENTS = parseBibleOutline('創世記', outline);
+            achievementDefinitionsLoaded = true;
+        };
+        globalThis.testSetBibleChapterRead = setBibleChapterRead;
+        globalThis.testSetBibleReadingProgress = setBibleReadingProgress;
+        globalThis.testAdvanceAchievementToast = () => {
+            achievementToastVisible = false;
+            showNextAchievementToast();
+        };
+        globalThis.testGetAchievementToastQueue = () =>
+            achievementToastQueue.map(achievement => achievement.title);
+        globalThis.testUpgradeHouse = upgradeHouse;
+        globalThis.testRecruitVillager = recruitVillager;
+        globalThis.testRenderHouse = renderHouse;`,
+        sandbox
+    );
+    return { sandbox, nodes, writes, dispatchedEvents };
+}
+
 test('local script references resolve with exact filename casing', () => {
     const html = readProjectFile('index.html');
     const scriptPaths = Array.from(html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi), match => match[1]);
@@ -275,6 +376,791 @@ test('Bible information snapshot contains 66 book mappings and the full informat
     assert.equal(genesis?.['Chapter 150'], '');
 });
 
+test('Bible helper retrieves matching local summaries with chapter references', async () => {
+    const sandbox = {
+        window: {},
+        document: { addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testSearchBibleSummaries = searchBibleSummaries;
+        globalThis.testFindChatBibleReference = findChatBibleReference;
+        globalThis.testIsDirectChatBibleReference = isDirectChatBibleReference;`,
+        sandbox
+    );
+    sandbox.loadBibleInformationRows = async () => [
+        {
+            CNname: '創世記',
+            BookSummary: '創世記描述創造與以色列祖先。',
+            KeyThemes: '創造與立約',
+            'Chapter 1': '概述：上帝創造天地與生命。\n分段大綱：\n創世記1:1-31｜創造天地與生命。'
+        },
+        {
+            CNname: '創世記',
+            'Chapter 37': '概述：約瑟遭兄長嫉妒並被賣到埃及。\n分段大綱：\n創世記37:12-28｜約瑟被賣往埃及。'
+        },
+        {
+            CNname: '馬太福音',
+            'Chapter 6': '概述：耶穌教導門徒禱告並談到憂慮。\n分段大綱：\n馬太福音6:5-15｜耶穌教導門徒禱告。'
+        },
+        {
+            CNname: '出埃及記',
+            'Chapter 9': '概述：埃及牲畜遭遇疫病。'
+        }
+    ];
+
+    const josephResults = await sandbox.testSearchBibleSummaries('約瑟為什麼被賣到埃及？');
+    assert.equal(josephResults[0].book, '創世記');
+    assert.equal(josephResults[0].chapter, 37);
+    assert.match(josephResults[0].excerpt, /約瑟/);
+    assert.ok(!josephResults.some(result => result.book === '出埃及記'));
+
+    const prayerResults = await sandbox.testSearchBibleSummaries('prayer');
+    assert.equal(prayerResults[0].book, '馬太福音');
+    assert.equal(prayerResults[0].chapter, 6);
+
+    const johnReference = sandbox.testFindChatBibleReference('John 3:16');
+    assert.equal(sandbox.testIsDirectChatBibleReference('John 3:16', johnReference), true);
+    assert.equal(sandbox.testIsDirectChatBibleReference('What does John 3:16 mean?', johnReference), false);
+});
+
+test('Bible helper shows an assistant typing bubble only while waiting for OpenRouter', async () => {
+    const messages = {
+        children: [],
+        scrollTop: 0,
+        scrollHeight: 40,
+        appendChild(element) {
+            this.children.push(element);
+            element.parent = this;
+        },
+        removeChild(element) {
+            this.children.splice(this.children.indexOf(element), 1);
+        }
+    };
+    class FakeElement {
+        constructor(tagName) {
+            this.tagName = tagName;
+            this.children = [];
+            this.attributes = {};
+        }
+
+        appendChild(element) {
+            this.children.push(element);
+            element.parent = this;
+        }
+
+        setAttribute(name, value) {
+            this.attributes[name] = value;
+        }
+
+        remove() {
+            if (this.parent) this.parent.removeChild(this);
+        }
+    }
+
+    let resolveFetch;
+    const sandbox = {
+        window: {},
+        document: {
+            addEventListener() {},
+            createElement: tagName => new FakeElement(tagName),
+            getElementById: () => messages
+        },
+        fetch: () => new Promise(resolve => {
+            resolveFetch = resolve;
+        })
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testRequestBibleChatAnswer = requestBibleChatAnswer;`,
+        sandbox
+    );
+
+    const request = sandbox.testRequestBibleChatAnswer('Explain forgiveness.', []);
+    assert.equal(messages.children.length, 1);
+    const indicator = messages.children[0];
+    assert.match(indicator.className, /assistant/);
+    assert.equal(indicator.attributes.role, 'status');
+    assert.equal(indicator.children[0].textContent, '正在輸入');
+    assert.equal(indicator.children[1].children.length, 3);
+
+    resolveFetch({
+        ok: true,
+        json: async () => ({ answer: 'A grounded answer.' })
+    });
+    await request;
+    assert.equal(messages.children.length, 0);
+
+    sandbox.fetch = () => Promise.reject(new Error('network unavailable'));
+    const failedRequest = await sandbox.testRequestBibleChatAnswer('Try again.', []).catch(error => error);
+    assert.equal(failedRequest.message, 'network unavailable');
+    assert.equal(messages.children.length, 0);
+});
+
+test('AI chat formats bold text and links only the first cited verse without adding summary replies', async () => {
+    const messages = {
+        children: [],
+        scrollTop: 0,
+        scrollHeight: 40,
+        appendChild(element) {
+            this.children.push(element);
+            element.parent = this;
+        }
+    };
+    class FakeElement {
+        constructor(tagName) {
+            this.tagName = tagName;
+            this.children = [];
+            this.attributes = {};
+            this.listeners = {};
+        }
+
+        appendChild(element) {
+            this.children.push(element);
+            element.parent = this;
+        }
+
+        addEventListener(name, listener) {
+            this.listeners[name] = listener;
+        }
+    }
+
+    let jumpedTo;
+    const sandbox = {
+        BIBLE_BOOKS: [
+            { name: '創世記', chapters: 50 },
+            { name: '羅馬書', chapters: 16 },
+            { name: '猶大書', chapters: 1 }
+        ],
+        window: {
+            getBookId: book => book,
+            loadBibleVersionData: async () => [{
+                id: '猶大書',
+                chapters: [Array.from({ length: 5 }, (_, index) => ({ verse: index + 1 }))]
+            }],
+            jumpToBible: (...reference) => { jumpedTo = reference; }
+        },
+        document: {
+            addEventListener() {},
+            createElement: tagName => new FakeElement(tagName),
+            createTextNode: text => ({ tagName: '#text', textContent: text }),
+            getElementById: () => messages
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testAppendAiBibleChatAnswer = appendAiBibleChatAnswer;
+        globalThis.testFindFirstChatVerseReference = findFirstChatVerseReference;`,
+        sandbox
+    );
+
+    const range = sandbox.testFindFirstChatVerseReference('羅馬書 4:1–5');
+    assert.equal(range.book, '羅馬書');
+    assert.equal(range.chapter, 4);
+    assert.equal(range.verse, 1);
+    assert.equal(range.raw, '羅馬書 4:1–5');
+
+    sandbox.testAppendAiBibleChatAnswer(
+        { answer: '**Key point**: Jude 1:5 is first; Genesis 3:1 follows.' },
+        'Test question.'
+    );
+    assert.equal(messages.children.length, 1);
+    const paragraph = messages.children[0].children[0];
+    const bold = paragraph.children.find(child => child.tagName === 'strong');
+    const links = paragraph.children.filter(child => child.tagName === 'a');
+    assert.equal(bold.children[0].textContent, 'Key point');
+    assert.equal(links.length, 1);
+    assert.equal(links[0].textContent, 'Jude 1:5');
+
+    let preventedDefault = false;
+    await links[0].listeners.click({ preventDefault() { preventedDefault = true; } });
+    assert.equal(preventedDefault, true);
+    assert.equal(jumpedTo[0], '猶大書');
+    assert.equal(jumpedTo[1], 1);
+    assert.equal(jumpedTo[2], 5);
+    assert.equal(messages.children.length, 1);
+});
+
+test('Continue reading jumps to the first unread chapter', () => {
+    let jumpedTo;
+    const sandbox = {
+        window: {
+            getNextUnreadBibleReference: () => ({ book: '出埃及記', chapter: 2 }),
+            jumpToBible: (...reference) => { jumpedTo = reference; }
+        },
+        document: { addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testContinueBibleReading = continueBibleReading;`,
+        sandbox
+    );
+    sandbox.appendChatMessage = () => {};
+    sandbox.testContinueBibleReading();
+
+    assert.deepEqual(jumpedTo, ['出埃及記', 2, 1]);
+});
+
+test('Chat journey command starts a random journey instead of opening the journey list', () => {
+    const messages = [];
+    const sandbox = {
+        window: { startRandomBibleJourney: () => '摩西出埃及' },
+        document: { addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testExecuteChatCommand = executeChatCommand;`,
+        sandbox
+    );
+    sandbox.appendChatMessage = (_role, text) => messages.push(text);
+
+    sandbox.testExecuteChatCommand({ journey: true });
+
+    assert.deepEqual(messages, ['已為你隨機開啟「摩西出埃及」旅程。']);
+});
+
+test('Random journey selection only chooses journeys with valid points', () => {
+    const source = readProjectFile('src/journey.js');
+    const helper = source.match(/window\.startRandomBibleJourney = function\(\) \{[\s\S]*?\n\};/);
+    assert.ok(helper, 'startRandomBibleJourney should be declared in src/journey.js');
+    let selectedJourney;
+    const math = Object.create(Math);
+    math.random = () => 0.75;
+    const context = {
+        window: {},
+        journeyDataMap: {
+            empty: { id: 'empty', title: 'Empty', points: [] },
+            first: { id: 'first', title: 'First', points: [{}] },
+            second: { id: 'second', title: 'Second', points: [{}] }
+        },
+        selectJourney: id => { selectedJourney = id; },
+        Math: math
+    };
+    vm.runInNewContext(helper[0], context);
+
+    assert.equal(context.window.startRandomBibleJourney(), 'Second');
+    assert.equal(selectedJourney, 'second');
+});
+
+test('Random location selection zooms to a random mapped marker', () => {
+    const source = readProjectFile('src/main.js');
+    const helper = source.match(/window\.openRandomBibleLocation = function\(\) \{[\s\S]*?\n\};/);
+    assert.ok(helper, 'openRandomBibleLocation should be declared in src/main.js');
+    const selectedMarker = { locData: { name: '隨機地點' } };
+    const calls = [];
+    const math = Object.create(Math);
+    math.random = () => 0.75;
+    const context = {
+        window: {},
+        allMarkers: [{ locData: { name: '第一個地點' } }, selectedMarker],
+        markerCluster: {},
+        map: { stop: () => calls.push('stop') },
+        changeMode: mode => calls.push(mode),
+        searchLocation: name => calls.push(name),
+        Math: math
+    };
+    vm.runInNewContext(helper[0], context);
+
+    assert.equal(context.window.openRandomBibleLocation(), '隨機地點');
+    assert.deepEqual(calls, ['default', 'stop', '隨機地點']);
+});
+
+test('Random location chat action confirms the map focus action', () => {
+    const messages = [];
+    const sandbox = {
+        window: { openRandomBibleLocation: () => '耶路撒冷' },
+        document: { addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testOpenRandomBibleLocationFromChat = openRandomBibleLocationFromChat;`,
+        sandbox
+    );
+    sandbox.appendChatMessage = (_role, text) => messages.push(text);
+
+    sandbox.testOpenRandomBibleLocationFromChat();
+
+    assert.deepEqual(messages, ['已隨機選擇「耶路撒冷」，正在地圖上聚焦並開啟地點資訊。']);
+});
+
+test('Daily devotion asks for one chapter, one topic, personal reflection, and a concrete action', async () => {
+    let request;
+    let recordedQuestion;
+    const sandbox = {
+        window: {},
+        document: { addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testRespondToChatQuestion = respondToChatQuestion;`,
+        sandbox
+    );
+    sandbox.requestBibleChatAnswer = async prompt => {
+        request = prompt;
+        return { answer: 'Devotion.' };
+    };
+    sandbox.appendAiBibleChatAnswer = (_result, question) => { recordedQuestion = question; };
+
+    await sandbox.testRespondToChatQuestion('每日靈修');
+
+    assert.match(request, /只聚焦一個聖經章節和一個核心主題/);
+    assert.match(request, /兩個連結個人生活的反思問題/);
+    assert.match(request, /一項今天可以實踐的具體行動/);
+    assert.equal(recordedQuestion, '每日靈修');
+});
+
+test('First unread Bible reference follows canonical book and chapter order', () => {
+    const source = readProjectFile('src/bible.js');
+    const helper = source.match(/window\.findFirstUnreadBibleReference = function\(completedChapters\) \{[\s\S]*?\n\};/);
+    const bookData = source.match(/const BIBLE_BOOKS = \[[\s\S]*?\n\];/);
+    const bookCountsGetter = source.match(/window\.getBibleBookChapterCounts = function\(\) \{[\s\S]*?\n\};/);
+    assert.ok(helper, 'findFirstUnreadBibleReference should be declared in src/bible.js');
+    assert.ok(bookData, 'canonical Bible book chapter data should be declared in src/bible.js');
+    assert.ok(bookCountsGetter, 'getBibleBookChapterCounts should be declared in src/bible.js');
+    const context = {
+        window: {},
+        BIBLE_BOOKS: [
+            { name: '創世記', chapters: 3 },
+            { name: '出埃及記', chapters: 2 }
+        ]
+    };
+    vm.runInNewContext(helper[0], context);
+
+    const countsContext = { window: {} };
+    vm.runInNewContext(`${bookData[0]}\n${bookCountsGetter[0]}`, countsContext);
+    const canonicalBooks = countsContext.window.getBibleBookChapterCounts();
+    assert.equal(canonicalBooks.length, 66);
+    assert.equal(canonicalBooks.reduce((total, book) => total + book.chapters, 0), 1189);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(
+            context.window.findFirstUnreadBibleReference(['創世記:1', '創世記:3', '出埃及記:1'])
+        )),
+        { book: '創世記', chapter: 2 }
+    );
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(
+            context.window.findFirstUnreadBibleReference(['創世記:1', '創世記:2', '創世記:3', '出埃及記:1'])
+        )),
+        { book: '出埃及記', chapter: 2 }
+    );
+    assert.equal(
+        context.window.findFirstUnreadBibleReference([
+            '創世記:1', '創世記:2', '創世記:3', '出埃及記:1', '出埃及記:2'
+        ]),
+        null
+    );
+});
+
+test('Reading progress supplies completed chapters to the chronological unread lookup', () => {
+    let completedChapters;
+    const sandbox = {
+        window: {
+            findFirstUnreadBibleReference: completed => {
+                completedChapters = Array.from(completed);
+                return { book: '創世記', chapter: 2 };
+            }
+        },
+        document: { addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/reading-progress.js')}
+        readingProgress.completed = ['創世記:1'];
+        globalThis.testGetNextUnreadBibleReference = getNextUnreadBibleReference;`,
+        sandbox
+    );
+
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testGetNextUnreadBibleReference())),
+        { book: '創世記', chapter: 2 }
+    );
+    assert.deepEqual(completedChapters, ['創世記:1']);
+    vm.runInContext("readingProgressStorageError = '讀經進度讀取失敗';", sandbox);
+    assert.throws(() => sandbox.testGetNextUnreadBibleReference(), /讀經進度讀取失敗/);
+});
+
+test('reading progress v1 migration preserves reading history and grants only historical materials', () => {
+    const savedProgress = {
+        version: 1,
+        completed: ['創世記:1', '創世記:2', '出埃及記:1'],
+        rewarded: ['創世記:1', '出埃及記:1'],
+        tokens: 37,
+        seeds: 4,
+        activeSeconds: 726,
+        tokenSeconds: 32,
+        seedSeconds: 71
+    };
+    const { sandbox, writes } = createReadingProgressSandbox(savedProgress);
+    sandbox.testLoadReadingProgress();
+
+    const migrated = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.equal(migrated.version, 4);
+    assert.deepEqual(migrated.completed, savedProgress.completed);
+    assert.deepEqual(migrated.rewarded, savedProgress.rewarded);
+    assert.equal(migrated.tokens, 37);
+    assert.equal(migrated.seeds, 4);
+    assert.equal(migrated.activeSeconds, 726);
+    assert.equal(migrated.wood, 10);
+    assert.equal(migrated.stone, 6);
+    assert.equal(migrated.silver, 2);
+    assert.equal(migrated.gold, 1);
+    assert.deepEqual(migrated.unlockedAchievements, []);
+    assert.deepEqual(migrated.rewardedAchievements, []);
+    assert.equal(writes.length, 0, 'migration should wait for a normal save before writing');
+});
+
+test('reading progress v2 migration preserves the existing village and all earned resources', () => {
+    const savedProgress = {
+        version: 2,
+        completed: ['創世記:1', '創世記:2'],
+        rewarded: ['創世記:1'],
+        unlockedAchievements: ['genesis-creation'],
+        tokens: 22,
+        seeds: 3,
+        wood: 12,
+        stone: 8,
+        silver: 4,
+        gold: 2,
+        houseLevel: 1,
+        villagers: 3,
+        activeSeconds: 640,
+        tokenSeconds: 40,
+        seedSeconds: 100
+    };
+    const { sandbox, writes } = createReadingProgressSandbox(savedProgress);
+    sandbox.testLoadReadingProgress();
+
+    const migrated = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.equal(migrated.version, 4);
+    assert.deepEqual(migrated.completed, savedProgress.completed);
+    assert.deepEqual(migrated.rewarded, savedProgress.rewarded);
+    assert.deepEqual(migrated.unlockedAchievements, savedProgress.unlockedAchievements);
+    assert.deepEqual(migrated.rewardedAchievements, savedProgress.unlockedAchievements);
+    for (const field of [
+        'tokens', 'seeds', 'wood', 'stone', 'silver', 'gold',
+        'houseLevel', 'villagers', 'activeSeconds', 'tokenSeconds', 'seedSeconds'
+    ]) {
+        assert.equal(migrated[field], savedProgress[field], `${field} should survive migration`);
+    }
+    assert.equal(writes.length, 0);
+});
+
+test('Bible outline paragraphs produce one range-based achievement each', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    const rows = Papa.parse(readProjectFile('public/data/bible.csv'), {
+        header: true,
+        skipEmptyLines: 'greedy'
+    }).data;
+    const achievements = JSON.parse(JSON.stringify(sandbox.testBuildBibleAchievements(rows)));
+    const genesisAchievements = achievements.filter(achievement => achievement.book === '創世記');
+    const sacrificeAchievement = achievements.find(achievement =>
+        achievement.book === '利未記' && achievement.title === '獻祭規例與祭司承職'
+    );
+
+    assert.equal(achievements.length, 260);
+    assert.equal(genesisAchievements.length, 8);
+    assert.equal(genesisAchievements[0].range, '1:1–2:3');
+    assert.equal(genesisAchievements[0].title, '創造與安息');
+    assert.notEqual(genesisAchievements[0].description, genesisAchievements[0].title);
+    assert.match(genesisAchievements[0].description, /喎|啦|呀|囉/);
+    assert.ok(achievements.every(achievement =>
+        achievement.description && achievement.description !== achievement.title
+    ));
+    assert.ok(sacrificeAchievement.isDetailedDescription);
+    for (const offering of ['燔祭', '素祭', '平安祭', '贖罪祭', '贖愆祭']) {
+        assert.ok(sacrificeAchievement.description.includes(offering), `${offering} should be explained`);
+    }
+    assert.match(sacrificeAchievement.description, /亞倫一家承職/);
+    assert.match(sacrificeAchievement.description, /五分之一/);
+    assert.deepEqual(genesisAchievements[0].requiredChapters, ['創世記:1', '創世記:2']);
+    assert.equal(genesisAchievements[7].range, '37:1–50:26');
+    assert.throws(() => sandbox.testParseBibleOutline('創世記', '缺少經文範圍'), /Invalid outline entry/);
+});
+
+test('outline achievements unlock after every chapter in that outline range is checked', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.testPrepareGenesisAchievements(
+        '1:1–2:3 創造與安息；2:4–4:26 伊甸園、人類越界與早期家庭'
+    );
+
+    for (const chapter of [1, 2, 3, 4]) {
+        sandbox.bibleState = { CNname: '創世記', currentChapter: chapter };
+        sandbox.testSetBibleChapterRead(true);
+        const progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+        if (chapter === 1) assert.deepEqual(progress.unlockedAchievements, []);
+        if (chapter === 2) {
+            assert.deepEqual(progress.unlockedAchievements, ['創世記:1:1-2:3']);
+            assert.equal(progress.gold, 1);
+        }
+        if (chapter === 3) assert.equal(progress.unlockedAchievements.length, 1);
+        if (chapter === 4) {
+            assert.deepEqual(
+                progress.unlockedAchievements,
+                ['創世記:1:1-2:3', '創世記:2:4-4:26']
+            );
+            assert.equal(progress.gold, 2);
+        }
+    }
+
+    assert.equal(nodes.get('achievementToastTitle').textContent, '創造與安息');
+    assert.equal(nodes.get('achievementToastDescription').textContent.split('\n').length, 2);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testGetAchievementToastQueue())),
+        ['伊甸園、人類越界與早期家庭']
+    );
+    sandbox.testAdvanceAchievementToast();
+    assert.equal(nodes.get('achievementToastTitle').textContent, '伊甸園、人類越界與早期家庭');
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.testGetAchievementToastQueue())), []);
+
+    sandbox.bibleState = { CNname: '創世記', currentChapter: 1 };
+    sandbox.testSetBibleChapterRead(false);
+    let progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.deepEqual(progress.unlockedAchievements, ['創世記:2:4-4:26']);
+    assert.deepEqual(progress.rewardedAchievements, [
+        '創世記:1:1-2:3',
+        '創世記:2:4-4:26'
+    ]);
+    assert.equal(progress.gold, 2);
+
+    sandbox.testSetBibleChapterRead(true);
+    progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.deepEqual([...progress.unlockedAchievements].sort(), [
+        '創世記:1:1-2:3',
+        '創世記:2:4-4:26'
+    ].sort());
+    assert.equal(progress.gold, 2);
+});
+
+test('bulk progress reconciliation does not unlock an achievement from an intermediate draft state', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    sandbox.testPrepareGenesisAchievements('1:1–3:1 三章成就');
+    sandbox.window.getBibleBookChapterCounts = () => [
+        { name: '創世記', chapters: 3 }
+    ];
+
+    sandbox.testSetBibleReadingProgress(['創世記:2', '創世記:3']);
+    sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2']);
+
+    const progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.deepEqual([...progress.completed].sort(), ['創世記:1', '創世記:2'].sort());
+    assert.deepEqual(progress.unlockedAchievements, []);
+    assert.equal(progress.gold, 0);
+});
+
+test('bulk progress saves queue achievement notifications one at a time', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.testPrepareGenesisAchievements(
+        '1:1–2:3 創造與安息；2:4–4:26 伊甸園、人類越界與早期家庭'
+    );
+    sandbox.window.getBibleBookChapterCounts = () => [
+        { name: '創世記', chapters: 4 }
+    ];
+
+    const result = JSON.parse(JSON.stringify(
+        sandbox.testSetBibleReadingProgress([
+            '創世記:1', '創世記:2', '創世記:3', '創世記:4'
+        ])
+    ));
+
+    assert.equal(result.unlockedAchievements, 2);
+    assert.equal(nodes.get('achievementToastTitle').textContent, '創造與安息');
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testGetAchievementToastQueue())),
+        ['伊甸園、人類越界與早期家庭']
+    );
+    sandbox.testAdvanceAchievementToast();
+    assert.equal(nodes.get('achievementToastTitle').textContent, '伊甸園、人類越界與早期家庭');
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.testGetAchievementToastQueue())), []);
+});
+
+test('chapter material rewards are granted only once', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    assert.equal(sandbox.testGrantChapterRewards('創世記:1'), true);
+    assert.equal(sandbox.testGrantChapterRewards('創世記:1'), false);
+    const progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.deepEqual(
+        {
+            tokens: progress.tokens,
+            seeds: progress.seeds,
+            wood: progress.wood,
+            stone: progress.stone,
+            silver: progress.silver,
+            gold: progress.gold
+        },
+        { tokens: 5, seeds: 1, wood: 5, stone: 3, silver: 1, gold: 0 }
+    );
+    assert.deepEqual(progress.rewarded, ['創世記:1']);
+});
+
+test('chapter check-in records completion while unchecking never reclaims earned rewards', () => {
+    const { sandbox, nodes, writes } = createReadingProgressSandbox();
+    sandbox.bibleState = { CNname: '創世記', currentChapter: 1 };
+
+    sandbox.testSetBibleChapterRead(true);
+    let progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.deepEqual(progress.completed, ['創世記:1']);
+    assert.deepEqual(progress.rewarded, ['創世記:1']);
+    assert.equal(nodes.get('bibleChapterReadCheckbox').checked, true);
+    assert.equal(nodes.get('bibleChapterReadCheckbox').nextElementSibling.textContent, '本章已讀');
+
+    sandbox.testSetBibleChapterRead(false);
+    progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.deepEqual(progress.completed, []);
+    assert.deepEqual(progress.rewarded, ['創世記:1']);
+    assert.equal(progress.tokens, 5);
+    assert.equal(nodes.get('bibleChapterReadCheckbox').checked, false);
+    assert.equal(writes.length, 2);
+});
+
+test('bulk reading progress edits grant rewards once and preserve them when chapters are unchecked', () => {
+    const { sandbox, writes } = createReadingProgressSandbox();
+    sandbox.window.getBibleBookChapterCounts = () => [{ name: '創世記', chapters: 2 }];
+
+    const initial = JSON.parse(JSON.stringify(
+        sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2'])
+    ));
+    assert.deepEqual(initial, {
+        changedChapters: 2,
+        rewardedChapters: 2,
+        unlockedAchievements: 0
+    });
+
+    const duplicate = JSON.parse(JSON.stringify(
+        sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2'])
+    ));
+    assert.deepEqual(duplicate, {
+        changedChapters: 0,
+        rewardedChapters: 0,
+        unlockedAchievements: 0
+    });
+
+    const corrected = JSON.parse(JSON.stringify(
+        sandbox.testSetBibleReadingProgress(['創世記:2'])
+    ));
+    const progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.deepEqual(corrected, {
+        changedChapters: 1,
+        rewardedChapters: 0,
+        unlockedAchievements: 0
+    });
+    assert.deepEqual(progress.completed, ['創世記:2']);
+    assert.deepEqual(progress.rewarded, ['創世記:1', '創世記:2']);
+    assert.equal(progress.tokens, 10);
+    assert.equal(progress.seeds, 2);
+    assert.equal(writes.length, 3);
+});
+
+test('cloud progress bridge imports snapshots and publishes meaningful local saves', () => {
+    const { sandbox, dispatchedEvents } = createReadingProgressSandbox();
+    const cloudProgress = {
+        version: 3,
+        completed: ['創世記:1'],
+        rewarded: ['創世記:1'],
+        unlockedAchievements: [],
+        tokens: 5,
+        seeds: 1,
+        wood: 5,
+        stone: 3,
+        silver: 1,
+        gold: 0,
+        houseLevel: 0,
+        villagers: 1,
+        activeSeconds: 0,
+        tokenSeconds: 0,
+        seedSeconds: 0
+    };
+
+    sandbox.window.mapBibleProgress.applyCloudSnapshot(cloudProgress);
+    const imported = JSON.parse(JSON.stringify(sandbox.window.mapBibleProgress.getSnapshot()));
+    assert.deepEqual(
+        imported,
+        { ...cloudProgress, version: 4, rewardedAchievements: [] }
+    );
+
+    sandbox.bibleState = { CNname: '創世記', currentChapter: 2 };
+    sandbox.testSetBibleChapterRead(true);
+    assert.equal(dispatchedEvents.length, 1);
+    assert.equal(dispatchedEvents[0].type, 'mapbible:reading-progress-saved');
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(dispatchedEvents[0].detail.completed)),
+        ['創世記:1', '創世記:2']
+    );
+});
+
+test('house action buttons show current and required resources with affordability colors', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.testLoadReadingProgress();
+    vm.runInContext(
+        'readingProgress.wood = 4; readingProgress.stone = 12; readingProgress.silver = 5; readingProgress.tokens = 20; readingProgress.seeds = 0;',
+        sandbox
+    );
+
+    sandbox.testRenderHouse();
+
+    const getRequirements = id => JSON.parse(vm.runInContext(
+        `JSON.stringify(document.getElementById('${id}').children.map(({ textContent, title, className }) => ({ textContent, title, className })))`,
+        sandbox
+    ));
+    const upgradeRequirements = getRequirements('progressUpgradeRequirements');
+    const recruitRequirements = getRequirements('progressRecruitRequirements');
+
+    assert.equal(nodes.get('progressHouseNameOverlay').textContent, '風雨棚屋');
+    assert.deepEqual(upgradeRequirements.map(({ textContent, title, className }) => [textContent, title, className]), [
+        ['4/20 木材', '4/20 木材（香柏木）', 'progress-resource-cost is-insufficient'],
+        ['12/10 石材', '12/10 石材', 'progress-resource-cost is-affordable'],
+        ['5/5 銀幣', '5/5 銀幣（他連得）', 'progress-resource-cost is-affordable'],
+        ['20/20 食物', '20/20 食物（嗎哪）', 'progress-resource-cost is-affordable']
+    ]);
+    assert.deepEqual(recruitRequirements.map(({ textContent, title, className }) => [textContent, title, className]), [
+        ['4/15 木材', '4/15 木材（香柏木）', 'progress-resource-cost is-insufficient'],
+        ['20/5 食物', '20/5 食物（嗎哪）', 'progress-resource-cost is-affordable'],
+        ['0/2 活水', '0/2 活水', 'progress-resource-cost is-insufficient']
+    ]);
+    assert.match(readProjectFile('index.html'), /<small>活水<\/small>/);
+});
+
+test('house upgrades spend materials and villager recruitment respects its cap', () => {
+    const { sandbox, nodes, writes } = createReadingProgressSandbox();
+    vm.runInContext(
+        'readingProgress.wood = 20; readingProgress.stone = 10; readingProgress.silver = 5; readingProgress.tokens = 20;',
+        sandbox
+    );
+    sandbox.testUpgradeHouse();
+
+    let progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.equal(progress.houseLevel, 1);
+    assert.deepEqual(
+        { wood: progress.wood, stone: progress.stone, silver: progress.silver, tokens: progress.tokens },
+        { wood: 0, stone: 0, silver: 0, tokens: 0 }
+    );
+    assert.match(nodes.get('progressHouseStatus').textContent, /建造完成/);
+    assert.equal(writes.length, 1);
+
+    vm.runInContext(
+        'readingProgress.wood = 15; readingProgress.tokens = 5; readingProgress.seeds = 2;',
+        sandbox
+    );
+    sandbox.testRecruitVillager();
+    progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.equal(progress.villagers, 2);
+    assert.equal(progress.wood, 0);
+    assert.equal(progress.tokens, 0);
+    assert.equal(progress.seeds, 0);
+
+    vm.runInContext('readingProgress.villagers = 8;', sandbox);
+    sandbox.testRecruitVillager();
+    progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.equal(progress.villagers, 8);
+    assert.match(nodes.get('progressHouseStatus').textContent, /上限/);
+});
+
 test('CCBibleStudy commentary paths cover all 66 Bible books', () => {
     const source = readProjectFile('src/bible.js');
     const readObject = name => {
@@ -333,7 +1219,7 @@ test('CCBibleStudy Psalm links use the site three-digit page numbers', () => {
 });
 
 test('production runtime and Bible files stay synchronized from canonical sources', () => {
-    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'main.js']) {
+    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'main.js', 'bible-chatbot.js']) {
         assert.equal(
             readProjectFile(`public/src/${file}`),
             readProjectFile(`src/${file}`),
