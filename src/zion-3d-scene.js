@@ -19,8 +19,10 @@ const CAMERA_FAR_PLANE = 2400;
 const TERRAIN_SKIRT_SIZE = 12000;
 const TERRAIN_SKIRT_SEGMENTS = 256;
 const HORIZON_FOG_DENSITY = 0.0018;
-const CAMERA_MAX_DISTANCE = 135;
-const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.39;
+const DESKTOP_CAMERA_MAX_DISTANCE = 135;
+const MOBILE_CAMERA_MAX_DISTANCE = 300;
+const CAMERA_MAX_DISTANCE = MOBILE_CAMERA_MAX_DISTANCE;
+const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.36;
 const CAMERA_PAN_TARGET_LIMIT = TERRAIN_SKIRT_SIZE / 2 - CAMERA_FAR_PLANE - CAMERA_MAX_DISTANCE - 100;
 const KIDRON_RIVER_Z_START = -88;
 const KIDRON_RIVER_Z_END = 140;
@@ -49,10 +51,10 @@ const UPGRADE_MARKER_MATERIAL = new THREE.MeshStandardMaterial({
 });
 let facilityGlowTexture = null;
 
-const DEFAULT_CAMERA_POS = new THREE.Vector3(4, 66, 86);
-const DEFAULT_TARGET = new THREE.Vector3(4, 6, -6);
-const DESKTOP_DEFAULT_CAMERA_POS = new THREE.Vector3(18, 82, 82);
-const DESKTOP_DEFAULT_TARGET = new THREE.Vector3(18, 6, -6);
+const DEFAULT_CAMERA_POS = new THREE.Vector3(-130.382, 173.145, 209.100);
+const DEFAULT_TARGET = new THREE.Vector3(-14.914, 8.796, -13.738);
+const DESKTOP_DEFAULT_CAMERA_POS = new THREE.Vector3(8, 91, 93);
+const DESKTOP_DEFAULT_TARGET = new THREE.Vector3(8, 6, -6);
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 export function getDefaultZionView(isDesktop = typeof window !== 'undefined' && window.innerWidth > 760) {
@@ -62,6 +64,10 @@ export function getDefaultZionView(isDesktop = typeof window !== 'undefined' && 
         cameraPosition: cameraPosition.clone(),
         target: target.clone()
     };
+}
+
+export function getCameraMaxDistance(isDesktop = typeof window !== 'undefined' && window.innerWidth > 760) {
+    return isDesktop ? DESKTOP_CAMERA_MAX_DISTANCE : MOBILE_CAMERA_MAX_DISTANCE;
 }
 
 export function getNextMurmurDelay(random = Math.random) {
@@ -140,8 +146,8 @@ const FIGURE_MODEL_MAP = {
 
 const ATMOSPHERE_MODES = [
     { id: 'auto', label: '🌤️ 自動天氣' },
-    { id: 'noon', label: '☀️ 正午' },
     { id: 'dawn', label: '🌅 黎明' },
+    { id: 'noon', label: '☀️ 正午' },
     { id: 'sunset', label: '🌇 黃昏' },
     { id: 'night', label: '🌙 夜晚' },
     { id: 'rain', label: '🌧️ 細雨' }
@@ -178,11 +184,11 @@ export function latLngToZionXZ(lat, lng) {
 const FACILITY_LATLNG = {
     sanctuary: [31.7775, 35.2354],
     treasury: [31.7790, 35.2354],
-    garden: [31.7731, 35.2364],
+    garden: [31.7725, 35.2345],
     grove: [31.7784, 35.2425],
-    plaza: [31.7726, 35.2292],
-    lumberyard: [31.7882, 35.2258],
-    walls: [31.7809, 35.2214],
+    plaza: [31.7719, 35.2292],
+    lumberyard: [31.7892, 35.2290],
+    walls: [31.7759, 35.2244],
     village: [31.7789, 35.2298]
 };
 
@@ -221,55 +227,290 @@ const TEMPLE_MOUNT_XZ = [
 ].map(([lat, lng]) => latLngToZionXZ(lat, lng));
 
 const DAVID_CITY_WALL_XZ = [
-    [31.776, 35.2367],
     [31.7742295, 35.2355571],
     [31.7726997, 35.2350659],
     [31.7709393, 35.2347515],
     [31.7710044, 35.2340367],
     [31.771986, 35.2338417],
-    [31.7735347, 35.234194],
-    [31.7747528, 35.23461]
+    [31.7735249, 35.2343463]
 ].map(([lat, lng]) => latLngToZionXZ(lat, lng));
 
 const OLD_CITY_WALL_XZ = [
-    [31.7822947, 35.2268843],
-    [31.7825996, 35.2319351],
-    [31.7823619, 35.2370775],
-    [31.776, 35.2367],
-    [31.7761485, 35.2349441],
-    [31.7750764, 35.2343056],
-    [31.7750092, 35.2325672],
-    [31.7744383, 35.2314215],
-    [31.773968, 35.2300387],
-    [31.7740997, 35.2273189],
-    [31.7762829, 35.2273189],
-    [31.7804475, 35.2245928],
-    [31.7809849, 35.2262917]
+    [31.7804737, 35.2280523],
+    [31.7816246, 35.2295753],
+    [31.7826316, 35.2319257],
+    [31.7836385, 35.2370966],
+    [31.7760595, 35.2374761],
+    [31.7757044, 35.2347403],
+    [31.7749942, 35.234803],
+    [31.7742663, 35.2330905],
+    [31.7736449, 35.2320463],
+    [31.7730413, 35.2305844],
+    [31.7729703, 35.2276607],
+    [31.7766343, 35.2275978],
+    [31.7788593, 35.225119],
+    [31.7808254, 35.2277514]
 ].map(([lat, lng]) => latLngToZionXZ(lat, lng));
 
+const WALL_SEGMENT_MAX_LENGTH = 2.4;
+const GATE_WALL_OPENING_HALF_WIDTH = 2.25;
+
+function clampWallWestOfRiver(point) {
+    if (point.z < KIDRON_RIVER_Z_START || point.z > KIDRON_RIVER_Z_END) return point;
+    const maxX = getKidronWaterBankBounds(point.z).left - 2.2;
+    return point.x > maxX ? { x: maxX, z: point.z } : point;
+}
+
+const CITY_BOUNDARIES_XZ = {
+    wholeCity: WHOLE_CITY_WALL_XZ.map(clampWallWestOfRiver),
+    davidCity: DAVID_CITY_WALL_XZ.map(clampWallWestOfRiver),
+    oldCity: OLD_CITY_WALL_XZ.map(clampWallWestOfRiver)
+};
+
+function snapToWall(position, wallPoints, closed, endClearance = 0) {
+    let nearest = null;
+    let nearestDistanceSq = Infinity;
+
+    const edgeCount = closed ? wallPoints.length : wallPoints.length - 1;
+    for (let index = 0; index < edgeCount; index += 1) {
+        const start = wallPoints[index];
+        const end = wallPoints[(index + 1) % wallPoints.length];
+        const dx = end.x - start.x;
+        const dz = end.z - start.z;
+        const lengthSq = dx * dx + dz * dz;
+        const length = Math.sqrt(lengthSq);
+        if (length <= 2 * endClearance) continue;
+        const projection = clamp(
+            ((position.x - start.x) * dx + (position.z - start.z) * dz) / lengthSq,
+            0,
+            1
+        );
+        const x = start.x + dx * projection;
+        const z = start.z + dz * projection;
+        const distanceSq = (position.x - x) ** 2 + (position.z - z) ** 2;
+
+        if (distanceSq < nearestDistanceSq) {
+            nearestDistanceSq = distanceSq;
+            const wallDistance = clamp(projection * length, endClearance, length - endClearance);
+            nearest = {
+                x: start.x + dx * (wallDistance / length),
+                z: start.z + dz * (wallDistance / length),
+                rotY: Math.atan2(dx, dz) - Math.PI / 2,
+                wallEdgeIndex: index,
+                wallDistance
+            };
+        }
+    }
+
+    return nearest;
+}
+
+const { wholeCity, oldCity, davidCity } = CITY_BOUNDARIES_XZ;
+const joinOuterWall = point => {
+    const { x, z } = snapToWall(point, wholeCity, true);
+    return { x, z };
+};
+const templeSouthWall = TEMPLE_MOUNT_XZ.slice(2);
+const oldCitySouthJunction = snapToWall(oldCity[5], templeSouthWall, false);
+
+// Keep area polygons closed, but render shared sides only on the outer perimeter.
+export const CITY_WALL_PATHS_XZ = {
+    wholeCity: { points: wholeCity, closed: true },
+    oldCityNorth: {
+        points: [joinOuterWall(oldCity[12]), oldCity[13], ...oldCity.slice(0, 3), joinOuterWall(oldCity[3])],
+        closed: false
+    },
+    oldCitySouth: {
+        points: [
+            { x: oldCitySouthJunction.x, z: oldCitySouthJunction.z },
+            ...oldCity.slice(5, 10),
+            joinOuterWall(oldCity[10])
+        ],
+        closed: false
+    },
+    davidCity: {
+        points: [wholeCity[8], ...davidCity.slice(3), wholeCity[6]],
+        closed: false
+    }
+};
+
+function getWallAnchorPosition(wallPoints, closed, edgeIndex, distance) {
+    const edgeCount = closed ? wallPoints.length : wallPoints.length - 1;
+    if (!Number.isInteger(edgeIndex) || edgeIndex < 0 || edgeIndex >= edgeCount) {
+        throw new RangeError(`Invalid wall edge index: ${edgeIndex}`);
+    }
+
+    const start = wallPoints[edgeIndex];
+    const end = wallPoints[(edgeIndex + 1) % wallPoints.length];
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    const length = Math.hypot(dx, dz);
+    const wallDistance = clamp(distance, GATE_WALL_OPENING_HALF_WIDTH, length - GATE_WALL_OPENING_HALF_WIDTH);
+    const ratio = wallDistance / length;
+
+    return {
+        x: start.x + dx * ratio,
+        z: start.z + dz * ratio,
+        rotY: Math.atan2(dx, dz) - Math.PI / 2,
+        wallEdgeIndex: edgeIndex,
+        wallDistance
+    };
+}
+
+export function getWallSpanIntervals(edgeLength, gateDistances, openingHalfWidth) {
+    const openings = gateDistances
+        .filter(Number.isFinite)
+        .map(distance => [
+            clamp(distance - openingHalfWidth, 0, edgeLength),
+            clamp(distance + openingHalfWidth, 0, edgeLength)
+        ])
+        .filter(([start, end]) => end > start)
+        .sort((a, b) => a[0] - b[0]);
+    const spans = [];
+    let cursor = 0;
+
+    for (const [start, end] of openings) {
+        if (start > cursor) spans.push([cursor, start]);
+        cursor = Math.max(cursor, end);
+    }
+
+    if (cursor < edgeLength) spans.push([cursor, edgeLength]);
+    return spans;
+}
+
+function createWallSpanGeometry(a, b, spanStart, spanEnd) {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const edgeLength = Math.hypot(dx, dz);
+    const spanLength = spanEnd - spanStart;
+    const stations = Math.max(1, Math.ceil(spanLength / WALL_SEGMENT_MAX_LENGTH));
+    const normalX = dz / edgeLength;
+    const normalZ = -dx / edgeLength;
+    const halfThickness = 0.475;
+    const wallHeight = 2.35;
+    const textureLength = 3.2;
+    const widthUv = halfThickness * 2 / textureLength;
+    const sections = [];
+
+    for (let index = 0; index <= stations; index += 1) {
+        const distance = spanStart + spanLength * index / stations;
+        const ratio = distance / edgeLength;
+        const centerX = a.x + dx * ratio;
+        const centerZ = a.z + dz * ratio;
+        const leftX = centerX + normalX * halfThickness;
+        const leftZ = centerZ + normalZ * halfThickness;
+        const rightX = centerX - normalX * halfThickness;
+        const rightZ = centerZ - normalZ * halfThickness;
+        const leftBottomY = getTerrainHeight(leftX, leftZ);
+        const rightBottomY = getTerrainHeight(rightX, rightZ);
+
+        sections.push({
+            distance,
+            leftBottom: [leftX, leftBottomY, leftZ],
+            leftTop: [leftX, leftBottomY + wallHeight, leftZ],
+            rightBottom: [rightX, rightBottomY, rightZ],
+            rightTop: [rightX, rightBottomY + wallHeight, rightZ]
+        });
+    }
+
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const addQuad = (vertices, coordinates) => {
+        const firstIndex = positions.length / 3;
+        for (let index = 0; index < vertices.length; index += 1) {
+            positions.push(...vertices[index]);
+            uvs.push(...coordinates[index]);
+        }
+        indices.push(
+            firstIndex, firstIndex + 1, firstIndex + 2,
+            firstIndex, firstIndex + 2, firstIndex + 3
+        );
+    };
+
+    for (let index = 0; index < sections.length - 1; index += 1) {
+        const start = sections[index];
+        const end = sections[index + 1];
+        const uStart = start.distance / textureLength;
+        const uEnd = end.distance / textureLength;
+
+        addQuad(
+            [start.leftTop, start.rightTop, end.rightTop, end.leftTop],
+            [[uStart, 0], [uStart, widthUv], [uEnd, widthUv], [uEnd, 0]]
+        );
+        addQuad(
+            [start.leftBottom, start.leftTop, end.leftTop, end.leftBottom],
+            [[uStart, 0], [uStart, 1], [uEnd, 1], [uEnd, 0]]
+        );
+        addQuad(
+            [start.rightBottom, end.rightBottom, end.rightTop, start.rightTop],
+            [[uStart, 0], [uEnd, 0], [uEnd, 1], [uStart, 1]]
+        );
+        addQuad(
+            [start.leftBottom, end.leftBottom, end.rightBottom, start.rightBottom],
+            [[uStart, 0], [uEnd, 0], [uEnd, widthUv], [uStart, widthUv]]
+        );
+    }
+
+    const first = sections[0];
+    const last = sections[sections.length - 1];
+    const capUvs = [[0, 0], [widthUv, 0], [widthUv, 1], [0, 1]];
+    addQuad(
+        [first.leftBottom, first.rightBottom, first.rightTop, first.leftTop],
+        capUvs
+    );
+    addQuad(
+        [last.rightBottom, last.leftBottom, last.leftTop, last.rightTop],
+        capUvs
+    );
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    return geometry;
+}
 
 export const CITY_SECTION_POLYGONS_XZ = {
-    wholeCity: WHOLE_CITY_WALL_XZ,
-    davidCity: DAVID_CITY_WALL_XZ,
-    oldCity: OLD_CITY_WALL_XZ,
+    ...CITY_BOUNDARIES_XZ,
     templeMount: TEMPLE_MOUNT_XZ
 };
 
+// Approximate map anchors are snapped to the modeled perimeter for consistent wall openings.
 const JERUSALEM_GATES = [
-    { id: 'damascus', name: '大馬士革門', latLng: [31.7816, 35.2304], rotY: 0, open: true, isAncient: false, desc: '位於北城牆的主要城門，通往撒馬利亞與大馬士革大道，是耶路撒冷北面最重要的交通門戶。' },
-    { id: 'herod', name: '希律門', latLng: [31.7825, 35.2349], rotY: 0.08, open: true, isAncient: false, desc: '位於東北城牆（無酵餅區附近），鄰近希律安提帕斯行宮遺址，連接城北新區與聖殿北側。' },
-    { id: 'lions', name: '獅子門（羊門）', latLng: [31.7808, 35.2390], rotY: Math.PI / 2, open: true, isAncient: false, desc: '東面城牆入口，鄰近畢士大池與汲淪溪谷，主耶穌曾由此一帶進入聖殿與客西馬尼園。' },
-    { id: 'golden', name: '金門（美門・古封閉門）', latLng: [31.7789, 35.2371], rotY: Math.PI / 2, open: false, isAncient: true, desc: '東面直通聖殿山的古門，面對橄欖山與汲淪溪；傳統認為彌賽亞將由此門榮耀進入聖城。' },
-    { id: 'huldah', name: '胡爾達門（古雙門）', latLng: [31.7761, 35.2355], rotY: 0, open: true, isAncient: true, desc: '公元前34年希律擴建聖殿山南牆所設的雙拱門與三拱門，朝聖者經潔淨池後由此登階進入聖殿外院。' },
-    { id: 'water', name: '古水門（基訓泉門）', latLng: [31.7737, 35.2360], rotY: Math.PI / 2.2, open: true, isAncient: true, desc: '位於大衛城東坡，通往汲淪溪谷與基訓泉，是住棚節取水儀式與城內供水的重要通道。' },
-    { id: 'dung', name: '糞廠門', latLng: [31.7746, 35.2348], rotY: 0.35, open: true, isAncient: false, desc: '南面城牆入口，靠近西羅亞池與欣嫩子谷，尼希米記曾記載此門的修造。' },
-    { id: 'zion', name: '錫安門', latLng: [31.7729, 35.2295], rotY: -0.25, open: true, isAncient: false, desc: '位於西南錫安山上城區，通往大祭司家宅與馬可樓一帶，俯瞰欣嫩子谷。' },
-    { id: 'jaffa', name: '雅法門', latLng: [31.7765, 35.2275], rotY: Math.PI / 2, open: true, isAncient: false, desc: '西面城牆主門，鄰近希律王宮與三座防衛高塔（希皮庫斯、法賽爾、米利暗塔），通往地中海約帕港。' },
-    { id: 'new', name: '新門', latLng: [31.7804, 35.2266], rotY: -Math.PI / 4, open: true, isAncient: false, desc: '西北角城門，連接上城區與西北高地（各各他及城外山丘方向）。' }
-].map(gate => ({
-    ...gate,
-    ...latLngToZionXZ(gate.latLng[0], gate.latLng[1])
-}));
+    { id: 'damascus', name: '大馬士革門', latLng: [31.7825, 35.2304], wallId: 'oldCity', stoneColor: 0xd8c6a9, open: true, isAncient: false, desc: '北城牆主門，通往撒馬利亞與大馬士革大道。' },
+    { id: 'herod', name: '希律門', latLng: [31.7825, 35.2349], wallId: 'oldCity', stoneColor: 0xc9d3be, open: true, isAncient: false, desc: '北城牆東段的城門，通往穆斯林區。' },
+    { id: 'lions', name: '獅子門（羊門）', latLng: [31.7808, 35.2370], wallId: 'oldCity', stoneColor: 0xc8d1d2, open: true, isAncient: false, desc: '東城牆入口，鄰近畢士大池，通往橄欖山方向。' },
+    { id: 'golden', name: '金門（美門・古封閉門）', latLng: [31.7789, 35.2371], wallId: 'oldCity', stoneColor: 0xd9c69e, open: false, isAncient: true, desc: '東城牆面向橄欖山的古門，現已封閉。' },
+    { id: 'huldah', name: '胡爾達門（古雙門）', latLng: [31.7761, 35.2355], rotY: 0, stoneColor: 0xc7b5a0, open: true, isAncient: true, desc: '聖殿山南牆的古代入口，通往聖殿外院。' },
+    { id: 'water', name: '古水門（基訓泉門）', latLng: [31.7737, 35.2360], wallAnchor: { edgeIndex: 6, distance: 11.5 }, stoneColor: 0xd1c9ba, open: true, isAncient: true, desc: '大衛城東坡的古門，通往汲淪溪谷與基訓泉。' },
+    { id: 'dung', name: '糞廠門', latLng: [31.7746, 35.2348], wallAnchor: { edgeIndex: 2, distance: 23.25 }, wallId: 'oldCity', stoneColor: 0xc4c8b7, open: true, isAncient: false, desc: '南城牆東段的入口，靠近聖殿山與西羅亞池。' },
+    { id: 'zion', name: '錫安門', latLng: [31.7739, 35.2295], wallId: 'oldCity', stoneColor: 0xd9bfb7, open: true, isAncient: false, desc: '南城牆西段的入口，通往錫安山與猶太區。' },
+    { id: 'jaffa', name: '雅法門', latLng: [31.7765, 35.2275], wallId: 'oldCity', stoneColor: 0xc2c9b9, open: true, isAncient: false, desc: '西城牆主門，通往雅法與地中海沿岸。' },
+    { id: 'new', name: '新門', latLng: [31.7823, 35.2269], wallAnchor: { edgeIndex: 0, distance: 13.5 }, wallId: 'oldCity', stoneColor: 0xd9d0b9, open: true, isAncient: false, desc: '北城牆西段、靠近西北角，通往基督徒區。' }
+].map(gate => {
+    const position = latLngToZionXZ(...gate.latLng);
+    if (gate.wallId !== 'oldCity' && gate.id !== 'water') return { ...gate, ...position };
+
+    const wallPathId = ['lions', 'golden', 'jaffa', 'water'].includes(gate.id) ? 'wholeCity'
+        : ['dung', 'zion'].includes(gate.id) ? 'oldCitySouth'
+        : 'oldCityNorth';
+    const { points, closed } = CITY_WALL_PATHS_XZ[wallPathId];
+    const wallPosition = gate.wallAnchor
+        ? getWallAnchorPosition(
+            points,
+            closed,
+            gate.wallAnchor.edgeIndex,
+            gate.wallAnchor.distance
+        )
+        : snapToWall(position, points, closed, GATE_WALL_OPENING_HALF_WIDTH);
+    return {
+        ...gate,
+        wallPathId,
+        ...wallPosition
+    };
+});
 
 const OPEN_GATES = JERUSALEM_GATES.filter(g => g.open);
 
@@ -1371,6 +1612,8 @@ class Zion3DSceneController {
         this.landmarkDialog = null;
         this.recruitDialog = null;
         this.gateDialog = null;
+        this.gateNoticeTimer = null;
+        this.gatePress = null;
 
         this.lastSignature = '';
         this.lastFrameTime = performance.now();
@@ -1434,7 +1677,7 @@ class Zion3DSceneController {
         this.controls.enablePan = true;
         this.controls.screenSpacePanning = false;
         this.controls.minDistance = 12;
-        this.controls.maxDistance = CAMERA_MAX_DISTANCE;
+        this.controls.maxDistance = getCameraMaxDistance();
         this.controls.maxPolarAngle = CAMERA_MAX_POLAR_ANGLE;
         if (this.focusAnim) {
             const elapsed = performance.now() - this.focusAnim.startTime;
@@ -1615,7 +1858,12 @@ class Zion3DSceneController {
         if (this.gateDialog && !this.gateDialog.dataset.zionBound) {
             this.gateDialog.dataset.zionBound = '1';
             document.getElementById('zionGateDialogClose')?.addEventListener('click', () => {
-                this.gateDialog.close();
+                this.closeGateNotice();
+            });
+            this.gateDialog.addEventListener('close', () => {
+                clearTimeout(this.gateNoticeTimer);
+                this.gateNoticeTimer = null;
+                this.gatePress = null;
             });
         }
 
@@ -2179,42 +2427,36 @@ class Zion3DSceneController {
         const holyGlowTex = createSoftGlowTexture('rgba(255, 245, 190, 0.9)', 'rgba(255, 200, 90, 0.32)');
 
         // 1. Old City, Lower City & New City (Bezetha) Perimeter Walls
-        const clampWallWestOfRiver = (pt) => {
-            if (pt.z < KIDRON_RIVER_Z_START || pt.z > KIDRON_RIVER_Z_END) return pt;
-            const maxX = getKidronWaterBankBounds(pt.z).left - 2.2;
-            return pt.x > maxX ? { x: maxX, z: pt.z } : pt;
-        };
-        const wallLoops = [WHOLE_CITY_WALL_XZ, DAVID_CITY_WALL_XZ, OLD_CITY_WALL_XZ].map(
-            loop => loop.map(clampWallWestOfRiver)
-        );
-        for (const wallLoop of wallLoops) {
-            for (let i = 0; i < wallLoop.length; i++) {
-                const a = wallLoop[i];
-                const b = wallLoop[(i + 1) % wallLoop.length];
+        for (const [id, { points, closed }] of Object.entries(CITY_WALL_PATHS_XZ)) {
+            const wallGates = JERUSALEM_GATES.filter(gate => gate.wallPathId === id);
+            const edgeCount = closed ? points.length : points.length - 1;
+            for (let i = 0; i < edgeCount; i++) {
+                const a = points[i];
+                const b = points[(i + 1) % points.length];
                 const dx = b.x - a.x;
                 const dz = b.z - a.z;
                 const length = Math.hypot(dx, dz);
-                const angle = Math.atan2(dx, dz);
+                if (length < 0.001) continue;
+                const gateDistances = wallGates
+                    .filter(gate => gate.wallEdgeIndex === i)
+                    .map(gate => gate.wallDistance);
+                const wallSpans = getWallSpanIntervals(
+                    length,
+                    gateDistances,
+                    GATE_WALL_OPENING_HALF_WIDTH
+                );
 
-                const segments = Math.max(4, Math.round(length / 3.2));
-                for (let s = 0; s < segments; s++) {
-                    const t0 = s / segments;
-                    const t1 = (s + 1) / segments;
-                    const mx = a.x + dx * ((t0 + t1) * 0.5);
-                    const mz = a.z + dz * ((t0 + t1) * 0.5);
-                    if (JERUSALEM_GATES.some(g => Math.hypot(mx - g.x, mz - g.z) < 1.8)) continue;
-
-                    const segLen = length / segments + 0.55;
-                    const baseY = getTerrainHeight(mx, mz);
-                    const wallSeg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, segLen), wallMat);
-                    wallSeg.position.set(mx, baseY + 1.0, mz);
-                    alignToTerrainNormal(wallSeg, mx, mz, angle);
-                    wallSeg.castShadow = true;
-                    wallSeg.receiveShadow = true;
-                    this.worldGroup.add(wallSeg);
+                for (const [spanStart, spanEnd] of wallSpans) {
+                    const wall = new THREE.Mesh(
+                        createWallSpanGeometry(a, b, spanStart, spanEnd),
+                        wallMat
+                    );
+                    wall.castShadow = true;
+                    wall.receiveShadow = true;
+                    this.worldGroup.add(wall);
                 }
 
-                if (!JERUSALEM_GATES.some(g => Math.hypot(a.x - g.x, a.z - g.z) < 2.5)) {
+                if ((closed || i > 0) && !wallGates.some(g => Math.hypot(a.x - g.x, a.z - g.z) < 2.5)) {
                     const towerY = getTerrainHeight(a.x, a.z);
                     const tower = new THREE.Mesh(new THREE.BoxGeometry(2.0, 3.2, 2.0), trimMat);
                     tower.position.set(a.x, towerY + 1.45, a.z);
@@ -2227,7 +2469,10 @@ class Zion3DSceneController {
         }
 
         // 1b. Jerusalem Gatehouses + Night Torch Lamps
-        const ancientStoneMat = new THREE.MeshStandardMaterial({ color: 0xb9a17a, roughness: 0.92 });
+        const gateStoneMaterials = new Map(JERUSALEM_GATES.map(gate => [
+            gate.id,
+            new THREE.MeshStandardMaterial({ color: gate.stoneColor, roughness: 0.9 })
+        ]));
         const sealedArchMat = new THREE.MeshStandardMaterial({ color: 0x8d7b60, roughness: 0.95 });
         const goldAccentMat = new THREE.MeshStandardMaterial({ color: 0xe6b655, metalness: 0.55, roughness: 0.32 });
         const roadMat = new THREE.MeshStandardMaterial({ color: 0xd6c4a3, roughness: 0.95 });
@@ -2235,7 +2480,7 @@ class Zion3DSceneController {
         for (const gate of JERUSALEM_GATES) {
             const gGroup = new THREE.Group();
             const gy = getTerrainHeight(gate.x, gate.z);
-            const mat = gate.isAncient ? ancientStoneMat : trimMat;
+            const mat = gateStoneMaterials.get(gate.id);
 
             const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(1.35, 3.3, 1.55), mat);
             leftPillar.position.set(-1.7, 1.55, 0);
@@ -2253,7 +2498,7 @@ class Zion3DSceneController {
 
             const archTrim = new THREE.Mesh(
                 new THREE.TorusGeometry(0.95, 0.16, 6, 12, Math.PI),
-                gate.id === 'golden' ? goldAccentMat : wallMat
+                gate.id === 'golden' ? goldAccentMat : mat
             );
             archTrim.position.set(0, 1.45, 0.65);
 
@@ -2299,6 +2544,7 @@ class Zion3DSceneController {
 
         // 2. Temple Mount Retaining Wall + Holy Light Aura
         for (let i = 0; i < TEMPLE_MOUNT_XZ.length; i++) {
+            if (i === 1) continue; // The eastern side already follows the outer perimeter.
             const a = TEMPLE_MOUNT_XZ[i];
             const b = TEMPLE_MOUNT_XZ[(i + 1) % TEMPLE_MOUNT_XZ.length];
             const mx = (a.x + b.x) * 0.5;
@@ -3017,7 +3263,7 @@ class Zion3DSceneController {
             this.worldGroup.remove(group);
         }
         this.facilityGroups.clear();
-        this.facilityHitboxes = [];
+        this.facilityHitboxes = this.facilityHitboxes.filter(hitbox => !hitbox.userData.facilityId);
 
         const items = [
             { id: 'sanctuary', level: sanctuaryLevel, maxLevel: 4, sanctuaryLevel },
@@ -3230,6 +3476,61 @@ class Zion3DSceneController {
         this.particleSystems.push({ group: burstGroup, particles, age: 0, maxAge: 1.05 });
     }
 
+    getGateAtClientPoint(clientX, clientY) {
+        const rect = this.canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+
+        this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        this.raycaster.setFromCamera(this.pointer, this.camera);
+        const hit = this.raycaster.intersectObjects(this.facilityHitboxes, false)[0];
+        return hit?.object?.userData?.gateInfo ? hit.object.userData : null;
+    }
+
+    showGateNotice(gate) {
+        if (!this.gateDialog) return;
+
+        clearTimeout(this.gateNoticeTimer);
+        this.gateNoticeTimer = null;
+        const titleEl = document.getElementById('zionGateTitle');
+        const descEl = document.getElementById('zionGateDesc');
+        if (titleEl) titleEl.textContent = `⛩️ ${gate.name}`;
+        if (descEl) descEl.textContent = gate.desc || '';
+        if (!this.gateDialog.open) this.gateDialog.show();
+    }
+
+    scheduleGateNoticeDismiss() {
+        if (!this.gateDialog?.open) return;
+        clearTimeout(this.gateNoticeTimer);
+        this.gateNoticeTimer = window.setTimeout(() => {
+            this.gateNoticeTimer = null;
+            if (this.gateDialog?.open) this.gateDialog.close();
+        }, 5000);
+    }
+
+    closeGateNotice() {
+        clearTimeout(this.gateNoticeTimer);
+        this.gateNoticeTimer = null;
+        this.gatePress = null;
+        if (this.gateDialog?.open) this.gateDialog.close();
+    }
+
+    finishGateNoticePress(event) {
+        if (this.gatePress?.pointerId !== event.pointerId) return;
+        const { target } = this.gatePress;
+        this.gatePress = null;
+        const distance = Math.hypot(
+            event.clientX - this.pointerDownPos.x,
+            event.clientY - this.pointerDownPos.y
+        );
+        if (distance > 6 || event.type === 'pointercancel') {
+            this.closeGateNotice();
+        } else {
+            this.scheduleGateNoticeDismiss();
+            return target;
+        }
+    }
+
     bindCanvasEvents() {
         window.addEventListener('resize', this.handleResize);
         window.addEventListener('mapbible:settings-changed', (event) => {
@@ -3246,25 +3547,27 @@ class Zion3DSceneController {
 
         this.canvas.addEventListener('pointerdown', (event) => {
             this.pointerDownPos = { x: event.clientX, y: event.clientY };
+            if (!event.isPrimary || event.button !== 0) return;
+            const target = this.getGateAtClientPoint(event.clientX, event.clientY);
+            if (target) {
+                this.gatePress = { pointerId: event.pointerId, target };
+                this.showGateNotice(target.gateInfo);
+            }
         });
+        window.addEventListener('pointerup', event => this.finishGateNoticePress(event));
+        window.addEventListener('pointercancel', event => this.finishGateNoticePress(event));
 
         this.canvas.addEventListener('pointerup', (event) => {
             const dist = Math.hypot(
                 event.clientX - this.pointerDownPos.x,
                 event.clientY - this.pointerDownPos.y
             );
+            const gateTarget = this.finishGateNoticePress(event);
             if (dist > 6) return;
 
-            const rect = this.canvas.getBoundingClientRect();
-            this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-            this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-            this.raycaster.setFromCamera(this.pointer, this.camera);
-            const hits = this.raycaster.intersectObjects(this.facilityHitboxes, false);
-            if (hits.length > 0 && hits[0].object?.userData?.gateInfo) {
+            if (gateTarget) {
                 window.mapBibleAudio?.playSfx?.('click');
-                const gate = hits[0].object.userData.gateInfo;
-                const gatePos = hits[0].object.userData.pos;
+                const gatePos = gateTarget.pos;
                 if (this.controls && gatePos) {
                     const endCamPos = this.camera.position.clone();
                     const endTarget = this.controls.target.clone();
@@ -3283,19 +3586,14 @@ class Zion3DSceneController {
                 if (this.landmarkDialog?.open) this.landmarkDialog.close();
                 if (this.recruitDialog?.open) this.recruitDialog.close();
                 window.mapBibleSettings?.closeZionPanels?.();
-                if (this.gateDialog) {
-                    const titleEl = document.getElementById('zionGateTitle');
-                    const metaEl = document.getElementById('zionGateMeta');
-                    const descEl = document.getElementById('zionGateDesc');
-                    if (titleEl) titleEl.textContent = `⛩️ ${gate.name}`;
-                    if (metaEl) metaEl.textContent = `${gate.isAncient ? '公元前34年古門' : '耶路撒冷城門'} ・ ${gate.open ? '開放通行' : '古封閉門'}`;
-                    if (descEl) descEl.textContent = gate.desc || '';
-                    window.requestAnimationFrame(() => {
-                        if (!this.gateDialog.open) this.gateDialog.show();
-                    });
-                }
                 return;
             }
+
+            const rect = this.canvas.getBoundingClientRect();
+            this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+            this.raycaster.setFromCamera(this.pointer, this.camera);
+            const hits = this.raycaster.intersectObjects(this.facilityHitboxes, false);
             if (hits.length > 0 && hits[0].object?.userData?.redRoofHouse) {
                 window.mapBibleAudio?.playSfx?.('click');
                 const housePos = hits[0].object.userData.pos;
@@ -3324,14 +3622,14 @@ class Zion3DSceneController {
             }
             if (hits.length > 0 && hits[0].object?.userData?.facilityId) {
                 if (this.recruitDialog?.open) this.recruitDialog.close();
-            if (this.gateDialog?.open) this.gateDialog.close();
+                this.closeGateNotice();
                 window.mapBibleAudio?.playSfx?.('click');
                 this.inspectFacility(hits[0].object.userData.facilityId);
                 return;
             }
 
             if (this.recruitDialog?.open) this.recruitDialog.close();
-            if (this.gateDialog?.open) this.gateDialog.close();
+            this.closeGateNotice();
 
             if (this.selectedFacilityId) {
                 const buildPanel = document.getElementById('zionPanelBuild');
@@ -3375,6 +3673,7 @@ class Zion3DSceneController {
         if (!this.sceneEl || !this.renderer || !this.camera) return;
         const width = Math.max(this.sceneEl.clientWidth || window.innerWidth, 320);
         const height = Math.max(this.sceneEl.clientHeight || window.innerHeight, 240);
+        if (this.controls) this.controls.maxDistance = getCameraMaxDistance();
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(width, height, false);
@@ -4058,7 +4357,7 @@ class Zion3DSceneController {
             terrainSize: TERRAIN_SIZE,
             terrainSkirtSize: TERRAIN_SKIRT_SIZE,
             cameraFarPlane: CAMERA_FAR_PLANE,
-            cameraMaxDistance: CAMERA_MAX_DISTANCE,
+            cameraMaxDistance: getCameraMaxDistance(),
             cameraMaxPolarAngle: CAMERA_MAX_POLAR_ANGLE,
             cameraDefaultElevation: this.defaultView
                 ? this.defaultView.cameraPosition.y - this.defaultView.target.y
@@ -4075,6 +4374,25 @@ class Zion3DSceneController {
             rainIntensity: this.rainIntensity,
             originLatLng: [ORIGIN_LAT, ORIGIN_LNG],
             facilityCoords: FACILITY_COORDS,
+            gates: JERUSALEM_GATES.map(({
+                id,
+                wallId,
+                x,
+                z,
+                stoneColor,
+                wallPathId,
+                wallEdgeIndex,
+                wallDistance
+            }) => ({
+                id,
+                wallId,
+                x,
+                z,
+                stoneColor,
+                wallPathId,
+                wallEdgeIndex,
+                wallDistance
+            })),
             figureCount: this.figureActors.length,
             villagerCount: this.villagerActors.length,
             donkeyCount: this.donkeyActors.length,

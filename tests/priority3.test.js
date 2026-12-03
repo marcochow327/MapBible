@@ -695,6 +695,7 @@ test('AI chat formats bold text and links only the first cited verse without add
 
 test('Continue reading jumps to the first unread chapter', () => {
     let jumpedTo;
+    let panelOpen = true;
     const sandbox = {
         window: {
             getNextUnreadBibleReference: () => ({ book: '出埃及記', chapter: 2 }),
@@ -709,9 +710,11 @@ test('Continue reading jumps to the first unread chapter', () => {
         sandbox
     );
     sandbox.appendChatMessage = () => {};
+    sandbox.setChatPanelOpen = isOpen => { panelOpen = isOpen; };
     sandbox.testContinueBibleReading();
 
     assert.deepEqual(jumpedTo, ['出埃及記', 2, 1]);
+    assert.equal(panelOpen, false);
 });
 
 test('Chat journey command starts a random journey instead of opening the journey list', () => {
@@ -1540,7 +1543,9 @@ test('resource gain notices fade when a different location is tapped', () => {
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
     assert.match(styles, /\.zion-resource-rate-notice\.is-fading\s*\{[^}]*opacity:\s*0;/s);
     assert.match(source, /document\.addEventListener\('pointerdown', dismissResourceHourlyRate\)/);
-    assert.match(mobileStyles, /\.zion-resource-rate-notice\s*\{[^}]*top:\s*calc\(100% \+ 0\.35rem\);[^}]*left:\s*var\(--resource-rate-notice-offset,\s*0px\);/s);
+    assert.match(styles, /\.zion-resource-rate-notice\s*\{[^}]*top:\s*calc\(100% \+ 0\.35rem\);[^}]*left:\s*var\(--resource-rate-notice-offset,\s*50%\);[^}]*transform:\s*translateX\(-50%\);/s);
+    assert.match(source, /chipRect\.left \+ chipRect\.width \/ 2 - resourceBarRect\.left - resourceBar\.clientLeft/);
+    assert.doesNotMatch(mobileStyles, /\.zion-resource-rate-notice\s*\{[^}]*top:/s);
     assert.doesNotMatch(mobileStyles, /\.zion-hud-top\.has-resource-rate-notice \.zion-hud-actions/);
 });
 
@@ -3033,6 +3038,8 @@ test('HUD compass replaces the reset-view button and stays clickable', () => {
     assert.match(html, /class="zion-compass-needle-north"/);
     assert.match(html, /class="zion-compass-needle-south"/);
     assert.match(styles, /\.zion-compass\s*\{[^}]*pointer-events:\s*auto;/s);
+    assert.match(styles, /\.zion-hud-top\s*\{[^}]*top:\s*1rem;[^}]*min-height:\s*3\.5rem;[^}]*align-items:\s*center;/s);
+    assert.match(styles, /\.zion-hud-top > #zionCompass\s*\{[^}]*margin-left:\s*auto;/s);
     assert.match(styles, /\.zion-compass-needle\s*\{[^}]*transform-origin:\s*center;/s);
     assert.match(styles, /\.zion-compass-needle\s*\{[^}]*width:\s*0\.45rem;/s);
     assert.match(styles, /\.zion-compass-label\s*\{[^}]*top:\s*0\.08rem;/s);
@@ -3061,7 +3068,7 @@ test('mobile Zion HUD aligns resources and compass above Bible actions', () => {
     assert.match(mobileStyles, /\.zion-villager-count\s*\{[^}]*display:\s*grid;/s);
     assert.match(mobileStyles, /\.zion-hud-actions\s*\{[^}]*grid-area:\s*actions;[^}]*grid-template-columns:\s*2\.25rem minmax\(0,\s*1fr\);/s);
     assert.match(mobileStyles, /\.zion-hud-actions \.progress-cloud-button\s*\{[^}]*display:\s*none;/s);
-    assert.match(mobileStyles, /\.zion-hud-top > #zionCompass\s*\{[^}]*grid-area:\s*compass;/s);
+    assert.match(mobileStyles, /\.zion-hud-top > #zionCompass\s*\{[^}]*grid-area:\s*compass;[^}]*margin-left:\s*0;/s);
     assert.match(mobileStyles, /\.zion-hud-actions #zionContinueReadingBtn\s*\{[^}]*grid-column:\s*2;/s);
     assert.match(html, /<span id="progressVillagerCount" class="zion-villager-count">\s*<span>村民<\/span>\s*<strong id="progressVillagerValue">1 \/ 8<\/strong>/);
 });
@@ -3159,9 +3166,28 @@ test('Bible chat launcher can be dragged, clamped to the viewport, and persisted
     );
     assert.match(chatbot, /toggle\.addEventListener\('pointerdown'/);
     assert.match(chatbot, /toggle\.addEventListener\('pointermove'/);
-    assert.match(chatbot, /localStorage\.setItem\(CHAT_TOGGLE_POSITION_KEY/);
+    assert.match(chatbot, /localStorage\.setItem\(getChatTogglePositionKey\(\)/);
+    assert.match(chatbot, /CHAT_TOGGLE_POSITION_KEY_PREFIX = 'mapbible-chat-toggle-position'/);
+    assert.match(chatbot, /window\.matchMedia\('\(max-width: 760px\)'\)\.matches \? 'mobile' : 'desktop'/);
     assert.match(chatbot, /panel\.style\.top\s*=/);
+    const keyFunctionStart = chatbot.indexOf('function getChatTogglePositionKey(');
+    const keyFunctionEnd = chatbot.indexOf('\n}', keyFunctionStart) + 2;
+    const keySandbox = {
+        CHAT_TOGGLE_POSITION_KEY_PREFIX: 'mapbible-chat-toggle-position',
+        window: { matchMedia: () => ({ matches: false }) }
+    };
+    vm.createContext(keySandbox);
+    vm.runInContext(
+        `${chatbot.slice(keyFunctionStart, keyFunctionEnd)}
+        globalThis.testGetChatTogglePositionKey = getChatTogglePositionKey;`,
+        keySandbox
+    );
+    assert.equal(keySandbox.testGetChatTogglePositionKey(), 'mapbible-chat-toggle-position-desktop');
+    keySandbox.window.matchMedia = () => ({ matches: true });
+    assert.equal(keySandbox.testGetChatTogglePositionKey(), 'mapbible-chat-toggle-position-mobile');
+
     const styles = readProjectFile('src/styles/main.css');
+    assert.match(styles, /\.bible-chat-widget\s*\{[^}]*right:\s*1rem;[^}]*bottom:\s*calc\(1rem \+ env\(safe-area-inset-bottom\)\);/s);
     assert.match(styles, /\.bible-chat-toggle\s*\{[^}]*touch-action:\s*none;/s);
     assert.match(styles, /\.bible-chat-panel,\s*\.bible-chat-panel\[hidden\]\s*\{[^}]*height:\s*90vh;/s);
     assert.match(styles, /@media \(min-width:\s*481px\)\s*\{[^}]*\.bible-chat-widget:not\(\.is-panel-left\) \.bible-chat-panel\s*\{[^}]*right:\s*calc\(100% \+ 0\.5rem\);/s);
@@ -3260,6 +3286,26 @@ test('all six resources have a dedicated upgradable facility in progress landmar
     assert.equal(updated.treasury, 1);
 });
 
+test('gate notices stay brief, persist while pressed, and use distinct pale stone colors', async () => {
+    const scene = readProjectFile('src/zion-3d-scene.js');
+    const html = readProjectFile('index.html');
+    const styles = readProjectFile('src/styles/main.css');
+
+    assert.match(scene, /rebuildFacilities\(sanctuaryLevel, landmarks\) \{[\s\S]*?this\.facilityHitboxes = this\.facilityHitboxes\.filter\(hitbox => !hitbox\.userData\.facilityId\);/);
+    assert.match(scene, /showGateNotice\(target\.gateInfo\)/);
+    assert.match(scene, /finishGateNoticePress/);
+    assert.match(scene, /scheduleGateNoticeDismiss/);
+    assert.match(scene, /}, 5000\);/);
+    assert.match(html, /id="zionGateTitle"[\s\S]*?id="zionGateDesc"/);
+    assert.doesNotMatch(html, /id="zionGateMeta"/);
+    assert.match(styles, /\.zion-gate-dialog h3\s*\{[^}]*-webkit-line-clamp:\s*1/);
+    assert.match(styles, /\.zion-gate-dialog p\s*\{[^}]*-webkit-line-clamp:\s*2/);
+    assert.match(styles, /\.zion-gate-dialog h3\s*\{[^}]*\n\s*line-clamp:\s*1/);
+    assert.match(styles, /\.zion-gate-dialog p\s*\{[^}]*\n\s*line-clamp:\s*2/);
+    assert.match(styles, /\.progress-achievement-outline\s*\{[^}]*\n\s*line-clamp:\s*3/);
+    assert.match(styles, /\.progress-achievement-outline\.is-detailed\s*\{[^}]*\n\s*line-clamp:\s*unset/);
+});
+
 test('terrain placement keeps structures clear of the river and bounds camera panning before the horizon', async () => {
     const hadWindow = Object.hasOwn(globalThis, 'window');
     const hadDocument = Object.hasOwn(globalThis, 'document');
@@ -3271,12 +3317,14 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
     try {
         const {
             CITY_SECTION_POLYGONS_XZ,
+            CITY_WALL_PATHS_XZ,
             FACILITY_COORDS,
             alignToTerrainNormal,
             clampCameraPan,
             focusCameraOnFacility,
             getFacilityPlacementCoord,
             getCompassRotation,
+            getWallSpanIntervals,
             isFacilityUpgradeReady,
             getKidronCenterX,
             getKidronRiverHalfWidth,
@@ -3288,6 +3336,7 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
             latLngToZionXZ,
             getPastureAnimalPlacements,
             getDefaultZionView,
+            getCameraMaxDistance,
             getAutoRainSchedule,
             getAutoDayCycleTime,
             getNextMurmurDelay,
@@ -3327,16 +3376,100 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
             CITY_SECTION_POLYGONS_XZ.davidCity,
             CITY_SECTION_POLYGONS_XZ.oldCity
         ];
+        const oldCityGates = debugInfo.gates.filter(gate => gate.wallId === 'oldCity');
+        const getGate = id => oldCityGates.find(gate => gate.id === id);
+        const gateColors = debugInfo.gates.map(gate => gate.stoneColor);
+        assert.deepEqual(getWallSpanIntervals(20, [5, 15], 2.5), [
+            [0, 2.5],
+            [7.5, 12.5],
+            [17.5, 20]
+        ]);
+        assert.deepEqual(getWallSpanIntervals(20, [6, 8], 2), [
+            [0, 4],
+            [10, 20]
+        ]);
+        const distanceToWall = (point, wall) => Math.min(...wall.map((start, index) => {
+            const end = wall[(index + 1) % wall.length];
+            const dx = end.x - start.x;
+            const dz = end.z - start.z;
+            const projection = Math.max(0, Math.min(1,
+                ((point.x - start.x) * dx + (point.z - start.z) * dz) /
+                (dx * dx + dz * dz)
+            ));
+            return Math.hypot(
+                point.x - (start.x + dx * projection),
+                point.z - (start.z + dz * projection)
+            );
+        }));
+        assert.equal(oldCityGates.length, 8);
+        const { wholeCity, ...internalWalls } = CITY_WALL_PATHS_XZ;
+        assert.equal(wholeCity.closed, true);
+        assert.deepEqual(Object.keys(internalWalls), ['oldCityNorth', 'oldCitySouth', 'davidCity']);
+        for (const [id, { points, closed }] of Object.entries(internalWalls)) {
+            assert.equal(closed, false);
+            const junctionWall = id === 'oldCitySouth'
+                ? CITY_SECTION_POLYGONS_XZ.templeMount.slice(2)
+                : wholeCity.points;
+            assert.ok(distanceToWall(points[0], junctionWall) < 1e-6);
+            if (id === 'oldCitySouth') {
+                assert.ok(distanceToWall(points[0], wholeCity.points) > 0.95);
+                assert.ok(points[0].z < points[1].z);
+            }
+            assert.ok(distanceToWall(points.at(-1), wholeCity.points) < 1e-6);
+            assert.ok(points.slice(1, -1).every(point =>
+                distanceToWall(point, wholeCity.points) > 0.95
+            ));
+        }
+        assert.equal(new Set(gateColors).size, debugInfo.gates.length);
+        assert.ok(gateColors.every(color =>
+            [16, 8, 0].every(shift => ((color >> shift) & 0xff) >= 150)
+        ));
+        const waterGate = debugInfo.gates.find(gate => gate.id === 'water');
+        const newGate = getGate('new');
+        assert.equal(waterGate.wallPathId, 'wholeCity');
+        assert.equal(newGate.wallPathId, 'oldCityNorth');
+        assert.ok(newGate.wallDistance < 15);
+        assert.ok(waterGate.wallDistance > 10);
+        assert.ok(waterGate.z > CITY_SECTION_POLYGONS_XZ.templeMount[2].z);
+        assert.ok([...oldCityGates, waterGate].every(gate => {
+            const { points, closed } = CITY_WALL_PATHS_XZ[gate.wallPathId];
+            assert.ok(gate.wallEdgeIndex < points.length - (closed ? 0 : 1));
+            const start = points[gate.wallEdgeIndex];
+            const end = points[(gate.wallEdgeIndex + 1) % points.length];
+            const edgeLength = Math.hypot(end.x - start.x, end.z - start.z);
+            assert.ok(gate.wallDistance >= 2.25 && edgeLength - gate.wallDistance >= 2.25 - 1e-6);
+            const t = gate.wallDistance / edgeLength;
+            return Math.hypot(
+                gate.x - (start.x + (end.x - start.x) * t),
+                gate.z - (start.z + (end.z - start.z) * t)
+            ) < 1e-6;
+        }));
+        assert.deepEqual(
+            oldCityGates.filter(gate => gate.wallPathId === 'wholeCity').map(gate => gate.id),
+            ['lions', 'golden', 'jaffa']
+        );
+        assert.ok(getGate('new').x < getGate('damascus').x);
+        assert.ok(getGate('damascus').x < getGate('herod').x);
+        assert.ok(getGate('lions').z < getGate('golden').z);
+        assert.ok(getGate('dung').x > getGate('zion').x);
+        assert.equal(getGate('dung').wallEdgeIndex, 2);
+        assert.equal(getGate('dung').wallDistance, 11.25);
         assert.ok(pastureAnimals.every(animal =>
             !isNearKidronRiver(animal.x, animal.z, 10) &&
             !cityWallPolygons.some(polygon => isInsidePolygon(animal.x, animal.z, polygon))
         ));
         const desktopView = getDefaultZionView(true);
         const mobileView = getDefaultZionView(false);
-        assert.deepEqual(desktopView.cameraPosition.toArray(), [18, 82, 82]);
-        assert.deepEqual(desktopView.target.toArray(), [18, 6, -6]);
-        assert.deepEqual(mobileView.cameraPosition.toArray(), [4, 66, 86]);
-        assert.deepEqual(mobileView.target.toArray(), [4, 6, -6]);
+        assert.equal(getCameraMaxDistance(true), 135);
+        assert.equal(getCameraMaxDistance(false), 300);
+        globalThis.window.innerWidth = 390;
+        assert.equal(getCameraMaxDistance(), 300);
+        globalThis.window.innerWidth = 1024;
+        assert.equal(getCameraMaxDistance(), 135);
+        assert.deepEqual(desktopView.cameraPosition.toArray(), [8, 91, 93]);
+        assert.deepEqual(desktopView.target.toArray(), [8, 6, -6]);
+        assert.deepEqual(mobileView.cameraPosition.toArray(), [-130.382, 173.145, 209.1]);
+        assert.deepEqual(mobileView.target.toArray(), [-14.914, 8.796, -13.738]);
         assert.equal(getNextMurmurDelay(() => 0), 5);
         assert.ok(getNextMurmurDelay(() => 0.999) < 7);
         assert.equal(
@@ -3443,8 +3576,8 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
             'the default camera should look down far enough to avoid the foreground terrain underside'
         );
         assert.ok(
-            debugInfo.cameraMaxPolarAngle <= Math.PI * 0.4,
-            'camera orbit should prevent near-horizontal views that expose the terrain edge'
+            Math.abs(debugInfo.cameraMaxPolarAngle - Math.PI * 0.36) < 1e-8,
+            'camera orbit should use the requested maximum tilt without exposing the terrain edge'
         );
         assert.ok(
             debugInfo.cameraPanTargetLimit + debugInfo.cameraFarPlane + debugInfo.cameraMaxDistance <

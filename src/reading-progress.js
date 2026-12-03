@@ -789,9 +789,8 @@ function showResourceHourlyRate(resourceKey) {
         typeof notice.style.setProperty === 'function'
     ) {
         const chipRect = resourceChip.getBoundingClientRect();
-        notice.style.setProperty('--resource-rate-notice-offset', '0px');
-        const noticeRect = notice.getBoundingClientRect();
-        const offset = chipRect.left + chipRect.width / 2 - noticeRect.width / 2 - noticeRect.left;
+        const resourceBarRect = resourceBar.getBoundingClientRect();
+        const offset = chipRect.left + chipRect.width / 2 - resourceBarRect.left - resourceBar.clientLeft;
         notice.style.setProperty('--resource-rate-notice-offset', `${offset}px`);
     }
 }

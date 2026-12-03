@@ -1197,9 +1197,10 @@ body.geo-active #historyTimeline,
 
 .zion-hud-top {
     position: absolute;
-    top: 0.75rem;
+    top: 1rem;
     left: 4.75rem;
     right: 0.85rem;
+    min-height: 3.5rem;
     z-index: 20;
     display: flex;
     flex-wrap: wrap;
@@ -1211,6 +1212,10 @@ body.geo-active #historyTimeline,
 
 .zion-hud-top > * {
     pointer-events: auto;
+}
+
+.zion-hud-top > #zionCompass {
+    margin-left: auto;
 }
 
 .zion-hud-title-pill {
@@ -1279,7 +1284,7 @@ body.geo-active #historyTimeline,
 .zion-resource-rate-notice {
     position: absolute;
     top: calc(100% + 0.35rem);
-    left: 50%;
+    left: var(--resource-rate-notice-offset, 50%);
     z-index: 25;
     transform: translateX(-50%);
     padding: 0.35rem 0.65rem;
@@ -1526,6 +1531,41 @@ body.geo-active #historyTimeline,
 .zion-landmark-dialog[open] {
     display: flex;
     flex-direction: column;
+}
+
+.zion-gate-dialog {
+    width: min(28rem, calc(100vw - 1.5rem));
+    max-height: none;
+    pointer-events: none;
+}
+
+.zion-gate-dialog .zion-landmark-dialog-card {
+    pointer-events: auto;
+}
+
+.zion-gate-dialog .zion-sanctuary-box {
+    padding: 0.6rem 2.8rem 0.65rem 0.85rem;
+    border-color: rgba(165, 151, 124, 0.48);
+    border-radius: 0.9rem;
+    background: rgba(255, 255, 255, 0.97);
+    box-shadow: 0 8px 26px rgba(52, 74, 59, 0.24);
+}
+
+.zion-gate-dialog h3,
+.zion-gate-dialog p {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+}
+
+.zion-gate-dialog h3 {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+}
+
+.zion-gate-dialog p {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
 }
 
 .zion-landmark-dialog::backdrop {
@@ -2973,12 +3013,14 @@ body.geo-active #historyTimeline,
     line-height: 1.5;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
+    line-clamp: 3;
 }
 
 .progress-achievement-outline.is-detailed {
     display: block;
     overflow: visible;
     -webkit-line-clamp: unset;
+    line-clamp: unset;
 }
 
 .is-unlocked .progress-achievement-outline {
@@ -3543,12 +3585,6 @@ ol.bible-chat-list {
         border-radius: 0.9rem;
     }
 
-    .zion-resource-rate-notice {
-        top: calc(100% + 0.35rem);
-        left: var(--resource-rate-notice-offset, 0px);
-        transform: none;
-    }
-
     .zion-res-chip[data-resource-rate="food"] {
         grid-column: 1;
         grid-row: 1;
@@ -3629,6 +3665,7 @@ ol.bible-chat-list {
 
     .zion-hud-top > #zionCompass {
         grid-area: compass;
+        margin-left: 0;
         width: 2.25rem;
         height: 2.25rem;
     }

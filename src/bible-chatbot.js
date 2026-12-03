@@ -1,7 +1,12 @@
-const CHAT_TOGGLE_POSITION_KEY = 'mapbible-chat-toggle-position';
+const CHAT_TOGGLE_POSITION_KEY_PREFIX = 'mapbible-chat-toggle-position';
 const CHAT_KEYBOARD_INSET_THRESHOLD = 80;
 let chatToggleDrag = null;
 let suppressNextChatToggleClick = false;
+
+function getChatTogglePositionKey() {
+    const viewport = window.matchMedia('(max-width: 760px)').matches ? 'mobile' : 'desktop';
+    return `${CHAT_TOGGLE_POSITION_KEY_PREFIX}-${viewport}`;
+}
 
 const CHAT_TOPIC_GUIDES = [
     {
@@ -566,6 +571,7 @@ function continueBibleReading() {
     }
     if (typeof window.jumpToBible !== 'function') throw new Error('Bible reader navigation is unavailable.');
     window.jumpToBible(next.book, next.chapter, 1);
+    setChatPanelOpen(false);
     appendChatMessage('assistant', `已接續到 ${next.book} 第 ${next.chapter} 章。`);
 }
 
@@ -995,7 +1001,7 @@ function applyChatTogglePosition(widget, toggle, left, top, persist = false) {
     widget.style.bottom = 'auto';
     if (persist) {
         try {
-            localStorage.setItem(CHAT_TOGGLE_POSITION_KEY, JSON.stringify(position));
+            localStorage.setItem(getChatTogglePositionKey(), JSON.stringify(position));
         } catch (error) {
             console.warn('無法儲存聖經小幫手的位置', error);
         }
@@ -1004,7 +1010,7 @@ function applyChatTogglePosition(widget, toggle, left, top, persist = false) {
 
 function restoreChatTogglePosition(widget, toggle) {
     try {
-        const saved = localStorage.getItem(CHAT_TOGGLE_POSITION_KEY);
+        const saved = localStorage.getItem(getChatTogglePositionKey());
         if (!saved) return;
         const position = JSON.parse(saved);
         if (!Number.isFinite(position?.left) || !Number.isFinite(position?.top)) {
