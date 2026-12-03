@@ -1,13 +1,19 @@
 # 我的進度：遊戲經濟與平衡評估
 
-> 評估日期：2026-12-03。本文記錄目前程式規則及建議；建議部分尚未實作。
+> 更新日期：2026-12-03。本文記錄已實作的 v5「磐石聖城」規則（含 3D 環境建設、先知與使徒解鎖、離線收成上限及聖經挑戰小遊戲）。
 
-## 目前規則
+## 目前規則（v5 磐石聖城）
 
 - 聖經共有 1,189 章；每章首次標記完成時，獎勵只領取一次：木材（香柏木）+5、石材 +3、銀幣（他連得）+1、食物（嗎哪）+5、活水 +1；每累積 10 個已領獎章節，另得金幣 +1。
-- 房屋共有五個階段，即從初始棚屋到金色聖殿需要四次升級。四次升級的總成本為木材 330、石材 245、銀幣 115、金幣 13、食物 300。
-- 村莊初始有 1 位村民，上限 8 位。增加村民目前只改變村民數量和畫面；不會提高任何線上或離線產量。從 1 位招募至 8 位，總成本為木材 210、食物 140、活水 21。
-- 當應用程式頁面在前景且可見時，不論村民數量，每分鐘增加食物 +1、每三分鐘增加活水 +1（每小時各 +60、+20）。頁面切到背景或關閉後不累積離線資源；目前沒有離線補領機制。
+- **主建築五階段（讀經里程碑＋資源雙重門檻）**：從初始棚屋到金色聖殿需要四次升級，須同時達成讀經章節里程碑（60 / 298 / 536 / 833 章，即 5% / 25% / 45% / 70%）並支付資源；四次升級總成本為木材 480、石材 360、銀幣 178、金幣 20、食物 430。
+- **聖城環境建設（4 項 3D 景觀，每項 Lv.0–3）**：
+  - `活水花園與生命溪`：每級 +20% 活水產量。
+  - `橄欖園與梯田`：每級 +20% 食物（嗎哪）產量。
+  - `磐石城牆與守望樓`：每級 +2 村民上限（基礎 8 位，最高 14 位）。
+  - `聖城燈臺與廣場`：每級 +25% 聖經挑戰小遊戲資源獎勵。
+- **先知與使徒圖鑑（9 位人物）**：閱讀指定書卷達指定章數自動解鎖（亞伯拉罕、摩西、大衛、以利亞、以賽亞、但以理、彼得、保羅、約翰），每位首次解鎖贈送木材 +10、石材 +10、銀幣 +5、金幣 +1、+5% 被動產量加成，並會同時出現在 **3D 磐石聖城** 與 **主地圖金色標記** 中。
+- **前景與離線產量**：基礎前景產量為每 180 秒食物 +1、每 360 秒活水 +1（各額外村民 +15%、每位已解鎖人物 +5%，再乘以梯田／活水花園加成）。離線期間以 50% 效率計算食物與活水，最多累積 **8 小時**；木材、石材、銀幣、金幣永不靠時間掛機產生。
+- **聖經挑戰小遊戲（3 種離線可用模式）**：經文脈絡、地理尋蹤、人物猜謎；每日最多領取 10 題資源獎勵（可疊加廣場加成與連勝天數），答題後可一鍵前往對應經文、地圖或人物生平。
 
 目前升級成本及獎勵公式見 [`src/reading-progress.js`](../src/reading-progress.js)；進度頁上的資源顯示見 [`index.html`](../index.html)。
 
@@ -71,14 +77,20 @@
 
 # My Progress: Economy and Balance Review
 
-> Review date: 2026-12-03. This document distinguishes current implementation from recommendations; recommendations have not been implemented.
+> Updated: 2026-12-03. This document reflects the implemented v5 **City on a Hill (磐石聖城)** economy, 3D environment upgrades, Prophet/Apostle unlocks, capped offline catch-up, and Bible mini-games.
 
-## Current rules
+## Current rules (v5 City on a Hill)
 
 - The Bible has 1,189 chapters. The first check-in for each chapter grants rewards once: +5 cedar wood, +3 stone, +1 silver talent, +5 manna (food), and +1 living water. Every 10 rewarded chapter check-ins also grant +1 gold.
-- The house has five stages, so upgrading from the initial shelter to the Golden Temple takes four upgrades. The total cost for all four upgrades is 330 wood, 245 stone, 115 silver, 13 gold, and 300 food.
-- The village starts with 1 villager and is capped at 8. Adding villagers currently changes only the displayed population; it does not increase online or offline production. Recruiting from 1 to 8 costs 210 wood, 140 food, and 21 living water in total.
-- While the app page is visible in the foreground, it grants +1 food per minute and +1 living water every three minutes, regardless of villager count (60 food and 20 water per hour). No resources accrue while the page is hidden or closed; there is no offline catch-up.
+- **5-Stage Sanctuary (Milestone + Resource Gated)**: Upgrading from the initial shelter to the Golden Temple requires four upgrades gated at 60 / 298 / 536 / 833 chapters (5% / 25% / 45% / 70%) plus total resource costs of 480 wood, 360 stone, 178 silver, 20 gold, and 430 food.
+- **4 Upgradeable 3D City Landmarks (Lv.0–3 each)**:
+  - `Living Water Garden`: +20% living water production per level.
+  - `Olive Grove & Terraces`: +20% food (manna) production per level.
+  - `Rock Walls & Watchtower`: +2 max villagers per level (base 8, up to 14).
+  - `Menorah & Grand Plaza`: +25% mini-game resource rewards per level.
+- **9 Unlockable Biblical Figures**: Patriarchs, Prophets, and Apostles (Abraham, Moses, David, Elijah, Isaiah, Daniel, Peter, Paul, John) unlock upon completing their associated book chapters, granting +10 wood, +10 stone, +5 silver, +1 gold once, +5% food/water rate each, and appearing inside both the **3D City** and as **golden markers on the main Leaflet map**.
+- **Foreground & Capped Offline Production**: Base foreground rates are +1 food per 180s and +1 living water per 360s, scaled by villagers (+15% per extra villager), unlocked figures (+5% each), and garden/grove levels. Offline catch-up accrues food and living water at 50% rate up to an **8-hour cap**; wood, stone, silver, and gold never accrue passively.
+- **Bible Mini-Games (3 offline-capable modes)**: Scripture Context, Biblical Geo Quest, and Biblical Figure Riddle, with a 10/day full-reward cap, streak tracking, plaza multiplier, and deep-links to the Bible reader, Map, and Bio view.
 
 The current reward and upgrade logic is in [`src/reading-progress.js`](../src/reading-progress.js); resource labels on the progress page are in [`index.html`](../index.html).
 

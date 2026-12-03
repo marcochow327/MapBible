@@ -18,7 +18,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 - **生平模式**：依族譜人物查看簡介、生平內容及可點擊的經文索引，並可切換人物或使用左右滑動瀏覽。
 - **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文參照可返回對應章節。
 - **我的進度**：在讀經畫面勾選已完成章節，追蹤 1,189 章閱讀進度；收集香柏木、石材、他連得、金幣與嗎哪，將棚屋逐步升級為金色聖殿、招募漫步村民，並依聖經信息的 `Outline` 欄位逐段解鎖經文成就卡（創世記有 8 段）。
-- **聖經小幫手**：使用 OpenRouter 免費模型，搭配本機逐章摘要回答問題並提供可點擊章節參照；經文查找及介面指令仍在本機處理。使用者問題、最近對話及相關摘要會傳送至 OpenRouter。
+- **聖經小幫手**：使用 Firebase AI Logic（`gemini-3.5-flash-lite`），搭配本機逐章摘要回答問題並提供可點擊章節參照；經文查找及介面指令仍在本機處理。使用者問題、最近對話及相關摘要會傳送至 Gemini，離線或無法連線時會自動回退至本機摘要搜尋。
 
 ### 架構與離線支援
 
@@ -50,7 +50,7 @@ GitHub 原始碼、譯本與參照資料
 
 `netlify.toml` 已設定建置指令 `npm run build` 及發布目錄 `dist`。Netlify 帳戶是否已連結 GitHub，以及推送是否實際觸發部署，需在 Netlify 專案中確認。
 
-AI 問答由 `netlify/functions/bible-chat.mjs` 代理 OpenRouter，固定使用 `nvidia/nemotron-3-ultra-550b-a55b:free`；金鑰不會放入前端或建置檔。部署前請在 Netlify 專案的環境變數設定 `OPENROUTER_API_KEY`，再重新部署。不要將金鑰貼入聊天、提交至 Git，或使用會編入前端的 `VITE_` 變數。聊天問題、最近最多三輪對話及相關摘要會傳送給 OpenRouter；請先檢視 OpenRouter 及模型供應商的資料處理政策。函式設有每個執行個體的每 IP 暫時性請求限制，但不是全域配額；公開流量較大時，應再設定平台級流量限制或驗證。若固定模型暫時不可用，聊天會回退到本機摘要搜尋。一般 Vite 本機伺服器沒有 Netlify Functions，AI 請求會明確失敗並回退到本機摘要搜尋。
+AI 問答由前端透過 Firebase AI Logic（`firebase/ai`，預設模型 `gemini-3.5-flash-lite`）直接呼叫 Google AI，並搭配 Firebase App Check（本機開發使用 debug token，正式環境使用 reCAPTCHA Enterprise）進行驗證。設定方式請在 `.env` 填入 `VITE_FIREBASE_*` 與 `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY`（詳見 [Google 登入與進度同步](docs/firebase-setup.md)）。若 AI 暫時不可用或離線，聊天會自動回退到本機摘要搜尋。
 
 ### 主要目錄
 
@@ -80,18 +80,7 @@ npm run dev:5500
 
 接著開啟 `http://127.0.0.1:5500/`。如果 Vite 回報埠號已被佔用，請停止 VS Code Live Server 或選擇其他埠。請使用 Vite 而非 Live Server；Live Server 直接提供原始檔案，無法解析本專案的 npm 模組或 `public/` 資產路徑。
 
-若要在本機測試 OpenRouter AI，請在專案根目錄建立已被 `.gitignore` 忽略的 `.env`，只在本機填入 `OPENROUTER_API_KEY=你的金鑰`。在同一個 PowerShell 視窗執行以下命令，將金鑰載入 Netlify Dev 的環境，再開啟 `http://localhost:5500/`：
-
-```powershell
-$line = Get-Content .env | Where-Object { $_ -match '^\s*OPENROUTER_API_KEY\s*=' } | Select-Object -First 1
-if (-not $line) { throw 'Set OPENROUTER_API_KEY in .env first.' }
-$key = ($line -split '=', 2)[1].Trim().Trim('"').Trim("'")
-if (-not $key) { throw 'OPENROUTER_API_KEY is empty.' }
-$env:OPENROUTER_API_KEY = $key
-npx --yes netlify-cli dev
-```
-
-單獨執行 `npm run dev:5500` 不會提供 AI 函式。此方式是本機測試，不是離線 AI：呼叫 OpenRouter 仍需網路。真正離線時會使用本機摘要搜尋備援。請勿把 `.env` 提交至 Git。
+若要在本機測試 Firebase AI 問答與雲端同步，請在專案根目錄建立已被 `.gitignore` 忽略的 `.env`，填入 `VITE_FIREBASE_API_KEY`、`VITE_FIREBASE_AUTH_DOMAIN`、`VITE_FIREBASE_PROJECT_ID`、`VITE_FIREBASE_APP_ID` 等設定。在 `localhost` / `127.0.0.1` 執行 `npm run dev` 或 `npm run dev:5500` 時，App Check 會自動啟用 debug provider 並於瀏覽器 Console 印出 debug token，請將該 token 註冊至 Firebase Console 的 **App Check -> Apps -> Manage debug tokens**。離線時會自動回退至本機摘要搜尋。請勿把 `.env` 提交至 Git。
 
 可用的檢查指令：
 
@@ -126,7 +115,7 @@ MapBible is a web application that supports Bible reading with an interactive ma
 - **Family mode**: Switch between Luke's and Matthew's genealogies and browse people and generations. Luke's tree starts from Adam; Matthew's starts from Abraham.
 - **Bio mode**: Read family members' biographies and follow linked Scripture references. Select people or swipe left and right to browse.
 - **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. Scripture references link back to the relevant passage.
-- **Bible helper**: Use OpenRouter's free-model router with local chapter summaries to answer questions and provide clickable chapter references. Scripture lookup and app-mode commands remain local. Questions, recent conversation, and relevant summaries are sent to OpenRouter.
+- **Bible helper**: Uses Firebase AI Logic (`gemini-3.5-flash-lite`) with local chapter summaries to answer questions and provide clickable chapter references. Scripture lookup and app-mode commands remain local, and offline or failed requests fall back to local summary search.
 - **My Progress**: Check off completed chapters in the Bible reader and track progress across all 1,189 chapters. Collect cedar wood, stone, talents, gold, and manna, upgrade the shelter into a golden temple, recruit villagers who wander the village, and unlock a Scripture achievement for each `Outline` section (Genesis has eight).
 
 ### Architecture and Offline Support

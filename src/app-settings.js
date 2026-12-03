@@ -1,0 +1,429 @@
+const APP_SETTINGS_STORAGE_KEY = 'mapbible-app-settings';
+
+const DEFAULT_SETTINGS = {
+    landingMode: 'progress',
+    language: 'zh-TW',
+    sfxEnabled: true,
+    sfxVolume: 0.7,
+    bgmEnabled: false,
+    bgmVolume: 0.35
+};
+
+const VALID_LANDING_MODES = new Set([
+    'progress', 'default', 'bible', 'journey', 'geo', 'family', 'bio'
+]);
+
+const I18N_DICTIONARY = {
+    'zh-TW': {
+        'menu.title': '📖 聖經地理導航',
+        'menu.zion': '磐石聖城 3D',
+        'menu.map': '全地圖模式',
+        'menu.journey': '旅程模式',
+        'menu.geo': '勢力模式',
+        'menu.family': '族譜模式',
+        'menu.bio': '生平模式',
+        'menu.bible': '聖經研讀',
+        'menu.settings': '系統設定',
+        'menu.acknowledgements': '致謝',
+        'menu.offline': '離線存取',
+        'hud.continueReading': '📖 繼續讀經',
+        'hud.resetCamera': '↺ 重置視角',
+        'hud.hint': '拖曳旋轉 · 滾輪縮放 · 點擊建築或人物查看升級',
+        'dock.build': '建造',
+        'dock.minigames': '小遊戲',
+        'dock.figures': '人物',
+        'dock.achievements': '成就',
+        'dock.map': '地圖',
+        'dock.settings': '設定',
+        'settings.title': '⚙️ 系統設定',
+        'settings.cloudTitle': 'Google 雲端同步',
+        'settings.signIn': '使用 Google 登入',
+        'settings.signOut': '登出 Google',
+        'settings.audioTitle': '音效與背景音樂',
+        'settings.sfxToggle': '互動音效（點擊、讀經、升級、答題）',
+        'settings.sfxVolume': '音效音量',
+        'settings.sfxTest': '試聽音效',
+        'settings.bgmToggle': '背景音樂（柔和琴聲循環）',
+        'settings.bgmVolume': '背景音樂音量',
+        'settings.prefsTitle': '介面與預設頁面',
+        'settings.language': '預設語言',
+        'settings.landing': '開啟應用程式時的預設頁面',
+        'settings.close': '完成'
+    },
+    en: {
+        'menu.title': '📖 MapBible Navigation',
+        'menu.zion': 'Zion 3D City',
+        'menu.map': 'Full Map',
+        'menu.journey': 'Journeys',
+        'menu.geo': 'Empires & Eras',
+        'menu.family': 'Genealogy',
+        'menu.bio': 'Biographies',
+        'menu.bible': 'Bible Reader',
+        'menu.settings': 'Settings',
+        'menu.acknowledgements': 'Acknowledgements',
+        'menu.offline': 'Offline Access',
+        'hud.continueReading': '📖 Continue Reading',
+        'hud.resetCamera': '↺ Reset View',
+        'hud.hint': 'Drag to orbit · Scroll to zoom · Tap figures to interact',
+        'dock.build': 'Build',
+        'dock.minigames': 'Mini-Games',
+        'dock.figures': 'Figures',
+        'dock.achievements': 'Progress',
+        'dock.map': 'Map',
+        'dock.settings': 'Settings',
+        'settings.title': '⚙️ App Settings',
+        'settings.cloudTitle': 'Google Cloud Sync',
+        'settings.signIn': 'Sign in with Google',
+        'settings.signOut': 'Sign out',
+        'settings.audioTitle': 'Sound Effects & Music',
+        'settings.sfxToggle': 'Sound Effects (clicks, chapters, upgrades, quiz)',
+        'settings.sfxVolume': 'SFX Volume',
+        'settings.sfxTest': 'Test Sound',
+        'settings.bgmToggle': 'Background Music (peaceful harp loop)',
+        'settings.bgmVolume': 'Music Volume',
+        'settings.prefsTitle': 'Language & Startup',
+        'settings.language': 'Default Language',
+        'settings.landing': 'Default Landing Page',
+        'settings.close': 'Done'
+    }
+};
+
+function clampVolume(value, fallback) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.min(1, Math.max(0, Math.round(num * 100) / 100));
+}
+
+function normalizeSettings(raw) {
+    if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
+    return {
+        landingMode: VALID_LANDING_MODES.has(raw.landingMode) ? raw.landingMode : DEFAULT_SETTINGS.landingMode,
+        language: raw.language === 'en' ? 'en' : 'zh-TW',
+        sfxEnabled: typeof raw.sfxEnabled === 'boolean' ? raw.sfxEnabled : DEFAULT_SETTINGS.sfxEnabled,
+        sfxVolume: clampVolume(raw.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
+        bgmEnabled: typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : DEFAULT_SETTINGS.bgmEnabled,
+        bgmVolume: clampVolume(raw.bgmVolume, DEFAULT_SETTINGS.bgmVolume)
+    };
+}
+
+function loadSettings() {
+    try {
+        const saved = localStorage.getItem(APP_SETTINGS_STORAGE_KEY);
+        if (!saved) return { ...DEFAULT_SETTINGS };
+        return normalizeSettings(JSON.parse(saved));
+    } catch {
+        return { ...DEFAULT_SETTINGS };
+    }
+}
+
+let currentSettings = loadSettings();
+
+function saveSettings() {
+    try {
+        localStorage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify(currentSettings));
+    } catch (error) {
+        console.warn('無法儲存設定：', error);
+    }
+}
+
+// ==================== Web Audio Synthesizer (Offline-Ready) ====================
+let audioContext = null;
+let bgmGainNode = null;
+let bgmTimerId = null;
+let bgmStep = 0;
+
+const PENTATONIC_FREQS = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 440.0, 392.0];
+
+function ensureAudioContext() {
+    if (typeof window === 'undefined') return null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!audioContext) {
+        audioContext = new AudioCtx();
+    }
+    if (audioContext.state === 'suspended') {
+        void audioContext.resume().catch(() => {});
+    }
+    return audioContext;
+}
+
+function playTone(ctx, freq, startOffset, duration, gainPeak, type = 'triangle', targetNode = null) {
+    const now = ctx.currentTime + startOffset;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainPeak), now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(targetNode || ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.03);
+}
+
+function playSfx(kind = 'click') {
+    if (!currentSettings.sfxEnabled || currentSettings.sfxVolume <= 0) return;
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+    const vol = currentSettings.sfxVolume * 0.16;
+
+    if (kind === 'chapter') {
+        playTone(ctx, 523.25, 0, 0.22, vol);
+        playTone(ctx, 659.25, 0.08, 0.28, vol);
+    } else if (kind === 'upgrade') {
+        playTone(ctx, 392.0, 0, 0.2, vol);
+        playTone(ctx, 523.25, 0.07, 0.22, vol);
+        playTone(ctx, 659.25, 0.14, 0.35, vol);
+    } else if (kind === 'achievement') {
+        playTone(ctx, 523.25, 0, 0.2, vol);
+        playTone(ctx, 659.25, 0.08, 0.22, vol);
+        playTone(ctx, 783.99, 0.16, 0.28, vol);
+        playTone(ctx, 1046.5, 0.24, 0.45, vol * 1.1);
+    } else if (kind === 'correct') {
+        playTone(ctx, 587.33, 0, 0.18, vol);
+        playTone(ctx, 880.0, 0.08, 0.3, vol);
+    } else if (kind === 'wrong') {
+        playTone(ctx, 246.94, 0, 0.22, vol * 0.85, 'sine');
+        playTone(ctx, 220.0, 0.1, 0.26, vol * 0.75, 'sine');
+    } else {
+        playTone(ctx, 587.33, 0, 0.09, vol * 0.65, 'sine');
+    }
+}
+
+function stopBgm() {
+    if (bgmTimerId !== null) {
+        window.clearInterval(bgmTimerId);
+        bgmTimerId = null;
+    }
+}
+
+function syncBgmPlayback() {
+    if (!currentSettings.bgmEnabled || currentSettings.bgmVolume <= 0 || document.visibilityState !== 'visible') {
+        stopBgm();
+        return;
+    }
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+
+    if (!bgmGainNode) {
+        bgmGainNode = ctx.createGain();
+        bgmGainNode.connect(ctx.destination);
+    }
+    bgmGainNode.gain.setTargetAtTime(currentSettings.bgmVolume * 0.11, ctx.currentTime, 0.08);
+
+    if (bgmTimerId !== null) return;
+    bgmTimerId = window.setInterval(() => {
+        if (!currentSettings.bgmEnabled || document.visibilityState !== 'visible') return;
+        const activeCtx = ensureAudioContext();
+        if (!activeCtx || activeCtx.state !== 'running') return;
+        const freq = PENTATONIC_FREQS[bgmStep % PENTATONIC_FREQS.length];
+        bgmStep += 1;
+        playTone(activeCtx, freq, 0, 1.35, 0.42, 'sine', bgmGainNode);
+        if (bgmStep % 4 === 1) {
+            playTone(activeCtx, freq * 0.5, 0, 1.9, 0.28, 'sine', bgmGainNode);
+        }
+    }, 950);
+}
+
+// ==================== Bilingual i18n ====================
+function applyLanguage(lang = currentSettings.language) {
+    const targetLang = lang === 'en' ? 'en' : 'zh-TW';
+    const dict = I18N_DICTIONARY[targetLang] || I18N_DICTIONARY['zh-TW'];
+    document.documentElement.lang = targetLang;
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (key && dict[key]) {
+            el.textContent = dict[key];
+        }
+    });
+}
+
+// ==================== Side-Dock Sub-Module Panels ====================
+const ZION_PANELS = {
+    build: 'zionPanelBuild',
+    minigames: 'zionPanelMinigames',
+    figures: 'zionPanelFigures',
+    achievements: 'zionPanelAchievements'
+};
+
+let activeZionPanel = null;
+
+function closeZionPanels() {
+    activeZionPanel = null;
+    Object.values(ZION_PANELS).forEach(id => {
+        const panel = document.getElementById(id);
+        if (panel) panel.hidden = true;
+    });
+    const backdrop = document.getElementById('zionPanelBackdrop');
+    if (backdrop) backdrop.hidden = true;
+    document.querySelectorAll('[data-zion-panel]').forEach(btn => {
+        btn.classList.remove('is-active');
+        btn.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function openZionPanel(panelKey) {
+    if (!ZION_PANELS[panelKey]) return;
+    if (activeZionPanel === panelKey) {
+        closeZionPanels();
+        playSfx('click');
+        return;
+    }
+    closeZionPanels();
+    activeZionPanel = panelKey;
+    const panel = document.getElementById(ZION_PANELS[panelKey]);
+    const backdrop = document.getElementById('zionPanelBackdrop');
+    if (panel) panel.hidden = false;
+    if (backdrop) backdrop.hidden = false;
+    document.querySelectorAll(`[data-zion-panel="${panelKey}"]`).forEach(btn => {
+        btn.classList.add('is-active');
+        btn.setAttribute('aria-expanded', 'true');
+    });
+    playSfx('click');
+}
+
+// ==================== Settings Modal ====================
+function syncSettingsCloudUi() {
+    const statusEl = document.getElementById('settingsCloudStatus');
+    const signInBtn = document.getElementById('settingsGoogleSignIn');
+    const signOutBtn = document.getElementById('settingsGoogleSignOut');
+    const cloudState = window.mapBibleCloudSync?.getState?.();
+    if (!cloudState) return;
+
+    if (statusEl) {
+        statusEl.textContent = cloudState.statusText || (cloudState.signedIn
+            ? `已登入 ${cloudState.email}`
+            : '訪客模式：目前僅儲存在此裝置');
+    }
+    if (signInBtn) {
+        signInBtn.hidden = Boolean(cloudState.signedIn);
+        signInBtn.disabled = cloudState.configured === false;
+    }
+    if (signOutBtn) {
+        signOutBtn.hidden = !cloudState.signedIn;
+    }
+}
+
+function syncSettingsControls() {
+    const sfxCheck = document.getElementById('settingSfxEnabled');
+    const sfxVol = document.getElementById('settingSfxVolume');
+    const bgmCheck = document.getElementById('settingBgmEnabled');
+    const bgmVol = document.getElementById('settingBgmVolume');
+    const langSelect = document.getElementById('settingLanguage');
+    const landingSelect = document.getElementById('settingLandingMode');
+
+    if (sfxCheck) sfxCheck.checked = currentSettings.sfxEnabled;
+    if (sfxVol) sfxVol.value = String(Math.round(currentSettings.sfxVolume * 100));
+    if (bgmCheck) bgmCheck.checked = currentSettings.bgmEnabled;
+    if (bgmVol) bgmVol.value = String(Math.round(currentSettings.bgmVolume * 100));
+    if (langSelect) langSelect.value = currentSettings.language;
+    if (landingSelect) landingSelect.value = currentSettings.landingMode;
+    syncSettingsCloudUi();
+}
+
+function openSettingsModal() {
+    const dialog = document.getElementById('appSettingsDialog');
+    if (!dialog) return;
+    syncSettingsControls();
+    if (!dialog.open) dialog.showModal();
+    playSfx('click');
+}
+
+function updateSettings(patch) {
+    currentSettings = normalizeSettings({ ...currentSettings, ...patch });
+    saveSettings();
+    applyLanguage(currentSettings.language);
+    syncBgmPlayback();
+    syncSettingsControls();
+}
+
+function initializeAppSettings() {
+    applyLanguage(currentSettings.language);
+
+    document.querySelectorAll('[data-zion-panel]').forEach(btn => {
+        btn.addEventListener('click', () => openZionPanel(btn.dataset.zionPanel));
+    });
+    document.querySelectorAll('.zion-panel-close').forEach(btn => {
+        btn.addEventListener('click', () => {
+            closeZionPanels();
+            playSfx('click');
+        });
+    });
+    document.getElementById('zionPanelBackdrop')?.addEventListener('click', () => {
+        closeZionPanels();
+        playSfx('click');
+    });
+    document.getElementById('zionHudSettingsBtn')?.addEventListener('click', openSettingsModal);
+    document.getElementById('settingsCloseBtn')?.addEventListener('click', () => {
+        document.getElementById('appSettingsDialog')?.close();
+        playSfx('click');
+    });
+
+    document.getElementById('settingSfxEnabled')?.addEventListener('change', e => {
+        updateSettings({ sfxEnabled: Boolean(e.target.checked) });
+        if (e.target.checked) playSfx('click');
+    });
+    document.getElementById('settingSfxVolume')?.addEventListener('input', e => {
+        updateSettings({ sfxVolume: Number(e.target.value) / 100 });
+    });
+    document.getElementById('settingSfxTestBtn')?.addEventListener('click', () => {
+        playSfx('achievement');
+    });
+
+    document.getElementById('settingBgmEnabled')?.addEventListener('change', e => {
+        updateSettings({ bgmEnabled: Boolean(e.target.checked) });
+    });
+    document.getElementById('settingBgmVolume')?.addEventListener('input', e => {
+        updateSettings({ bgmVolume: Number(e.target.value) / 100 });
+    });
+
+    document.getElementById('settingLanguage')?.addEventListener('change', e => {
+        updateSettings({ language: e.target.value });
+    });
+    document.getElementById('settingLandingMode')?.addEventListener('change', e => {
+        updateSettings({ landingMode: e.target.value });
+    });
+
+    document.getElementById('settingsGoogleSignIn')?.addEventListener('click', () => {
+        window.mapBibleCloudSync?.signIn?.();
+    });
+    document.getElementById('settingsGoogleSignOut')?.addEventListener('click', () => {
+        window.mapBibleCloudSync?.signOut?.();
+    });
+
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && activeZionPanel) {
+            closeZionPanels();
+        }
+    });
+    window.addEventListener('mapbible:cloud-sync-state', syncSettingsCloudUi);
+    window.addEventListener('mapbible:progress-mode-closed', closeZionPanels);
+    document.addEventListener('visibilitychange', syncBgmPlayback);
+
+    // Unlock audio smoothly on first user interaction if BGM was enabled
+    const unlockAudio = () => {
+        if (currentSettings.bgmEnabled) syncBgmPlayback();
+        window.removeEventListener('pointerdown', unlockAudio);
+        window.removeEventListener('keydown', unlockAudio);
+    };
+    window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
+}
+
+window.mapBibleAudio = {
+    playSfx
+};
+
+window.mapBibleSettings = {
+    DEFAULT_SETTINGS,
+    getSettings: () => ({ ...currentSettings }),
+    getInitialLandingMode: () => currentSettings.landingMode,
+    updateSettings,
+    openSettingsModal,
+    applyLanguage,
+    openZionPanel,
+    closeZionPanels
+};
+
+document.addEventListener('DOMContentLoaded', initializeAppSettings);

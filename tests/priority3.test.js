@@ -425,7 +425,7 @@ test('Bible helper retrieves matching local summaries with chapter references', 
     assert.equal(sandbox.testIsDirectChatBibleReference('What does John 3:16 mean?', johnReference), false);
 });
 
-test('Bible helper shows an assistant typing bubble only while waiting for OpenRouter', async () => {
+test('Bible helper shows an assistant typing bubble only while waiting for Firebase AI Logic', async () => {
     const messages = {
         children: [],
         scrollTop: 0,
@@ -459,7 +459,7 @@ test('Bible helper shows an assistant typing bubble only while waiting for OpenR
         }
     }
 
-    let resolveFetch;
+    let resolveAi;
     const sandbox = {
         window: {},
         document: {
@@ -467,8 +467,8 @@ test('Bible helper shows an assistant typing bubble only while waiting for OpenR
             createElement: tagName => new FakeElement(tagName),
             getElementById: () => messages
         },
-        fetch: () => new Promise(resolve => {
-            resolveFetch = resolve;
+        __MAPBIBLE_FIREBASE_AI_GENERATE__: () => new Promise(resolve => {
+            resolveAi = resolve;
         })
     };
     vm.createContext(sandbox);
@@ -486,14 +486,11 @@ test('Bible helper shows an assistant typing bubble only while waiting for OpenR
     assert.equal(indicator.children[0].textContent, '正在輸入');
     assert.equal(indicator.children[1].children.length, 3);
 
-    resolveFetch({
-        ok: true,
-        json: async () => ({ answer: 'A grounded answer.' })
-    });
+    resolveAi({ answer: 'A grounded answer.', model: 'gemini-2.5-flash' });
     await request;
     assert.equal(messages.children.length, 0);
 
-    sandbox.fetch = () => Promise.reject(new Error('network unavailable'));
+    sandbox.__MAPBIBLE_FIREBASE_AI_GENERATE__ = () => Promise.reject(new Error('network unavailable'));
     const failedRequest = await sandbox.testRequestBibleChatAnswer('Try again.', []).catch(error => error);
     assert.equal(failedRequest.message, 'network unavailable');
     assert.equal(messages.children.length, 0);
@@ -801,7 +798,7 @@ test('reading progress v1 migration preserves reading history and grants only hi
     sandbox.testLoadReadingProgress();
 
     const migrated = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
-    assert.equal(migrated.version, 4);
+    assert.equal(migrated.version, 5);
     assert.deepEqual(migrated.completed, savedProgress.completed);
     assert.deepEqual(migrated.rewarded, savedProgress.rewarded);
     assert.equal(migrated.tokens, 37);
@@ -838,7 +835,7 @@ test('reading progress v2 migration preserves the existing village and all earne
     sandbox.testLoadReadingProgress();
 
     const migrated = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
-    assert.equal(migrated.version, 4);
+    assert.equal(migrated.version, 5);
     assert.deepEqual(migrated.completed, savedProgress.completed);
     assert.deepEqual(migrated.rewarded, savedProgress.rewarded);
     assert.deepEqual(migrated.unlockedAchievements, savedProgress.unlockedAchievements);
@@ -1081,15 +1078,31 @@ test('cloud progress bridge imports snapshots and publishes meaningful local sav
     const imported = JSON.parse(JSON.stringify(sandbox.window.mapBibleProgress.getSnapshot()));
     assert.deepEqual(
         imported,
-        { ...cloudProgress, version: 4, rewardedAchievements: [] }
+        {
+            ...cloudProgress,
+            version: 5,
+            rewardedAchievements: [],
+            upgrades: { garden: 0, grove: 0, lumberyard: 0, walls: 0, plaza: 0, treasury: 0 },
+            unlockedFigures: [],
+            rewardedFigures: [],
+            miniGameStats: {
+                dateKey: '',
+                dailyRewardsClaimed: 0,
+                totalCorrect: 0,
+                streak: 0,
+                lastPlayDate: ''
+            },
+            lastActiveTimestamp: 0
+        }
     );
 
     sandbox.bibleState = { CNname: '創世記', currentChapter: 2 };
     sandbox.testSetBibleChapterRead(true);
-    assert.equal(dispatchedEvents.length, 1);
-    assert.equal(dispatchedEvents[0].type, 'mapbible:reading-progress-saved');
+    const savedEvents = dispatchedEvents.filter(event => event.type === 'mapbible:reading-progress-saved');
+    assert.equal(savedEvents.length, 1);
+    assert.equal(savedEvents[0].type, 'mapbible:reading-progress-saved');
     assert.deepEqual(
-        JSON.parse(JSON.stringify(dispatchedEvents[0].detail.completed)),
+        JSON.parse(JSON.stringify(savedEvents[0].detail.completed)),
         ['創世記:1', '創世記:2']
     );
 });
@@ -1098,7 +1111,7 @@ test('house action buttons show current and required resources with affordabilit
     const { sandbox, nodes } = createReadingProgressSandbox();
     sandbox.testLoadReadingProgress();
     vm.runInContext(
-        'readingProgress.wood = 4; readingProgress.stone = 12; readingProgress.silver = 5; readingProgress.tokens = 20; readingProgress.seeds = 0;',
+        'readingProgress.wood = 4; readingProgress.stone = 24; readingProgress.silver = 8; readingProgress.tokens = 30; readingProgress.seeds = 0;',
         sandbox
     );
 
@@ -1113,14 +1126,15 @@ test('house action buttons show current and required resources with affordabilit
 
     assert.equal(nodes.get('progressHouseNameOverlay').textContent, '風雨棚屋');
     assert.deepEqual(upgradeRequirements.map(({ textContent, title, className }) => [textContent, title, className]), [
-        ['4/20 木材', '4/20 木材（香柏木）', 'progress-resource-cost is-insufficient'],
-        ['12/10 石材', '12/10 石材', 'progress-resource-cost is-affordable'],
-        ['5/5 銀幣', '5/5 銀幣（他連得）', 'progress-resource-cost is-affordable'],
-        ['20/20 食物', '20/20 食物（嗎哪）', 'progress-resource-cost is-affordable']
+        ['4/30 木材', '4/30 木材（香柏木）', 'progress-resource-cost is-insufficient'],
+        ['24/20 石材', '24/20 石材', 'progress-resource-cost is-affordable'],
+        ['8/8 銀幣', '8/8 銀幣（他連得）', 'progress-resource-cost is-affordable'],
+        ['30/30 食物', '30/30 食物（嗎哪）', 'progress-resource-cost is-affordable'],
+        ['0/60 章 (5%)', '需完成 60 章（5%）', 'progress-resource-cost is-insufficient']
     ]);
     assert.deepEqual(recruitRequirements.map(({ textContent, title, className }) => [textContent, title, className]), [
         ['4/15 木材', '4/15 木材（香柏木）', 'progress-resource-cost is-insufficient'],
-        ['20/5 食物', '20/5 食物（嗎哪）', 'progress-resource-cost is-affordable'],
+        ['30/5 食物', '30/5 食物（嗎哪）', 'progress-resource-cost is-affordable'],
         ['0/2 活水', '0/2 活水', 'progress-resource-cost is-insufficient']
     ]);
     assert.match(readProjectFile('index.html'), /<small>活水<\/small>/);
@@ -1129,7 +1143,8 @@ test('house action buttons show current and required resources with affordabilit
 test('house upgrades spend materials and villager recruitment respects its cap', () => {
     const { sandbox, nodes, writes } = createReadingProgressSandbox();
     vm.runInContext(
-        'readingProgress.wood = 20; readingProgress.stone = 10; readingProgress.silver = 5; readingProgress.tokens = 20;',
+        `readingProgress.completed = Array.from({ length: 60 }, (_, idx) => '詩篇:' + (idx + 1));
+         readingProgress.wood = 30; readingProgress.stone = 20; readingProgress.silver = 8; readingProgress.tokens = 30;`,
         sandbox
     );
     sandbox.testUpgradeHouse();
@@ -1159,6 +1174,121 @@ test('house upgrades spend materials and villager recruitment respects its cap',
     progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
     assert.equal(progress.villagers, 8);
     assert.match(nodes.get('progressHouseStatus').textContent, /上限/);
+});
+
+test('house upgrade enforces 60-chapter milestone gate before Stage 1', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    vm.runInContext(
+        'readingProgress.completed = ["創世記:1"]; readingProgress.wood = 100; readingProgress.stone = 100; readingProgress.silver = 50; readingProgress.tokens = 100;',
+        sandbox
+    );
+    sandbox.testUpgradeHouse();
+    const progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.equal(progress.houseLevel, 0);
+    assert.match(nodes.get('progressHouseStatus').textContent, /60 章/);
+});
+
+test('city landmarks spend surplus resources and walls expand villager cap', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    vm.runInContext('readingProgress.wood = 100; readingProgress.stone = 100; readingProgress.silver = 50; readingProgress.seeds = 30;', sandbox);
+
+    const okGarden = sandbox.window.mapBibleProgress.upgradeLandmark('garden');
+    const okWalls = sandbox.window.mapBibleProgress.upgradeLandmark('walls');
+    assert.equal(okGarden, true);
+    assert.equal(okWalls, true);
+
+    const progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.equal(progress.upgrades.garden, 1);
+    assert.equal(progress.upgrades.walls, 1);
+    assert.equal(vm.runInContext('getMaxVillagers()', sandbox), 10);
+});
+
+test('completing figure chapters unlocks prophets/apostles and grants bonus once', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    sandbox.window.getBibleBookChapterCounts = () => [
+        { name: '創世記', chapters: 50 }
+    ];
+    sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
+    let progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.deepEqual(progress.unlockedFigures, ['abraham']);
+    assert.deepEqual(progress.rewardedFigures, ['abraham']);
+    // 5 chapters (25 wood, 15 stone, 5 silver, 0 gold) + Abraham bonus (10 wood, 10 stone, 5 silver, 1 gold)
+    assert.equal(progress.wood, 35);
+    assert.equal(progress.stone, 25);
+    assert.equal(progress.silver, 10);
+    assert.equal(progress.gold, 1);
+
+    // Unchecking and re-checking does not double-grant figure bonus
+    sandbox.testSetBibleReadingProgress(['創世記:1']);
+    sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
+    progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    assert.equal(progress.gold, 1);
+});
+
+test('offline catch-up grants capped 8-hour food and living water only', () => {
+    const tenHoursAgo = Date.now() - 10 * 3600 * 1000;
+    const { sandbox } = createReadingProgressSandbox({
+        version: 5,
+        completed: [],
+        rewarded: [],
+        unlockedAchievements: [],
+        rewardedAchievements: [],
+        tokens: 0,
+        seeds: 0,
+        wood: 5,
+        stone: 3,
+        silver: 1,
+        gold: 0,
+        houseLevel: 0,
+        villagers: 1,
+        activeSeconds: 0,
+        tokenSeconds: 0,
+        seedSeconds: 0,
+        upgrades: { garden: 0, grove: 0, walls: 0, plaza: 0 },
+        unlockedFigures: [],
+        rewardedFigures: [],
+        lastActiveTimestamp: tenHoursAgo
+    });
+    sandbox.testLoadReadingProgress();
+    const progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
+    // 8 hours = 28800s * (1/180) * 0.5 = 80 food; 28800s * (1/360) * 0.5 = 40 water
+    assert.equal(progress.tokens, 80);
+    assert.equal(progress.seeds, 40);
+    assert.equal(progress.wood, 5);
+    assert.equal(progress.stone, 3);
+    assert.equal(progress.silver, 1);
+    assert.equal(progress.gold, 0);
+});
+
+test('mini-game rewards apply plaza multiplier and respect daily 10-reward cap', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    vm.runInContext('readingProgress.upgrades.plaza = 2;', sandbox); // 1.5x multiplier
+
+    const first = JSON.parse(JSON.stringify(
+        sandbox.window.mapBibleProgress.recordMiniGameReward({
+            correct: true,
+            baseReward: { tokens: 8, seeds: 2, wood: 4, stone: 2 }
+        })
+    ));
+    assert.deepEqual(first.awarded, { tokens: 12, seeds: 3, wood: 6, stone: 3 });
+    assert.equal(first.remainingDailyRewards, 9);
+    assert.equal(first.streak, 1);
+
+    for (let i = 0; i < 9; i += 1) {
+        sandbox.window.mapBibleProgress.recordMiniGameReward({
+            correct: true,
+            baseReward: { tokens: 8, seeds: 2, wood: 4, stone: 2 }
+        });
+    }
+    const eleventh = JSON.parse(JSON.stringify(
+        sandbox.window.mapBibleProgress.recordMiniGameReward({
+            correct: true,
+            baseReward: { tokens: 8, seeds: 2, wood: 4, stone: 2 }
+        })
+    ));
+    assert.deepEqual(eleventh.awarded, {});
+    assert.equal(eleventh.remainingDailyRewards, 0);
+    assert.equal(eleventh.totalCorrect, 11);
 });
 
 test('CCBibleStudy commentary paths cover all 66 Bible books', () => {
@@ -2256,4 +2386,48 @@ test('main startup has one load initializer and no eager Bible prefetch', () => 
     assert.ok(main.includes('const STARTUP_RETRY_DELAY_MS = 2000;'));
     assert.ok(main.includes("sessionStorage.getItem(STARTUP_RETRY_STORAGE_KEY) === 'true'"));
     assert.ok(main.includes('if (alreadyRetried)'));
+});
+
+test('main menu puts 3D progress mode first and includes Settings modal', () => {
+    const html = readProjectFile('index.html');
+    const progressBtnIdx = html.indexOf('id="progressmode"');
+    const mapBtnIdx = html.indexOf('id="mapmode"');
+    assert.ok(progressBtnIdx > 0 && mapBtnIdx > progressBtnIdx, '#progressmode must appear before #mapmode');
+    assert.ok(html.includes('id="settingsmode"'), '#settingsmode must exist in main menu');
+    assert.ok(html.includes('id="appSettingsDialog"'), '#appSettingsDialog must exist');
+    assert.ok(html.includes('id="zionPanelBuild"'), 'Zion build drawer must exist');
+    assert.ok(html.includes('id="zionPanelMinigames"'), 'Zion minigames modal must exist');
+    assert.ok(html.includes('id="zionPanelFigures"'), 'Zion figures modal must exist');
+    assert.ok(html.includes('id="zionPanelAchievements"'), 'Zion achievements modal must exist');
+});
+
+test('app-settings defaults to 3D progress landing page, zh-TW, and audio preferences', () => {
+    const settingsSrc = readProjectFile('src/app-settings.js');
+    assert.match(settingsSrc, /landingMode:\s*'progress'/);
+    assert.match(settingsSrc, /language:\s*'zh-TW'/);
+    assert.match(settingsSrc, /sfxEnabled:\s*true/);
+    assert.match(settingsSrc, /bgmEnabled:\s*false/);
+});
+
+test('all six resources have a dedicated upgradable facility in progress landmarks', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    const landmarks = JSON.parse(JSON.stringify(sandbox.window.mapBibleProgress.getLandmarks()));
+    assert.equal(landmarks.length, 6);
+    assert.deepEqual(
+        landmarks.map(item => [item.id, item.resourceKey]),
+        [
+            ['garden', 'seeds'],
+            ['grove', 'tokens'],
+            ['lumberyard', 'wood'],
+            ['walls', 'stone'],
+            ['plaza', 'silver'],
+            ['treasury', 'gold']
+        ]
+    );
+    vm.runInContext('readingProgress.wood = 200; readingProgress.stone = 200; readingProgress.silver = 200; readingProgress.gold = 20; readingProgress.tokens = 200; readingProgress.seeds = 50;', sandbox);
+    assert.equal(sandbox.window.mapBibleProgress.upgradeLandmark('lumberyard'), true);
+    assert.equal(sandbox.window.mapBibleProgress.upgradeLandmark('treasury'), true);
+    const updated = JSON.parse(vm.runInContext('JSON.stringify(readingProgress.upgrades)', sandbox));
+    assert.equal(updated.lumberyard, 1);
+    assert.equal(updated.treasury, 1);
 });

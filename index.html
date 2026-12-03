@@ -78,51 +78,56 @@
 
         <div id="menuDropdown" class="hidden absolute top-20 left-0 w-72 bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-stone-200 z-[6000] overflow-hidden">
             <div class="p-4 border-b border-stone-100 flex justify-between items-center bg-stone-50">
-                <h3 id="menuTitle" class="font-bold text-stone-800 flex items-center gap-2">📖 聖經地理導航</h3>
+                <h3 id="menuTitle" class="font-bold text-stone-800 flex items-center gap-2" data-i18n="menu.title">📖 聖經地理導航</h3>
                 <button id="backToMain" class="hidden text-sm text-emerald-600 font-bold hover:text-emerald-700">← 返回</button>
             </div>
             <div id="menuContent">
                 <div id="mainModeList" class="p-2 grid grid-cols-1 gap-1">
+                    <button id="progressmode" onclick="changeMode('progress', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+                        <span class="w-8 text-xl">🏰</span>
+                        <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.zion">磐石聖城 3D</span>
+                    </button>
+
 					<button id="mapmode" onclick="changeMode('default', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-blue-50 rounded-xl transition-all group">
 						<span class="w-8 text-xl">🌍</span>
-						<span class="font-medium text-stone-700 group-hover:text-blue-700">全地圖模式</span>
+						<span class="font-medium text-stone-700 group-hover:text-blue-700" data-i18n="menu.map">全地圖模式</span>
 					</button>
 					
 					<button id="journeymode" onclick="showJourneyList()" class="flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
 						<span class="w-8 text-xl">🚶</span>
-						<span class="font-medium text-stone-700 group-hover:text-emerald-700">旅程模式</span>
+						<span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.journey">旅程模式</span>
 					</button>
 					
 					<button id="geomode" onclick="changeMode('geo', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-amber-50 rounded-xl transition-all group">
 						<span class="w-8 text-xl">🛡️</span>
-						<span class="font-medium text-stone-700 group-hover:text-amber-700">勢力模式</span>
+						<span class="font-medium text-stone-700 group-hover:text-amber-700" data-i18n="menu.geo">勢力模式</span>
 					</button>
 					
 					<button id="familymode" onclick="changeMode('family', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
 						<span class="w-8 text-xl">📜</span>
-						<span class="font-medium text-stone-700 group-hover:text-orange-700">族譜模式</span>
+						<span class="font-medium text-stone-700 group-hover:text-orange-700" data-i18n="menu.family">族譜模式</span>
 					</button>
 
                     <button id="biomode" onclick="changeMode('bio', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
                         <span class="w-8 text-xl">👤</span>
-                        <span class="font-medium text-stone-700 group-hover:text-orange-700">生平模式</span>
+                        <span class="font-medium text-stone-700 group-hover:text-orange-700" data-i18n="menu.bio">生平模式</span>
                     </button>
 					
 					<button id="biblemode" onclick="changeMode('bible', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
 						<span class="w-8 text-xl">📖</span>
-						<span class="font-medium text-stone-700 group-hover:text-orange-700">聖經研讀</span>
+						<span class="font-medium text-stone-700 group-hover:text-orange-700" data-i18n="menu.bible">聖經研讀</span>
 					</button>
-                    <button id="progressmode" onclick="changeMode('progress', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
-                        <span class="w-8 text-xl">🌱</span>
-                        <span class="font-medium text-stone-700 group-hover:text-emerald-700">我的進度</span>
+                    <button id="settingsmode" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+                        <span class="w-8 text-xl">⚙️</span>
+                        <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.settings">系統設定</span>
                     </button>
                     <button id="acknowledgementsBtn" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-stone-100 rounded-xl transition-all group">
                         <span class="w-8 text-xl">📄</span>
-                        <span class="font-medium text-stone-700 group-hover:text-stone-900">致謝</span>
+                        <span class="font-medium text-stone-700 group-hover:text-stone-900" data-i18n="menu.acknowledgements">致謝</span>
                     </button>
                     <label for="offlineAccessCheckbox" class="mt-1 flex cursor-pointer items-center gap-3 border-t border-stone-200 px-4 py-4">
                         <span class="flex-1">
-                            <span class="block font-medium text-stone-700">離線存取</span>
+                            <span class="block font-medium text-stone-700" data-i18n="menu.offline">離線存取</span>
                             <span id="offlineAccessStatus" class="block text-xs text-stone-500" aria-live="polite">已啟用</span>
                         </span>
                         <input id="offlineAccessCheckbox" type="checkbox" checked class="h-5 w-5 accent-amber-700">
@@ -343,29 +348,139 @@
     </main>
 </div>
 
-<section id="readingProgressContainer" aria-label="我的進度">
-    <header class="progress-header">
-        <div>
-            <p class="progress-eyebrow">MY READING JOURNEY</p>
-            <h1>我的進度</h1>
-            <p>在磐石上建造，讓村莊隨著讀經一起成長。</p>
+<button id="mapEnterZion3DBtn" class="map-enter-zion-btn" type="button" hidden>🏰 進入 3D 聖城</button>
+<section id="readingProgressContainer" class="zion-fullscreen-shell" aria-label="磐石聖城 3D">
+    <div id="progressVillageScene" class="progress-village-scene" data-house-level="0" role="img" aria-label="磐石聖城：風雨棚屋，1 位村民">
+        <div id="progressZion3DCanvas" class="zion-3d-canvas" aria-hidden="true"></div>
+        <div id="zionMurmurLayer" class="zion-murmur-layer" aria-hidden="true"></div>
+        <div id="zionCompass" class="zion-compass" title="正北方向 (True North)">
+            <span id="zionCompassNeedle" class="zion-compass-needle">▲</span>
+            <span class="zion-compass-label">N</span>
         </div>
-        <button id="progressGoogleSignIn" class="progress-cloud-button" type="button"
-            aria-label="使用 Google 登入並同步進度" title="使用 Google 登入並同步進度">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7.5 18.2a4.5 4.5 0 0 1-.7-8.95A6 6 0 0 1 18 8.1a4.7 4.7 0 0 1 .5 9.35" />
-                <path d="M12 19v-7m0 0-2.5 2.5M12 12l2.5 2.5" />
-            </svg>
-        </button>
-        <button type="button" class="progress-read-button" onclick="changeMode('bible')">📖 繼續讀經</button>
+        <span id="progressHouseNameOverlay" class="progress-house-name-mobile" aria-hidden="true">風雨棚屋</span>
+        <span class="zion-3d-hint" data-i18n="hud.hint">拖曳旋轉 · 滾輪縮放 · 點擊建築或人物查看升級</span>
+
+        <div id="zionFacilityPopover" class="zion-facility-popover" hidden>
+            <button id="zionFacilityPopoverClose" class="zion-figure-popover-close" type="button" aria-label="關閉建築視窗">×</button>
+            <div class="zion-facility-header">
+                <span id="zionFacilityBadge" class="progress-landmark-resource-badge"></span>
+                <span id="zionFacilityLevel" class="progress-landmark-level"></span>
+            </div>
+            <h3 id="zionFacilityTitle"></h3>
+            <p id="zionFacilityStage" class="zion-facility-stage"></p>
+            <p id="zionFacilityBonus" class="zion-facility-bonus"></p>
+            <div id="zionFacilityRequirements" class="progress-button-requirements"></div>
+            <p id="zionFacilityStatus" class="progress-house-status" role="status"></p>
+            <div class="zion-facility-actions">
+                <button id="zionFacilityUpgradeBtn" type="button" class="zion-facility-upgrade-btn">立即升級</button>
+                <button id="zionFacilityOpenBuildBtn" type="button" class="zion-facility-all-btn">全部建築</button>
+            </div>
+        </div>
+
+        <div id="zionFigurePopover" class="zion-figure-popover" hidden>
+            <button id="zionFigurePopoverClose" class="zion-figure-popover-close" type="button" aria-label="關閉人物視窗">×</button>
+            <h3 id="zionFigurePopoverTitle"></h3>
+            <p id="zionFigurePopoverRole" class="zion-figure-popover-role"></p>
+            <p id="zionFigurePopoverQuote" class="zion-figure-popover-quote"></p>
+            <div class="zion-figure-popover-actions">
+                <button id="zionFigureReadBtn" type="button">📖 代表章節</button>
+                <button id="zionFigureMapBtn" type="button">🗺️ 地圖位置</button>
+                <button id="zionFigureBioBtn" type="button">📜 人物生平</button>
+            </div>
+        </div>
+
+        <div class="village-sky">
+            <span class="village-cloud village-cloud-one">☁️</span>
+            <span class="village-cloud village-cloud-two">☁️</span>
+            <span class="village-sun">☀️</span>
+        </div>
+        <div class="village-hill village-hill-back"></div>
+        <div class="village-hill village-hill-front"></div>
+        <div class="village-tree village-tree-one">🌲</div>
+        <div class="village-tree village-tree-two">🌳</div>
+        <div class="village-house" aria-hidden="true">
+            <div class="village-chimney"></div>
+            <div class="village-roof"></div>
+            <div class="village-wall">
+                <span class="village-window village-window-one"></span>
+                <span class="village-window village-window-two"></span>
+                <span class="village-door"></span>
+            </div>
+            <div class="village-columns"><span></span><span></span></div>
+        </div>
+        <div class="village-rock village-rock-back"></div>
+        <div class="village-rock village-rock-front"></div>
+        <div id="progressVillagerWalkers" class="progress-villager-walkers" aria-hidden="true"></div>
+        <span id="progressVillagerCount" class="progress-villager-count">村民 1 / 8</span>
+        <span class="progress-foundation-label">磐石根基</span>
+    </div>
+
+    <header class="zion-hud-top">
+        <div class="zion-hud-title-pill">
+            <strong id="progressHouseName">風雨棚屋</strong>
+            <span class="zion-hud-divider">·</span>
+            <span id="progressPercent" class="zion-hud-percent">0%</span>
+            <span id="progressChapterCount" class="zion-hud-chapters">已完成 0 / 1,189 章</span>
+        </div>
+
+        <div class="zion-resource-bar" aria-label="聖城資源">
+            <span class="zion-res-chip" title="食物（嗎哪）"><span>🥜</span><strong id="progressTokens">0</strong></span>
+            <span class="zion-res-chip" title="活水"><span>💧</span><strong id="progressSeeds">0</strong><small>活水</small></span>
+            <span class="zion-res-chip" title="木材（香柏木）"><span>🪵</span><strong id="progressWood">0</strong></span>
+            <span class="zion-res-chip" title="石材"><span>🪨</span><strong id="progressStone">0</strong></span>
+            <span class="zion-res-chip" title="銀幣（他連得）"><span>🥈</span><strong id="progressSilver">0</strong></span>
+            <span class="zion-res-chip" title="金幣"><span>🥇</span><strong id="progressGold">0</strong></span>
+        </div>
+
+        <div class="zion-hud-actions">
+            <button id="zionContinueReadingBtn" type="button" class="progress-read-button" data-i18n="hud.continueReading" onclick="window.continueBibleReadingFromProgress ? window.continueBibleReadingFromProgress() : changeMode('bible')">📖 繼續讀經</button>
+            <button id="progressGoogleSignIn" class="progress-cloud-button" type="button" aria-label="使用 Google 登入並同步進度" title="使用 Google 登入並同步進度">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M7.5 18.2a4.5 4.5 0 0 1-.7-8.95A6 6 0 0 1 18 8.1a4.7 4.7 0 0 1 .5 9.35" />
+                    <path d="M12 19v-7m0 0-2.5 2.5M12 12l2.5 2.5" />
+                </svg>
+            </button>
+            <button id="zionResetCamera" class="zion-reset-camera" type="button" title="重置 3D 視角" data-i18n="hud.resetCamera">↺ 重置視角</button>
+        </div>
     </header>
 
-    <main class="progress-content">
-        <section class="progress-world-card" aria-label="建造在磐石上的村莊">
-            <div class="progress-world-copy">
-                <h2 id="progressHouseName">風雨棚屋</h2>
-                <p id="progressHouseDescription">每完成一章，就收集建屋材料；讓信仰與村莊一同成長。</p>
+    <nav class="zion-side-dock" aria-label="聖城功能列">
+        <button type="button" class="zion-dock-btn" data-zion-panel="build" aria-expanded="false" aria-controls="zionPanelBuild">
+            <span aria-hidden="true">🏰</span>
+            <span data-i18n="dock.build">建造</span>
+        </button>
+        <button type="button" class="zion-dock-btn" data-zion-panel="minigames" aria-expanded="false" aria-controls="zionPanelMinigames">
+            <span aria-hidden="true">🎮</span>
+            <span data-i18n="dock.minigames">小遊戲</span>
+        </button>
+        <button type="button" class="zion-dock-btn" data-zion-panel="figures" aria-expanded="false" aria-controls="zionPanelFigures">
+            <span aria-hidden="true">👑</span>
+            <span data-i18n="dock.figures">人物</span>
+        </button>
+        <button type="button" class="zion-dock-btn" data-zion-panel="achievements" aria-expanded="false" aria-controls="zionPanelAchievements">
+            <span aria-hidden="true">🏆</span>
+            <span data-i18n="dock.achievements">成就</span>
+        </button>
+        <button type="button" class="zion-dock-btn" onclick="window.mapBibleZion3D?.transitionToMap ? window.mapBibleZion3D.transitionToMap() : changeMode('default')">
+            <span aria-hidden="true">🌍</span>
+            <span data-i18n="dock.map">地圖</span>
+        </button>
+        <button id="zionHudSettingsBtn" type="button" class="zion-dock-btn">
+            <span aria-hidden="true">⚙️</span>
+            <span data-i18n="dock.settings">設定</span>
+        </button>
+    </nav>
+
+    <div id="zionPanelBackdrop" class="zion-panel-backdrop" hidden></div>
+
+    <aside id="zionPanelBuild" class="zion-drawer-panel" role="dialog" aria-labelledby="zionPanelBuildTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="zionPanelBuildTitle">🏰 聖城建造與景觀</h2>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div class="zion-panel-body">
+            <div class="zion-sanctuary-box">
+                <p id="progressHouseDescription">每完成一章，就收集建屋材料；讓信仰與聖城一同成長。</p>
                 <div class="progress-house-actions">
                     <button id="progressUpgradeHouse" type="button">
                         <span id="progressUpgradeLabel" class="progress-action-label">升級房屋</span>
@@ -378,96 +493,92 @@
                 </div>
                 <p id="progressHouseStatus" class="progress-house-status" role="status"></p>
             </div>
-            <div id="progressVillageScene" class="progress-village-scene" data-house-level="0" role="img" aria-label="磐石村莊：風雨棚屋，1 位村民">
-                <span id="progressHouseNameOverlay" class="progress-house-name-mobile" aria-hidden="true">風雨棚屋</span>
-                <span class="progress-world-label">⛰️ 建造在磐石上</span>
-                <div class="village-sky">
-                    <span class="village-cloud village-cloud-one">☁️</span>
-                    <span class="village-cloud village-cloud-two">☁️</span>
-                    <span class="village-sun">☀️</span>
+            <section id="progressLandmarksCard" class="zion-subcard" aria-labelledby="progressLandmarksTitle">
+                <h3 id="progressLandmarksTitle">聖城環境建設（3D 即時景觀）</h3>
+                <p id="progressLandmarksStatus" class="progress-house-status" role="status"></p>
+                <div id="progressLandmarksGrid" class="progress-landmarks-grid"></div>
+            </section>
+        </div>
+    </aside>
+
+    <section id="zionPanelMinigames" class="zion-modal-panel" role="dialog" aria-labelledby="progressMiniGamesTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="progressMiniGamesTitle">🎮 聖經挑戰小遊戲</h2>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div id="progressMiniGamesCard" class="zion-panel-body">
+            <div class="progress-minigame-stats">
+                <span id="miniGameDailyCount" class="progress-minigame-badge">今日獎勵：0 / 10 題</span>
+                <span id="miniGameStreak" class="progress-minigame-badge is-streak">🔥 0 天連勝</span>
+            </div>
+            <div class="progress-minigame-tabs" role="tablist" aria-label="小遊戲模式">
+                <button type="button" class="progress-minigame-tab is-active" data-game-mode="scripture" role="tab" aria-selected="true">📖 經文脈絡</button>
+                <button type="button" class="progress-minigame-tab" data-game-mode="geo" role="tab" aria-selected="false">🗺️ 地理尋蹤</button>
+                <button type="button" class="progress-minigame-tab" data-game-mode="figure" role="tab" aria-selected="false">👤 人物猜謎</button>
+            </div>
+            <p id="miniGamePrompt" class="progress-minigame-prompt">載入題目中…</p>
+            <div id="miniGameOptions" class="progress-minigame-options"></div>
+            <p id="miniGameFeedback" class="progress-minigame-feedback" hidden></p>
+            <div class="progress-minigame-footer">
+                <button id="miniGameDeepLink" type="button" class="progress-minigame-deeplink" hidden></button>
+                <button id="miniGameNext" type="button" class="progress-minigame-next">換一題</button>
+            </div>
+        </div>
+    </section>
+
+    <section id="zionPanelFigures" class="zion-modal-panel" role="dialog" aria-labelledby="progressFiguresTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="progressFiguresTitle">👑 先知與使徒圖鑑</h2>
+            <span id="progressFigureCount" class="progress-achievement-count">0 / 9 位已進駐</span>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div id="progressFiguresCard" class="zion-panel-body">
+            <div id="progressFiguresGrid" class="progress-figures-grid"></div>
+        </div>
+    </section>
+
+    <section id="zionPanelAchievements" class="zion-modal-panel" role="dialog" aria-labelledby="progressAchievementsTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="progressAchievementsTitle">🏆 讀經進度與經文成就</h2>
+            <span id="progressAchievementCount" class="progress-achievement-count">載入中…</span>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div class="zion-panel-body">
+            <div class="zion-subcard">
+                <div class="progress-bar-track" role="progressbar" aria-label="聖經閱讀進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div id="progressBar" class="progress-bar-fill"></div>
                 </div>
-                <div class="village-hill village-hill-back"></div>
-                <div class="village-hill village-hill-front"></div>
-                <div class="village-tree village-tree-one">🌲</div>
-                <div class="village-tree village-tree-two">🌳</div>
-                <div class="village-house" aria-hidden="true">
-                    <div class="village-chimney"></div>
-                    <div class="village-roof"></div>
-                    <div class="village-wall">
-                        <span class="village-window village-window-one"></span>
-                        <span class="village-window village-window-two"></span>
-                        <span class="village-door"></span>
+                <p class="zion-active-time-row">陪伴時間：<strong id="progressActiveTime">0 分鐘</strong></p>
+                <p id="progressProductionSummary" class="progress-production-summary"></p>
+                <p id="progressOfflineBanner" class="progress-offline-banner" role="status" hidden></p>
+                <p id="progressStorageStatus" class="progress-storage-status" role="status" hidden></p>
+                <div class="progress-sync-controls">
+                    <p id="progressCloudStatus" role="status" aria-live="polite">訪客模式：進度、資源與村莊只儲存在這部裝置中。</p>
+                    <div class="progress-sync-buttons">
+                        <button id="progressGoogleSignOut" type="button" hidden>登出 Google</button>
                     </div>
-                    <div class="village-columns"><span></span><span></span></div>
                 </div>
-                <div class="village-rock village-rock-back"></div>
-                <div class="village-rock village-rock-front"></div>
-                <div id="progressVillagerWalkers" class="progress-villager-walkers" aria-hidden="true"></div>
-                <span id="progressVillagerCount" class="progress-villager-count">村民 1 / 8</span>
-                <span class="progress-foundation-label">磐石根基</span>
             </div>
-        </section>
 
-        <section class="progress-overview-card" aria-label="讀經總進度">
-            <div class="progress-card-heading">
-                <div>
-                    <span class="progress-section-label">READING PROGRESS</span>
-                    <h2>聖經閱讀進度</h2>
+            <div class="zion-subcard">
+                <div class="progress-card-heading">
+                    <h3>最近完成</h3>
+                    <div class="progress-recent-actions">
+                        <button id="openProgressChecklist" type="button">修改進度</button>
+                        <span class="progress-chapter-reward">每章獎勵只領取一次</span>
+                    </div>
                 </div>
-                <span id="progressPercent" class="progress-percent">0%</span>
+                <ul id="progressRecentList" class="progress-recent-list">
+                    <li>完成第一章後，旅程記錄就會出現在這裡。</li>
+                </ul>
             </div>
-            <div class="progress-bar-track" role="progressbar" aria-label="聖經閱讀進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                <div id="progressBar" class="progress-bar-fill"></div>
-            </div>
-            <p id="progressChapterCount" class="progress-chapter-count">已完成 0 / 1,189 章</p>
-            <div class="progress-stats">
-                <div class="progress-stat"><span>🥜</span><strong id="progressTokens">0</strong><small>食物（嗎哪）</small></div>
-                <div class="progress-stat"><span>💧</span><strong id="progressSeeds">0</strong><small>活水</small></div>
-                <div class="progress-stat"><span>⏳</span><strong id="progressActiveTime">0 分鐘</strong><small>陪伴時間</small></div>
-            </div>
-            <div class="progress-material-grid" aria-label="建屋材料">
-                <div class="progress-material"><span>🪵 木材（香柏木）</span><strong id="progressWood">0</strong></div>
-                <div class="progress-material"><span>🪨 石材</span><strong id="progressStone">0</strong></div>
-                <div class="progress-material"><span>🥈 銀幣（他連得）</span><strong id="progressSilver">0</strong></div>
-                <div class="progress-material"><span>🥇 金幣</span><strong id="progressGold">0</strong></div>
-            </div>
-            <p id="progressStorageStatus" class="progress-storage-status" role="status" hidden></p>
-            <div class="progress-sync-controls">
-                <p id="progressCloudStatus" role="status" aria-live="polite">訪客模式：進度、資源與村莊只儲存在這部裝置中。</p>
-                <div class="progress-sync-buttons">
-                    <button id="progressGoogleSignOut" type="button" hidden>登出 Google</button>
-                </div>
-            </div>
-        </section>
 
-        <section class="progress-recent-card">
-            <div class="progress-card-heading">
-                <div>
-                    <span class="progress-section-label">RECENT CHECK-INS</span>
-                    <h2>最近完成</h2>
-                </div>
-                <div class="progress-recent-actions">
-                    <button id="openProgressChecklist" type="button">修改進度</button>
-                    <span class="progress-chapter-reward">每章獎勵只領取一次</span>
-                </div>
+            <div class="zion-subcard">
+                <p id="progressAchievementStatus" class="progress-achievement-status" role="status">正在載入章節大綱…</p>
+                <div id="progressAchievementGrid" class="progress-achievement-grid"></div>
             </div>
-            <ul id="progressRecentList" class="progress-recent-list">
-                <li>完成第一章後，旅程記錄就會出現在這裡。</li>
-            </ul>
-        </section>
-
-        <section class="progress-achievements-card" aria-labelledby="progressAchievementsTitle">
-            <div class="progress-card-heading">
-                <div>
-                    <span class="progress-section-label">BIBLE MILESTONES</span>
-                    <h2 id="progressAchievementsTitle">經文成就</h2>
-                </div>
-                <span id="progressAchievementCount" class="progress-achievement-count">載入中…</span>
-            </div>
-            <p id="progressAchievementStatus" class="progress-achievement-status" role="status">正在載入章節大綱…</p>
-            <div id="progressAchievementGrid" class="progress-achievement-grid"></div>
-        </section>
-    </main>
+        </div>
+    </section>
 </section>
 
 <div id="achievementToast" class="achievement-toast" role="status" aria-live="polite" hidden>
@@ -485,7 +596,7 @@
         <header class="bible-chat-header">
             <div>
                 <h2 id="bibleChatTitle">聖經小幫手</h2>
-                <p>問題會傳送至 OpenRouter AI</p>
+                <p>問題會傳送至 Gemini</p>
             </div>
             <button id="bibleChatClose" type="button" class="bible-chat-close" aria-label="關閉聊天視窗">×</button>
         </header>
@@ -535,6 +646,68 @@
     </div>
 </dialog>
 
+<dialog id="appSettingsDialog" class="progress-sync-dialog app-settings-dialog" aria-labelledby="appSettingsTitle">
+    <h2 id="appSettingsTitle" data-i18n="settings.title">⚙️ 系統設定</h2>
+
+    <div class="app-settings-group">
+        <h3 data-i18n="settings.cloudTitle">Google 雲端同步</h3>
+        <p id="settingsCloudStatus" class="app-settings-status">訪客模式：目前僅儲存在此裝置</p>
+        <div class="app-settings-row-actions">
+            <button id="settingsGoogleSignIn" type="button" data-i18n="settings.signIn">使用 Google 登入</button>
+            <button id="settingsGoogleSignOut" type="button" class="is-secondary" data-i18n="settings.signOut" hidden>登出 Google</button>
+        </div>
+    </div>
+
+    <div class="app-settings-group">
+        <h3 data-i18n="settings.audioTitle">音效與背景音樂</h3>
+        <label class="app-settings-toggle">
+            <input id="settingSfxEnabled" type="checkbox" checked>
+            <span data-i18n="settings.sfxToggle">互動音效（點擊、讀經、升級、答題）</span>
+        </label>
+        <label class="app-settings-slider">
+            <span data-i18n="settings.sfxVolume">音效音量</span>
+            <input id="settingSfxVolume" type="range" min="0" max="100" value="70">
+            <button id="settingSfxTestBtn" type="button" class="app-settings-mini-btn" data-i18n="settings.sfxTest">試聽音效</button>
+        </label>
+
+        <label class="app-settings-toggle">
+            <input id="settingBgmEnabled" type="checkbox">
+            <span data-i18n="settings.bgmToggle">背景音樂（柔和琴聲循環）</span>
+        </label>
+        <label class="app-settings-slider">
+            <span data-i18n="settings.bgmVolume">背景音樂音量</span>
+            <input id="settingBgmVolume" type="range" min="0" max="100" value="35">
+        </label>
+    </div>
+
+    <div class="app-settings-group">
+        <h3 data-i18n="settings.prefsTitle">介面與預設頁面</h3>
+        <label class="app-settings-field">
+            <span data-i18n="settings.language">預設語言</span>
+            <select id="settingLanguage">
+                <option value="zh-TW">繁體中文（預設）</option>
+                <option value="en">English</option>
+            </select>
+        </label>
+        <label class="app-settings-field">
+            <span data-i18n="settings.landing">開啟應用程式時的預設頁面</span>
+            <select id="settingLandingMode">
+                <option value="progress">🏰 磐石聖城 3D（預設）</option>
+                <option value="default">🌍 全地圖模式</option>
+                <option value="bible">📖 聖經研讀</option>
+                <option value="journey">🚶 旅程模式</option>
+                <option value="geo">🛡️ 勢力模式</option>
+                <option value="family">📜 族譜模式</option>
+                <option value="bio">👤 生平模式</option>
+            </select>
+        </label>
+    </div>
+
+    <div class="progress-sync-dialog-actions">
+        <button id="settingsCloseBtn" type="button" data-i18n="settings.close">完成</button>
+    </div>
+</dialog>
+
 	<script src="/reference-data-config.js"></script>
 	<script type="module" src="/src/vendor.js"></script>
     <script type="module" src="/src/utils.js"></script>
@@ -543,7 +716,10 @@
     <script src="/src/journey.js"></script>
     <script src="/src/family.js"></script>
     <script src="/src/Bio.js"></script>
+    <script type="module" src="/src/app-settings.js"></script>
     <script type="module" src="/src/reading-progress.js"></script>
+    <script type="module" src="/src/zion-3d-scene.js"></script>
+    <script type="module" src="/src/bible-minigames.js"></script>
     <script type="module" src="/src/firebase-progress-sync.js"></script>
     <script src="/src/main.js"></script>
     <script src="/src/bible-chatbot.js"></script>

@@ -1,21 +1,351 @@
 const READING_PROGRESS_STORAGE_KEY = 'mapbible-reading-progress';
-const READING_PROGRESS_VERSION = 4;
+const READING_PROGRESS_VERSION = 5;
 const TOTAL_BIBLE_CHAPTERS = 1189;
-const MAX_VILLAGERS = 8;
+const BASE_MAX_VILLAGERS = 8;
+const MAX_OFFLINE_CATCHUP_SECONDS = 8 * 3600;
+const BASE_FOOD_INTERVAL_SECONDS = 180;
+const BASE_WATER_INTERVAL_SECONDS = 360;
+const DAILY_MINIGAME_REWARD_CAP = 10;
 
 const HOUSE_STAGES = [
     { name: '風雨棚屋', description: '一處簡陋的遮蔽所，正等待你用讀經成果打下穩固根基。' },
-    { name: '磐石木屋', description: '木屋已立在磐石上；每一章都讓家園更堅固。' },
-    { name: '石造家宅', description: '石牆環抱村莊，更多村民開始在此安居。' },
-    { name: '村莊會堂', description: '會堂成為村民聚集、分享故事與盼望的中心。' },
-    { name: '金色聖殿', description: '村莊的終極建築：以金色屋頂映照一路累積的閱讀旅程。' }
+    { name: '磐石木屋', description: '木屋已立在磐石上；每一章都讓聖城家園更堅固。' },
+    { name: '石造聖所', description: '石牆與花園環抱磐石山丘，更多旅人開始在此安居。' },
+    { name: '錫安會堂', description: '會堂成為聖城敬拜、分享故事與盼望的中心。' },
+    { name: '金色聖殿', description: '磐石聖城的終極榮耀：以金色聖殿與生命活水映照讀經旅程。' }
 ];
 
+const HOUSE_UPGRADE_MILESTONES = [60, 298, 536, 833];
+
 const HOUSE_UPGRADE_COSTS = [
-    { wood: 20, stone: 10, silver: 5, gold: 0, tokens: 20 },
-    { wood: 50, stone: 35, silver: 15, gold: 1, tokens: 40 },
-    { wood: 100, stone: 80, silver: 35, gold: 4, tokens: 80 },
-    { wood: 160, stone: 120, silver: 60, gold: 8, tokens: 160 }
+    { wood: 30, stone: 20, silver: 8, gold: 0, tokens: 30 },
+    { wood: 70, stone: 50, silver: 25, gold: 2, tokens: 60 },
+    { wood: 140, stone: 110, silver: 55, gold: 6, tokens: 120 },
+    { wood: 240, stone: 180, silver: 90, gold: 12, tokens: 220 }
+];
+
+const CITY_LANDMARKS = [
+    {
+        id: 'garden',
+        icon: '💧',
+        resourceKey: 'seeds',
+        resourceBadge: '💧 活水設施',
+        name: '活水花園與生命溪',
+        levels: ['未開鑿', '磐石清泉', '活水小溪', '生命河果園'],
+        bonusLabel: '每級 +20% 活水產量',
+        costs: [
+            { wood: 25, stone: 30, seeds: 8 },
+            { wood: 60, stone: 75, silver: 15, seeds: 20 },
+            { wood: 120, stone: 150, silver: 40, gold: 5, seeds: 45 }
+        ]
+    },
+    {
+        id: 'grove',
+        icon: '🫒',
+        resourceKey: 'tokens',
+        resourceBadge: '🥜 嗎哪設施',
+        name: '橄欖園與磨坊梯田',
+        levels: ['荒坡', '橄欖幼林', '豐收麥田磨坊', '流奶與蜜梯田'],
+        bonusLabel: '每級 +20% 食物（嗎哪）產量',
+        costs: [
+            { wood: 25, tokens: 20, seeds: 6 },
+            { wood: 65, stone: 35, tokens: 50, seeds: 15 },
+            { wood: 130, stone: 80, silver: 30, gold: 4, tokens: 100 }
+        ]
+    },
+    {
+        id: 'lumberyard',
+        icon: '🪵',
+        resourceKey: 'wood',
+        resourceBadge: '🪵 香柏木設施',
+        name: '利巴嫩香柏木坊',
+        levels: ['原木堆場', '木工棚架', '香柏木作坊', '利巴嫩皇家木殿'],
+        bonusLabel: '每級答對小遊戲額外 +2 木材',
+        costs: [
+            { wood: 30, tokens: 20, seeds: 5 },
+            { wood: 75, stone: 40, silver: 15, tokens: 45 },
+            { wood: 150, stone: 90, silver: 35, gold: 4, tokens: 90 }
+        ]
+    },
+    {
+        id: 'walls',
+        icon: '🏰',
+        resourceKey: 'stone',
+        resourceBadge: '🪨 石材設施',
+        name: '磐石採石場與城牆',
+        levels: ['採石空地', '圍石短牆', '錫安城門與石坊', '守望高塔與聖城拱門'],
+        bonusLabel: '每級 +2 村民上限（最高 14 位）',
+        costs: [
+            { stone: 40, wood: 20, silver: 10 },
+            { stone: 95, wood: 50, silver: 30, gold: 2 },
+            { stone: 180, wood: 90, silver: 60, gold: 6 }
+        ]
+    },
+    {
+        id: 'plaza',
+        icon: '🕎',
+        resourceKey: 'silver',
+        resourceBadge: '🥈 銀幣設施',
+        name: '他連得市集與廣場',
+        levels: ['泥土小徑', '石板市集', '金燈臺大道', '聖山慶典廣場'],
+        bonusLabel: '每級 +25% 小遊戲資源獎勵',
+        costs: [
+            { stone: 30, silver: 15, tokens: 25 },
+            { stone: 75, wood: 45, silver: 35, gold: 3 },
+            { stone: 140, wood: 85, silver: 70, gold: 8, tokens: 90 }
+        ]
+    },
+    {
+        id: 'treasury',
+        icon: '👑',
+        resourceKey: 'gold',
+        resourceBadge: '🥇 金幣設施',
+        name: '聖殿金庫與燈臺閣',
+        levels: ['石砌藏室', '銅飾寶庫', '精金燈臺閣', '榮耀聖殿金庫'],
+        bonusLabel: '每級 +10% 食物與活水、小遊戲額外 +1 銀幣',
+        costs: [
+            { stone: 35, silver: 20, gold: 1 },
+            { stone: 85, wood: 55, silver: 45, gold: 4 },
+            { stone: 160, wood: 110, silver: 85, gold: 10 }
+        ]
+    }
+];
+
+const BIBLICAL_FIGURES = [
+    {
+        id: 'abraham',
+        name: '亞伯拉罕',
+        title: '信心之父',
+        role: '先祖',
+        icon: '⛺',
+        robeColor: '#d4a373',
+        accentColor: '#f4e285',
+        prop: 'staff',
+        headgear: 'keffiyeh',
+        homeFacility: 'grove',
+        element: 'starlight',
+        requiredCount: 5,
+        books: ['創世記'],
+        requirementLabel: '閱讀《創世記》5 章',
+        book: '創世記',
+        chapter: 12,
+        mapPos: [31.5326, 35.0998],
+        mapPlace: '希伯崙',
+        bioName: '亞伯拉罕',
+        quote: '你要離開本地、本族、父家，往我所要指示你的地去。',
+        murmurs: [
+            '「每次搬帳棚都唔開導航，淨係跟住應許行，好彩無迷路咋！」',
+            '「啲後裔多到好似天上嘅星？我數到頸都痠埋啦…」'
+        ]
+    },
+    {
+        id: 'moses',
+        name: '摩西',
+        title: '律法領袖',
+        role: '先知',
+        icon: '🪨',
+        robeColor: '#5c6f68',
+        accentColor: '#e9c46a',
+        prop: 'staff',
+        headgear: 'beard_hood',
+        homeFacility: 'garden',
+        element: 'water',
+        requiredCount: 10,
+        books: ['出埃及記', '利未記', '民數記', '申命記'],
+        requirementLabel: '閱讀摩西五經（出–申）10 章',
+        book: '出埃及記',
+        chapter: 14,
+        mapPos: [28.5392, 33.9750],
+        mapPlace: '西乃山',
+        bioName: '摩西',
+        quote: '不要懼怕，只管站住！看耶和華今天向你們所要施行的救恩。',
+        murmurs: [
+            '「唉，真係唔應該一時火滾再敲多下塊磐石…差少少就入到迦南！」',
+            '「分紅海分到隻手都痠，後面班人仲問今日又有冇嗎哪以外嘅菜…」'
+        ]
+    },
+    {
+        id: 'david',
+        name: '大衛',
+        title: '合神心意的王',
+        role: '君王與詩人',
+        icon: '👑',
+        robeColor: '#6d3b47',
+        accentColor: '#f6bd60',
+        prop: 'harp',
+        headgear: 'crown',
+        homeFacility: 'sanctuary',
+        element: 'music',
+        requiredCount: 12,
+        books: ['撒母耳記上', '撒母耳記下', '詩篇'],
+        requirementLabel: '閱讀《撒母耳記上下／詩篇》12 章',
+        book: '詩篇',
+        chapter: 23,
+        mapPos: [31.7767, 35.2345],
+        mapPlace: '耶路撒冷',
+        bioName: '大衛',
+        quote: '耶和華是我的牧者，我必不致缺乏。',
+        murmurs: [
+            '「以前攞個甩石機弦就搞掂歌利亞，依家改寫詩篇仲難過打仗呀！」',
+            '「掃羅追足我咁多年，好彩我跑山路練得快咋～」'
+        ]
+    },
+    {
+        id: 'elijah',
+        name: '以利亞',
+        title: '烈火先知',
+        role: '先知',
+        icon: '🔥',
+        robeColor: '#8c4a27',
+        accentColor: '#f28482',
+        prop: 'flame',
+        headgear: 'wild_mantle',
+        homeFacility: 'walls',
+        element: 'fire',
+        requiredCount: 8,
+        books: ['列王紀上', '列王紀下'],
+        requirementLabel: '閱讀《列王紀上下》8 章',
+        book: '列王紀上',
+        chapter: 18,
+        mapPos: [32.7340, 35.0470],
+        mapPlace: '迦密山',
+        bioName: '以利亞',
+        quote: '耶和華是神！耶和華是神！',
+        murmurs: [
+            '「叫巴力啲先知大聲啲啦，可能佢哋個神瞓緊晏覺或者去咗洗手間呢～」',
+            '「淋多幾桶水落祭壇呀，等陣天火落嚟先夠震撼！」'
+        ]
+    },
+    {
+        id: 'isaiah',
+        name: '以賽亞',
+        title: '彌賽亞先知',
+        role: '先知',
+        icon: '📜',
+        robeColor: '#3d5a80',
+        accentColor: '#e0fbfc',
+        prop: 'scroll',
+        headgear: 'turban',
+        homeFacility: 'treasury',
+        element: 'light',
+        requiredCount: 12,
+        books: ['以賽亞書', '耶利米書', '以西結書'],
+        requirementLabel: '閱讀《以賽亞／耶利米／以西結書》12 章',
+        book: '以賽亞書',
+        chapter: 40,
+        mapPos: [31.7660, 35.2220],
+        mapPlace: '耶路撒冷聖殿山',
+        bioName: '以賽亞',
+        quote: '但那等候耶和華的必從新得力，他們必如鷹展翅上騰。',
+        murmurs: [
+            '「寫足六十六章書卷寫到手軟，記得真係要慢慢讀呀！」',
+            '「等候耶和華嘅如鷹展翅上騰——唔好淨係掛住掛機呀！」'
+        ]
+    },
+    {
+        id: 'daniel',
+        name: '但以理',
+        title: '異象先知',
+        role: '先知',
+        icon: '🦁',
+        robeColor: '#4a4e69',
+        accentColor: '#f2cc8f',
+        prop: 'lamp',
+        headgear: 'sash_cap',
+        homeFacility: 'treasury',
+        element: 'vision',
+        requiredCount: 6,
+        books: ['但以理書'],
+        requirementLabel: '閱讀《但以理書》6 章',
+        book: '但以理書',
+        chapter: 6,
+        mapPos: [32.5364, 44.4208],
+        mapPlace: '巴比倫',
+        bioName: '但以理',
+        quote: '智慧人必發光，如同天上的光；那使多人歸義的，必發光如星。',
+        murmurs: [
+            '「其實啲獅子幾乖㗎，成晚當大貓陪我瞓覺…」',
+            '「食菜飲水都可以咁精神，唔使日日食大魚大肉啦！」'
+        ]
+    },
+    {
+        id: 'peter',
+        name: '彼得',
+        title: '磐石使徒',
+        role: '使徒',
+        icon: '🔑',
+        robeColor: '#2a6f97',
+        accentColor: '#a9d6e5',
+        prop: 'keys',
+        headgear: 'fisherman',
+        homeFacility: 'garden',
+        element: 'rock',
+        requiredCount: 12,
+        books: ['馬太福音', '馬可福音', '路加福音', '彼得前書', '彼得後書'],
+        requirementLabel: '閱讀福音書／彼得書信 12 章',
+        book: '馬太福音',
+        chapter: 16,
+        mapPos: [32.8803, 35.5753],
+        mapPlace: '迦百農',
+        bioName: '彼得',
+        quote: '你是基督，是永生神的兒子。',
+        murmurs: [
+            '「我又搶先衝出嚟答問題啦…好彩今次冇即刻跌落水！」',
+            '「聽到雞啼就醒神晒，今日你有冇溫習經文先？」'
+        ]
+    },
+    {
+        id: 'paul',
+        name: '保羅',
+        title: '外邦使徒',
+        role: '使徒',
+        icon: '✉️',
+        robeColor: '#7f4f24',
+        accentColor: '#dde5b6',
+        prop: 'scroll',
+        headgear: 'traveler',
+        homeFacility: 'plaza',
+        element: 'wind',
+        requiredCount: 12,
+        books: ['使徒行傳', '羅馬書', '哥林多前書', '哥林多後書', '加拉太書', '以弗所書', '腓立比書', '歌羅西書'],
+        requirementLabel: '閱讀《使徒行傳／保羅書信》12 章',
+        book: '使徒行傳',
+        chapter: 13,
+        mapPos: [36.2021, 36.1604],
+        mapPlace: '安提阿',
+        bioName: '保羅',
+        quote: '我靠著那加給我力量的，凡事都能做。',
+        murmurs: [
+            '「坐船遇到三次海難都仲要繼續寄信，你讀一章聖經邊算辛苦呀！」',
+            '「邊織帳棚邊寫羅馬書，呢份專注力夠晒勵志啦掛～」'
+        ]
+    },
+    {
+        id: 'john',
+        name: '約翰',
+        title: '愛的使徒',
+        role: '使徒',
+        icon: '🕊️',
+        robeColor: '#52796f',
+        accentColor: '#cad2c5',
+        prop: 'star',
+        headgear: 'halo_robe',
+        homeFacility: 'sanctuary',
+        element: 'heaven',
+        requiredCount: 10,
+        books: ['約翰福音', '約翰一書', '約翰二書', '約翰三書', '啟示錄'],
+        requirementLabel: '閱讀《約翰福音／書信／啟示錄》10 章',
+        book: '啟示錄',
+        chapter: 21,
+        mapPos: [37.3167, 26.5467],
+        mapPlace: '拔摩海島',
+        bioName: '約翰',
+        quote: '看哪，神的帳幕在人間。祂要與人同住，他們要作祂的子民。',
+        murmurs: [
+            '「唔好成日同彼得鬥快跑啦，記得彼此相愛先係重點喎。」',
+            '「望住呢座聖城，真係有少少似拔摩海島見到嘅異象呢…」'
+        ]
+    }
 ];
 
 const RESOURCE_LABELS = {
@@ -61,12 +391,31 @@ function createDefaultReadingProgress() {
         villagers: 1,
         activeSeconds: 0,
         tokenSeconds: 0,
-        seedSeconds: 0
+        seedSeconds: 0,
+        upgrades: {
+            garden: 0,
+            grove: 0,
+            lumberyard: 0,
+            walls: 0,
+            plaza: 0,
+            treasury: 0
+        },
+        unlockedFigures: [],
+        rewardedFigures: [],
+        miniGameStats: {
+            dateKey: '',
+            dailyRewardsClaimed: 0,
+            totalCorrect: 0,
+            streak: 0,
+            lastPlayDate: ''
+        },
+        lastActiveTimestamp: 0
     };
 }
 
 let readingProgress = createDefaultReadingProgress();
 let readingProgressStorageError = '';
+let pendingOfflineSummary = '';
 let BIBLE_ACHIEVEMENTS = [];
 let achievementOutlinePromise = null;
 let achievementDefinitionsLoaded = false;
@@ -78,6 +427,112 @@ let achievementToastVisible = false;
 let progressChecklistDraft = null;
 let progressChecklistActiveBook = '';
 
+function getMaxVillagers(progress = readingProgress) {
+    const wallsLevel = Number(progress?.upgrades?.walls) || 0;
+    return BASE_MAX_VILLAGERS + wallsLevel * 2;
+}
+
+function getLocalDateKey(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function normalizeUpgrades(rawUpgrades) {
+    const defaults = { garden: 0, grove: 0, lumberyard: 0, walls: 0, plaza: 0, treasury: 0 };
+    if (!rawUpgrades || typeof rawUpgrades !== 'object') return defaults;
+    for (const landmark of CITY_LANDMARKS) {
+        const value = rawUpgrades[landmark.id];
+        if (Number.isSafeInteger(value) && value >= 0 && value <= landmark.costs.length) {
+            defaults[landmark.id] = value;
+        }
+    }
+    return defaults;
+}
+
+function normalizeMiniGameStats(rawStats) {
+    const defaults = {
+        dateKey: '',
+        dailyRewardsClaimed: 0,
+        totalCorrect: 0,
+        streak: 0,
+        lastPlayDate: ''
+    };
+    if (!rawStats || typeof rawStats !== 'object') return defaults;
+    return {
+        dateKey: typeof rawStats.dateKey === 'string' ? rawStats.dateKey : '',
+        dailyRewardsClaimed: Number.isSafeInteger(rawStats.dailyRewardsClaimed) && rawStats.dailyRewardsClaimed >= 0
+            ? rawStats.dailyRewardsClaimed : 0,
+        totalCorrect: Number.isSafeInteger(rawStats.totalCorrect) && rawStats.totalCorrect >= 0
+            ? rawStats.totalCorrect : 0,
+        streak: Number.isSafeInteger(rawStats.streak) && rawStats.streak >= 0
+            ? rawStats.streak : 0,
+        lastPlayDate: typeof rawStats.lastPlayDate === 'string' ? rawStats.lastPlayDate : ''
+    };
+}
+
+function getProductionRates(progress = readingProgress) {
+    const villagers = Math.max(1, Number(progress?.villagers) || 1);
+    const figuresCount = Array.isArray(progress?.unlockedFigures) ? progress.unlockedFigures.length : 0;
+    const groveLevel = Number(progress?.upgrades?.grove) || 0;
+    const gardenLevel = Number(progress?.upgrades?.garden) || 0;
+    const treasuryLevel = Number(progress?.upgrades?.treasury) || 0;
+    const villagerBonus = 1 + (villagers - 1) * 0.15 + figuresCount * 0.05;
+    const treasuryBlessing = 1 + treasuryLevel * 0.1;
+    const foodRatePerSecond = (1 / BASE_FOOD_INTERVAL_SECONDS) * villagerBonus * (1 + groveLevel * 0.2) * treasuryBlessing;
+    const waterRatePerSecond = (1 / BASE_WATER_INTERVAL_SECONDS) * villagerBonus * (1 + gardenLevel * 0.2) * treasuryBlessing;
+    return {
+        foodRatePerSecond,
+        waterRatePerSecond,
+        foodPerHour: Math.round(foodRatePerSecond * 3600),
+        waterPerHour: Math.round(waterRatePerSecond * 3600)
+    };
+}
+
+function getFigureBookChapterCount(figure, completedSet) {
+    let count = 0;
+    const prefixes = figure.books.map(book => `${book}:`);
+    completedSet.forEach(key => {
+        if (prefixes.some(prefix => key.startsWith(prefix))) count += 1;
+    });
+    return count;
+}
+
+function reconcileUnlockedFigures(showToast = false) {
+    const completedSet = new Set(readingProgress.completed);
+    const unlockedSet = new Set(readingProgress.unlockedFigures);
+    const rewardedSet = new Set(readingProgress.rewardedFigures);
+    const newlyUnlocked = [];
+
+    BIBLICAL_FIGURES.forEach(figure => {
+        const count = getFigureBookChapterCount(figure, completedSet);
+        if (count >= figure.requiredCount && !unlockedSet.has(figure.id)) {
+            unlockedSet.add(figure.id);
+            if (!rewardedSet.has(figure.id)) {
+                rewardedSet.add(figure.id);
+                readingProgress.wood += 10;
+                readingProgress.stone += 10;
+                readingProgress.silver += 5;
+                readingProgress.gold += 1;
+            }
+            newlyUnlocked.push(figure);
+        }
+    });
+
+    readingProgress.unlockedFigures = [...unlockedSet];
+    readingProgress.rewardedFigures = [...rewardedSet];
+    if (showToast) {
+        newlyUnlocked.forEach(figure => {
+            showAchievementToast({
+                title: `${figure.icon} 聖城迎來：${figure.name}（${figure.title}）`,
+                description: `「${figure.quote}」\n獎勵：木材 +10 · 石材 +10 · 銀幣 +5 · 金幣 +1`
+            });
+        });
+    }
+    return newlyUnlocked;
+}
+
 function getCompletedLegacyAchievementCount(completed) {
     const completedSet = new Set(completed);
     return LEGACY_ACHIEVEMENT_CHAPTERS
@@ -87,11 +542,12 @@ function getCompletedLegacyAchievementCount(completed) {
 
 function loadReadingProgress() {
     try {
+        pendingOfflineSummary = '';
         const saved = localStorage.getItem(READING_PROGRESS_STORAGE_KEY);
         if (!saved) return;
 
         const parsed = JSON.parse(saved);
-        if (!parsed || ![1, 2, 3, READING_PROGRESS_VERSION].includes(parsed.version) ||
+        if (!parsed || ![1, 2, 3, 4, READING_PROGRESS_VERSION].includes(parsed.version) ||
             !Array.isArray(parsed.completed) || !Array.isArray(parsed.rewarded)) {
             throw new Error('Unsupported or invalid reading progress data.');
         }
@@ -114,6 +570,8 @@ function loadReadingProgress() {
                 ? parsed.rewardedAchievements.filter(id => typeof id === 'string')
                 : unlockedAchievements
         );
+        const upgrades = normalizeUpgrades(parsed.upgrades);
+        const maxVillagersForSave = BASE_MAX_VILLAGERS + upgrades.walls * 2;
 
         let materials;
         if (parsed.version === 1) {
@@ -130,14 +588,24 @@ function loadReadingProgress() {
             if (resourceFields.some(field => !nonNegativeInteger(parsed[field])) ||
                 parsed.houseLevel >= HOUSE_STAGES.length ||
                 parsed.villagers < 1 ||
-                parsed.villagers > MAX_VILLAGERS ||
+                parsed.villagers > maxVillagersForSave ||
                 !Array.isArray(parsed.unlockedAchievements) ||
-                (parsed.version === READING_PROGRESS_VERSION &&
+                ((parsed.version === 4 || parsed.version === READING_PROGRESS_VERSION) &&
                     !Array.isArray(parsed.rewardedAchievements))) {
                 throw new Error('Reading progress contains invalid building data.');
             }
             materials = Object.fromEntries(resourceFields.map(field => [field, parsed[field]]));
         }
+
+        const unlockedFigures = Array.isArray(parsed.unlockedFigures)
+            ? [...new Set(parsed.unlockedFigures.filter(id => typeof id === 'string'))]
+            : [];
+        const rewardedFigures = Array.isArray(parsed.rewardedFigures)
+            ? [...new Set(parsed.rewardedFigures.filter(id => typeof id === 'string'))]
+            : [...unlockedFigures];
+        const lastActiveTimestamp = nonNegativeInteger(parsed.lastActiveTimestamp)
+            ? parsed.lastActiveTimestamp
+            : 0;
 
         readingProgress = {
             version: READING_PROGRESS_VERSION,
@@ -149,18 +617,46 @@ function loadReadingProgress() {
             seeds: parsed.seeds,
             ...materials,
             activeSeconds: parsed.activeSeconds,
-            tokenSeconds: parsed.tokenSeconds % 60,
-            seedSeconds: parsed.seedSeconds % 180
+            tokenSeconds: parsed.tokenSeconds % BASE_FOOD_INTERVAL_SECONDS,
+            seedSeconds: parsed.seedSeconds % BASE_WATER_INTERVAL_SECONDS,
+            upgrades,
+            unlockedFigures,
+            rewardedFigures,
+            miniGameStats: normalizeMiniGameStats(parsed.miniGameStats),
+            lastActiveTimestamp
         };
+
+        reconcileUnlockedFigures(false);
+
+        if (lastActiveTimestamp > 0) {
+            const elapsedSeconds = Math.floor((Date.now() - lastActiveTimestamp) / 1000);
+            const cappedSeconds = Math.min(Math.max(elapsedSeconds, 0), MAX_OFFLINE_CATCHUP_SECONDS);
+            if (cappedSeconds >= 60) {
+                const rates = getProductionRates(readingProgress);
+                const offlineFood = Math.floor(cappedSeconds * rates.foodRatePerSecond * 0.5);
+                const offlineWater = Math.floor(cappedSeconds * rates.waterRatePerSecond * 0.5);
+                if (offlineFood > 0 || offlineWater > 0) {
+                    readingProgress.tokens += offlineFood;
+                    readingProgress.seeds += offlineWater;
+                    const hours = Math.floor(cappedSeconds / 3600);
+                    const mins = Math.floor((cappedSeconds % 3600) / 60);
+                    const durationText = hours > 0 ? `${hours} 小時 ${mins} 分鐘` : `${mins} 分鐘`;
+                    pendingOfflineSummary = `聖城居民在過去 ${durationText} 辛勤耕作，為你收成了食物（嗎哪）+${offlineFood}、活水 +${offlineWater}。`;
+                }
+            }
+        }
     } catch (error) {
         readingProgressStorageError = '無法讀取已儲存的進度；目前不會覆寫原有資料。';
         console.error('無法載入讀經進度：', error);
     }
 }
 
-function saveReadingProgress({ syncToCloud = true } = {}) {
+function saveReadingProgress({ syncToCloud = true, stampTimestamp = true } = {}) {
     if (readingProgressStorageError) return;
     try {
+        if (stampTimestamp) {
+            readingProgress.lastActiveTimestamp = Date.now();
+        }
         localStorage.setItem(READING_PROGRESS_STORAGE_KEY, JSON.stringify(readingProgress));
         if (syncToCloud && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
             window.dispatchEvent(new CustomEvent('mapbible:reading-progress-saved', {
@@ -236,6 +732,10 @@ function updateChapterCompletion(key, isRead, deferAchievementUpdates = false) {
         removeIncompleteAchievements();
     }
 
+    if (isRead && !alreadyCompleted) {
+        reconcileUnlockedFigures(!deferAchievementUpdates);
+    }
+
     return {
         completionChanged: alreadyCompleted !== isRead,
         rewardGranted,
@@ -256,6 +756,9 @@ function setBibleChapterRead(isRead) {
     }
 
     const result = updateChapterCompletion(key, isRead);
+    if (isRead && result.completionChanged) {
+        window.mapBibleAudio?.playSfx?.('chapter');
+    }
     result.unlockedAchievements.forEach(showAchievementToast);
 
     saveReadingProgress();
@@ -321,6 +824,7 @@ function setBibleReadingProgress(completedChapterKeys) {
     } else {
         newlyCompletedKeys.forEach(key => pendingAchievementRewardKeys.add(key));
     }
+    reconcileUnlockedFigures(true);
 
     newlyUnlockedAchievements.forEach(showAchievementToast);
     saveReadingProgress();
@@ -400,12 +904,14 @@ function renderHouse() {
     const villagerRequirements = document.getElementById('progressRecruitRequirements');
     const villagerCount = document.getElementById('progressVillagerCount');
     const walkers = document.getElementById('progressVillagerWalkers');
+    const maxVillagers = getMaxVillagers();
+    const completedCount = readingProgress.completed.length;
 
     if (scene) {
         scene.dataset.houseLevel = String(readingProgress.houseLevel);
         scene.setAttribute(
             'aria-label',
-            `磐石村莊：${stage.name}，${readingProgress.villagers} 位村民`
+            `磐石聖城：${stage.name}，${readingProgress.villagers} 位村民`
         );
     }
     if (name) name.textContent = stage.name;
@@ -413,31 +919,45 @@ function renderHouse() {
     if (description) description.textContent = stage.description;
 
     const upgradeCost = HOUSE_UPGRADE_COSTS[readingProgress.houseLevel];
+    const requiredChapters = HOUSE_UPGRADE_MILESTONES[readingProgress.houseLevel] || 0;
+    const meetsMilestone = completedCount >= requiredChapters;
     if (upgradeButton) {
         if (upgradeCost) {
             if (upgradeLabel) {
                 upgradeLabel.textContent = `🏠 升級至${HOUSE_STAGES[readingProgress.houseLevel + 1].name}`;
             }
-            upgradeButton.disabled = Boolean(readingProgressStorageError) || !canAfford(upgradeCost);
+            upgradeButton.disabled = Boolean(readingProgressStorageError) ||
+                !meetsMilestone ||
+                !canAfford(upgradeCost);
         } else {
             if (upgradeLabel) upgradeLabel.textContent = '✨ 已建成金色聖殿';
             upgradeButton.disabled = true;
         }
     }
     renderResourceRequirements(upgradeRequirements, upgradeCost || {});
+    if (upgradeRequirements && upgradeCost && requiredChapters > 0) {
+        const milestoneIndicator = document.createElement('span');
+        const milestonePercent = Math.round((requiredChapters / TOTAL_BIBLE_CHAPTERS) * 100);
+        milestoneIndicator.className = `progress-resource-cost ${meetsMilestone ? 'is-affordable' : 'is-insufficient'}`;
+        milestoneIndicator.textContent = `${completedCount}/${requiredChapters} 章 (${milestonePercent}%)`;
+        milestoneIndicator.title = `需完成 ${requiredChapters} 章（${milestonePercent}%）`;
+        milestoneIndicator.setAttribute('role', 'img');
+        milestoneIndicator.setAttribute('aria-label', milestoneIndicator.title);
+        upgradeRequirements.appendChild(milestoneIndicator);
+    }
 
     const nextVillagerCost = getNextVillagerCost();
-    const villagerLimitReached = readingProgress.villagers >= MAX_VILLAGERS;
+    const villagerLimitReached = readingProgress.villagers >= maxVillagers;
     if (villagerButton) {
         villagerButton.disabled = Boolean(readingProgressStorageError) ||
             villagerLimitReached ||
             !canAfford(nextVillagerCost);
     }
     if (villagerLabel) {
-        villagerLabel.textContent = villagerLimitReached ? '🏡 村莊人口已滿' : '🧑‍🌾 招募村民';
+        villagerLabel.textContent = villagerLimitReached ? '🏡 聖城人口已滿' : '🧑‍🌾 招募村民';
     }
     renderResourceRequirements(villagerRequirements, villagerLimitReached ? {} : nextVillagerCost);
-    if (villagerCount) villagerCount.textContent = `村民 ${readingProgress.villagers} / ${MAX_VILLAGERS}`;
+    if (villagerCount) villagerCount.textContent = `村民 ${readingProgress.villagers} / ${maxVillagers}`;
 
     if (walkers) {
         walkers.replaceChildren();
@@ -455,6 +975,275 @@ function renderHouse() {
             extra.textContent = `+${readingProgress.villagers - visibleVillagers}`;
             walkers.appendChild(extra);
         }
+    }
+}
+
+function getLandmarksState() {
+    const upgrades = normalizeUpgrades(readingProgress.upgrades);
+    return CITY_LANDMARKS.map(landmark => {
+        const level = upgrades[landmark.id] || 0;
+        const maxLevel = landmark.costs.length;
+        const nextCost = level < maxLevel ? landmark.costs[level] : null;
+        return {
+            ...landmark,
+            level,
+            maxLevel,
+            currentStageName: landmark.levels[level] || landmark.levels[0],
+            nextStageName: level < maxLevel ? landmark.levels[level + 1] : null,
+            nextCost,
+            affordable: Boolean(nextCost && !readingProgressStorageError && canAfford(nextCost))
+        };
+    });
+}
+
+function getBiblicalFiguresState() {
+    const completedSet = new Set(readingProgress.completed);
+    const unlockedSet = new Set(readingProgress.unlockedFigures);
+    return BIBLICAL_FIGURES.map(figure => {
+        const currentCount = getFigureBookChapterCount(figure, completedSet);
+        const unlocked = unlockedSet.has(figure.id);
+        return {
+            ...figure,
+            currentCount: Math.min(currentCount, figure.requiredCount),
+            unlocked
+        };
+    });
+}
+
+function upgradeLandmark(landmarkId) {
+    const landmark = CITY_LANDMARKS.find(item => item.id === landmarkId);
+    const status = document.getElementById('progressLandmarksStatus');
+    if (!landmark || readingProgressStorageError) return false;
+
+    const currentLevel = readingProgress.upgrades[landmark.id] || 0;
+    const cost = landmark.costs[currentLevel];
+    if (!cost) {
+        if (status) status.textContent = `${landmark.name}已達最高等級。`;
+        return false;
+    }
+    if (!spendResources(cost)) {
+        if (status) status.textContent = `材料不足：${formatCost(cost)}`;
+        return false;
+    }
+
+    readingProgress.upgrades[landmark.id] = currentLevel + 1;
+    window.mapBibleAudio?.playSfx?.('upgrade');
+    if (status) {
+        status.textContent = `建造完成：${landmark.name}升級為「${landmark.levels[currentLevel + 1]}」！`;
+    }
+    saveReadingProgress();
+    renderReadingProgress();
+    if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('mapbible:landmark-upgraded', {
+            detail: { id: landmark.id, level: currentLevel + 1 }
+        }));
+    }
+    return true;
+}
+
+function recordMiniGameReward({ correct = false, baseReward = { tokens: 8, seeds: 2, wood: 4, stone: 2 } } = {}) {
+    if (readingProgressStorageError) {
+        return { awarded: {}, remainingDailyRewards: 0, streak: readingProgress.miniGameStats.streak };
+    }
+    const today = getLocalDateKey();
+    const stats = normalizeMiniGameStats(readingProgress.miniGameStats);
+    if (stats.dateKey !== today) {
+        stats.dateKey = today;
+        stats.dailyRewardsClaimed = 0;
+    }
+
+    const awarded = {};
+    if (correct) {
+        stats.totalCorrect += 1;
+        if (stats.lastPlayDate !== today) {
+            const yesterday = getLocalDateKey(new Date(Date.now() - 86400000));
+            stats.streak = stats.lastPlayDate === yesterday ? stats.streak + 1 : 1;
+            stats.lastPlayDate = today;
+        }
+
+        if (stats.dailyRewardsClaimed < DAILY_MINIGAME_REWARD_CAP) {
+            const plazaLevel = readingProgress.upgrades?.plaza || 0;
+            const lumberLevel = readingProgress.upgrades?.lumberyard || 0;
+            const treasuryLevel = readingProgress.upgrades?.treasury || 0;
+            const multiplier = 1 + plazaLevel * 0.25;
+            Object.entries(baseReward).forEach(([resource, amount]) => {
+                if (typeof readingProgress[resource] === 'number' && amount > 0) {
+                    const gained = Math.max(1, Math.round(amount * multiplier));
+                    readingProgress[resource] += gained;
+                    awarded[resource] = gained;
+                }
+            });
+            if (lumberLevel > 0) {
+                const extraWood = lumberLevel * 2;
+                readingProgress.wood += extraWood;
+                awarded.wood = (awarded.wood || 0) + extraWood;
+            }
+            if (treasuryLevel > 0) {
+                readingProgress.silver += treasuryLevel;
+                awarded.silver = (awarded.silver || 0) + treasuryLevel;
+            }
+            stats.dailyRewardsClaimed += 1;
+        }
+    }
+
+    readingProgress.miniGameStats = stats;
+    saveReadingProgress();
+    renderReadingProgress();
+    return {
+        awarded,
+        remainingDailyRewards: Math.max(0, DAILY_MINIGAME_REWARD_CAP - stats.dailyRewardsClaimed),
+        streak: stats.streak,
+        totalCorrect: stats.totalCorrect
+    };
+}
+
+function renderLandmarks() {
+    const grid = document.getElementById('progressLandmarksGrid');
+    if (!grid) return;
+    grid.replaceChildren();
+
+    getLandmarksState().forEach(landmark => {
+        const card = document.createElement('article');
+        card.className = `progress-landmark-card ${landmark.level >= landmark.maxLevel ? 'is-maxed' : ''}`;
+
+        const header = document.createElement('div');
+        header.className = 'progress-landmark-header';
+
+        const title = document.createElement('h3');
+        title.textContent = `${landmark.icon} ${landmark.name}`;
+
+        const badge = document.createElement('span');
+        badge.className = 'progress-landmark-level';
+        badge.textContent = `Lv.${landmark.level} / ${landmark.maxLevel}`;
+        header.append(title, badge);
+
+        const resBadge = document.createElement('span');
+        resBadge.className = 'progress-landmark-resource-badge';
+        resBadge.textContent = landmark.resourceBadge || '';
+
+        const stageName = document.createElement('p');
+        stageName.className = 'progress-landmark-stage';
+        stageName.textContent = `目前景觀：${landmark.currentStageName}`;
+
+        const bonus = document.createElement('p');
+        bonus.className = 'progress-landmark-bonus';
+        bonus.textContent = landmark.bonusLabel;
+
+        const reqs = document.createElement('div');
+        reqs.className = 'progress-button-requirements';
+        renderResourceRequirements(reqs, landmark.nextCost || {});
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'progress-landmark-upgrade-btn';
+        button.disabled = !landmark.affordable;
+        button.textContent = landmark.nextStageName
+            ? `升級至「${landmark.nextStageName}」`
+            : '✨ 已達最高等級';
+        if (typeof button.addEventListener === 'function') {
+            button.addEventListener('click', () => upgradeLandmark(landmark.id));
+        }
+
+        card.append(header, resBadge, stageName, bonus, reqs, button);
+        grid.appendChild(card);
+    });
+}
+
+function renderFigures() {
+    const grid = document.getElementById('progressFiguresGrid');
+    const countEl = document.getElementById('progressFigureCount');
+    const figures = getBiblicalFiguresState();
+    const unlockedCount = figures.filter(item => item.unlocked).length;
+    if (countEl) {
+        countEl.textContent = `${unlockedCount} / ${figures.length} 位已進駐`;
+    }
+    if (!grid) return;
+    grid.replaceChildren();
+
+    figures.forEach(figure => {
+        const card = document.createElement('article');
+        card.className = `progress-figure-card ${figure.unlocked ? 'is-unlocked' : 'is-locked'}`;
+
+        const header = document.createElement('div');
+        header.className = 'progress-figure-header';
+
+        const avatar = document.createElement('span');
+        avatar.className = 'progress-figure-avatar';
+        avatar.textContent = figure.unlocked ? figure.icon : '🔒';
+
+        const meta = document.createElement('div');
+        const name = document.createElement('h3');
+        name.textContent = `${figure.name} · ${figure.title}`;
+        const role = document.createElement('span');
+        role.className = 'progress-figure-role';
+        role.textContent = figure.unlocked ? `已進駐聖城（${figure.mapPlace}）` : figure.requirementLabel;
+        meta.append(name, role);
+        header.append(avatar, meta);
+
+        const quote = document.createElement('p');
+        quote.className = 'progress-figure-quote';
+        quote.textContent = figure.unlocked
+            ? `「${figure.quote}」`
+            : `解鎖進度：${figure.currentCount} / ${figure.requiredCount} 章`;
+
+        card.append(header, quote);
+
+        if (figure.unlocked) {
+            const actions = document.createElement('div');
+            actions.className = 'progress-figure-actions';
+
+            const readBtn = document.createElement('button');
+            readBtn.type = 'button';
+            readBtn.textContent = `📖 ${figure.book} ${figure.chapter}章`;
+            if (typeof readBtn.addEventListener === 'function') {
+                readBtn.addEventListener('click', () => {
+                    if (typeof window.jumpToBible === 'function') {
+                        window.jumpToBible(figure.book, figure.chapter, 1);
+                    }
+                });
+            }
+
+            const mapBtn = document.createElement('button');
+            mapBtn.type = 'button';
+            mapBtn.textContent = `🗺️ ${figure.mapPlace}`;
+            if (typeof mapBtn.addEventListener === 'function') {
+                mapBtn.addEventListener('click', () => {
+                    if (typeof window.focusBiblicalFigureOnMap === 'function') {
+                        window.focusBiblicalFigureOnMap(figure.id);
+                    }
+                });
+            }
+
+            const bioBtn = document.createElement('button');
+            bioBtn.type = 'button';
+            bioBtn.textContent = '📜 生平';
+            if (typeof bioBtn.addEventListener === 'function') {
+                bioBtn.addEventListener('click', () => {
+                    if (typeof window.openFigureBio === 'function') {
+                        window.openFigureBio(figure.bioName);
+                    }
+                });
+            }
+
+            actions.append(readBtn, mapBtn, bioBtn);
+            card.appendChild(actions);
+        }
+
+        grid.appendChild(card);
+    });
+}
+
+function renderProductionAndOfflineBanner() {
+    const summaryEl = document.getElementById('progressProductionSummary');
+    if (summaryEl) {
+        const rates = getProductionRates();
+        summaryEl.textContent =
+            `目前聖城產量：食物（嗎哪）+${rates.foodPerHour}/小時 · 活水 +${rates.waterPerHour}/小時（離線以 50% 計算，最多累積 8 小時）`;
+    }
+    const bannerEl = document.getElementById('progressOfflineBanner');
+    if (bannerEl) {
+        bannerEl.textContent = pendingOfflineSummary;
+        bannerEl.hidden = !pendingOfflineSummary;
     }
 }
 
@@ -753,6 +1542,7 @@ function showNextAchievementToast() {
 
 function showAchievementToast(achievement) {
     if (!achievement || !document.getElementById('achievementToast')) return;
+    window.mapBibleAudio?.playSfx?.('achievement');
     achievementToastQueue.push(achievement);
     showNextAchievementToast();
 }
@@ -772,26 +1562,60 @@ function dismissAchievementToast() {
     }, 250);
 }
 
+function getSanctuaryState() {
+    const level = Number(readingProgress.houseLevel) || 0;
+    const maxLevel = HOUSE_STAGES.length - 1;
+    const stage = HOUSE_STAGES[level] || HOUSE_STAGES[0];
+    const nextStage = level < maxLevel ? HOUSE_STAGES[level + 1] : null;
+    const cost = HOUSE_UPGRADE_COSTS[level] || null;
+    const requiredChapters = HOUSE_UPGRADE_MILESTONES[level] || 0;
+    const completedCount = readingProgress.completed.length;
+    const meetsMilestone = completedCount >= requiredChapters;
+    return {
+        id: 'sanctuary',
+        icon: '🏛️',
+        resourceBadge: '🏛️ 核心聖殿',
+        name: stage.name,
+        description: stage.description,
+        level,
+        maxLevel,
+        nextStageName: nextStage ? nextStage.name : null,
+        cost,
+        requiredChapters,
+        completedCount,
+        meetsMilestone,
+        affordable: Boolean(cost && !readingProgressStorageError && meetsMilestone && canAfford(cost))
+    };
+}
+
 function upgradeHouse() {
     const cost = HOUSE_UPGRADE_COSTS[readingProgress.houseLevel];
+    const requiredChapters = HOUSE_UPGRADE_MILESTONES[readingProgress.houseLevel] || 0;
     const status = document.getElementById('progressHouseStatus');
-    if (!cost || readingProgressStorageError) return;
+    if (!cost || readingProgressStorageError) return false;
+    if (readingProgress.completed.length < requiredChapters) {
+        if (status) status.textContent = `讀經里程碑尚未達成：需先完成 ${requiredChapters} 章。`;
+        return false;
+    }
     if (!spendResources(cost)) {
         if (status) status.textContent = `材料不足：${formatCost(cost)}`;
-        return;
+        return false;
     }
 
     readingProgress.houseLevel += 1;
+    window.mapBibleAudio?.playSfx?.('upgrade');
     if (status) status.textContent = `建造完成：${HOUSE_STAGES[readingProgress.houseLevel].name}！`;
     saveReadingProgress();
     renderReadingProgress();
+    return true;
 }
 
 function recruitVillager() {
     const status = document.getElementById('progressHouseStatus');
+    const maxVillagers = getMaxVillagers();
     if (readingProgressStorageError) return;
-    if (readingProgress.villagers >= MAX_VILLAGERS) {
-        if (status) status.textContent = `村莊已達 ${MAX_VILLAGERS} 位村民上限。`;
+    if (readingProgress.villagers >= maxVillagers) {
+        if (status) status.textContent = `聖城已達 ${maxVillagers} 位村民上限（升級城牆可擴充上限）。`;
         return;
     }
 
@@ -801,6 +1625,7 @@ function recruitVillager() {
         return;
     }
     readingProgress.villagers += 1;
+    window.mapBibleAudio?.playSfx?.('upgrade');
     if (status) status.textContent = `新村民加入了！目前有 ${readingProgress.villagers} 位村民。`;
     saveReadingProgress();
     renderReadingProgress();
@@ -832,7 +1657,16 @@ function renderReadingProgress() {
     }
 
     renderHouse();
+    renderLandmarks();
+    renderFigures();
+    renderProductionAndOfflineBanner();
     renderAchievements();
+
+    if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('mapbible:reading-progress-rendered', {
+            detail: JSON.parse(JSON.stringify(readingProgress))
+        }));
+    }
 
     const recentList = document.getElementById('progressRecentList');
     if (recentList) {
@@ -1156,17 +1990,21 @@ function initializeProgressChecklist() {
 
 function collectActiveTime() {
     if (document.visibilityState !== 'visible' || readingProgressStorageError) return;
+    const rates = getProductionRates();
+    const foodInterval = Math.max(10, Math.round(1 / rates.foodRatePerSecond));
+    const waterInterval = Math.max(15, Math.round(1 / rates.waterRatePerSecond));
+
     readingProgress.activeSeconds += 1;
     readingProgress.tokenSeconds += 1;
     readingProgress.seedSeconds += 1;
 
-    if (readingProgress.tokenSeconds >= 60) {
-        readingProgress.tokens += Math.floor(readingProgress.tokenSeconds / 60);
-        readingProgress.tokenSeconds %= 60;
+    if (readingProgress.tokenSeconds >= foodInterval) {
+        readingProgress.tokens += Math.floor(readingProgress.tokenSeconds / foodInterval);
+        readingProgress.tokenSeconds %= foodInterval;
     }
-    if (readingProgress.seedSeconds >= 180) {
-        readingProgress.seeds += Math.floor(readingProgress.seedSeconds / 180);
-        readingProgress.seedSeconds %= 180;
+    if (readingProgress.seedSeconds >= waterInterval) {
+        readingProgress.seeds += Math.floor(readingProgress.seedSeconds / waterInterval);
+        readingProgress.seedSeconds %= waterInterval;
     }
 
     if (readingProgress.activeSeconds % 10 === 0) {
@@ -1182,6 +2020,27 @@ window.mapBibleProgress = {
     },
     getStorageError() {
         return readingProgressStorageError;
+    },
+    getLandmarks() {
+        return getLandmarksState();
+    },
+    getSanctuaryState() {
+        return getSanctuaryState();
+    },
+    upgradeHouse() {
+        return upgradeHouse();
+    },
+    upgradeLandmark(landmarkId) {
+        return upgradeLandmark(landmarkId);
+    },
+    getBiblicalFigures() {
+        return getBiblicalFiguresState();
+    },
+    recordMiniGameReward(options) {
+        return recordMiniGameReward(options);
+    },
+    getProductionRates() {
+        return getProductionRates();
     },
     applyCloudSnapshot(snapshot) {
         const previous = localStorage.getItem(READING_PROGRESS_STORAGE_KEY);

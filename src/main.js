@@ -9,6 +9,8 @@ let offlineRegionalCountriesLayer;
 let mode = 'default';
 let allMarkers = []; // 存放所有 marker 對象，方便搜尋時 flyTo 和 openPopup
 let bibleLocations = []; // 聖經地點數據，於同步完成後賦值
+let unlockedFiguresLayer = null;
+let unlockedFigureMarkers = new Map();
 let searchTimeout = null;
 let searchLogicAbortController = null;
 let sidebarVerseRequestId = 0;
@@ -400,6 +402,7 @@ function initApp() {
 
 // 3. 渲染資料 (可多次呼叫)
 function renderData() {
+    window.bibleLocations = bibleLocations;
     if (!markerCluster || !bibleLocations) return;
 
     // 清除舊標記
@@ -419,10 +422,105 @@ function renderData() {
         allMarkers.push(marker);
         markerCluster.addLayer(marker);
     });
+
+    renderUnlockedFiguresOnMap();
     
     // 重新初始化搜尋與選單邏輯
     if (typeof initSearchLogic === 'function') initSearchLogic();
     if (typeof initMenuListeners === 'function') initMenuListeners();
+}
+
+function renderUnlockedFiguresOnMap() {
+    if (!map || typeof L === 'undefined') return;
+    if (!unlockedFiguresLayer) {
+        unlockedFiguresLayer = L.layerGroup();
+    }
+    unlockedFiguresLayer.clearLayers();
+    unlockedFigureMarkers.clear();
+
+    if (mode !== 'default') {
+        if (map.hasLayer(unlockedFiguresLayer)) map.removeLayer(unlockedFiguresLayer);
+        return;
+    }
+
+    const figures = typeof window.mapBibleProgress?.getBiblicalFigures === 'function'
+        ? window.mapBibleProgress.getBiblicalFigures()
+        : [];
+    const unlocked = figures.filter(fig => fig.unlocked && Array.isArray(fig.mapPos));
+    if (unlocked.length === 0) return;
+
+    unlocked.forEach(figure => {
+        const markerEl = document.createElement('div');
+        markerEl.className = 'map-figure-marker';
+        markerEl.textContent = figure.icon;
+
+        const icon = L.divIcon({
+            className: 'map-figure-marker-wrapper',
+            html: markerEl.outerHTML,
+            iconSize: [40, 40],
+            iconAnchor: [20, 20]
+        });
+
+        const figMarker = L.marker(figure.mapPos, { icon, zIndexOffset: 450 });
+        figMarker.bindTooltip(`${figure.name}（${figure.title}）`, {
+            direction: 'top',
+            offset: [0, -18],
+            className: 'main-loc-label'
+        });
+
+        const popupRoot = document.createElement('div');
+        popupRoot.className = 'map-figure-popup';
+
+        const titleEl = document.createElement('h4');
+        titleEl.textContent = `${figure.icon} ${figure.name} · ${figure.title}`;
+        const placeEl = document.createElement('p');
+        placeEl.className = 'map-figure-popup-place';
+        placeEl.textContent = `📍 ${figure.mapPlace}`;
+        const quoteEl = document.createElement('p');
+        quoteEl.className = 'map-figure-popup-quote';
+        quoteEl.textContent = `「${figure.quote}」`;
+
+        const actions = document.createElement('div');
+        actions.className = 'map-figure-popup-actions';
+
+        const readBtn = document.createElement('button');
+        readBtn.type = 'button';
+        readBtn.textContent = `📖 ${figure.book} ${figure.chapter}章`;
+        readBtn.addEventListener('click', () => {
+            if (typeof window.jumpToBible === 'function') {
+                window.jumpToBible(figure.book, figure.chapter, 1);
+            }
+        });
+
+        const bioBtn = document.createElement('button');
+        bioBtn.type = 'button';
+        bioBtn.textContent = '📜 人物生平';
+        bioBtn.addEventListener('click', () => {
+            if (typeof window.openFigureBio === 'function') {
+                window.openFigureBio(figure.bioName);
+            }
+        });
+
+        const cityBtn = document.createElement('button');
+        cityBtn.type = 'button';
+        cityBtn.textContent = '🏰 回聖城';
+        cityBtn.addEventListener('click', () => {
+            if (typeof changeMode === 'function') {
+                changeMode('progress');
+            }
+        });
+
+        actions.append(readBtn, bioBtn, cityBtn);
+        popupRoot.append(titleEl, placeEl, quoteEl, actions);
+        figMarker.bindPopup(popupRoot, { maxWidth: 260 });
+
+        unlockedFiguresLayer.addLayer(figMarker);
+        unlockedFigureMarkers.set(figure.id, figMarker);
+    });
+
+    if (!map.hasLayer(unlockedFiguresLayer)) {
+        map.addLayer(unlockedFiguresLayer);
+    }
 }
 
 function initMarkers() {
@@ -541,12 +639,101 @@ function hideAllExtraUI() {
 // --- 2. 模式配置器 ---
 const modeConfigs = {
     'default': {
-        setup: () => {
+        setup: (options = {}) => {
             if (markerCluster && map) { 
                 if (!map.hasLayer(markerCluster)) map.addLayer(markerCluster);
             }
             if (typeof loadDefaultMarkers === 'function') loadDefaultMarkers();
-            if (map) map.flyTo([31.7, 35.2], 7);
+            if (map && options.center && Number.isFinite(options.zoom)) {
+                if (options.instant) {
+                    map.setView(options.center, options.zoom, { animate: false });
+                } else {
+                    map.flyTo(options.center, options.zoom);
+                }
+            } else if (map && !options.skipFlyTo) {
+                map.flyTo([31.7, 35.2], 7);
+            }
+
+            if (!window.enterZion3DFromMap) {
+                window._zionTransitionCooldownUntil = 0;
+                window._zionEntering3D = false;
+
+                window.updateMapEnterZionButton = () => {
+                    const enterBtn = document.getElementById('mapEnterZion3DBtn');
+                    if (!enterBtn || !map) return;
+                    if (mode !== 'default') {
+                        enterBtn.hidden = true;
+                        return;
+                    }
+                    const z = map.getZoom();
+                    const c = map.getCenter();
+                    const dist = typeof c?.distanceTo === 'function'
+                        ? c.distanceTo([31.7767, 35.2345])
+                        : Infinity;
+                    enterBtn.hidden = !(z >= 14 && dist <= 3500);
+
+                    if (
+                        z >= 16 &&
+                        dist <= 1600 &&
+                        !window._zionEntering3D &&
+                        Date.now() > (window._zionTransitionCooldownUntil || 0)
+                    ) {
+                        window.enterZion3DFromMap();
+                    }
+                };
+
+                window.enterZion3DFromMap = () => {
+                    if (window._zionEntering3D) return;
+                    window._zionEntering3D = true;
+                    window._zionTransitionCooldownUntil = Date.now() + 2000;
+                    const enterBtn = document.getElementById('mapEnterZion3DBtn');
+                    if (enterBtn) enterBtn.hidden = true;
+                    if (map) {
+                        map.flyTo([31.7767, 35.2345], 16, { duration: 0.42 });
+                    }
+                    window.setTimeout(() => {
+                        window._zionEntering3D = false;
+                        if (typeof window.changeMode === 'function') {
+                            window.changeMode('progress');
+                        }
+                        window.mapBibleZion3D?.animateEnterFromTop?.();
+                    }, 360);
+                };
+            }
+
+            if (map && !map._zionZoomListenerBound) {
+                map._zionZoomListenerBound = true;
+                map.on('zoomend moveend', () => window.updateMapEnterZionButton?.());
+            }
+
+            const enterBtn = document.getElementById('mapEnterZion3DBtn');
+            if (enterBtn && !enterBtn.dataset.zionBound) {
+                enterBtn.dataset.zionBound = '1';
+                enterBtn.addEventListener('click', () => {
+                    window.mapBibleAudio?.playSfx?.('click');
+                    window.enterZion3DFromMap?.();
+                });
+            }
+
+            if (typeof window.changeMode === 'function' && !window.changeMode._zionEnterBtnWrapped) {
+                const origChangeMode = window.changeMode;
+                const wrapped = function (nextMode, btnEl, opts) {
+                    if (nextMode !== 'default') {
+                        const btn = document.getElementById('mapEnterZion3DBtn');
+                        if (btn) btn.hidden = true;
+                    }
+                    return origChangeMode.call(this, nextMode, btnEl, opts);
+                };
+                wrapped._zionEnterBtnWrapped = true;
+                window.changeMode = wrapped;
+            }
+
+            window.setTimeout(renderUnlockedFiguresOnMap, 0);
+            window.setTimeout(() => {
+                if (map && typeof map.invalidateSize === 'function') map.invalidateSize(false);
+                window.updateMapEnterZionButton?.();
+            }, 60);
+            window.setTimeout(() => window.updateMapEnterZionButton?.(), 260);
         }
     },
     'journey': {
@@ -664,6 +851,7 @@ const modeConfigs = {
             const progressContainer = document.getElementById('readingProgressContainer');
             if (progressContainer) progressContainer.classList.add('active');
             if (typeof window.renderReadingProgress === 'function') window.renderReadingProgress();
+            window.dispatchEvent(new CustomEvent('mapbible:progress-mode-opened'));
         }
 	}
 };
@@ -719,17 +907,21 @@ function changeMode(newMode, btnEl, options = {}) {
     const menuDropdown = document.getElementById('menuDropdown');
     if (menuDropdown) menuDropdown.classList.add('hidden');
 
+    if (newMode !== 'progress') {
+        window.dispatchEvent(new CustomEvent('mapbible:progress-mode-closed'));
+    }
+
     // 8. 執行模式特定初始化
     if (newMode === 'family' && typeof initFamilyMode === 'function') initFamilyMode();
     
+    // 更新當前模式全域變數（在 setup 前先更新以供圖層判斷）
+    mode = newMode;
     if (modeConfigs[newMode]) {
         modeConfigs[newMode].setup(options);
     } else {
-        modeConfigs['default'].setup();
+        modeConfigs['default'].setup(options);
     }
     
-    // 更新當前模式全域變數
-    mode = newMode;
 	updateSearchPlaceholder();
 	initSearchLogic();   // 重新初始化搜尋邏輯
 }
@@ -773,6 +965,11 @@ function resetMapState() {
     [window.geoLayerGroup, window.forcesLayerGroup].forEach(group => {
         if (group) group.clearLayers();
     });
+
+    if (unlockedFiguresLayer && map) {
+        unlockedFiguresLayer.clearLayers();
+        if (map.hasLayer(unlockedFiguresLayer)) map.removeLayer(unlockedFiguresLayer);
+    }
 
     // 清理旅程
     if (typeof clearJourney === 'function') clearJourney();
@@ -2119,7 +2316,23 @@ window.addEventListener('load', async function() {
                 closeSidebar();
             };
         }
-        changeMode('default');
+        const settingsBtn = document.getElementById('settingsmode');
+        if (settingsBtn) {
+            settingsBtn.onclick = () => {
+                menuDropdown?.classList.add('hidden');
+                window.mapBibleSettings?.openSettingsModal?.();
+            };
+        }
+        const initialLandingMode = window.mapBibleSettings?.getInitialLandingMode?.() || 'progress';
+        if (initialLandingMode === 'journey') {
+            changeMode('default');
+            if (typeof showJourneyList === 'function') showJourneyList();
+        } else {
+            changeMode(initialLandingMode);
+        }
+        if (initialLandingMode !== 'default') {
+            hideStartupLoader();
+        }
 
         // --- 【關鍵：離線優先】 ---
         // 在發起請求前，先載入本地資料，這樣使用者不用等 1-2 秒的 API 延遲
@@ -2238,3 +2451,47 @@ window.startPersonJourney = function(jID) {
         }
     }, 500); 
 };
+
+window.focusBiblicalFigureOnMap = function(figureId) {
+    if (!figureId || typeof changeMode !== 'function') return;
+    changeMode('default', null, { skipFlyTo: true });
+    renderUnlockedFiguresOnMap();
+    const marker = unlockedFigureMarkers.get(figureId);
+    if (marker && map) {
+        map.flyTo(marker.getLatLng(), 8, { duration: 0.9 });
+        window.setTimeout(() => marker.openPopup(), 450);
+    }
+};
+
+window.focusLocationByName = function(placeName) {
+    if (!placeName || typeof changeMode !== 'function') return;
+    changeMode('default', null, { skipFlyTo: true });
+    const target = allMarkers.find(m => m?.locData?.name === placeName) ||
+        allMarkers.find(m => m?.locData?.name?.includes(placeName));
+    if (target && map) {
+        map.flyTo(target.getLatLng(), 8, { duration: 0.9 });
+        if (typeof showInfo === 'function') showInfo(target.locData);
+    }
+};
+
+window.openFigureBio = function(personName) {
+    if (typeof changeMode !== 'function') return;
+    changeMode('bio');
+    window.setTimeout(() => {
+        const rows = Array.isArray(window.familyDataRows) ? window.familyDataRows : [];
+        const match = rows.find(row => {
+            const cn = String(row?.['人物'] || row?.Name || '').trim();
+            return cn === personName || cn.includes(personName);
+        });
+        if (match && match.PersonID && typeof window.selectBioPerson === 'function') {
+            window.selectBioPerson(match.PersonID);
+        }
+    }, 80);
+};
+
+window.addEventListener('mapbible:reading-progress-saved', () => {
+    if (mode === 'default') renderUnlockedFiguresOnMap();
+});
+window.addEventListener('mapbible:reading-progress-rendered', () => {
+    if (mode === 'default') renderUnlockedFiguresOnMap();
+});

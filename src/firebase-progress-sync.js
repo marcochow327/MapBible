@@ -1,5 +1,5 @@
 const CLOUD_PROGRESS_SCHEMA_VERSION = 1;
-const READING_PROGRESS_VERSION = 4;
+const READING_PROGRESS_VERSION = 5;
 const READING_PROGRESS_STORAGE_KEY = 'mapbible-reading-progress';
 const AUTH_CHOICE_STORAGE_KEY = 'mapbible-auth-choice';
 const LOCAL_CONFLICT_BACKUP_KEY = 'mapbible-reading-progress-local-backup';
@@ -10,6 +10,82 @@ const firebaseConfig = {
     authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || '',
     projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim() || '',
     appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim() || ''
+};
+globalThis.__MAPBIBLE_FIREBASE_CONFIG__ = firebaseConfig;
+
+const DEFAULT_FIREBASE_AI_MODEL = 'gemini-3.5-flash-lite';
+let firebaseAiModelPromise = null;
+let appCheckInitialized = false;
+
+async function ensureAppCheckInitialized(app) {
+    if (appCheckInitialized) {
+        return;
+    }
+    const isLocalhost = typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    const recaptchaKey = import.meta.env.VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY?.trim() || '';
+    if (!isLocalhost && !recaptchaKey) {
+        return;
+    }
+    if (isLocalhost) {
+        self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
+    const appCheckSdk = await import('firebase/app-check');
+    appCheckSdk.initializeAppCheck(app, {
+        provider: new appCheckSdk.ReCaptchaEnterpriseProvider(recaptchaKey || 'debug-placeholder'),
+        isTokenAutoRefreshEnabled: true
+    });
+    appCheckInitialized = true;
+}
+
+async function getFirebaseAiModelForChat(systemInstruction) {
+    if (!firebaseAiModelPromise) {
+        firebaseAiModelPromise = (async () => {
+            if (!Object.values(firebaseConfig).every(value => value.length > 0)) {
+                throw new Error('Firebase AI Logic is not configured.');
+            }
+            const [appSdk, aiSdk] = await Promise.all([
+                import('firebase/app'),
+                import('firebase/ai')
+            ]);
+            const app = appSdk.getApps().find(existingApp => existingApp.name === 'mapbible-progress') ||
+                appSdk.initializeApp(firebaseConfig, 'mapbible-progress');
+            await ensureAppCheckInitialized(app);
+            const ai = aiSdk.getAI(app, {
+                backend: new aiSdk.GoogleAIBackend()
+            });
+            const modelName = import.meta.env.VITE_FIREBASE_AI_MODEL?.trim() || DEFAULT_FIREBASE_AI_MODEL;
+            return {
+                modelName,
+                model: aiSdk.getGenerativeModel(ai, {
+                    model: modelName,
+                    systemInstruction,
+                    generationConfig: {
+                        temperature: 0.3,
+                        maxOutputTokens: 1_600
+                    }
+                })
+            };
+        })().catch(error => {
+            firebaseAiModelPromise = null;
+            throw error;
+        });
+    }
+    return firebaseAiModelPromise;
+}
+
+globalThis.__MAPBIBLE_FIREBASE_AI_GENERATE__ = async ({ userPrompt, history, systemInstruction }) => {
+    const { model, modelName } = await getFirebaseAiModelForChat(systemInstruction);
+    const chat = model.startChat({ history: Array.isArray(history) ? history : [] });
+    const result = await chat.sendMessage(userPrompt);
+    const answer = result.response.text();
+    if (typeof answer !== 'string' || !answer.trim()) {
+        throw new Error('Firebase AI Logic returned no answer.');
+    }
+    return {
+        answer: answer.trim().slice(0, 8_000),
+        model: modelName
+    };
 };
 
 const signInButton = document.getElementById('progressGoogleSignIn');
@@ -33,10 +109,27 @@ let lastCloudWriteAt = 0;
 let writeInProgress = false;
 let syncReady = false;
 
+function notifyCloudSyncState() {
+    if (typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+    window.dispatchEvent(new CustomEvent('mapbible:cloud-sync-state', {
+        detail: getCloudSyncState()
+    }));
+}
+
+function getCloudSyncState() {
+    return {
+        signedIn: Boolean(signedInUser),
+        email: signedInUser?.email || '',
+        statusText: cloudStatus?.textContent || '',
+        configured: Object.values(firebaseConfig).every(value => value.length > 0)
+    };
+}
+
 function setCloudStatus(message, state = 'info') {
     if (!cloudStatus) return;
     cloudStatus.textContent = message;
     cloudStatus.dataset.state = state;
+    notifyCloudSyncState();
 }
 
 function formatFirebaseError(error) {
@@ -59,10 +152,10 @@ function reportFirebaseError(context, error) {
 }
 
 function isValidProgressSnapshot(progress) {
-    if (!progress || ![3, READING_PROGRESS_VERSION].includes(progress.version) ||
+    if (!progress || ![3, 4, READING_PROGRESS_VERSION].includes(progress.version) ||
         !Array.isArray(progress.completed) || !Array.isArray(progress.rewarded) ||
         !Array.isArray(progress.unlockedAchievements) ||
-        (progress.version === READING_PROGRESS_VERSION &&
+        ((progress.version === 4 || progress.version === READING_PROGRESS_VERSION) &&
             !Array.isArray(progress.rewardedAchievements))) {
         return false;
     }
@@ -76,8 +169,32 @@ function isValidProgressSnapshot(progress) {
         return false;
     }
 
+    if (progress.upgrades !== undefined) {
+        if (!progress.upgrades || typeof progress.upgrades !== 'object') return false;
+        for (const key of ['garden', 'grove', 'lumberyard', 'walls', 'plaza', 'treasury']) {
+            const val = progress.upgrades[key];
+            if (val !== undefined && (!Number.isSafeInteger(val) || val < 0 || val > 3)) {
+                return false;
+            }
+        }
+    }
+    if (progress.unlockedFigures !== undefined &&
+        (!Array.isArray(progress.unlockedFigures) ||
+            !progress.unlockedFigures.every(id => typeof id === 'string'))) {
+        return false;
+    }
+    if (progress.rewardedFigures !== undefined &&
+        (!Array.isArray(progress.rewardedFigures) ||
+            !progress.rewardedFigures.every(id => typeof id === 'string'))) {
+        return false;
+    }
+    if (progress.lastActiveTimestamp !== undefined &&
+        (!Number.isSafeInteger(progress.lastActiveTimestamp) || progress.lastActiveTimestamp < 0)) {
+        return false;
+    }
+
     return progress.houseLevel < 5 &&
-        progress.villagers >= 1 && progress.villagers <= 8 &&
+        progress.villagers >= 1 && progress.villagers <= 14 &&
         progress.completed.every(key => typeof key === 'string') &&
         progress.rewarded.every(key => typeof key === 'string') &&
         progress.unlockedAchievements.every(id => typeof id === 'string') &&
@@ -88,10 +205,12 @@ function hasMeaningfulProgress(progress) {
     return progress.completed.length > 0 ||
         progress.rewarded.length > 0 ||
         progress.unlockedAchievements.length > 0 ||
-    (progress.rewardedAchievements?.length || 0) > 0 ||
+        (progress.rewardedAchievements?.length || 0) > 0 ||
+        (progress.unlockedFigures?.length || 0) > 0 ||
         ['tokens', 'seeds', 'wood', 'stone', 'silver', 'gold', 'activeSeconds'].some(
             field => progress[field] > 0
         ) ||
+        Object.values(progress.upgrades || {}).some(level => level > 0) ||
         progress.houseLevel > 0 ||
         progress.villagers > 1;
 }
@@ -104,6 +223,15 @@ function stableProgressSignature(progress) {
         rewardedAchievements: [
             ...(progress.rewardedAchievements || progress.unlockedAchievements)
         ].sort(),
+        unlockedFigures: [...(progress.unlockedFigures || [])].sort(),
+        upgrades: {
+            garden: progress.upgrades?.garden || 0,
+            grove: progress.upgrades?.grove || 0,
+            lumberyard: progress.upgrades?.lumberyard || 0,
+            walls: progress.upgrades?.walls || 0,
+            plaza: progress.upgrades?.plaza || 0,
+            treasury: progress.upgrades?.treasury || 0
+        },
         wood: progress.wood,
         stone: progress.stone,
         silver: progress.silver,
@@ -261,10 +389,45 @@ async function archiveCloudProgress(user, progress) {
     });
 }
 
-async function resolveProgressConflict(user, localProgress, cloudProgress) {
+function formatConflictTimestamp(value) {
+    if (!value) return '未知';
+    try {
+        const date = typeof value.toDate === 'function' ? value.toDate() : new Date(value);
+        if (Number.isNaN(date.getTime())) return '未知';
+        return date.toLocaleString('zh-HK', { hour12: false });
+    } catch {
+        return '未知';
+    }
+}
+
+function formatProgressConflictSummary(label, progress, fallbackUpdatedAt = null) {
+    const updatedText = formatConflictTimestamp(
+        fallbackUpdatedAt || progress?.lastActiveTimestamp || progress?.updatedAt || progress?.savedAt
+    );
+    const completedCount = Array.isArray(progress?.completed) ? progress.completed.length : 0;
+    const food = Number(progress?.tokens ?? 0);
+    const water = Number(progress?.seeds ?? 0);
+    const wood = Number(progress?.wood ?? 0);
+    const stone = Number(progress?.stone ?? 0);
+    const silver = Number(progress?.silver ?? 0);
+    const gold = Number(progress?.gold ?? 0);
+    const houseLevel = Number(progress?.houseLevel ?? 0) + 1;
+    const villagers = Number(progress?.villagers ?? 1);
+    const figuresCount = Array.isArray(progress?.unlockedFigures) ? progress.unlockedFigures.length : 0;
+    return (
+        `【${label}】\n` +
+        `• 更新時間：${updatedText}\n` +
+        `• 已讀章節：${completedCount} / 1,189 章｜聖殿階段 ${houseLevel}/5｜村民 ${villagers}｜人物 ${figuresCount}/9\n` +
+        `• 資源：嗎哪 ${food}｜活水 ${water}｜木材 ${wood}｜石材 ${stone}｜他連得 ${silver}｜金幣 ${gold}`
+    );
+}
+
+async function resolveProgressConflict(user, localProgress, cloudProgress, cloudUpdatedAt = null) {
     clearPendingWrite();
     const useCloudProgress = window.confirm(
         '此裝置與 Google 帳戶各有不同進度。\n\n' +
+        `${formatProgressConflictSummary('Google 雲端進度', cloudProgress, cloudUpdatedAt)}\n\n` +
+        `${formatProgressConflictSummary('此裝置本機進度', localProgress)}\n\n` +
         '按「確定」採用 Google 雲端進度，並先將此裝置的進度備份在本機。\n' +
         '按「取消」採用此裝置的進度，並先將原雲端進度備份到 Firebase。'
     );
@@ -324,12 +487,13 @@ async function loadOrCreateCloudProgress(user) {
         return;
     }
 
-    await resolveProgressConflict(user, localProgress, cloudProgress);
+    await resolveProgressConflict(user, localProgress, cloudProgress, cloudRecord.updatedAt);
 }
 
 function updateAuthControls(user) {
     if (signInButton) signInButton.hidden = Boolean(user);
     if (signOutButton) signOutButton.hidden = !user;
+    notifyCloudSyncState();
 }
 
 async function beginGoogleSignIn() {
@@ -409,7 +573,6 @@ async function initializeCloudSync() {
             if (!user) {
                 clearPendingWrite();
                 setCloudStatus('訪客模式：進度、資源與村莊只儲存在這部裝置中。');
-                showEntryDialog();
                 return;
             }
 
@@ -428,5 +591,11 @@ async function initializeCloudSync() {
         reportFirebaseError('無法載入 Firebase 雲端同步功能：', error);
     }
 }
+
+window.mapBibleCloudSync = {
+    signIn: beginGoogleSignIn,
+    signOut: signOutOfGoogle,
+    getState: getCloudSyncState
+};
 
 document.addEventListener('DOMContentLoaded', initializeCloudSync);
