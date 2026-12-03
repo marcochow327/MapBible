@@ -38,6 +38,8 @@
 
 在 `localhost` 或 `127.0.0.1` 執行 Vite 時，App Check 會在第一次送出 AI 問題時啟用 debug provider。開啟瀏覽器開發者工具的 **Console**，找到 SDK 印出的 `AppCheck debug token: "..."`，將目前顯示的 token 註冊至 Firebase Console：**Security → App Check → Apps → 選擇 `VITE_FIREBASE_APP_ID` 對應的 Web app → ⋮ → Manage debug tokens**。註冊後重新載入網站再試。
 
+Debug token 只適用於 `localhost` / `127.0.0.1`。在手機以 LAN IP、Vite tunnel 或正式網域開啟網站時，即使已在 Firebase Console 登記 token，也不會使用 debug provider；若看到「requires `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` outside localhost」，請改用本機網址測試，或為該 Web app 設定 reCAPTCHA Enterprise site key。
+
 若回應 `401` 或 `Firebase App Check token is invalid`，請確認註冊的是目前 Console 印出的完整 token，且註冊在相同 Firebase 專案及 Web app。debug token 會保存在目前瀏覽器設定檔中；換瀏覽器或設定檔時，SDK 會產生新的 token，需再註冊一次。請勿把 debug token 貼到原始碼、公開 issue 或 production 環境。
 
 正式網站不使用 debug token。請在 Netlify **Environment variables** 設定 `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` 為 Firebase App Check 中該 Web app 的 reCAPTCHA Enterprise site key，並重新部署。未設定此 key 時，AI 會顯示明確的 App Check 設定錯誤。
@@ -78,6 +80,8 @@ For `auth/unauthorized-domain`, add `mapbible.netlify.app` (and the actual custo
 ### Firebase AI App Check 401 troubleshooting
 
 When Vite runs on `localhost` or `127.0.0.1`, App Check enables its debug provider when the first AI question is sent. Open the browser developer tools **Console**, copy the current SDK message `AppCheck debug token: "..."`, then register it in Firebase Console: **Security → App Check → Apps → select the Web app matching `VITE_FIREBASE_APP_ID` → ⋮ → Manage debug tokens**. Reload the site after registration.
+
+Debug tokens work only on `localhost` / `127.0.0.1`. Opening the site on a phone via a LAN IP, through a Vite tunnel, or on a production domain will not use the debug provider, even if the token is registered. For “requires `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` outside localhost,” use the local URL or configure a reCAPTCHA Enterprise site key for that Web app.
 
 For `401` or `Firebase App Check token is invalid`, verify that the complete current token is registered under the same Firebase project and Web app. The debug token is stored in the current browser profile; a different browser or profile generates a new token that must also be registered. Never put debug tokens in source control, public issues, or production builds.
 

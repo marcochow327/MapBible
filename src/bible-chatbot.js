@@ -898,10 +898,22 @@ function pickRandomDailyDevotionChapter() {
 function getAiFailureNotice(error) {
     const message = String(error?.message || error || '');
     if (/app\s*check/i.test(message) &&
+        /requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost/i.test(message)) {
+        return '目前執行網站不在 localhost/127.0.0.1，因此已登記的 App Check debug token 不會生效。若要本機測試，請開啟 http://127.0.0.1:5500/；若是正式或其他網域，請在 Netlify 設定 VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY 為目前 Firebase Web App 的 reCAPTCHA Enterprise site key，並重新部署。';
+    }
+    if (/app\s*check/i.test(message) &&
         /(401|invalid|unauthorized|not configured|requires|VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY)/i.test(message)) {
         return 'Firebase App Check 驗證失敗。若在本機測試，請在開發者工具 Console 複製「AppCheck debug token」，並到 Firebase Console → App Check → Apps → 對應 Web app → Manage debug tokens 登記。正式網站請確認 reCAPTCHA Enterprise site key 與該 Web app 相符。';
     }
     return 'AI 暫時無法使用，以下改為本機摘要搜尋結果。';
+}
+
+function getChatProcessingFailureNotice(error) {
+    const message = String(error?.message || error || '');
+    if (/app\s*check/i.test(message)) {
+        return getAiFailureNotice(error);
+    }
+    return '目前無法載入本機聖經摘要，請稍後再試。';
 }
 
 async function respondToChatQuestion(input) {
@@ -1157,7 +1169,7 @@ function initializeBibleChatbot() {
         input.value = '';
         respondToChatQuestion(question).catch(error => {
             console.error('聖經小幫手處理問題失敗：', error);
-            appendChatMessage('assistant', '目前無法載入本機聖經摘要，請稍後再試。');
+            appendChatMessage('assistant', getChatProcessingFailureNotice(error));
         }).finally(() => {
             bibleChatRequestPending = false;
             submitButtons.forEach(button => { button.disabled = false; });

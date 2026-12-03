@@ -853,26 +853,36 @@ test('Firebase App Check failures explain how to register a local debug token', 
     vm.createContext(sandbox);
     vm.runInContext(
         `${chatbot.slice(functionStart, functionEnd)}
-        globalThis.testGetAiFailureNotice = getAiFailureNotice;`,
+        globalThis.testGetAiFailureNotice = getAiFailureNotice;
+        globalThis.testGetChatProcessingFailureNotice = getChatProcessingFailureNotice;`,
         sandbox
     );
 
-    const notice = sandbox.testGetAiFailureNotice({
+    const localNotice = sandbox.testGetAiFailureNotice({
         message: 'Firebase App Check token is invalid. (AI/fetch-error)'
     });
-    assert.match(notice, /AppCheck debug token/);
-    assert.match(notice, /Manage debug tokens/);
+    assert.match(localNotice, /AppCheck debug token/);
+    assert.match(localNotice, /Manage debug tokens/);
+    const hostedNotice = sandbox.testGetAiFailureNotice({
+        message: 'Firebase App Check requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost.'
+    });
+    assert.match(hostedNotice, /debug token 不會生效/);
+    assert.match(hostedNotice, /VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY/);
     assert.equal(
-        sandbox.testGetAiFailureNotice({
+        sandbox.testGetChatProcessingFailureNotice({
             message: 'Firebase App Check requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost.'
         }),
-        notice
+        hostedNotice
     );
     assert.equal(
         sandbox.testGetAiFailureNotice(new Error('network unavailable')),
         'AI 暫時無法使用，以下改為本機摘要搜尋結果。'
     );
-    assert.match(chatbot, /appendChatMessage\('assistant', getAiFailureNotice\(error\)\)/);
+    assert.equal(
+        sandbox.testGetChatProcessingFailureNotice(new Error('summary index unavailable')),
+        '目前無法載入本機聖經摘要，請稍後再試。'
+    );
+    assert.match(chatbot, /appendChatMessage\('assistant', getChatProcessingFailureNotice\(error\)\)/);
 
     const firebaseSync = readProjectFile('src/firebase-progress-sync.js');
     assert.match(
