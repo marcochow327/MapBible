@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 const ORIGIN_LAT = 31.7767;
 const ORIGIN_LNG = 35.2345;
@@ -11,7 +18,74 @@ const TERRAIN_SEGMENTS = 96;
 
 const DEFAULT_CAMERA_POS = new THREE.Vector3(-4, 38, 56);
 const DEFAULT_TARGET = new THREE.Vector3(4, 7, -4);
-const ZOOM_OUT_THRESHOLD = 124;
+
+const TEXTURE_PATHS = {
+    limestone: {
+        diff: '/asset/zion3d/textures/limestone_diff.jpg',
+        nor: '/asset/zion3d/textures/limestone_nor.jpg',
+        rough: '/asset/zion3d/textures/limestone_rough.jpg'
+    },
+    plaster: {
+        diff: '/asset/zion3d/textures/plaster_diff.jpg',
+        nor: '/asset/zion3d/textures/plaster_nor.jpg',
+        rough: '/asset/zion3d/textures/plaster_rough.jpg'
+    },
+    terrain: {
+        diff: '/asset/zion3d/textures/terrain_diff.jpg',
+        nor: '/asset/zion3d/textures/terrain_nor.jpg',
+        rough: '/asset/zion3d/textures/terrain_rough.jpg'
+    },
+    roof: {
+        diff: '/asset/zion3d/textures/roof_diff.jpg',
+        nor: '/asset/zion3d/textures/roof_nor.jpg',
+        rough: '/asset/zion3d/textures/roof_rough.jpg'
+    }
+};
+
+const CHARACTER_MODEL_PATHS = {
+    man_king: '/asset/zion3d/characters/man_king.glb',
+    man_farmer: '/asset/zion3d/characters/man_farmer.glb',
+    man_adventurer: '/asset/zion3d/characters/man_adventurer.glb',
+    woman_medieval: '/asset/zion3d/characters/woman_medieval.glb',
+    woman_worker: '/asset/zion3d/characters/woman_worker.glb',
+    donkey: '/asset/zion3d/characters/donkey.glb'
+};
+
+const NATURE_MODEL_PATHS = {
+    olive_tree: '/asset/zion3d/nature/olive_tree.glb',
+    olive_tree_2: '/asset/zion3d/nature/olive_tree_2.glb',
+    cypress_tree: '/asset/zion3d/nature/cypress_tree.glb',
+    palm_tree: '/asset/zion3d/nature/palm_tree.glb'
+};
+
+const FIGURE_MODEL_MAP = {
+    david: 'man_king',
+    solomon: 'man_king',
+    esther: 'woman_medieval',
+    mary: 'woman_medieval',
+    ruth: 'woman_worker',
+    moses: 'man_adventurer',
+    elijah: 'man_adventurer',
+    joshua: 'man_adventurer',
+    nehemiah: 'man_adventurer',
+    paul: 'man_adventurer',
+    isaiah: 'man_adventurer',
+    daniel: 'man_adventurer',
+    abraham: 'man_farmer',
+    noah: 'man_farmer',
+    peter: 'man_farmer',
+    john: 'man_farmer',
+    jonah: 'man_farmer'
+};
+
+const ATMOSPHERE_MODES = [
+    { id: 'noon', label: '☀️ 正午' },
+    { id: 'auto', label: '☀️ 自動日夜' },
+    { id: 'dawn', label: '🌅 黎明' },
+    { id: 'sunset', label: '🌇 黃昏' },
+    { id: 'night', label: '🌙 夜晚' },
+    { id: 'rain', label: '🌧️ 細雨' }
+];
 
 export function latLngToZionXZ(lat, lng) {
     return {
@@ -20,47 +94,44 @@ export function latLngToZionXZ(lat, lng) {
     };
 }
 
-// True-scale facility placements matching biblical & historical Jerusalem geography
 const FACILITY_LATLNG = {
-    sanctuary: [31.7781, 35.2354],  // 聖殿山 / 摩利亞山 (743m)
-    treasury: [31.7788, 35.2369],   // 聖殿金庫 / 畢士大北側 (734m)
-    garden: [31.7731, 35.2364],     // 活水花園 / 汲淪溪・基訓泉・西羅亞池南谷 (662m)
-    grove: [31.7784, 35.2425],      // 橄欖園 / 客西馬尼與橄欖山西麓 (752m)
-    plaza: [31.7726, 35.2292],      // 他連得市集與錫安山廣場 (764m)
-    lumberyard: [31.7772, 35.2278], // 利巴嫩香柏木坊 / 雅法門與上城西側 (762m)
-    walls: [31.7819, 35.2314]       // 大馬士革門與北面城牆防禦要塞 (754m)
+    sanctuary: [31.7781, 35.2354],
+    treasury: [31.7788, 35.2369],
+    garden: [31.7731, 35.2364],
+    grove: [31.7784, 35.2425],
+    plaza: [31.7726, 35.2292],
+    lumberyard: [31.7772, 35.2278],
+    walls: [31.7819, 35.2314]
 };
 
 export const FACILITY_COORDS = Object.fromEntries(
     Object.entries(FACILITY_LATLNG).map(([id, [lat, lng]]) => [id, latLngToZionXZ(lat, lng)])
 );
 
-// Old City wall vertices from Jerusalem OpenStreetMap/Topo reference
 const OLD_CITY_WALL_LATLNG = [
-    [31.7816, 35.2304], // Damascus Gate
-    [31.7825, 35.2349], // Herod's Gate
-    [31.7824, 35.2392], // NE Corner (Stork Tower)
-    [31.7808, 35.2390], // Lions' Gate
-    [31.7789, 35.2371], // Golden Gate / Temple Mount E
-    [31.7760, 35.2367], // Temple Mount SE Corner
-    [31.7746, 35.2348], // Dung Gate
-    [31.7729, 35.2295], // Zion Gate
-    [31.7732, 35.2273], // SW Corner
-    [31.7765, 35.2275], // Jaffa Gate
-    [31.7804, 35.2266]  // New Gate / NW Corner
+    [31.7816, 35.2304],
+    [31.7825, 35.2349],
+    [31.7824, 35.2392],
+    [31.7808, 35.2390],
+    [31.7789, 35.2371],
+    [31.7760, 35.2367],
+    [31.7746, 35.2348],
+    [31.7729, 35.2295],
+    [31.7732, 35.2273],
+    [31.7765, 35.2275],
+    [31.7804, 35.2266]
 ];
 
 const TEMPLE_MOUNT_CORNERS_LATLNG = [
-    [31.7796, 35.2340], // NW
-    [31.7796, 35.2371], // NE
-    [31.7760, 35.2367], // SE
-    [31.7762, 35.2342]  // SW
+    [31.7796, 35.2340],
+    [31.7796, 35.2371],
+    [31.7760, 35.2367],
+    [31.7762, 35.2342]
 ];
 
 const OLD_CITY_WALL_XZ = OLD_CITY_WALL_LATLNG.map(([lat, lng]) => latLngToZionXZ(lat, lng));
 const TEMPLE_MOUNT_XZ = TEMPLE_MOUNT_CORNERS_LATLNG.map(([lat, lng]) => latLngToZionXZ(lat, lng));
 
-// Historic & ancient Jerusalem Gates (open gates have real wall openings & walkable passages)
 const JERUSALEM_GATES = [
     { id: 'damascus', name: '大馬士革門', latLng: [31.7816, 35.2304], rotY: 0, open: true, isAncient: false },
     { id: 'herod', name: '希律門', latLng: [31.7825, 35.2349], rotY: 0.08, open: true, isAncient: false },
@@ -132,45 +203,34 @@ function seededRandom(seed) {
     };
 }
 
-/**
- * Jerusalem Elevation Model in meters -> world Y:
- * Base elevation ~715m. Converts elevation above 700m into scene Y so
- * Kidron Valley (615-690m) sinks realistically between Moriah (743m),
- * Mount Zion (765m), and Mount of Olives (826m).
- */
+function getKidronCenterX(z) {
+    return 32 - 0.14 * Math.max(z + 20, -20) - 4 * Math.sin(z * 0.035);
+}
+
 export function getElevationMeters(x, z) {
     let elev = 724;
-
-    // 1. Mount of Olives (East ridge, up to ~826m)
     const oliveDX = (x - 68) / 28;
     const oliveDZ = (z + 6) / 48;
-    const oliveRidge = Math.exp(-(oliveDX * oliveDX + oliveDZ * oliveDZ * 0.65));
-    elev += 102 * oliveRidge;
+    elev += 102 * Math.exp(-(oliveDX * oliveDX + oliveDZ * oliveDZ * 0.65));
 
-    // Southern Offence Ridge / Ras el-Amud shoulder
     const southOliveDX = (x - 56) / 24;
     const southOliveDZ = (z - 54) / 26;
     elev += 52 * Math.exp(-(southOliveDX * southOliveDX + southOliveDZ * southOliveDZ));
 
-    // 2. Mount Zion & Western Hill ridge (762m-772m)
     const zionDX = (x + 34) / 30;
     const zionDZ = (z - 10) / 36;
     elev += 44 * Math.exp(-(zionDX * zionDX + zionDZ * zionDZ));
 
-    // Northwestern Christian/New Gate shoulder (~765m)
     const nwDX = (x + 56) / 28;
     const nwDZ = (z + 36) / 28;
     elev += 42 * Math.exp(-(nwDX * nwDX + nwDZ * nwDZ));
 
-    // 3. Kidron Valley (deep gorge between Temple Mount/Ophel and Mount of Olives)
-    // Curves from (36, -85) past Gethsemane (34, -12) down to En-Rogel (18, 72)
-    const kidronCenterX = 32 - 0.14 * Math.max(z + 20, -20) - 4 * Math.sin(z * 0.035);
+    const kidronCenterX = getKidronCenterX(z);
     const distKidron = Math.abs(x - kidronCenterX);
     const kidronCarve = Math.exp(-(distKidron * distKidron) / (15 * 15));
-    const northToSouthDrop = smoothstep(-75, 78, z); // drops 695m N -> 615m S
+    const northToSouthDrop = smoothstep(-75, 78, z);
     elev -= (44 + 48 * northToSouthDrop) * kidronCarve;
 
-    // 4. Hinnom Valley (curves around West outside Jaffa Gate -> South below Mt Zion -> En-Rogel)
     const hinWestDist = Math.abs(x + 69) + Math.max(0, z - 44) * 0.4;
     const hinWestCarve = Math.exp(-(hinWestDist * hinWestDist) / (15 * 15)) * smoothstep(-35, 38, z);
     const hinSouthZ = 58 + 0.14 * (x + 20);
@@ -179,21 +239,17 @@ export function getElevationMeters(x, z) {
         smoothstep(-78, -45, x) * (1 - smoothstep(14, 34, x));
     elev -= (42 * hinWestCarve + 72 * hinSouthCarve);
 
-    // 5. Tyropoeon Valley subtle depression separating Western Hill from Ophel/Temple Mount
     const tyroCenterX = -4 + 0.08 * Math.max(z, 0);
     const tyroDist = Math.abs(x - tyroCenterX);
     const tyroCarve = Math.exp(-(tyroDist * tyroDist) / (11 * 11)) * smoothstep(-35, 50, z);
     elev -= 24 * tyroCarve;
 
-    // 6. Ophel & City of David spur sloping south from Temple Mount to Pool of Siloam
     const ophelDX = (x - 8) / 11;
     const ophelDZ = (z - 18) / 20;
     elev += 20 * Math.exp(-(ophelDX * ophelDX + ophelDZ * ophelDZ));
 
-    // Gentle organic undulation outside flattened Temple Mount
     elev += Math.sin(x * 0.09) * Math.cos(z * 0.08) * 2.4;
 
-    // 7. Flatten Temple Mount esplanade cleanly at 743m
     const tmDist = minDistanceToPolygon(x, z, TEMPLE_MOUNT_XZ);
     const insideTM = pointInPolygonXZ(x, z, TEMPLE_MOUNT_XZ);
     const tmBlend = insideTM ? 1 : Math.exp(-(tmDist * tmDist) / (5.5 * 5.5));
@@ -203,24 +259,14 @@ export function getElevationMeters(x, z) {
 }
 
 export function getTerrainHeight(x, z) {
-    const meters = getElevationMeters(x, z);
-    return (meters - 700) * 0.08 + 7.5;
-}
-
-function getFacilityTargetWorldPos(id) {
-    const coord = FACILITY_COORDS[id] || { x: 0, z: 0 };
-    return {
-        x: coord.x,
-        y: getTerrainHeight(coord.x, coord.z),
-        z: coord.z
-    };
+    return (getElevationMeters(x, z) - 700) * 0.08 + 7.5;
 }
 
 function resolveFacilityWorldPos(id) {
-    return getFacilityTargetWorldPos(id);
+    const coord = FACILITY_COORDS[id] || { x: 0, z: 0 };
+    return { x: coord.x, y: getTerrainHeight(coord.x, coord.z), z: coord.z };
 }
 
-// Element burst particles
 function getElementBurstColor(element) {
     switch (element) {
         case 'water': return 0x4fc3f7;
@@ -236,7 +282,147 @@ function getElementBurstColor(element) {
     }
 }
 
-function buildArticulatedCharacterMesh(figure, isVillager = false, villagerIndex = 0) {
+function createSoftGlowTexture(innerRgba, outerRgba) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+        const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+        grad.addColorStop(0, innerRgba);
+        grad.addColorStop(0.45, outerRgba);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+
+function createFlowingWaterTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+        ctx.fillStyle = '#2b8db8';
+        ctx.fillRect(0, 0, 128, 256);
+        for (let i = 0; i < 42; i++) {
+            const x = (i * 37) % 120;
+            const y = (i * 53) % 240;
+            const w = 6 + (i % 4) * 4;
+            const h = 22 + (i % 3) * 14;
+            ctx.fillStyle = i % 3 === 0 ? 'rgba(215, 246, 255, 0.55)' : 'rgba(92, 196, 238, 0.42)';
+            ctx.fillRect(x, y, w, h);
+        }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+
+function createCloudShadowTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+        ctx.clearRect(0, 0, 256, 256);
+        const blobs = [
+            [62, 68, 52], [182, 54, 46], [126, 152, 62],
+            [42, 198, 42], [210, 192, 50], [164, 114, 38]
+        ];
+        for (const [cx, cy, r] of blobs) {
+            const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
+            g.addColorStop(0, 'rgba(20, 32, 48, 0.34)');
+            g.addColorStop(1, 'rgba(20, 32, 48, 0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
+}
+
+function createPropMesh(prop, element) {
+    const group = new THREE.Group();
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x4b3621, roughness: 0.8 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf6bd60, metalness: 0.65, roughness: 0.28 });
+    const glowColor = getElementBurstColor(element);
+    const glowMat = new THREE.MeshStandardMaterial({
+        color: glowColor,
+        emissive: glowColor,
+        emissiveIntensity: 0.85,
+        roughness: 0.25
+    });
+
+    if (prop === 'staff' || prop === 'keys') {
+        const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 1.5, 6), darkMat);
+        staff.position.set(0, 0.35, 0);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), glowMat);
+        tip.position.set(0, 1.12, 0);
+        group.add(staff, tip);
+    } else if (prop === 'flame' || prop === 'lamp' || prop === 'star') {
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 6), goldMat);
+        rod.position.set(0, 0.15, 0);
+        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), glowMat);
+        orb.position.set(0, 0.65, 0);
+        group.add(rod, orb);
+    } else if (prop === 'harp') {
+        const frame = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.028, 6, 12, Math.PI * 1.35), goldMat);
+        frame.position.set(0, 0.1, 0.08);
+        group.add(frame);
+    } else if (prop === 'scroll') {
+        const scroll = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.05, 0.05, 0.36, 8),
+            new THREE.MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.7 })
+        );
+        scroll.rotation.z = Math.PI / 3;
+        group.add(scroll);
+    }
+    return group;
+}
+
+function createHeadgearMesh(headgear, accentColor, element) {
+    const group = new THREE.Group();
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf6bd60, metalness: 0.65, roughness: 0.28 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: accentColor || '#f6bd60', roughness: 0.65 });
+    const glowColor = getElementBurstColor(element);
+    const glowMat = new THREE.MeshStandardMaterial({
+        color: glowColor,
+        emissive: glowColor,
+        emissiveIntensity: 0.9,
+        roughness: 0.25
+    });
+
+    if (headgear === 'crown') {
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.13, 8), goldMat);
+        crown.position.y = 0.25;
+        group.add(crown);
+    } else if (headgear === 'halo_robe') {
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 6, 16), glowMat);
+        halo.rotation.x = Math.PI / 2.3;
+        halo.position.set(0, 0.32, -0.04);
+        group.add(halo);
+    } else if (headgear === 'keffiyeh' || headgear === 'turban') {
+        const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 14), accentMat);
+        wrap.rotation.x = Math.PI / 2;
+        wrap.position.y = 0.2;
+        group.add(wrap);
+    }
+    return group;
+}
+
+// Fallback procedural articulated character (renders immediately before GLBs finish downloading or on Low quality)
+function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex = 0) {
     const root = new THREE.Group();
     const scale = isVillager ? 1.55 : 1.95;
     root.scale.setScalar(scale);
@@ -251,15 +437,7 @@ function buildArticulatedCharacterMesh(figure, isVillager = false, villagerIndex
     const robeMat = new THREE.MeshStandardMaterial({ color: robeColor, roughness: 0.82 });
     const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.65 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b2f2f, roughness: 0.88 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf6bd60, metalness: 0.55, roughness: 0.35 });
-    const glowMat = new THREE.MeshStandardMaterial({
-        color: getElementBurstColor(figure?.element),
-        emissive: getElementBurstColor(figure?.element),
-        emissiveIntensity: 0.55,
-        roughness: 0.3
-    });
 
-    // Legs (pivoted at hip y=0.62)
     const leftLegPivot = new THREE.Group();
     leftLegPivot.position.set(-0.11, 0.62, 0);
     const rightLegPivot = new THREE.Group();
@@ -279,28 +457,21 @@ function buildArticulatedCharacterMesh(figure, isVillager = false, villagerIndex
     const rightFoot = new THREE.Mesh(footGeo, darkMat);
     rightFoot.position.set(0, -0.56, 0.04);
     rightLegPivot.add(rightLegMesh, rightFoot);
-
     root.add(leftLegPivot, rightLegPivot);
 
-    // Torso & tunic
     const torsoGroup = new THREE.Group();
     torsoGroup.position.set(0, 0.62, 0);
 
     const lowerRobe = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.28, 0.54, 10), robeMat);
     lowerRobe.position.y = 0.06;
     lowerRobe.castShadow = true;
-    torsoGroup.add(lowerRobe);
-
     const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.19, 0.48, 10), robeMat);
     chest.position.y = 0.45;
     chest.castShadow = true;
-    torsoGroup.add(chest);
-
     const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.205, 0.12, 10), accentMat);
     sash.position.y = 0.28;
-    torsoGroup.add(sash);
+    torsoGroup.add(lowerRobe, chest, sash);
 
-    // Mantle / shoulder cloak for apostles & prophets
     if (!isVillager) {
         const mantle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.12), accentMat);
         mantle.position.set(0, 0.44, -0.14);
@@ -309,50 +480,16 @@ function buildArticulatedCharacterMesh(figure, isVillager = false, villagerIndex
         torsoGroup.add(mantle);
     }
 
-    // Head group
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.86, 0);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 10), skinMat);
     head.castShadow = true;
     headGroup.add(head);
-
-    // Headgear variants
-    const headgear = isVillager ? (villagerIndex % 2 === 0 ? 'keffiyeh' : 'none') : figure.headgear;
-    if (headgear === 'keffiyeh' || headgear === 'traveler') {
-        const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.2, 0.13, 10), accentMat);
-        wrap.position.y = 0.06;
-        const band = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.024, 6, 14), darkMat);
-        band.rotation.x = Math.PI / 2;
-        band.position.y = 0.08;
-        headGroup.add(wrap, band);
-    } else if (headgear === 'crown') {
-        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.12, 8), goldMat);
-        crown.position.y = 0.17;
-        headGroup.add(crown);
-    } else if (headgear === 'turban' || headgear === 'sash_cap') {
-        const turban = new THREE.Mesh(new THREE.SphereGeometry(0.195, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), accentMat);
-        turban.position.y = 0.05;
-        headGroup.add(turban);
-    } else if (headgear === 'beard_hood' || headgear === 'wild_mantle') {
-        const beard = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.2, 8), new THREE.MeshStandardMaterial({ color: 0xd9d9d9, roughness: 0.9 }));
-        beard.rotation.x = Math.PI;
-        beard.position.set(0, -0.13, 0.11);
-        const hood = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), robeMat);
-        hood.position.set(0, 0.04, -0.02);
-        headGroup.add(beard, hood);
-    } else if (headgear === 'halo_robe') {
-        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.02, 6, 16), glowMat);
-        halo.rotation.x = Math.PI / 2.4;
-        halo.position.set(0, 0.25, -0.04);
-        headGroup.add(halo);
-    } else {
-        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.182, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), darkMat);
-        hair.position.set(0, 0.03, -0.02);
-        headGroup.add(hair);
+    if (!isVillager) {
+        headGroup.add(createHeadgearMesh(figure.headgear, accentColor, figure.element));
     }
     torsoGroup.add(headGroup);
 
-    // Arms (pivoted at shoulder y=0.64)
     const armGeo = new THREE.CylinderGeometry(0.055, 0.045, 0.44, 8);
     const handGeo = new THREE.SphereGeometry(0.055, 8, 8);
 
@@ -372,88 +509,127 @@ function buildArticulatedCharacterMesh(figure, isVillager = false, villagerIndex
     rightHand.position.y = -0.43;
     rightArmPivot.add(rightArmMesh, rightHand);
 
-    // Character props held in right/left hand
-    let propTipOffset = new THREE.Vector3(0, -0.43, 0.1);
-    if (!isVillager) {
-        const prop = figure.prop;
-        if (prop === 'staff' || prop === 'keys') {
-            const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.022, 1.35, 6), darkMat);
-            staff.position.set(0, -0.1, 0.08);
-            const tip = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), glowMat);
-            tip.position.set(0, 0.58, 0.08);
-            rightArmPivot.add(staff, tip);
-            propTipOffset.set(0, 0.58, 0.08);
-        } else if (prop === 'flame' || prop === 'lamp' || prop === 'star') {
-            const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.85, 6), goldMat);
-            rod.position.set(0, -0.18, 0.1);
-            const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), glowMat);
-            orb.position.set(0, 0.28, 0.1);
-            rightArmPivot.add(rod, orb);
-            propTipOffset.set(0, 0.28, 0.1);
-        } else if (prop === 'harp') {
-            const frame = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 6, 12, Math.PI * 1.35), goldMat);
-            frame.position.set(-0.08, -0.34, 0.16);
-            rightArmPivot.add(frame);
-        } else if (prop === 'scroll') {
-            const scroll = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.34, 8), new THREE.MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.7 }));
-            scroll.rotation.z = Math.PI / 3;
-            scroll.position.set(0, -0.42, 0.1);
-            rightArmPivot.add(scroll);
-        }
+    if (!isVillager && figure.prop) {
+        const propMesh = createPropMesh(figure.prop, figure.element);
+        propMesh.position.set(0, -0.42, 0.08);
+        rightArmPivot.add(propMesh);
     }
 
     torsoGroup.add(leftArmPivot, rightArmPivot);
     root.add(torsoGroup);
 
-    // Subtle ground halo ring for named figures so players spot them effortlessly across the large city
-    if (!isVillager) {
-        const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.32, 0.42, 20),
-            new THREE.MeshBasicMaterial({
-                color: getElementBurstColor(figure.element),
-                side: THREE.DoubleSide,
-                transparent: true,
-                opacity: 0.58
-            })
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.04;
-        root.add(ring);
-    }
-
     return {
+        isGlb: false,
         root,
         torsoGroup,
         headGroup,
         leftLegPivot,
         rightLegPivot,
         leftArmPivot,
-        rightArmPivot,
-        propTipOffset
+        rightArmPivot
     };
 }
 
-function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
+// Build rigged Quaternius CC0 GLB humanoid with biblical robe tint, headgear & hand prop
+function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villagerIndex = 0) {
+    const root = new THREE.Group();
+    const cloned = SkeletonUtils.clone(templateGltf.scene);
+
+    // Measure height and normalize to Jerusalem world scale
+    const box = new THREE.Box3().setFromObject(cloned);
+    const height = Math.max(box.max.y - box.min.y, 0.5);
+    const targetHeight = isVillager ? 3.05 : 3.75;
+    const normScale = targetHeight / height;
+    cloned.scale.setScalar(normScale);
+    cloned.position.y = -box.min.y * normScale;
+
+    const robePalette = ['#9c6644', '#6b705c', '#7f4f24', '#4a5759', '#b08968', '#52796f', '#8d5b4c'];
+    const robeColor = new THREE.Color(
+        isVillager ? robePalette[villagerIndex % robePalette.length] : (figure.robeColor || '#6d3b47')
+    );
+    const accentColor = new THREE.Color(isVillager ? '#e9d8a6' : (figure.accentColor || '#f6bd60'));
+
+    const bones = {};
+    cloned.traverse(node => {
+        if (node.isBone) {
+            bones[node.name] = node;
+        }
+        if (node.isMesh) {
+            node.castShadow = true;
+            node.receiveShadow = true;
+            const srcMats = Array.isArray(node.material) ? node.material : [node.material];
+            const nextMats = srcMats.map(m => {
+                if (!m) return m;
+                const mat = m.clone();
+                const mName = (mat.name || '').toLowerCase();
+                // Preserve skin, eyes, eyebrows, hair, metal; gently tint garments to keep sculpted detail
+                const keepOriginal = /skin|eye|brow|hair|beard|moustache|gold|metal/.test(mName);
+                if (!keepOriginal && mat.color) {
+                    if (/vest|accent|yellow|light|red|white|beige/.test(mName)) {
+                        mat.color.lerp(accentColor, 0.45);
+                    } else {
+                        mat.color.lerp(robeColor, 0.52);
+                    }
+                }
+                mat.roughness = clamp((mat.roughness ?? 0.65), 0.38, 0.78);
+                mat.metalness = /gold|metal/.test(mName) ? 0.65 : 0.05;
+                if (mat.emissive) {
+                    mat.emissive.copy(mat.color || new THREE.Color(0x222222));
+                    mat.emissiveIntensity = 0.06;
+                }
+                return mat;
+            });
+            node.material = Array.isArray(node.material) ? nextMats : nextMats[0];
+        }
+    });
+
+    // Save rest pose rotations so procedural skeletal walk/idle never drifts
+    const restRot = {};
+    for (const key of ['Hips', 'Head', 'UpperArm.L', 'LowerArm.L', 'UpperArm.R', 'LowerArm.R', 'UpperLeg.L', 'LowerLeg.L', 'UpperLeg.R', 'LowerLeg.R', 'Foot.L', 'Foot.R']) {
+        if (bones[key]) {
+            restRot[key] = bones[key].rotation.clone();
+        }
+    }
+    const hipsBaseY = bones.Hips ? bones.Hips.position.y : 0;
+
+    // Attach biblical prop in normalized root space (no floating rings above heads)
+    if (!isVillager && figure && figure.prop) {
+        const prop = createPropMesh(figure.prop, figure.element);
+        prop.scale.setScalar(0.95);
+        prop.position.set(0.45, targetHeight * 0.42, 0.24);
+        root.add(prop);
+    }
+
+    root.add(cloned);
+    return {
+        isGlb: true,
+        root,
+        bones,
+        restRot,
+        hipsBaseY
+    };
+}
+
+function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats = {}) {
     const group = new THREE.Group();
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe3d5be, roughness: 0.85 });
-    const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0xb0a18d, roughness: 0.9 });
+    const stoneMat = sharedMats.limestone || new THREE.MeshStandardMaterial({ color: 0xe3d5be, roughness: 0.85 });
+    const darkStoneMat = sharedMats.trim || new THREE.MeshStandardMaterial({ color: 0xb0a18d, roughness: 0.9 });
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf4b942, metalness: 0.65, roughness: 0.3 });
-    const waterMat = new THREE.MeshStandardMaterial({
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf4b942, metalness: 0.72, roughness: 0.24 });
+    const roofMat = sharedMats.roof || new THREE.MeshStandardMaterial({ color: 0xa44a3f, roughness: 0.84 });
+    const waterMat = sharedMats.water || new THREE.MeshStandardMaterial({
         color: 0x3ba8d8,
         emissive: 0x134b68,
         emissiveIntensity: 0.35,
-        roughness: 0.18,
-        metalness: 0.25
+        roughness: 0.14,
+        metalness: 0.35
     });
     const treeMat = new THREE.MeshStandardMaterial({ color: 0x4d7c3f, roughness: 0.86 });
 
-    // Landmark scale factor for clear readability across 180-unit Jerusalem
     const landmarkScale = id === 'sanctuary' ? 1.85 : 1.75;
 
     if (id === 'sanctuary') {
         const sLevel = sanctuaryLevel;
-        // Temple Mount inner platform plinth
         const plinth = new THREE.Mesh(new THREE.BoxGeometry(11.5, 1.0, 9.2), stoneMat);
         plinth.position.y = 0.4;
         plinth.receiveShadow = true;
@@ -461,7 +637,6 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
         group.add(plinth);
 
         if (sLevel === 0) {
-            // Simple tent / tabernacle rock shelter
             const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.7, 1), darkStoneMat);
             rock.scale.set(1.5, 0.55, 1.3);
             rock.position.y = 1.1;
@@ -474,7 +649,7 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
             const cabin = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.2, 3.6), woodMat);
             cabin.position.y = 2.0;
             cabin.castShadow = true;
-            const roof = new THREE.Mesh(new THREE.ConeGeometry(3.5, 1.8, 4), new THREE.MeshStandardMaterial({ color: 0x9c4a35, roughness: 0.8 }));
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(3.5, 1.8, 4), roofMat);
             roof.rotation.y = Math.PI / 4;
             roof.position.y = 3.9;
             roof.castShadow = true;
@@ -483,7 +658,7 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
             const body = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.8, 4.6), stoneMat);
             body.position.y = 2.3;
             body.castShadow = true;
-            const dome = new THREE.Mesh(new THREE.SphereGeometry(1.8, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), darkStoneMat);
+            const dome = new THREE.Mesh(new THREE.SphereGeometry(1.8, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), darkStoneMat);
             dome.position.y = 3.7;
             dome.castShadow = true;
             group.add(body, dome);
@@ -492,7 +667,7 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
             court.position.y = 2.5;
             court.castShadow = true;
             for (let i = -2; i <= 2; i += 2) {
-                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 3.1, 8), goldMat);
+                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 3.1, 10), goldMat);
                 col.position.set(i * 1.1, 2.5, 2.9);
                 group.add(col);
             }
@@ -500,17 +675,16 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
             roof.position.y = 4.35;
             group.add(court, roof);
         } else {
-            // 金色聖殿 / Temple Mount Sanctuary
             const mainHall = new THREE.Mesh(new THREE.BoxGeometry(7.4, 3.8, 5.8), stoneMat);
             mainHall.position.y = 2.8;
             mainHall.castShadow = true;
-            const goldDome = new THREE.Mesh(new THREE.SphereGeometry(2.35, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), goldMat);
+            const goldDome = new THREE.Mesh(new THREE.SphereGeometry(2.35, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), goldMat);
             goldDome.position.y = 4.6;
             goldDome.castShadow = true;
             const spire = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.4, 8), goldMat);
             spire.position.y = 7.2;
             for (let xOff = -2.6; xOff <= 2.6; xOff += 1.3) {
-                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 3.8, 8), goldMat);
+                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 3.8, 10), goldMat);
                 col.position.set(xOff, 2.8, 3.05);
                 group.add(col);
             }
@@ -519,8 +693,7 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
         return group;
     }
 
-    // Pad for each city facility
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.5, 0.45, 14), darkStoneMat);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.5, 0.45, 16), darkStoneMat);
     pad.position.y = 0.15;
     pad.receiveShadow = true;
     group.add(pad);
@@ -530,8 +703,7 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
     group.add(inner);
 
     if (id === 'garden') {
-        // Siloam / Gihon spring basin + trees
-        const pool = new THREE.Mesh(new THREE.CylinderGeometry(1.5 + level * 0.15, 1.6 + level * 0.15, 0.25, 16), waterMat);
+        const pool = new THREE.Mesh(new THREE.CylinderGeometry(1.5 + level * 0.15, 1.6 + level * 0.15, 0.25, 18), waterMat);
         pool.position.y = 0.25;
         inner.add(pool);
         const fountain = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, 0.8 + level * 0.35, 10), stoneMat);
@@ -548,7 +720,6 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
             inner.add(trunk, crown);
         }
     } else if (id === 'grove') {
-        // Mount of Olives olive orchard + stone press mill
         const press = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.65, 12), darkStoneMat);
         press.position.y = 0.5;
         press.castShadow = true;
@@ -570,11 +741,10 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
             inner.add(trunk, leaves);
         }
     } else if (id === 'lumberyard') {
-        // Cedar workshop + timber stacks
         const hall = new THREE.Mesh(new THREE.BoxGeometry(1.9 + level * 0.2, 1.1 + level * 0.2, 1.4), woodMat);
         hall.position.set(-0.2, 0.75 + level * 0.1, 0);
         hall.castShadow = true;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.95, 4), new THREE.MeshStandardMaterial({ color: 0xa44a3f, roughness: 0.85 }));
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.95, 4), roofMat);
         roof.rotation.y = Math.PI / 4;
         roof.position.set(-0.2, 1.65 + level * 0.2, 0);
         inner.add(hall, roof);
@@ -585,7 +755,6 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
             inner.add(log);
         }
     } else if (id === 'walls') {
-        // Damascus Gate Twin Watchtowers & Arch
         const leftTower = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.7 + level * 0.35, 0.95), stoneMat);
         leftTower.position.set(-0.95, 1.0 + level * 0.15, 0);
         leftTower.castShadow = true;
@@ -596,22 +765,20 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0) {
         bridge.position.set(0, 1.35 + level * 0.2, 0);
         inner.add(leftTower, rightTower, bridge);
     } else if (id === 'plaza') {
-        // Mount Zion Market Canopy & Menorah Pillar
         const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 0.4, 8), stoneMat);
         base.position.y = 0.35;
         const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.3 + level * 0.25, 8), level >= 2 ? goldMat : stoneMat);
         pillar.position.y = 1.05;
         pillar.castShadow = true;
-        const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.75, 6), new THREE.MeshStandardMaterial({ color: 0xc97b63, roughness: 0.85 }));
+        const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.75, 6), roofMat);
         canopy.position.set(-0.8, 1.35, 0.6);
         inner.add(base, pillar, canopy);
     } else if (id === 'treasury') {
-        // Vault & Golden Menorah Hall
         const vault = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.35 + level * 0.28, 1.75), stoneMat);
         vault.position.y = 0.85 + level * 0.14;
         vault.castShadow = true;
         const dome = new THREE.Mesh(
-            new THREE.SphereGeometry(0.85, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+            new THREE.SphereGeometry(0.85, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
             level >= 1 ? goldMat : darkStoneMat
         );
         dome.position.y = 1.55 + level * 0.28;
@@ -626,17 +793,63 @@ class Zion3DSceneController {
         this.sceneEl = null;
         this.canvas = null;
         this.renderer = null;
+        this.composer = null;
+        this.bloomPass = null;
         this.scene = null;
         this.camera = null;
         this.controls = null;
         this.rafId = 0;
 
+        this.quality = 'medium';
         this.worldGroup = null;
         this.facilityGroups = new Map();
         this.facilityHitboxes = [];
         this.figureActors = [];
         this.villagerActors = [];
+        this.donkeyActors = [];
         this.particleSystems = [];
+        this.swayingTrees = [];
+        this.birds = [];
+        this.waterSegments = [];
+        this.nightLampSprites = [];
+        this.nightPointLights = [];
+        this.windowGlowMat = null;
+        this.holyLightSprite = null;
+        this.holyPointLight = null;
+        this.dustPoints = null;
+        this.rainLines = null;
+        this.riverSplashPoints = null;
+        this.riverSplashData = [];
+        this.waterFlowTex = null;
+        this.cloudShadowMesh = null;
+        this.starField = null;
+
+        this.sky = null;
+        this.pmremGenerator = null;
+        this.envTarget = null;
+        this.sunLight = null;
+        this.hemiLight = null;
+        this.fillLight = null;
+        this.ambientLight = null;
+
+        // Shared PBR materials upgraded asynchronously when textures finish downloading
+        this.sharedMats = {};
+        this.pbrTextures = {};
+        this.pbrLoaded = false;
+        this.glbTemplates = {};
+        this.glbLoaded = false;
+        this.natureTemplates = {};
+        this.natureLoaded = false;
+        this.treeGroup = null;
+        this.treeSpecs = [];
+
+        // Atmosphere & day/night state (cycleTime 0..1: 0.22=dawn, 0.5=noon, 0.78=sunset, 0.95=night)
+        this.atmosphereModeIndex = 0;
+        this.cycleTime = 0.44;
+        this.rainIntensity = 0;
+        this.autoRainTimer = 42;
+        this.autoRainRemaining = 0;
+        this.lastEnvUpdateTime = -10;
 
         this.raycaster = new THREE.Raycaster();
         this.pointerDownPos = { x: 0, y: 0 };
@@ -652,7 +865,6 @@ class Zion3DSceneController {
         this.clockTime = 0;
         this.particleSpawnTimer = 0;
 
-        // 3D <-> 2D seamless transition state
         this.isTransitioning = false;
         this.enteringFromTop = false;
         this.enterStartTime = 0;
@@ -666,6 +878,10 @@ class Zion3DSceneController {
         this.handleResize = this.handleResize.bind(this);
     }
 
+    resolveQuality() {
+        return window.mapBibleSettings?.getEffectiveGraphicsQuality?.() || 'medium';
+    }
+
     init() {
         const sceneEl = document.getElementById('progressVillageScene');
         if (!sceneEl) return false;
@@ -673,24 +889,25 @@ class Zion3DSceneController {
 
         this.sceneEl = sceneEl;
         this.sceneEl.classList.add('has-zion-3d', 'is-3d-ready');
+        this.quality = this.resolveQuality();
         this.ensureOverlayElements();
 
         this.renderer = new THREE.WebGLRenderer({
             canvas: this.canvas,
-            antialias: true,
+            antialias: this.quality !== 'low',
             powerPreference: 'high-performance'
         });
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.08;
+        this.renderer.toneMappingExposure = 0.82;
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0xd5ecf2);
-        this.scene.fog = new THREE.Fog(0xd5ecf2, 110, 260);
+        this.scene.environmentIntensity = 0.1;
+        this.scene.fog = new THREE.FogExp2(0xd5ecf2, 0.0014);
 
-        this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 420);
+        this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 2400);
         this.camera.position.copy(DEFAULT_CAMERA_POS);
 
         this.controls = new OrbitControls(this.camera, this.canvas);
@@ -704,15 +921,25 @@ class Zion3DSceneController {
         this.controls.maxPolarAngle = Math.PI * 0.455;
         this.controls.update();
 
-        this.buildLights();
+        this.initSharedMaterials();
+        this.buildSkyAndLights();
         this.worldGroup = new THREE.Group();
         this.scene.add(this.worldGroup);
         this.buildJerusalemTerrain();
         this.buildOldCityArchitecture();
+        this.buildAmbientLifeAndWeather();
+        this.applyQualityProfile(this.quality);
 
         this.bindCanvasEvents();
         this.handleResize();
         this.syncFromProgressState(true);
+
+        // Background upgrade to realistic PBR textures + rigged CC0 character & nature models
+        if (this.quality !== 'low') {
+            void this.loadPbrTexturesInBackground();
+            void this.loadCharacterModelsInBackground();
+            void this.loadNatureModelsInBackground();
+        }
 
         if (!this.rafId) {
             this.lastFrameTime = performance.now();
@@ -721,25 +948,69 @@ class Zion3DSceneController {
         return true;
     }
 
+    initSharedMaterials() {
+        this.sharedMats = {
+            terrain: new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.92,
+                metalness: 0.02
+            }),
+            limestone: new THREE.MeshStandardMaterial({
+                color: 0xe2d3b5,
+                roughness: 0.88,
+                metalness: 0.02
+            }),
+            trim: new THREE.MeshStandardMaterial({
+                color: 0xc5b18f,
+                roughness: 0.9,
+                metalness: 0.02
+            }),
+            plaster: new THREE.MeshStandardMaterial({
+                color: 0xf1e5cf,
+                roughness: 0.85,
+                metalness: 0.02
+            }),
+            roof: new THREE.MeshStandardMaterial({
+                color: 0xb86649,
+                roughness: 0.82,
+                metalness: 0.04
+            }),
+            water: new THREE.MeshStandardMaterial({
+                color: 0x45b3e0,
+                map: (this.waterFlowTex = createFlowingWaterTexture()),
+                emissive: 0x0f3c54,
+                emissiveIntensity: 0.2,
+                roughness: 0.16,
+                metalness: 0.35
+            })
+        };
+        this.windowGlowMat = new THREE.MeshStandardMaterial({
+            color: 0x3a2d21,
+            emissive: 0xffb347,
+            emissiveIntensity: 0,
+            roughness: 0.4
+        });
+    }
+
     ensureOverlayElements() {
-        // Mount <canvas> INSIDE #progressZion3DCanvas so the empty host div never blocks pointer/wheel events
         const canvasHost = this.sceneEl.querySelector('#progressZion3DCanvas');
+        if (canvasHost) {
+            canvasHost.style.pointerEvents = 'none';
+            canvasHost.style.display = 'none';
+        }
         let canvas = this.sceneEl.querySelector('#zion3dCanvas');
         if (!canvas) {
             canvas = document.createElement('canvas');
             canvas.id = 'zion3dCanvas';
-            canvas.className = 'zion-3d-canvas-el';
+            canvas.className = 'zion-3d-canvas';
+            canvas.style.position = 'absolute';
+            canvas.style.inset = '0';
             canvas.style.width = '100%';
             canvas.style.height = '100%';
             canvas.style.display = 'block';
+            canvas.style.zIndex = '1';
             canvas.style.touchAction = 'none';
-            if (canvasHost) {
-                canvasHost.replaceChildren(canvas);
-                canvasHost.style.pointerEvents = 'auto';
-            } else {
-                canvas.className = 'zion-3d-canvas';
-                this.sceneEl.prepend(canvas);
-            }
+            this.sceneEl.prepend(canvas);
         }
         this.canvas = canvas;
 
@@ -774,7 +1045,18 @@ class Zion3DSceneController {
             });
         }
 
-        // Hide legacy 2D SVG/emoji village visuals so they don't overlap the 3D Jerusalem terrain
+        const atmosBtn = document.getElementById('zionAtmosphereToggle');
+        if (atmosBtn && !atmosBtn.dataset.zionBound) {
+            atmosBtn.dataset.zionBound = '1';
+            atmosBtn.addEventListener('click', () => {
+                window.mapBibleAudio?.playSfx?.('click');
+                this.atmosphereModeIndex = (this.atmosphereModeIndex + 1) % ATMOSPHERE_MODES.length;
+                const mode = ATMOSPHERE_MODES[this.atmosphereModeIndex];
+                atmosBtn.textContent = mode.label;
+                this.lastEnvUpdateTime = -10;
+            });
+        }
+
         const legacyWalkers = document.getElementById('progressVillagerWalkers');
         if (legacyWalkers) {
             legacyWalkers.hidden = true;
@@ -803,28 +1085,285 @@ class Zion3DSceneController {
         });
     }
 
-    buildLights() {
-        const hemi = new THREE.HemisphereLight(0xfff7e6, 0x6f7e5c, 0.85);
-        this.scene.add(hemi);
+    buildSkyAndLights() {
+        this.sky = new Sky();
+        this.sky.scale.setScalar(1800);
+        const skyUniforms = this.sky.material.uniforms;
+        skyUniforms.turbidity.value = 3.2;
+        skyUniforms.rayleigh.value = 1.1;
+        skyUniforms.mieCoefficient.value = 0.0014;
+        skyUniforms.mieDirectionalG.value = 0.965;
+        this.scene.add(this.sky);
 
-        const sun = new THREE.DirectionalLight(0xfff2d6, 1.55);
-        sun.position.set(62, 88, 52);
-        sun.castShadow = true;
-        sun.shadow.mapSize.width = 2048;
-        sun.shadow.mapSize.height = 2048;
-        sun.shadow.camera.near = 10;
-        sun.shadow.camera.far = 260;
-        const d = 88;
-        sun.shadow.camera.left = -d;
-        sun.shadow.camera.right = d;
-        sun.shadow.camera.top = d;
-        sun.shadow.camera.bottom = -d;
-        sun.shadow.bias = -0.0005;
-        this.scene.add(sun);
+        this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+        this.pmremGenerator.compileEquirectangularShader();
 
-        const fill = new THREE.DirectionalLight(0xc2e2f5, 0.42);
-        fill.position.set(-55, 42, -48);
-        this.scene.add(fill);
+        this.hemiLight = new THREE.HemisphereLight(0xfff7e6, 0x6f7e5c, 0.72);
+        this.scene.add(this.hemiLight);
+
+        this.sunLight = new THREE.DirectionalLight(0xfff2d6, 1.05);
+        this.sunLight.position.set(140, 180, 110);
+        this.sunLight.castShadow = true;
+        this.sunLight.shadow.mapSize.width = 2048;
+        this.sunLight.shadow.mapSize.height = 2048;
+        this.sunLight.shadow.camera.near = 40;
+        this.sunLight.shadow.camera.far = 480;
+        const d = 92;
+        this.sunLight.shadow.camera.left = -d;
+        this.sunLight.shadow.camera.right = d;
+        this.sunLight.shadow.camera.top = d;
+        this.sunLight.shadow.camera.bottom = -d;
+        this.sunLight.shadow.bias = -0.00045;
+        this.sunLight.shadow.normalBias = 0.03;
+        this.scene.add(this.sunLight);
+
+        this.fillLight = new THREE.DirectionalLight(0xb8dcf5, 0.42);
+        this.fillLight.position.set(-85, 65, -75);
+        this.scene.add(this.fillLight);
+
+        this.ambientLight = new THREE.AmbientLight(0x88a4d4, 0.2);
+        this.scene.add(this.ambientLight);
+
+        // Starfield dome visible during twilight & night
+        const starCount = 420;
+        const starPos = new Float32Array(starCount * 3);
+        const rand = seededRandom(9911);
+        for (let i = 0; i < starCount; i++) {
+            const theta = rand() * Math.PI * 2;
+            const phi = Math.acos(0.18 + rand() * 0.82);
+            const r = 680;
+            starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+            starPos[i * 3 + 1] = r * Math.cos(phi);
+            starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+        }
+        const starGeo = new THREE.BufferGeometry();
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const starMat = new THREE.PointsMaterial({
+            color: 0xfff8e7,
+            size: 2.6,
+            transparent: true,
+            opacity: 0,
+            fog: false,
+            depthWrite: false
+        });
+        this.starField = new THREE.Points(starGeo, starMat);
+        this.scene.add(this.starField);
+    }
+
+    applyQualityProfile(tier) {
+        this.quality = tier;
+        if (!this.renderer) return;
+
+        const maxDpr = tier === 'high' ? 2 : (tier === 'medium' ? 1.5 : 1);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+
+        const enableShadows = tier !== 'low';
+        this.renderer.shadowMap.enabled = enableShadows;
+        if (this.sunLight) {
+            this.sunLight.castShadow = enableShadows;
+            const mapSize = tier === 'high' ? 2048 : 1024;
+            if (this.sunLight.shadow.mapSize.width !== mapSize) {
+                this.sunLight.shadow.mapSize.set(mapSize, mapSize);
+                this.sunLight.shadow.map?.dispose();
+                this.sunLight.shadow.map = null;
+            }
+        }
+
+        // High quality uses direct WebGLRenderer with 2048px soft shadows & detail normal maps
+        // (avoiding EffectComposer alpha/framebuffer issues across headless & mobile GPUs)
+        this.composer = null;
+        this.bloomPass = null;
+
+        if (this.dustPoints) this.dustPoints.visible = tier !== 'low';
+        if (this.cloudShadowMesh) this.cloudShadowMesh.visible = tier !== 'low';
+
+        this.applyPbrTexturesToMaterials();
+        this.handleResize();
+
+        if (tier !== 'low') {
+            if (!this.pbrLoaded) void this.loadPbrTexturesInBackground();
+            if (!this.glbLoaded) void this.loadCharacterModelsInBackground();
+            if (!this.natureLoaded) void this.loadNatureModelsInBackground();
+        } else {
+            this.syncFromProgressState(true);
+        }
+    }
+
+    async loadPbrTexturesInBackground() {
+        if (this.pbrLoaded) return;
+        const loader = new THREE.TextureLoader();
+        const maxAniso = this.renderer ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy()) : 4;
+
+        const loadOne = (url, isColor, repeatX, repeatY) => new Promise((resolve) => {
+            loader.load(
+                url,
+                (tex) => {
+                    tex.wrapS = THREE.RepeatWrapping;
+                    tex.wrapT = THREE.RepeatWrapping;
+                    tex.repeat.set(repeatX, repeatY);
+                    tex.anisotropy = maxAniso;
+                    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+                    resolve(tex);
+                },
+                undefined,
+                () => resolve(null)
+            );
+        });
+
+        const repeats = {
+            limestone: [2, 1.5],
+            plaster: [1.5, 1.5],
+            terrain: [16, 16],
+            roof: [2, 2]
+        };
+
+        const entries = await Promise.all(
+            Object.entries(TEXTURE_PATHS).map(async ([key, paths]) => {
+                const [rx, ry] = repeats[key];
+                const [diff, nor, rough] = await Promise.all([
+                    loadOne(paths.diff, true, rx, ry),
+                    loadOne(paths.nor, false, rx, ry),
+                    loadOne(paths.rough, false, rx, ry)
+                ]);
+                return [key, { diff, nor, rough }];
+            })
+        );
+
+        let anyLoaded = false;
+        for (const [key, maps] of entries) {
+            if (maps.diff) anyLoaded = true;
+            this.pbrTextures[key] = maps;
+        }
+        if (anyLoaded) {
+            this.pbrLoaded = true;
+            this.applyPbrTexturesToMaterials();
+        }
+    }
+
+    applyPbrTexturesToMaterials() {
+        const useDiff = this.quality !== 'low' && this.pbrLoaded;
+        const useDetailMaps = this.quality === 'high' && this.pbrLoaded;
+
+        const bind = (mat, pack, normalScale = 0.75) => {
+            if (!mat || !pack) return;
+            mat.map = useDiff ? (pack.diff || null) : null;
+            mat.normalMap = useDetailMaps ? (pack.nor || null) : null;
+            mat.normalScale?.set(normalScale, normalScale);
+            mat.roughnessMap = useDetailMaps ? (pack.rough || null) : null;
+            mat.needsUpdate = true;
+        };
+
+        bind(this.sharedMats.limestone, this.pbrTextures.limestone, 0.85);
+        bind(this.sharedMats.trim, this.pbrTextures.limestone, 0.9);
+        bind(this.sharedMats.plaster, this.pbrTextures.plaster, 0.55);
+        bind(this.sharedMats.terrain, this.pbrTextures.terrain, 0.65);
+        bind(this.sharedMats.roof, this.pbrTextures.roof, 0.8);
+
+        // Use bright warm neutral tint when PBR diffuse maps are active so Jerusalem stone isn't darkened
+        if (useDiff) {
+            this.sharedMats.limestone.color.setHex(0xfff7e8);
+            this.sharedMats.trim.color.setHex(0xf2e4cc);
+            this.sharedMats.plaster.color.setHex(0xfffaf0);
+            this.sharedMats.roof.color.setHex(0xf5e2d8);
+        } else {
+            this.sharedMats.limestone.color.setHex(0xe2d3b5);
+            this.sharedMats.trim.color.setHex(0xc5b18f);
+            this.sharedMats.plaster.color.setHex(0xf1e5cf);
+            this.sharedMats.roof.color.setHex(0xb86649);
+        }
+    }
+
+    async loadCharacterModelsInBackground() {
+        if (this.glbLoaded) return;
+        const loader = new GLTFLoader();
+        const entries = await Promise.all(
+            Object.entries(CHARACTER_MODEL_PATHS).map(([key, url]) => new Promise((resolve) => {
+                loader.load(url, gltf => resolve([key, gltf]), undefined, () => resolve([key, null]));
+            }))
+        );
+
+        let count = 0;
+        for (const [key, gltf] of entries) {
+            if (gltf) {
+                this.glbTemplates[key] = gltf;
+                count++;
+            }
+        }
+        if (count > 0) {
+            this.glbLoaded = true;
+            this.syncFromProgressState(true);
+            this.spawnAnimatedDonkeys();
+        }
+    }
+
+    async loadNatureModelsInBackground() {
+        if (this.natureLoaded) return;
+        const loader = new GLTFLoader();
+        const entries = await Promise.all(
+            Object.entries(NATURE_MODEL_PATHS).map(([key, url]) => new Promise((resolve) => {
+                loader.load(url, gltf => resolve([key, gltf]), undefined, () => resolve([key, null]));
+            }))
+        );
+        let count = 0;
+        for (const [key, gltf] of entries) {
+            if (gltf) {
+                this.natureTemplates[key] = gltf;
+                count++;
+            }
+        }
+        if (count > 0) {
+            this.natureLoaded = true;
+            this.rebuildTrees();
+        }
+    }
+
+    spawnAnimatedDonkeys() {
+        const donkeyGltf = this.glbTemplates.donkey;
+        if (!donkeyGltf || !this.worldGroup || this.donkeyActors.length > 0 || this.quality === 'low') return;
+
+        const gateChoices = [OPEN_GATES[0], OPEN_GATES[2], OPEN_GATES[7]].filter(Boolean);
+        gateChoices.forEach((gate, i) => {
+            const model = SkeletonUtils.clone(donkeyGltf.scene);
+            const box = new THREE.Box3().setFromObject(model);
+            const h = Math.max(box.max.y - box.min.y, 0.5);
+            const s = 2.0 / h;
+            model.scale.setScalar(s);
+            model.position.y = -box.min.y * s;
+            model.traverse(n => {
+                if (n.isMesh) {
+                    n.castShadow = true;
+                    n.receiveShadow = true;
+                }
+            });
+
+            const root = new THREE.Group();
+            root.add(model);
+            const dirX = Math.sin(gate.rotY);
+            const dirZ = Math.cos(gate.rotY);
+            const span = 13 + i * 2;
+            const startPoint = { x: gate.x - dirX * span, z: gate.z - dirZ * span };
+            const endPoint = { x: gate.x + dirX * span, z: gate.z + dirZ * span };
+            root.position.set(gate.x, getTerrainHeight(gate.x, gate.z), gate.z);
+            this.worldGroup.add(root);
+
+            const mixer = new THREE.AnimationMixer(model);
+            const walkClip = donkeyGltf.animations.find(c => /walk/i.test(c.name)) || donkeyGltf.animations[0];
+            if (walkClip) {
+                const action = mixer.clipAction(walkClip);
+                action.timeScale = 0.85;
+                action.play();
+            }
+
+            this.donkeyActors.push({
+                root,
+                mixer,
+                startPoint,
+                endPoint,
+                routeT: (i * 0.33 + 0.15) % 1,
+                routeDir: i % 2 === 0 ? 1 : -1,
+                speed: 0.055 + i * 0.01
+            });
+        });
     }
 
     buildJerusalemTerrain() {
@@ -834,20 +1373,19 @@ class Zion3DSceneController {
         const pos = geo.attributes.position;
         const colors = new Float32Array(pos.count * 3);
 
-        const limestoneColor = new THREE.Color(0xdfd1b4);
-        const hillRockColor = new THREE.Color(0xd2c09d);
-        const cityPlazaColor = new THREE.Color(0xe7dcc6);
-        const valleyGreenColor = new THREE.Color(0x7c9860);
-        const oliveSlopeColor = new THREE.Color(0x98aa72);
-        const deepValleyColor = new THREE.Color(0x5e7c4d);
+        const limestoneColor = new THREE.Color(0xe6d7b9);
+        const hillRockColor = new THREE.Color(0xd5c29e);
+        const cityPlazaColor = new THREE.Color(0xefe3cb);
+        const valleyGreenColor = new THREE.Color(0x88a468);
+        const oliveSlopeColor = new THREE.Color(0xa6b67d);
+        const deepValleyColor = new THREE.Color(0x698856);
         const tmp = new THREE.Color();
 
         for (let i = 0; i < pos.count; i++) {
             const x = pos.getX(i);
             const z = pos.getZ(i);
             const elevM = getElevationMeters(x, z);
-            const y = (elevM - 700) * 0.08 + 7.5;
-            pos.setY(i, y);
+            pos.setY(i, (elevM - 700) * 0.08 + 7.5);
 
             const insideCity = pointInPolygonXZ(x, z, OLD_CITY_WALL_XZ);
             const insideTM = pointInPolygonXZ(x, z, TEMPLE_MOUNT_XZ);
@@ -864,7 +1402,6 @@ class Zion3DSceneController {
                 tmp.copy(oliveSlopeColor).lerp(hillRockColor, smoothstep(750, 825, elevM));
             }
 
-            // Road ribbons along Kidron / Jericho road and West Hebron road
             const jerichoX = 37 - 0.04 * z;
             if (Math.abs(x - jerichoX) < 1.35 && z > -75 && z < 65) {
                 tmp.lerp(cityPlazaColor, 0.55);
@@ -878,42 +1415,130 @@ class Zion3DSceneController {
         geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         geo.computeVertexNormals();
 
-        const terrainMat = new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            roughness: 0.92,
-            metalness: 0.02
-        });
-        const mesh = new THREE.Mesh(geo, terrainMat);
+        const mesh = new THREE.Mesh(geo, this.sharedMats.terrain);
         mesh.receiveShadow = true;
         this.worldGroup.add(mesh);
 
-        // Kidron / Gihon water ribbon & En-Rogel / Siloam pool hint
-        const waterMat = new THREE.MeshStandardMaterial({
-            color: 0x3b9ec9,
-            emissive: 0x154d66,
-            emissiveIntensity: 0.25,
-            roughness: 0.2
-        });
-        for (let z = -10; z <= 68; z += 5) {
-            const x = 32 - 0.14 * Math.max(z + 20, -20) - 4 * Math.sin(z * 0.035);
-            const y = getTerrainHeight(x, z) + 0.06;
-            const streamSeg = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.14, 5.4), waterMat);
-            streamSeg.position.set(x, y, z);
-            this.worldGroup.add(streamSeg);
+        // Seamless extended Judean Hills skirt (3200 x 3200) so no map border is ever visible at low angles
+        const skirtSize = 3200;
+        const skirtGeo = new THREE.PlaneGeometry(skirtSize, skirtSize, 128, 128);
+        skirtGeo.rotateX(-Math.PI / 2);
+        const sPos = skirtGeo.attributes.position;
+        const sColors = new Float32Array(sPos.count * 3);
+        const halfInner = TERRAIN_SIZE * 0.5;
+        for (let i = 0; i < sPos.count; i++) {
+            const x = sPos.getX(i);
+            const z = sPos.getZ(i);
+            const edgeDist = Math.max(Math.abs(x) - halfInner, Math.abs(z) - halfInner);
+            const elevM = getElevationMeters(
+                clamp(x, -halfInner, halfInner),
+                clamp(z, -halfInner, halfInner)
+            );
+            const rollingHills = edgeDist > 0
+                ? (Math.sin(x * 0.016) * Math.cos(z * 0.015) * 42 + Math.sin((x - z) * 0.008) * 26) * smoothstep(0, 95, edgeDist)
+                : 0;
+            const yOffset = edgeDist <= 0 ? -5.0 : -5.0 * (1 - smoothstep(0, 20, edgeDist));
+            sPos.setY(i, (elevM + rollingHills - 700) * 0.08 + 7.5 + yOffset);
+
+            const totalM = elevM + rollingHills;
+            tmp.copy(oliveSlopeColor).lerp(hillRockColor, smoothstep(715, 810, totalM));
+            sColors[i * 3] = tmp.r;
+            sColors[i * 3 + 1] = tmp.g;
+            sColors[i * 3 + 2] = tmp.b;
         }
+        skirtGeo.setAttribute('color', new THREE.BufferAttribute(sColors, 3));
+        skirtGeo.computeVertexNormals();
+        const skirtMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.94,
+            metalness: 0.02
+        });
+        const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+        skirtMesh.receiveShadow = true;
+        this.worldGroup.add(skirtMesh);
+
+        // Continuous smooth meandering Kidron stream following exact valley trough
+        this.waterSegments = [];
+        const riverSteps = 72;
+        const zStart = -28;
+        const zEnd = 78;
+        const riverVerts = [];
+        const riverUvs = [];
+        const riverIndices = [];
+        for (let i = 0; i <= riverSteps; i++) {
+            const t = i / riverSteps;
+            const z = zStart + (zEnd - zStart) * t;
+            const cx = getKidronCenterX(z);
+            const halfW = 0.78 + Math.sin(t * Math.PI * 3) * 0.16 + t * 0.55;
+            const yMid = getTerrainHeight(cx, z) + 0.18;
+            riverVerts.push(cx - halfW, yMid, z, cx + halfW, yMid, z);
+            riverUvs.push(0, t * 12, 1, t * 12);
+            if (i < riverSteps) {
+                const a = i * 2;
+                const b = a + 1;
+                const c = a + 2;
+                const d = a + 3;
+                riverIndices.push(a, c, b, b, c, d);
+            }
+        }
+        const riverGeo = new THREE.BufferGeometry();
+        riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverVerts, 3));
+        riverGeo.setAttribute('uv', new THREE.Float32BufferAttribute(riverUvs, 2));
+        riverGeo.setIndex(riverIndices);
+        riverGeo.computeVertexNormals();
+        const riverMesh = new THREE.Mesh(riverGeo, this.sharedMats.water);
+        riverMesh.receiveShadow = true;
+        this.worldGroup.add(riverMesh);
+        this.waterSegments.push(riverMesh);
+
+        // Physics-driven flowing water & splash particles accelerating downhill along Kidron slope
+        const splashCount = 110;
+        const splashPos = new Float32Array(splashCount * 3);
+        const splashRand = seededRandom(4455);
+        this.riverSplashData = [];
+        for (let i = 0; i < splashCount; i++) {
+            const z = zStart + splashRand() * (zEnd - zStart);
+            const offset = (splashRand() - 0.5) * 1.1;
+            const cx = getKidronCenterX(z) + offset;
+            const y = getTerrainHeight(cx, z) + 0.22;
+            splashPos[i * 3] = cx;
+            splashPos[i * 3 + 1] = y;
+            splashPos[i * 3 + 2] = z;
+            this.riverSplashData.push({
+                z,
+                offset,
+                vz: 2.8 + splashRand() * 1.8,
+                vy: splashRand() * 1.4,
+                yOffset: 0.22
+            });
+        }
+        const splashGeo = new THREE.BufferGeometry();
+        splashGeo.setAttribute('position', new THREE.BufferAttribute(splashPos, 3));
+        this.riverSplashPoints = new THREE.Points(
+            splashGeo,
+            new THREE.PointsMaterial({
+                color: 0xe6f8ff,
+                size: 0.32,
+                transparent: true,
+                opacity: 0.78,
+                depthWrite: false
+            })
+        );
+        this.worldGroup.add(this.riverSplashPoints);
     }
 
     buildOldCityArchitecture() {
-        const wallMat = new THREE.MeshStandardMaterial({ color: 0xdccaa8, roughness: 0.88 });
-        const trimMat = new THREE.MeshStandardMaterial({ color: 0xc2af8d, roughness: 0.9 });
-        const houseMat = new THREE.MeshStandardMaterial({ color: 0xefe3cb, roughness: 0.86 });
-        const domeHouseMat = new THREE.MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.8 });
-        const roofTerMat = new THREE.MeshStandardMaterial({ color: 0xba6b4f, roughness: 0.84 });
+        const wallMat = this.sharedMats.limestone;
+        const trimMat = this.sharedMats.trim;
+        const houseMat = this.sharedMats.plaster;
+        const roofTerMat = this.sharedMats.roof;
         const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6f4e37, roughness: 0.9 });
         const oliveLeafMat = new THREE.MeshStandardMaterial({ color: 0x5f8545, roughness: 0.86 });
         const cypressMat = new THREE.MeshStandardMaterial({ color: 0x3f6938, roughness: 0.85 });
+        const torchGlowTex = createSoftGlowTexture('rgba(255, 225, 140, 0.95)', 'rgba(255, 145, 40, 0.45)');
+        const holyGlowTex = createSoftGlowTexture('rgba(255, 245, 190, 0.9)', 'rgba(255, 200, 90, 0.32)');
 
-        // 1. Old City Perimeter Wall with real arched openings at each open Jerusalem Gate
+        // 1. Old City Perimeter Wall with real arched openings at each Jerusalem Gate
         for (let i = 0; i < OLD_CITY_WALL_XZ.length; i++) {
             const a = OLD_CITY_WALL_XZ[i];
             const b = OLD_CITY_WALL_XZ[(i + 1) % OLD_CITY_WALL_XZ.length];
@@ -928,16 +1553,10 @@ class Zion3DSceneController {
                 const t1 = (s + 1) / segments;
                 const mx = a.x + dx * ((t0 + t1) * 0.5);
                 const mz = a.z + dz * ((t0 + t1) * 0.5);
-
-                // Leave clear walkable gap where an open gate stands
-                const nearGate = JERUSALEM_GATES.some(
-                    g => Math.hypot(mx - g.x, mz - g.z) < 2.6
-                );
-                if (nearGate) continue;
+                if (JERUSALEM_GATES.some(g => Math.hypot(mx - g.x, mz - g.z) < 2.6)) continue;
 
                 const segLen = length / segments + 0.3;
                 const baseY = getTerrainHeight(mx, mz);
-
                 const wallSeg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, segLen), wallMat);
                 wallSeg.position.set(mx, baseY + 1.0, mz);
                 wallSeg.rotation.y = angle;
@@ -946,9 +1565,7 @@ class Zion3DSceneController {
                 this.worldGroup.add(wallSeg);
             }
 
-            // Corner watchtower only if not already a gatehouse
-            const isGateCorner = JERUSALEM_GATES.some(g => Math.hypot(a.x - g.x, a.z - g.z) < 2.5);
-            if (!isGateCorner) {
+            if (!JERUSALEM_GATES.some(g => Math.hypot(a.x - g.x, a.z - g.z) < 2.5)) {
                 const towerY = getTerrainHeight(a.x, a.z);
                 const tower = new THREE.Mesh(new THREE.BoxGeometry(2.0, 3.2, 2.0), trimMat);
                 tower.position.set(a.x, towerY + 1.45, a.z);
@@ -958,10 +1575,10 @@ class Zion3DSceneController {
             }
         }
 
-        // 1b. Jerusalem Gatehouses (historic & ancient gates with open archways for residents)
+        // 1b. Jerusalem Gatehouses + Night Torch Lamps
         const ancientStoneMat = new THREE.MeshStandardMaterial({ color: 0xb9a17a, roughness: 0.92 });
         const sealedArchMat = new THREE.MeshStandardMaterial({ color: 0x8d7b60, roughness: 0.95 });
-        const goldAccentMat = new THREE.MeshStandardMaterial({ color: 0xe6b655, metalness: 0.45, roughness: 0.4 });
+        const goldAccentMat = new THREE.MeshStandardMaterial({ color: 0xe6b655, metalness: 0.55, roughness: 0.32 });
         const roadMat = new THREE.MeshStandardMaterial({ color: 0xd6c4a3, roughness: 0.95 });
 
         for (const gate of JERUSALEM_GATES) {
@@ -969,7 +1586,6 @@ class Zion3DSceneController {
             const gy = getTerrainHeight(gate.x, gate.z);
             const mat = gate.isAncient ? ancientStoneMat : trimMat;
 
-            // Flanking twin gate bastions leaving a 2.1-unit wide central passage
             const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(1.35, 3.3, 1.55), mat);
             leftPillar.position.set(-1.7, 1.55, 0);
             leftPillar.castShadow = true;
@@ -980,7 +1596,6 @@ class Zion3DSceneController {
             rightPillar.castShadow = true;
             rightPillar.receiveShadow = true;
 
-            // Overhead stone lintel & crenellations (passage beneath is 2.25 units tall)
             const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.95, 1.45), mat);
             lintel.position.set(0, 2.75, 0);
             lintel.castShadow = true;
@@ -991,15 +1606,25 @@ class Zion3DSceneController {
             );
             archTrim.position.set(0, 1.45, 0.65);
 
-            gGroup.add(leftPillar, rightPillar, lintel, archTrim);
+            // Warm gate torch glow sprite (illuminates automatically at dusk/night)
+            const lampMat = new THREE.SpriteMaterial({
+                map: torchGlowTex,
+                blending: THREE.AdditiveBlending,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+            const lampSprite = new THREE.Sprite(lampMat);
+            lampSprite.position.set(0, 3.55, 0.4);
+            lampSprite.scale.set(1.45, 1.45, 1);
+            gGroup.add(leftPillar, rightPillar, lintel, archTrim, lampSprite);
+            this.nightLampSprites.push(lampSprite);
 
-            // Sealed historic Golden Gate has recessed double-arch stonework
             if (!gate.open) {
                 const sealBlock = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.35, 0.75), sealedArchMat);
                 sealBlock.position.set(0, 1.15, 0);
                 gGroup.add(sealBlock);
             } else {
-                // Stone threshold paving through the open gate
                 const threshold = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 4.6), roadMat);
                 threshold.position.set(0, 0.05, 0);
                 threshold.receiveShadow = true;
@@ -1011,7 +1636,7 @@ class Zion3DSceneController {
             this.worldGroup.add(gGroup);
         }
 
-        // 2. Temple Mount Retaining Wall (Western Wall / Eastern Wall plinth)
+        // 2. Temple Mount Retaining Wall + Holy Light Aura
         for (let i = 0; i < TEMPLE_MOUNT_XZ.length; i++) {
             const a = TEMPLE_MOUNT_XZ[i];
             const b = TEMPLE_MOUNT_XZ[(i + 1) % TEMPLE_MOUNT_XZ.length];
@@ -1028,9 +1653,29 @@ class Zion3DSceneController {
             this.worldGroup.add(tmWall);
         }
 
-        // 3. Old City Quarters & Silwan Limestone Houses (excluding Temple Mount & facility pads)
+        const sancPos = resolveFacilityWorldPos('sanctuary');
+        this.holyLightSprite = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+                map: holyGlowTex,
+                blending: THREE.AdditiveBlending,
+                transparent: true,
+                opacity: 0.38,
+                depthWrite: false
+            })
+        );
+        this.holyLightSprite.position.set(sancPos.x, sancPos.y + 7.2, sancPos.z);
+        this.holyLightSprite.scale.set(7.5, 7.5, 1);
+        this.worldGroup.add(this.holyLightSprite);
+
+        this.holyPointLight = new THREE.PointLight(0xffd27d, 0, 52, 1.5);
+        this.holyPointLight.position.set(sancPos.x, sancPos.y + 8.5, sancPos.z);
+        this.worldGroup.add(this.holyPointLight);
+
+        // 3. High-resolution Jerusalem Old City Houses (4 varied Mediterranean archetypes)
         const rand = seededRandom(7741);
         const facilitySpots = Object.values(FACILITY_COORDS);
+        const archMat = new THREE.MeshStandardMaterial({ color: 0x3b2c1e, roughness: 0.9 });
+        const woodBeamMat = new THREE.MeshStandardMaterial({ color: 0x7b5230, roughness: 0.85 });
         let placedHouses = 0;
         let attempts = 0;
 
@@ -1044,50 +1689,100 @@ class Zion3DSceneController {
             if (pointInPolygonXZ(x, z, TEMPLE_MOUNT_XZ)) continue;
             if (minDistanceToPolygon(x, z, OLD_CITY_WALL_XZ) < 2.6) continue;
             if (minDistanceToPolygon(x, z, TEMPLE_MOUNT_XZ) < 2.8) continue;
-
-            const tooCloseToFacility = facilitySpots.some(
-                fp => Math.hypot(x - fp.x, z - fp.z) < 6.4
-            );
-            if (tooCloseToFacility) continue;
-
-            // Keep central Cardo / Via Dolorosa walkways fairly clear
+            if (facilitySpots.some(fp => Math.hypot(x - fp.x, z - fp.z) < 6.4)) continue;
             if (Math.abs(x + 12) < 1.8 || Math.abs(z + 10) < 1.6) continue;
 
             const y = getTerrainHeight(x, z);
-            const w = 1.6 + rand() * 1.4;
-            const d = 1.6 + rand() * 1.4;
-            const h = 1.15 + rand() * 1.15;
+            const style = placedHouses % 4;
+            const w = 1.8 + rand() * 1.3;
+            const d = 1.8 + rand() * 1.3;
+            const h = (style === 1 ? 1.85 : 1.25) + rand() * 0.85;
 
             const house = new THREE.Group();
-            const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), rand() > 0.3 ? houseMat : domeHouseMat);
+            const wallUseMat = style === 2 ? wallMat : houseMat;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallUseMat);
             body.position.y = h * 0.5;
             body.castShadow = true;
             body.receiveShadow = true;
             house.add(body);
 
-            if (rand() > 0.42) {
+            // Stone plinth & cornice parapet rim
+            const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.24, d + 0.16), trimMat);
+            plinth.position.y = 0.12;
+            const parapet = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.18, d + 0.12), trimMat);
+            parapet.position.y = h + 0.08;
+            house.add(plinth, parapet);
+
+            // Arched doorway on front facade
+            const doorH = Math.min(0.75, h * 0.52);
+            const door = new THREE.Mesh(new THREE.BoxGeometry(0.42, doorH, 0.08), archMat);
+            door.position.set(0, doorH * 0.5 + 0.12, d * 0.5 + 0.02);
+            const doorArch = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.08, 10, 1, false, 0, Math.PI), archMat);
+            doorArch.rotation.z = Math.PI / 2;
+            doorArch.rotation.y = Math.PI / 2;
+            doorArch.position.set(0, doorH + 0.12, d * 0.5 + 0.02);
+            house.add(door, doorArch);
+
+            // Warm lit upper windows
+            const winL = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.34), this.windowGlowMat);
+            winL.position.set(-w * 0.28, h * 0.68, d * 0.5 + 0.02);
+            house.add(winL);
+            if (w > 2.2) {
+                const winR = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.34), this.windowGlowMat);
+                winR.position.set(w * 0.28, h * 0.68, d * 0.5 + 0.02);
+                house.add(winR);
+            }
+
+            if (style === 0) {
+                // High-poly limestone dome + chimney
                 const dome = new THREE.Mesh(
-                    new THREE.SphereGeometry(Math.min(w, d) * 0.34, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
-                    domeHouseMat
+                    new THREE.SphereGeometry(Math.min(w, d) * 0.36, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+                    houseMat
                 );
-                dome.position.y = h;
-                house.add(dome);
-            } else if (rand() > 0.65) {
-                const pitch = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.28, d * 0.9), roofTerMat);
-                pitch.position.y = h + 0.14;
+                dome.position.y = h + 0.12;
+                const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.55, 8), trimMat);
+                chimney.position.set(w * 0.3, h + 0.32, -d * 0.28);
+                house.add(dome, chimney);
+            } else if (style === 1) {
+                // Two-story stepped terrace + external stone stairs
+                const upper = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.72, d * 0.62), wallMat);
+                upper.position.set(-w * 0.12, h + 0.45, -d * 0.12);
+                upper.castShadow = true;
+                const upperDome = new THREE.Mesh(
+                    new THREE.SphereGeometry(Math.min(w, d) * 0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+                    houseMat
+                );
+                upperDome.position.set(-w * 0.12, h + 0.8, -d * 0.12);
+                const stair = new THREE.Mesh(new THREE.BoxGeometry(0.38, h * 0.65, 0.65), trimMat);
+                stair.position.set(w * 0.5 + 0.18, h * 0.32, 0);
+                house.add(upper, upperDome, stair);
+            } else if (style === 2) {
+                // Wooden pergola / porch awning
+                for (let b = -1; b <= 1; b++) {
+                    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, d * 0.45), woodBeamMat);
+                    beam.position.set(b * (w * 0.3), h + 0.15, d * 0.45);
+                    house.add(beam);
+                }
+            } else {
+                // Terracotta pitched roof accent
+                const pitch = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.72, 0.65, 4), roofTerMat);
+                pitch.rotation.y = Math.PI / 4;
+                pitch.position.y = h + 0.44;
+                pitch.castShadow = true;
                 house.add(pitch);
             }
 
             house.position.set(x, y - 0.12, z);
-            house.rotation.y = rand() * 0.4 - 0.2;
+            house.rotation.y = (placedHouses % 4) * (Math.PI / 2) + (rand() * 0.24 - 0.12);
             this.worldGroup.add(house);
             placedHouses++;
         }
 
-        // 4. Olive & Cypress trees across Mount of Olives, Kidron Valley, and Hinnom slopes
+        // 4. Collect Olive, Cypress & Palm Tree placements (upgraded to high-poly GLB trees when loaded)
+        this.treeSpecs = [];
         let placedTrees = 0;
         let treeAttempts = 0;
-        while (placedTrees < 130 && treeAttempts < 900) {
+        while (placedTrees < 135 && treeAttempts < 950) {
             treeAttempts++;
             const x = -80 + rand() * 165;
             const z = -75 + rand() * 150;
@@ -1099,35 +1794,322 @@ class Zion3DSceneController {
                 (x < -58 && z > -40 && z < 55);
             if (!onOlivesOrValley && rand() > 0.22) continue;
             if (elev < 632) continue;
+            if (facilitySpots.some(fp => Math.hypot(x - fp.x, z - fp.z) < 5.5)) continue;
 
-            const nearFacility = facilitySpots.some(fp => Math.hypot(x - fp.x, z - fp.z) < 5.5);
-            if (nearFacility) continue;
-
-            const y = getTerrainHeight(x, z);
-            const tree = new THREE.Group();
-            const isCypress = rand() > 0.62;
-            const scale = 0.85 + rand() * 0.75;
-
-            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * scale, 0.16 * scale, 0.95 * scale, 6), trunkMat);
-            trunk.position.y = 0.45 * scale;
-            tree.add(trunk);
-
-            if (isCypress) {
-                const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55 * scale, 2.3 * scale, 7), cypressMat);
-                cone.position.y = 1.6 * scale;
-                cone.castShadow = true;
-                tree.add(cone);
-            } else {
-                const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7 * scale, 1), oliveLeafMat);
-                crown.scale.set(1.15, 0.85, 1.15);
-                crown.position.y = 1.15 * scale;
-                crown.castShadow = true;
-                tree.add(crown);
-            }
-
-            tree.position.set(x, y - 0.08, z);
-            this.worldGroup.add(tree);
+            const kindRoll = rand();
+            const kind = kindRoll > 0.85 ? 'palm_tree' : (kindRoll > 0.58 ? 'cypress_tree' : (kindRoll > 0.28 ? 'olive_tree' : 'olive_tree_2'));
+            this.treeSpecs.push({
+                x,
+                y: getTerrainHeight(x, z) - 0.08,
+                z,
+                kind,
+                scale: 0.9 + rand() * 0.7,
+                rotY: rand() * Math.PI * 2,
+                phase: rand() * Math.PI * 2,
+                amp: 0.025 + rand() * 0.022
+            });
             placedTrees++;
+        }
+        this.rebuildTrees();
+    }
+
+    rebuildTrees() {
+        if (!this.worldGroup) return;
+        if (this.treeGroup) {
+            this.worldGroup.remove(this.treeGroup);
+        }
+        this.treeGroup = new THREE.Group();
+        this.swayingTrees = [];
+
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6f4e37, roughness: 0.9 });
+        const oliveLeafMat = new THREE.MeshStandardMaterial({ color: 0x5f8545, roughness: 0.86 });
+        const cypressMat = new THREE.MeshStandardMaterial({ color: 0x3f6938, roughness: 0.85 });
+        const useGlbTrees = this.natureLoaded && this.quality !== 'low';
+
+        for (const spec of this.treeSpecs) {
+            const tree = new THREE.Group();
+            const gltf = useGlbTrees ? this.natureTemplates[spec.kind] : null;
+            if (gltf) {
+                const clone = gltf.scene.clone(true);
+                const box = new THREE.Box3().setFromObject(clone);
+                const h = Math.max(box.max.y - box.min.y, 0.5);
+                const targetH = (spec.kind === 'cypress_tree' || spec.kind === 'palm_tree') ? 4.2 * spec.scale : 3.1 * spec.scale;
+                const s = targetH / h;
+                clone.scale.setScalar(s);
+                clone.position.y = -box.min.y * s;
+                clone.traverse(n => {
+                    if (n.isMesh) {
+                        n.castShadow = true;
+                        n.receiveShadow = true;
+                    }
+                });
+                tree.add(clone);
+                this.swayingTrees.push({ canopy: clone, phase: spec.phase, amp: spec.amp });
+            } else {
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * spec.scale, 0.16 * spec.scale, 0.95 * spec.scale, 8), trunkMat);
+                trunk.position.y = 0.45 * spec.scale;
+                tree.add(trunk);
+                const canopyGroup = new THREE.Group();
+                canopyGroup.position.y = 0.85 * spec.scale;
+                const mat = spec.kind === 'cypress_tree' ? cypressMat : oliveLeafMat;
+                for (let c = 0; c < 3; c++) {
+                    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry((0.55 - c * 0.1) * spec.scale, 1), mat);
+                    puff.position.set((c - 1) * 0.25 * spec.scale, (0.3 + c * 0.28) * spec.scale, 0);
+                    puff.castShadow = true;
+                    canopyGroup.add(puff);
+                }
+                tree.add(canopyGroup);
+                this.swayingTrees.push({ canopy: canopyGroup, phase: spec.phase, amp: spec.amp });
+            }
+            tree.position.set(spec.x, spec.y, spec.z);
+            tree.rotation.y = spec.rotY;
+            this.treeGroup.add(tree);
+        }
+        this.worldGroup.add(this.treeGroup);
+    }
+
+    buildAmbientLifeAndWeather() {
+        const rand = seededRandom(3344);
+
+        // 1. Soaring Doves / Birds circling above Temple Mount & Mount of Olives
+        const wingMat = new THREE.MeshStandardMaterial({ color: 0xf8f6f0, roughness: 0.6, side: THREE.DoubleSide });
+        this.birds = [];
+        for (let i = 0; i < 8; i++) {
+            const bird = new THREE.Group();
+            const leftWing = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.24), wingMat);
+            leftWing.position.x = -0.32;
+            const rightWing = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.24), wingMat);
+            rightWing.position.x = 0.32;
+            bird.add(leftWing, rightWing);
+            this.worldGroup.add(bird);
+            this.birds.push({
+                root: bird,
+                leftWing,
+                rightWing,
+                centerX: i < 5 ? 8 : 54,
+                centerZ: i < 5 ? -10 : -12,
+                radius: 16 + rand() * 22,
+                altitude: 25 + rand() * 14,
+                angle: rand() * Math.PI * 2,
+                speed: 0.22 + rand() * 0.14,
+                flapPhase: rand() * Math.PI * 2
+            });
+        }
+
+        // 2. Warm floating dust motes in sunlight
+        const dustCount = 180;
+        const dustPos = new Float32Array(dustCount * 3);
+        for (let i = 0; i < dustCount; i++) {
+            dustPos[i * 3] = (rand() - 0.5) * 140;
+            dustPos[i * 3 + 1] = 8 + rand() * 24;
+            dustPos[i * 3 + 2] = (rand() - 0.5) * 140;
+        }
+        const dustGeo = new THREE.BufferGeometry();
+        dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+        this.dustPoints = new THREE.Points(
+            dustGeo,
+            new THREE.PointsMaterial({
+                color: 0xfff0c8,
+                size: 0.42,
+                transparent: true,
+                opacity: 0.42,
+                depthWrite: false
+            })
+        );
+        this.worldGroup.add(this.dustPoints);
+
+        // 3. Gentle cloud-passing sunlight modulation (no floating quad obscuring the sky)
+        this.cloudShadowMesh = null;
+
+        // 4. Gentle Jerusalem Rain Streaks
+        const rainCount = 420;
+        const rainPos = new Float32Array(rainCount * 6);
+        for (let i = 0; i < rainCount; i++) {
+            const rx = (rand() - 0.5) * 150;
+            const ry = 4 + rand() * 55;
+            const rz = (rand() - 0.5) * 150;
+            rainPos[i * 6] = rx;
+            rainPos[i * 6 + 1] = ry;
+            rainPos[i * 6 + 2] = rz;
+            rainPos[i * 6 + 3] = rx - 0.25;
+            rainPos[i * 6 + 4] = ry - 2.1;
+            rainPos[i * 6 + 5] = rz;
+        }
+        const rainGeo = new THREE.BufferGeometry();
+        rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+        this.rainLines = new THREE.LineSegments(
+            rainGeo,
+            new THREE.LineBasicMaterial({
+                color: 0xc8e4f5,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            })
+        );
+        this.rainLines.visible = false;
+        this.worldGroup.add(this.rainLines);
+    }
+
+    updateAtmosphere(dt) {
+        const mode = ATMOSPHERE_MODES[this.atmosphereModeIndex]?.id || 'auto';
+        let targetRain = 0;
+
+        if (mode === 'auto') {
+            this.cycleTime = (this.cycleTime + dt / 160) % 1;
+            this.autoRainTimer -= dt;
+            if (this.autoRainTimer <= 0 && this.autoRainRemaining <= 0) {
+                this.autoRainRemaining = 14;
+                this.autoRainTimer = 75 + Math.random() * 45;
+            }
+            if (this.autoRainRemaining > 0) {
+                this.autoRainRemaining -= dt;
+                targetRain = 0.78;
+            }
+        } else if (mode === 'dawn') {
+            this.cycleTime = 0.24;
+        } else if (mode === 'noon') {
+            this.cycleTime = 0.48;
+        } else if (mode === 'sunset') {
+            this.cycleTime = 0.76;
+        } else if (mode === 'night') {
+            this.cycleTime = 0.96;
+        } else if (mode === 'rain') {
+            this.cycleTime = 0.42;
+            targetRain = 1.0;
+        }
+
+        this.rainIntensity += (targetRain - this.rainIntensity) * Math.min(1, dt * 2.2);
+
+        // Sun elevation angle (-18 deg at midnight to +74 deg high overhead at noon)
+        const sunAngle = (this.cycleTime - 0.25) * Math.PI * 2;
+        const elevationDeg = Math.sin(sunAngle) * 64 + 12;
+        const azimuthDeg = 135 + this.cycleTime * 110;
+        const phi = THREE.MathUtils.degToRad(90 - clamp(elevationDeg, -14, 82));
+        const theta = THREE.MathUtils.degToRad(azimuthDeg);
+
+        const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+        const dayFactor = smoothstep(-4, 16, elevationDeg);
+        const sunsetFactor = 1 - Math.abs(clamp((elevationDeg - 4) / 14, -1, 1));
+        const nightFactor = 1 - dayFactor;
+
+        if (this.sky) {
+            const u = this.sky.material.uniforms;
+            u.sunPosition.value.copy(sunDir);
+            u.turbidity.value = 3.0 + this.rainIntensity * 6.5 + (elevationDeg < 14 ? 2.5 : 0);
+            u.rayleigh.value = clamp(0.85 + smoothstep(-5, 25, elevationDeg) * 0.65 - this.rainIntensity * 0.45, 0.3, 1.7);
+            u.mieCoefficient.value = 0.0012 + sunsetFactor * 0.0014;
+            u.mieDirectionalG.value = 0.965;
+        }
+
+        if (this.sunLight) {
+            this.sunLight.position.copy(sunDir).multiplyScalar(260);
+            if (elevationDeg < 0) {
+                // Bright, clear silver moonlight so walls, hills & characters stay clearly visible at night
+                this.sunLight.position.set(-140, 190, -110);
+                this.sunLight.color.setHex(0xd2e4ff);
+                this.sunLight.intensity = 1.25;
+            } else {
+                const warmCol = new THREE.Color(0xffbd7a);
+                const noonCol = new THREE.Color(0xfff7e8);
+                const cloudMod = 0.94 + Math.sin(this.clockTime * 0.22) * 0.06;
+                this.sunLight.color.copy(noonCol).lerp(warmCol, sunsetFactor * 0.68);
+                this.sunLight.intensity = (0.55 + dayFactor * 0.85) * cloudMod * (1 - this.rainIntensity * 0.32);
+            }
+        }
+
+        // Disable bloom glare during bright daytime; keep subtle holy/torch glow at sunset & night
+        if (this.bloomPass) {
+            this.bloomPass.strength = clamp((nightFactor * 0.09 + sunsetFactor * 0.05), 0, 0.11);
+        }
+
+        if (this.hemiLight) {
+            const skyCol = new THREE.Color(0x7c98cc).lerp(new THREE.Color(0xfff9ed), dayFactor);
+            const groundCol = new THREE.Color(0x526078).lerp(new THREE.Color(0x7d8c68), dayFactor);
+            if (this.rainIntensity > 0.1) skyCol.lerp(new THREE.Color(0x8899aa), this.rainIntensity * 0.5);
+            this.hemiLight.color.copy(skyCol);
+            this.hemiLight.groundColor.copy(groundCol);
+            this.hemiLight.intensity = 0.92 - dayFactor * 0.14;
+        }
+
+        if (this.fillLight) {
+            this.fillLight.intensity = 0.72 - dayFactor * 0.28;
+        }
+        if (this.ambientLight) {
+            this.ambientLight.color.setHex(0x95b0e0).lerp(new THREE.Color(0xfff8eb), dayFactor);
+            this.ambientLight.intensity = 0.88 * nightFactor + 0.32 * dayFactor;
+        }
+
+        if (this.scene.fog) {
+            const fogDay = new THREE.Color(0xd5ecf2);
+            const fogSunset = new THREE.Color(0xe6b992);
+            const fogNight = new THREE.Color(0x2d436a);
+            const fogRain = new THREE.Color(0x8fa3b3);
+            const fogCol = fogNight.clone().lerp(fogDay, dayFactor).lerp(fogSunset, sunsetFactor * 0.45);
+            fogCol.lerp(fogRain, this.rainIntensity * 0.65);
+            this.scene.fog.color.copy(fogCol);
+            this.scene.fog.density = 0.0014 + this.rainIntensity * 0.003 + nightFactor * 0.0005;
+        }
+
+        // Keep Sky IBL subtle so noon limestone never clips while domes still reflect sky light
+        this.scene.environmentIntensity = 0.06 + nightFactor * 0.14;
+        if (this.pmremGenerator && this.sky && this.quality !== 'low' && (this.clockTime - this.lastEnvUpdateTime > 3.5)) {
+            this.lastEnvUpdateTime = this.clockTime;
+            const oldTarget = this.envTarget;
+            this.envTarget = this.pmremGenerator.fromScene(this.sky, 0.04);
+            this.scene.environment = this.envTarget.texture;
+            if (oldTarget) oldTarget.dispose();
+        }
+
+        // Night stars, warm windows, gate torches & Temple Mount holy light
+        if (this.starField) {
+            this.starField.material.opacity = clamp(nightFactor * 0.88 * (1 - this.rainIntensity), 0, 0.88);
+        }
+        const lampGlow = clamp(nightFactor * 0.85 + sunsetFactor * 0.35, 0, 1);
+        if (this.windowGlowMat) {
+            this.windowGlowMat.emissiveIntensity = lampGlow * 0.85;
+        }
+        for (const sprite of this.nightLampSprites) {
+            const flicker = 0.92 + Math.sin(this.clockTime * 7.5 + sprite.id) * 0.08;
+            sprite.material.opacity = lampGlow * 0.38 * flicker;
+        }
+        if (this.holyLightSprite) {
+            const pulse = 0.94 + Math.sin(this.clockTime * 2.1) * 0.06;
+            this.holyLightSprite.material.opacity = (0.06 + lampGlow * 0.16) * pulse;
+        }
+        if (this.holyPointLight) {
+            this.holyPointLight.intensity = 0.4 + lampGlow * 3.2;
+        }
+
+        // Update rain streaks
+        if (this.rainLines) {
+            const showRain = this.rainIntensity > 0.05 && this.quality !== 'low';
+            this.rainLines.visible = showRain;
+            if (showRain) {
+                this.rainLines.material.opacity = this.rainIntensity * 0.55;
+                const pos = this.rainLines.geometry.attributes.position;
+                const drop = dt * 44;
+                for (let i = 0; i < pos.count; i += 2) {
+                    let y0 = pos.getY(i) - drop;
+                    let y1 = pos.getY(i + 1) - drop;
+                    if (y0 < 2) {
+                        y0 += 56;
+                        y1 += 56;
+                    }
+                    pos.setY(i, y0);
+                    pos.setY(i + 1, y1);
+                }
+                pos.needsUpdate = true;
+            }
+        }
+
+        // Drifting cloud shadows
+        if (this.cloudShadowMesh && this.cloudShadowMesh.visible) {
+            const map = this.cloudShadowMesh.material.map;
+            if (map) {
+                map.offset.x = (map.offset.x + dt * 0.012) % 1;
+                map.offset.y = (map.offset.y + dt * 0.005) % 1;
+            }
+            this.cloudShadowMesh.material.opacity = clamp((0.34 + this.rainIntensity * 0.35) * dayFactor, 0, 0.72);
         }
     }
 
@@ -1147,7 +2129,8 @@ class Zion3DSceneController {
             houseLevel: sanctuaryLevel,
             landmarks: landmarks.map(l => `${l.id}:${l.level}`),
             villagers: snapshot.villagers || 1,
-            figures: unlockedIds
+            figures: unlockedIds,
+            glb: this.glbLoaded && this.quality !== 'low'
         });
 
         if (!force && sig === this.lastSignature) {
@@ -1175,11 +2158,10 @@ class Zion3DSceneController {
 
         for (const item of items) {
             const pos = resolveFacilityWorldPos(item.id);
-            const meshGroup = buildFacilityMesh(item.id, item.level, item.maxLevel, item.sanctuaryLevel);
+            const meshGroup = buildFacilityMesh(item.id, item.level, item.maxLevel, item.sanctuaryLevel, this.sharedMats);
             meshGroup.position.set(pos.x, pos.y, pos.z);
             meshGroup.userData = { facilityId: item.id };
 
-            // Invisible generous picking collider so clicking landmarks in zoomed view is reliable
             const hitRadius = item.id === 'sanctuary' ? 7.5 : 5.5;
             const hitbox = new THREE.Mesh(
                 new THREE.SphereGeometry(hitRadius, 12, 10),
@@ -1190,7 +2172,6 @@ class Zion3DSceneController {
             meshGroup.add(hitbox);
             this.facilityHitboxes.push(hitbox);
 
-            // Selection ring indicator
             if (this.selectedFacilityId === item.id) {
                 const ring = new THREE.Mesh(
                     new THREE.RingGeometry(hitRadius * 0.72, hitRadius * 0.85, 28),
@@ -1216,9 +2197,10 @@ class Zion3DSceneController {
         if (this.murmurLayer) this.murmurLayer.replaceChildren();
 
         const unlockedFigures = figures.filter(f => f.unlocked);
+
         unlockedFigures.forEach((figure, index) => {
             const home = resolveFacilityWorldPos(figure.homeFacility || 'sanctuary');
-            const rig = buildArticulatedCharacterMesh(figure, false, index);
+            const rig = buildProceduralCharacterRig(figure, false, index);
 
             const patrolRadius = 4.5 + (index % 4) * 1.1;
             const startAngle = (index * 2.1) % (Math.PI * 2);
@@ -1251,6 +2233,7 @@ class Zion3DSceneController {
                 angle: startAngle,
                 speed: 0.24 + (index % 3) * 0.05,
                 walkPhase: index * 1.4,
+                idlePause: 0,
                 murmurs,
                 murmurIndex: 0,
                 murmurTimer: 2.5 + index * 1.3,
@@ -1259,14 +2242,12 @@ class Zion3DSceneController {
             });
         });
 
-        // Ordinary villagers & gate-crossing pilgrims walking in and out through open Jerusalem gates
         const count = Math.min(Math.max(villagerCount || 1, 1), 14);
         const totalWalkers = Math.max(count, OPEN_GATES.length);
         for (let i = 0; i < totalWalkers; i++) {
             const gate = OPEN_GATES[i % OPEN_GATES.length];
-            const rig = buildArticulatedCharacterMesh(null, true, i);
+            const rig = buildProceduralCharacterRig(null, true, i);
 
-            // Route passes straight through the open gate archway from inside the city to outside & back
             const dirX = Math.sin(gate.rotY);
             const dirZ = Math.cos(gate.rotY);
             const span = 9.5 + (i % 3) * 2.5;
@@ -1292,18 +2273,67 @@ class Zion3DSceneController {
         }
     }
 
+    animateCharacterRig(rig, phase, isMoving = true) {
+        if (rig.isGlb) {
+            const { bones, restRot, hipsBaseY } = rig;
+            const swing = isMoving ? Math.sin(phase) : 0;
+            const oppSwing = isMoving ? Math.sin(phase + Math.PI) : 0;
+            const kneeL = isMoving ? Math.max(0, -Math.cos(phase)) * 0.55 : 0;
+            const kneeR = isMoving ? Math.max(0, Math.cos(phase)) * 0.55 : 0;
+
+            if (bones['UpperLeg.L'] && restRot['UpperLeg.L']) {
+                bones['UpperLeg.L'].rotation.x = restRot['UpperLeg.L'].x + swing * 0.52;
+            }
+            if (bones['UpperLeg.R'] && restRot['UpperLeg.R']) {
+                bones['UpperLeg.R'].rotation.x = restRot['UpperLeg.R'].x + oppSwing * 0.52;
+            }
+            if (bones['LowerLeg.L'] && restRot['LowerLeg.L']) {
+                bones['LowerLeg.L'].rotation.x = restRot['LowerLeg.L'].x - kneeL;
+            }
+            if (bones['LowerLeg.R'] && restRot['LowerLeg.R']) {
+                bones['LowerLeg.R'].rotation.x = restRot['LowerLeg.R'].x - kneeR;
+            }
+            if (bones['UpperArm.L'] && restRot['UpperArm.L']) {
+                bones['UpperArm.L'].rotation.x = restRot['UpperArm.L'].x + oppSwing * 0.42;
+            }
+            if (bones['UpperArm.R'] && restRot['UpperArm.R']) {
+                bones['UpperArm.R'].rotation.x = restRot['UpperArm.R'].x + swing * 0.36;
+            }
+            if (bones['LowerArm.L'] && restRot['LowerArm.L']) {
+                bones['LowerArm.L'].rotation.x = restRot['LowerArm.L'].x + 0.18 + Math.max(0, oppSwing) * 0.25;
+            }
+            if (bones['LowerArm.R'] && restRot['LowerArm.R']) {
+                bones['LowerArm.R'].rotation.x = restRot['LowerArm.R'].x + 0.22 + Math.max(0, swing) * 0.2;
+            }
+            if (bones.Hips && restRot.Hips) {
+                bones.Hips.position.y = hipsBaseY + (isMoving ? Math.abs(Math.sin(phase)) * 0.05 : Math.sin(this.clockTime * 2) * 0.015);
+                bones.Hips.rotation.y = restRot.Hips.y + (isMoving ? swing * 0.08 : 0);
+            }
+            if (bones.Head && restRot.Head) {
+                bones.Head.rotation.y = restRot.Head.y + Math.sin(phase * 0.35) * 0.16;
+            }
+            return;
+        }
+
+        const stride = isMoving ? Math.sin(phase) * 0.52 : 0;
+        rig.leftLegPivot.rotation.x = stride;
+        rig.rightLegPivot.rotation.x = -stride;
+        rig.leftArmPivot.rotation.x = -stride * 0.65;
+        rig.rightArmPivot.rotation.x = stride * 0.65;
+        rig.torsoGroup.position.y = 0.62 + (isMoving ? Math.abs(Math.sin(phase)) * 0.04 : 0);
+        rig.headGroup.rotation.y = Math.sin(phase * 0.45) * 0.14;
+    }
+
     spawnElementBurst(actor) {
         if (!this.worldGroup || this.particleSystems.length > 40) return;
         const element = actor.figure?.element;
         if (!element) return;
 
         const color = getElementBurstColor(element);
-        const worldOrigin = actor.rig.root.position.clone().add(new THREE.Vector3(0, 2.2, 0));
-
+        const worldOrigin = actor.rig.root.position.clone().add(new THREE.Vector3(0, 2.3, 0));
         const particles = [];
         const geo = new THREE.SphereGeometry(0.14, 6, 6);
-        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
-
+        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 });
         const burstGroup = new THREE.Group();
         burstGroup.position.copy(worldOrigin);
 
@@ -1327,6 +2357,12 @@ class Zion3DSceneController {
 
     bindCanvasEvents() {
         window.addEventListener('resize', this.handleResize);
+        window.addEventListener('mapbible:settings-changed', (event) => {
+            const nextQuality = event.detail?.effectiveGraphicsQuality || this.resolveQuality();
+            if (nextQuality !== this.quality) {
+                this.applyQualityProfile(nextQuality);
+            }
+        });
 
         this.canvas.addEventListener('pointerdown', (event) => {
             this.pointerDownPos = { x: event.clientX, y: event.clientY };
@@ -1370,6 +2406,9 @@ class Zion3DSceneController {
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(width, height, false);
+        if (this.composer) {
+            this.composer.setSize(width, height);
+        }
     }
 
     resetCamera() {
@@ -1425,6 +2464,39 @@ class Zion3DSceneController {
         body.className = 'zion-inspector-desc';
         body.textContent = `${latestMurmur}（常駐於「${figure.mapPlace}」對應聖城地標）`;
 
+        const statsEl = document.createElement('div');
+        statsEl.className = 'progress-figure-stats';
+        if (figure.stats) {
+            [
+                ['faith', '✨ 信心', figure.stats.faith],
+                ['wisdom', '📖 智慧', figure.stats.wisdom],
+                ['courage', '🛡️ 勇氣', figure.stats.courage],
+                ['compassion', '🕊️ 慈愛', figure.stats.compassion]
+            ].forEach(([key, label, rawVal]) => {
+                const val = Math.min(100, Math.max(0, Number(rawVal) || 0));
+                const item = document.createElement('div');
+                item.className = `progress-figure-stat-bar is-${key}`;
+
+                const head = document.createElement('div');
+                head.className = 'progress-figure-stat-head';
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = String(label);
+                const valSpan = document.createElement('strong');
+                valSpan.textContent = String(val);
+                head.append(nameSpan, valSpan);
+
+                const track = document.createElement('div');
+                track.className = 'progress-figure-stat-track';
+                const fill = document.createElement('span');
+                fill.className = 'progress-figure-stat-fill';
+                fill.style.width = `${val}%`;
+                track.appendChild(fill);
+
+                item.append(head, track);
+                statsEl.appendChild(item);
+            });
+        }
+
         const actions = document.createElement('div');
         actions.className = 'zion-inspector-actions';
 
@@ -1443,7 +2515,7 @@ class Zion3DSceneController {
         });
 
         actions.append(readBtn, bioBtn);
-        this.inspectorEl.append(header, body, actions);
+        this.inspectorEl.append(header, body, statsEl, actions);
         this.inspectorEl.hidden = false;
     }
 
@@ -1586,16 +2658,13 @@ class Zion3DSceneController {
     }
 
     updateMurmursAndCompass(dt) {
-        // 1. Update True-North Compass Rose based on camera azimuth
         if (this.compassNeedle && this.camera && this.controls) {
             const dx = this.camera.position.x - this.controls.target.x;
             const dz = this.camera.position.z - this.controls.target.z;
-            const azimuthRad = Math.atan2(dx, dz);
-            const deg = (azimuthRad * 180) / Math.PI;
+            const deg = (Math.atan2(dx, dz) * 180) / Math.PI;
             this.compassNeedle.style.transform = `rotate(${-deg}deg)`;
         }
 
-        // 2. Project Figure Murmur bubbles to 2D screen space
         if (!this.murmurLayer || !this.camera || !this.sceneEl) return;
         const w = this.sceneEl.clientWidth || window.innerWidth;
         const h = this.sceneEl.clientHeight || window.innerHeight;
@@ -1613,7 +2682,7 @@ class Zion3DSceneController {
 
             if (!actor.bubbleEl) return;
             tmpVec.copy(actor.rig.root.position);
-            tmpVec.y += 4.3;
+            tmpVec.y += 4.4;
             tmpVec.project(this.camera);
 
             const onScreen = tmpVec.z < 1 && tmpVec.x > -0.9 && tmpVec.x < 0.9 && tmpVec.y > -0.82 && tmpVec.y < 0.85;
@@ -1638,30 +2707,27 @@ class Zion3DSceneController {
         this.lastFrameTime = now;
         this.clockTime += dt;
 
-        // Smooth camera fly animations during 3D <-> 2D transitions
         if (this.enteringFromTop) {
-            const elapsed = (now - this.enterStartTime) / 850;
-            const t = clamp(elapsed, 0, 1);
+            const t = clamp((now - this.enterStartTime) / 850, 0, 1);
             const eased = 1 - Math.pow(1 - t, 3);
             const highPos = new THREE.Vector3(DEFAULT_TARGET.x, 138, DEFAULT_TARGET.z + 28);
             this.camera.position.lerpVectors(highPos, DEFAULT_CAMERA_POS, eased);
             this.controls.target.copy(DEFAULT_TARGET);
             if (t >= 1) this.enteringFromTop = false;
         } else if (this.exitAnimActive) {
-            const elapsed = (now - this.exitAnimStartTime) / 420;
-            const t = clamp(elapsed, 0, 1);
+            const t = clamp((now - this.exitAnimStartTime) / 420, 0, 1);
             const eased = t * t;
             const targetPos = new THREE.Vector3(DEFAULT_TARGET.x, 148, DEFAULT_TARGET.z + 20);
             this.camera.position.lerpVectors(this.exitStartCamPos, targetPos, eased);
             this.controls.target.lerpVectors(this.exitStartTarget, DEFAULT_TARGET, eased);
         }
 
-        // Skip rendering cost while Progress container is hidden behind another mode
         const container = document.getElementById('readingProgressContainer');
-        const isContainerVisible = !container || container.style.display !== 'none';
-        if (!isContainerVisible) return;
+        if (container && container.style.display === 'none') return;
 
-        // Animate patrol walkers & gate-crossing pilgrims on actual Jerusalem elevation
+        this.updateAtmosphere(dt);
+
+        // Animate biblical figures & gate-crossing villagers
         for (const actor of [...this.figureActors, ...this.villagerActors]) {
             let nx;
             let nz;
@@ -1686,19 +2752,95 @@ class Zion3DSceneController {
 
             const dx = nx - actor.rig.root.position.x;
             const dz = nz - actor.rig.root.position.z;
-
             actor.rig.root.position.set(nx, getTerrainHeight(nx, nz), nz);
             if (Math.hypot(dx, dz) > 0.0001) {
                 actor.rig.root.rotation.y = Math.atan2(dx, dz);
             }
+            this.animateCharacterRig(actor.rig, actor.walkPhase, true);
+        }
 
-            const stride = Math.sin(actor.walkPhase) * 0.52;
-            actor.rig.leftLegPivot.rotation.x = stride;
-            actor.rig.rightLegPivot.rotation.x = -stride;
-            actor.rig.leftArmPivot.rotation.x = -stride * 0.65;
-            actor.rig.rightArmPivot.rotation.x = stride * 0.65;
-            actor.rig.torsoGroup.position.y = 0.62 + Math.abs(Math.sin(actor.walkPhase)) * 0.04;
-            actor.rig.headGroup.rotation.y = Math.sin(actor.walkPhase * 0.45) * 0.14;
+        // Animate donkeys walking through gates
+        for (const d of this.donkeyActors) {
+            d.mixer.update(dt);
+            d.routeT += dt * d.speed * d.routeDir;
+            if (d.routeT >= 1) {
+                d.routeT = 1;
+                d.routeDir = -1;
+            } else if (d.routeT <= 0) {
+                d.routeT = 0;
+                d.routeDir = 1;
+            }
+            const nx = d.startPoint.x + (d.endPoint.x - d.startPoint.x) * d.routeT;
+            const nz = d.startPoint.z + (d.endPoint.z - d.startPoint.z) * d.routeT;
+            const dx = nx - d.root.position.x;
+            const dz = nz - d.root.position.z;
+            d.root.position.set(nx, getTerrainHeight(nx, nz), nz);
+            if (Math.hypot(dx, dz) > 0.0001) {
+                d.root.rotation.y = Math.atan2(dx, dz);
+            }
+        }
+
+        // Swaying trees in breeze
+        const windBoost = 1 + this.rainIntensity * 1.4;
+        for (const t of this.swayingTrees) {
+            t.canopy.rotation.z = Math.sin(this.clockTime * 1.6 + t.phase) * t.amp * windBoost;
+            t.canopy.rotation.x = Math.cos(this.clockTime * 1.15 + t.phase) * t.amp * 0.6 * windBoost;
+        }
+
+        // Physics-driven Kidron river flow: droplets accelerate downhill with slope & splash on rapids
+        if (this.waterFlowTex) {
+            this.waterFlowTex.offset.y = (this.waterFlowTex.offset.y - dt * 0.6) % 1;
+        }
+        if (this.sharedMats.water) {
+            this.sharedMats.water.emissiveIntensity = 0.18 + Math.sin(this.clockTime * 1.8) * 0.05;
+        }
+        if (this.riverSplashPoints && this.riverSplashData.length > 0) {
+            const sPos = this.riverSplashPoints.geometry.attributes.position;
+            const gravity = -9.8;
+            for (let i = 0; i < this.riverSplashData.length; i++) {
+                const d = this.riverSplashData[i];
+                const hNow = getTerrainHeight(getKidronCenterX(d.z), d.z);
+                const hNext = getTerrainHeight(getKidronCenterX(d.z + 1.0), d.z + 1.0);
+                const slope = Math.max(0, hNow - hNext);
+                d.vz = clamp(d.vz + slope * 4.5 * dt, 2.4, 7.5);
+                d.z += d.vz * dt;
+                if (d.z > 78) {
+                    d.z = -28;
+                    d.vz = 2.8;
+                }
+                d.vy += gravity * dt;
+                d.yOffset += d.vy * dt;
+                if (d.yOffset <= 0.18) {
+                    d.yOffset = 0.18;
+                    d.vy = 0.8 + slope * 3.8 + ((i % 5) * 0.18);
+                }
+                const x = getKidronCenterX(d.z) + d.offset;
+                const groundY = getTerrainHeight(x, d.z);
+                sPos.setXYZ(i, x, groundY + d.yOffset, d.z);
+            }
+            sPos.needsUpdate = true;
+        }
+
+        // Soaring doves / birds
+        for (const b of this.birds) {
+            b.angle += dt * b.speed;
+            b.flapPhase += dt * 11;
+            const bx = b.centerX + Math.cos(b.angle) * b.radius;
+            const bz = b.centerZ + Math.sin(b.angle) * b.radius;
+            const by = b.altitude + Math.sin(this.clockTime * 0.8 + b.angle) * 1.8;
+            const dx = bx - b.root.position.x;
+            const dz = bz - b.root.position.z;
+            b.root.position.set(bx, by, bz);
+            if (Math.hypot(dx, dz) > 0.001) b.root.rotation.y = Math.atan2(dx, dz);
+            const flap = Math.sin(b.flapPhase) * 0.52;
+            b.leftWing.rotation.z = flap;
+            b.rightWing.rotation.z = -flap;
+        }
+
+        // Gentle drifting sun-dust motes
+        if (this.dustPoints && this.dustPoints.visible) {
+            this.dustPoints.rotation.y += dt * 0.015;
+            this.dustPoints.position.y = Math.sin(this.clockTime * 0.6) * 0.6;
         }
 
         // Periodic elemental VFX bursts around apostles & prophets
@@ -1718,7 +2860,7 @@ class Zion3DSceneController {
                 p.mesh.position.x += p.vx * dt;
                 p.mesh.position.y += p.vy * dt;
                 p.mesh.position.z += p.vz * dt;
-                p.mesh.material.opacity = alpha * 0.9;
+                p.mesh.material.opacity = alpha * 0.92;
             }
             if (sys.age >= sys.maxAge) {
                 this.worldGroup.remove(sys.group);
@@ -1727,18 +2869,31 @@ class Zion3DSceneController {
         }
 
         this.controls.update();
-
         this.updateMurmursAndCompass(dt);
-        this.renderer.render(this.scene, this.camera);
+
+        if (this.composer && this.quality === 'high') {
+            this.composer.render();
+        } else {
+            this.renderer.render(this.scene, this.camera);
+        }
     }
 
     getDebugInfo() {
         return {
             terrainSize: TERRAIN_SIZE,
+            quality: this.quality,
+            pbrLoaded: this.pbrLoaded,
+            glbLoaded: this.glbLoaded,
+            natureLoaded: this.natureLoaded,
+            atmosphereMode: ATMOSPHERE_MODES[this.atmosphereModeIndex]?.id || 'auto',
+            cycleTime: this.cycleTime,
+            rainIntensity: this.rainIntensity,
             originLatLng: [ORIGIN_LAT, ORIGIN_LNG],
             facilityCoords: FACILITY_COORDS,
             figureCount: this.figureActors.length,
             villagerCount: this.villagerActors.length,
+            donkeyCount: this.donkeyActors.length,
+            birdCount: this.birds.length,
             cameraDistance: this.controls ? this.controls.getDistance() : 0,
             cameraPos: this.camera ? this.camera.position.toArray() : [],
             target: this.controls ? this.controls.target.toArray() : []
@@ -1760,6 +2915,16 @@ window.mapBibleZion3D = {
     resetCamera: () => controller.resetCamera(),
     inspectFacility: (id) => controller.inspectFacility(id),
     inspectFigure: (id) => controller.inspectFigure(id),
+    setAtmosphere: (modeId) => {
+        const idx = ATMOSPHERE_MODES.findIndex(m => m.id === modeId);
+        if (idx >= 0) {
+            controller.atmosphereModeIndex = idx;
+            controller.lastEnvUpdateTime = -10;
+            const btn = document.getElementById('zionAtmosphereToggle');
+            if (btn) btn.textContent = ATMOSPHERE_MODES[idx].label;
+        }
+    },
+    setQuality: (tier) => controller.applyQualityProfile(tier),
     transitionToMap: () => controller.transitionToMap(),
     animateEnterFromTop: () => controller.animateEnterFromTop(),
     latLngToZionXZ,

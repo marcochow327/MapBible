@@ -440,6 +440,7 @@
                     <path d="M12 19v-7m0 0-2.5 2.5M12 12l2.5 2.5" />
                 </svg>
             </button>
+            <button id="zionAtmosphereToggle" class="zion-reset-camera" type="button" title="切換日夜與天氣（正午／自動循環／黎明／黃昏／夜晚／細雨）">☀️ 正午</button>
             <button id="zionResetCamera" class="zion-reset-camera" type="button" title="重置 3D 視角" data-i18n="hud.resetCamera">↺ 重置視角</button>
         </div>
     </header>
@@ -699,6 +700,15 @@
                 <option value="geo">🛡️ 勢力模式</option>
                 <option value="family">📜 族譜模式</option>
                 <option value="bio">👤 生平模式</option>
+            </select>
+        </label>
+        <label class="app-settings-field">
+            <span data-i18n="settings.graphicsQuality">3D 聖城畫質設定</span>
+            <select id="settingGraphicsQuality">
+                <option value="auto">自動偵測（依裝置調整）</option>
+                <option value="high">高畫質（PBR 材質・光暈・柔和陰影・天氣）</option>
+                <option value="medium">中畫質（PBR 貼圖・平衡效能）</option>
+                <option value="low">省電／流暢模式（手機推薦）</option>
             </select>
         </label>
     </div>

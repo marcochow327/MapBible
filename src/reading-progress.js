@@ -124,6 +124,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'keffiyeh',
         homeFacility: 'grove',
         element: 'starlight',
+        stats: { faith: 99, wisdom: 86, courage: 88, compassion: 90 },
         requiredCount: 5,
         books: ['創世記'],
         requirementLabel: '閱讀《創世記》5 章',
@@ -134,7 +135,9 @@ const BIBLICAL_FIGURES = [
         bioName: '亞伯拉罕',
         quote: '你要離開本地、本族、父家，往我所要指示你的地去。',
         murmurs: [
+            '「只要信靠主的應許，即使前路未明，每一步都有祂的同在與祝福。」',
             '「每次搬帳棚都唔開導航，淨係跟住應許行，好彩無迷路咋！」',
+            '「仰望星空便知道，神的信實永遠大過我們的擔憂，今日也憑信心前行吧。」',
             '「啲後裔多到好似天上嘅星？我數到頸都痠埋啦…」'
         ]
     },
@@ -150,6 +153,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'beard_hood',
         homeFacility: 'garden',
         element: 'water',
+        stats: { faith: 95, wisdom: 94, courage: 92, compassion: 91 },
         requiredCount: 10,
         books: ['出埃及記', '利未記', '民數記', '申命記'],
         requirementLabel: '閱讀摩西五經（出–申）10 章',
@@ -160,7 +164,9 @@ const BIBLICAL_FIGURES = [
         bioName: '摩西',
         quote: '不要懼怕，只管站住！看耶和華今天向你們所要施行的救恩。',
         murmurs: [
+            '「不要懼怕，只管站住！主今天仍然在你生命中為你開出紅海般的道路。」',
             '「唉，真係唔應該一時火滾再敲多下塊磐石…差少少就入到迦南！」',
+            '「曠野雖然漫長，但主每日賜下的嗎哪與活水從不缺乏，願你得著力量。」',
             '「分紅海分到隻手都痠，後面班人仲問今日又有冇嗎哪以外嘅菜…」'
         ]
     },
@@ -176,6 +182,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'crown',
         homeFacility: 'sanctuary',
         element: 'music',
+        stats: { faith: 94, wisdom: 88, courage: 97, compassion: 92 },
         requiredCount: 12,
         books: ['撒母耳記上', '撒母耳記下', '詩篇'],
         requirementLabel: '閱讀《撒母耳記上下／詩篇》12 章',
@@ -186,7 +193,9 @@ const BIBLICAL_FIGURES = [
         bioName: '大衛',
         quote: '耶和華是我的牧者，我必不致缺乏。',
         murmurs: [
+            '「耶和華是我的牧者，願你今日的心靈安歇在青草地與可安歇的水邊。」',
             '「以前攞個甩石機弦就搞掂歌利亞，依家改寫詩篇仲難過打仗呀！」',
+            '「即使行過死蔭的幽谷也不怕遭害，因為主必以恩惠慈愛隨著你。」',
             '「掃羅追足我咁多年，好彩我跑山路練得快咋～」'
         ]
     },
@@ -202,6 +211,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'wild_mantle',
         homeFacility: 'walls',
         element: 'fire',
+        stats: { faith: 96, wisdom: 84, courage: 98, compassion: 78 },
         requiredCount: 8,
         books: ['列王紀上', '列王紀下'],
         requirementLabel: '閱讀《列王紀上下》8 章',
@@ -212,7 +222,9 @@ const BIBLICAL_FIGURES = [
         bioName: '以利亞',
         quote: '耶和華是神！耶和華是神！',
         murmurs: [
+            '「在微小的聲音裡靜心聆聽，你會發現主從未離開，一直溫柔扶持你。」',
             '「叫巴力啲先知大聲啲啦，可能佢哋個神瞓緊晏覺或者去咗洗手間呢～」',
+            '「剛強壯膽！單單敬拜真神的人，必看見祂大能與信實的印證。」',
             '「淋多幾桶水落祭壇呀，等陣天火落嚟先夠震撼！」'
         ]
     },
@@ -228,6 +240,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'turban',
         homeFacility: 'treasury',
         element: 'light',
+        stats: { faith: 95, wisdom: 96, courage: 89, compassion: 87 },
         requiredCount: 12,
         books: ['以賽亞書', '耶利米書', '以西結書'],
         requirementLabel: '閱讀《以賽亞／耶利米／以西結書》12 章',
@@ -238,7 +251,9 @@ const BIBLICAL_FIGURES = [
         bioName: '以賽亞',
         quote: '但那等候耶和華的必從新得力，他們必如鷹展翅上騰。',
         murmurs: [
+            '「那等候耶和華的必從新得力，願你今天如鷹展翅上騰，奔跑卻不困倦。」',
             '「寫足六十六章書卷寫到手軟，記得真係要慢慢讀呀！」',
+            '「不要害怕，因為主與你同在；祂必用公義的右手堅固你、幫助你。」',
             '「等候耶和華嘅如鷹展翅上騰——唔好淨係掛住掛機呀！」'
         ]
     },
@@ -254,6 +269,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'sash_cap',
         homeFacility: 'treasury',
         element: 'vision',
+        stats: { faith: 97, wisdom: 98, courage: 93, compassion: 84 },
         requiredCount: 6,
         books: ['但以理書'],
         requirementLabel: '閱讀《但以理書》6 章',
@@ -264,7 +280,9 @@ const BIBLICAL_FIGURES = [
         bioName: '但以理',
         quote: '智慧人必發光，如同天上的光；那使多人歸義的，必發光如星。',
         murmurs: [
+            '「無論環境如何變動，每日向神屈膝禱告，祂必賜下從上頭來的智慧與平安。」',
             '「其實啲獅子幾乖㗎，成晚當大貓陪我瞓覺…」',
+            '「忠心守住信仰的人必如星發光，主必在最困難的時刻封住獅子的口。」',
             '「食菜飲水都可以咁精神，唔使日日食大魚大肉啦！」'
         ]
     },
@@ -280,6 +298,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'fisherman',
         homeFacility: 'garden',
         element: 'rock',
+        stats: { faith: 91, wisdom: 82, courage: 95, compassion: 89 },
         requiredCount: 12,
         books: ['馬太福音', '馬可福音', '路加福音', '彼得前書', '彼得後書'],
         requirementLabel: '閱讀福音書／彼得書信 12 章',
@@ -290,7 +309,9 @@ const BIBLICAL_FIGURES = [
         bioName: '彼得',
         quote: '你是基督，是永生神的兒子。',
         murmurs: [
+            '「將一切憂慮卸給神，因為祂顧念你；跌倒了也別灰心，主的愛總能重新堅固你。」',
             '「我又搶先衝出嚟答問題啦…好彩今次冇即刻跌落水！」',
+            '「主的話語是永生之道，願你今日在磐石上站得更穩、走得更有盼望。」',
             '「聽到雞啼就醒神晒，今日你有冇溫習經文先？」'
         ]
     },
@@ -306,6 +327,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'traveler',
         homeFacility: 'plaza',
         element: 'wind',
+        stats: { faith: 97, wisdom: 96, courage: 96, compassion: 90 },
         requiredCount: 12,
         books: ['使徒行傳', '羅馬書', '哥林多前書', '哥林多後書', '加拉太書', '以弗所書', '腓立比書', '歌羅西書'],
         requirementLabel: '閱讀《使徒行傳／保羅書信》12 章',
@@ -316,7 +338,9 @@ const BIBLICAL_FIGURES = [
         bioName: '保羅',
         quote: '我靠著那加給我力量的，凡事都能做。',
         murmurs: [
+            '「我靠著那加給我力量的，凡事都能做；願主豐盛的恩典成為你今日的力量。」',
             '「坐船遇到三次海難都仲要繼續寄信，你讀一章聖經邊算辛苦呀！」',
+            '「忘記背後，努力面前的，向著標竿直跑！你的每一分堅持在主裡都不會徒然。」',
             '「邊織帳棚邊寫羅馬書，呢份專注力夠晒勵志啦掛～」'
         ]
     },
@@ -332,6 +356,7 @@ const BIBLICAL_FIGURES = [
         headgear: 'halo_robe',
         homeFacility: 'sanctuary',
         element: 'heaven',
+        stats: { faith: 95, wisdom: 93, courage: 86, compassion: 99 },
         requiredCount: 10,
         books: ['約翰福音', '約翰一書', '約翰二書', '約翰三書', '啟示錄'],
         requirementLabel: '閱讀《約翰福音／書信／啟示錄》10 章',
@@ -342,8 +367,242 @@ const BIBLICAL_FIGURES = [
         bioName: '約翰',
         quote: '看哪，神的帳幕在人間。祂要與人同住，他們要作祂的子民。',
         murmurs: [
+            '「神就是愛；願你今天深深體會主的同在，也在彼此相愛中經歷真實的喜樂。」',
             '「唔好成日同彼得鬥快跑啦，記得彼此相愛先係重點喎。」',
+            '「看哪，神的帳幕在人間；每一章經文都在預備我們迎見祂榮耀的應許。」',
             '「望住呢座聖城，真係有少少似拔摩海島見到嘅異象呢…」'
+        ]
+    },
+    {
+        id: 'noah',
+        name: '挪亞',
+        title: '方舟義人',
+        role: '先祖',
+        icon: '🚢',
+        robeColor: '#6c584c',
+        accentColor: '#a98467',
+        prop: 'staff',
+        headgear: 'beard_hood',
+        homeFacility: 'lumberyard',
+        element: 'water',
+        stats: { faith: 98, wisdom: 87, courage: 90, compassion: 85 },
+        requiredCount: 9,
+        books: ['創世記'],
+        requirementLabel: '閱讀《創世記》9 章',
+        book: '創世記',
+        chapter: 6,
+        mapPos: [39.7019, 44.2983],
+        mapPlace: '亞拉臘山',
+        bioName: '挪亞',
+        quote: '我把虹放在雲彩中，這就可作我與地立約的記號了。',
+        murmurs: [
+            '「天上的彩虹提醒我們，神的慈愛與立約永不改變，今日也安心交託吧。」',
+            '「起隻方舟起咗百幾年，隔離鄰舍日日笑我，落雨嗰日佢哋就靜晒啦！」',
+            '「只要照神所吩咐的忠心預備，風雨再大，方舟裡總有平安。」',
+            '「兩隻兩隻動物上船，最難搞其實係每日鏟屎同分糧呀…」'
+        ]
+    },
+    {
+        id: 'joshua',
+        name: '約書亞',
+        title: '剛強領袖',
+        role: '領袖',
+        icon: '🛡️',
+        robeColor: '#7f3c2d',
+        accentColor: '#e9c46a',
+        prop: 'staff',
+        headgear: 'sash_cap',
+        homeFacility: 'walls',
+        element: 'rock',
+        stats: { faith: 94, wisdom: 85, courage: 99, compassion: 82 },
+        requiredCount: 8,
+        books: ['約書亞記', '士師記'],
+        requirementLabel: '閱讀《約書亞記／士師記》8 章',
+        book: '約書亞記',
+        chapter: 1,
+        mapPos: [31.8700, 35.4430],
+        mapPlace: '耶利哥',
+        bioName: '約書亞',
+        quote: '你當剛強壯膽！不要懼怕，也不要驚惶；因為你無論往哪裡去，耶和華你的神必與你同在。',
+        murmurs: [
+            '「剛強壯膽！無論今天面對什麼高牆，主必與你同在，領你得勝。」',
+            '「圍住耶利哥城行足七日唔出聲，我啲兵行到腳都軟，好彩一吹角牆就冧！」',
+            '「至於我和我家，我們必定事奉耶和華；願你的家也充滿平安與祝福。」',
+            '「叫太陽停喺基遍上空嗰次，真係 OT 史上最長嘅一日呀～」'
+        ]
+    },
+    {
+        id: 'ruth',
+        name: '路得',
+        title: '忠誠拾穗者',
+        role: '信心典範',
+        icon: '🌾',
+        robeColor: '#bc6c25',
+        accentColor: '#fefae0',
+        prop: 'scroll',
+        headgear: 'keffiyeh',
+        homeFacility: 'grove',
+        element: 'starlight',
+        stats: { faith: 93, wisdom: 84, courage: 88, compassion: 98 },
+        requiredCount: 4,
+        books: ['路得記'],
+        requirementLabel: '閱讀《路得記》4 章',
+        book: '路得記',
+        chapter: 1,
+        mapPos: [31.7054, 35.2024],
+        mapPlace: '伯利恆',
+        bioName: '路得',
+        quote: '你往哪裡去，我也往哪裡去；你的國就是我的國，你的神就是我的神。',
+        murmurs: [
+            '「願耶和華照你所行的賞賜你，你來投靠在祂翅膀下，必得著滿滿的恩典。」',
+            '「喺波阿斯塊麥田執麥執到腰都彎，點知執執下執埋個好老公返嚟！」',
+            '「忠心與溫柔從不落空，神總在平凡的田間為你預備意想不到的祝福。」',
+            '「伯利恆啲大麥真係特別重手，今日收成夠晒全城整餅食啦～」'
+        ]
+    },
+    {
+        id: 'solomon',
+        name: '所羅門',
+        title: '智慧之王',
+        role: '君王',
+        icon: '⚖️',
+        robeColor: '#5e3a6e',
+        accentColor: '#ffd166',
+        prop: 'lamp',
+        headgear: 'crown',
+        homeFacility: 'treasury',
+        element: 'light',
+        stats: { faith: 82, wisdom: 99, courage: 80, compassion: 84 },
+        requiredCount: 10,
+        books: ['箴言', '傳道書', '雅歌'],
+        requirementLabel: '閱讀《箴言／傳道書／雅歌》10 章',
+        book: '箴言',
+        chapter: 3,
+        mapPos: [31.7781, 35.2354],
+        mapPlace: '耶路撒冷聖殿',
+        bioName: '所羅門',
+        quote: '敬畏耶和華是智慧的開端；認識至聖者便是聰明。',
+        murmurs: [
+            '「你要專心仰賴耶和華，不可倚靠自己的聰明，祂必指引你今日的每一步。」',
+            '「寫三千句箴言寫到墨水都乾晒，大家記得睇完要真係用出嚟呀！」',
+            '「神造萬物，各按其時成為美好；願你在今日的節奏裡得享從容與智慧。」',
+            '「示巴女王遠道而來考我謎題，好彩我平時讀得書多冇考起咋～」'
+        ]
+    },
+    {
+        id: 'esther',
+        name: '以斯帖',
+        title: '勇敢王后',
+        role: '王后',
+        icon: '🌟',
+        robeColor: '#9b2226',
+        accentColor: '#ee9b00',
+        prop: 'star',
+        headgear: 'crown',
+        homeFacility: 'plaza',
+        element: 'heaven',
+        stats: { faith: 92, wisdom: 91, courage: 97, compassion: 94 },
+        requiredCount: 5,
+        books: ['以斯帖記'],
+        requirementLabel: '閱讀《以斯帖記》5 章',
+        book: '以斯帖記',
+        chapter: 4,
+        mapPos: [32.1889, 48.2578],
+        mapPlace: '書珊城',
+        bioName: '以斯帖',
+        quote: '焉知你得了王后的位分，不是為現今的機會嗎？',
+        murmurs: [
+            '「神將你放在今日的位置必有美意，放膽倚靠祂，你必成為別人的祝福。」',
+            '「要請國王同哈曼食兩餐御宴先講重點，呢啲叫沉得住氣、慢慢收網呀！」',
+            '「在看不見神名字的日子裡，祂的手依然在幕後細心保守每一個信靠祂的人。」',
+            '「未奉召入內院個心跳到嘭嘭聲，好彩王即刻伸支金杖出嚟咋…」'
+        ]
+    },
+    {
+        id: 'nehemiah',
+        name: '尼希米',
+        title: '重建省長',
+        role: '領袖',
+        icon: '🧱',
+        robeColor: '#3a5a40',
+        accentColor: '#dad7cd',
+        prop: 'keys',
+        headgear: 'traveler',
+        homeFacility: 'walls',
+        element: 'rock',
+        stats: { faith: 93, wisdom: 92, courage: 94, compassion: 88 },
+        requiredCount: 8,
+        books: ['以斯拉記', '尼希米記'],
+        requirementLabel: '閱讀《以斯拉記／尼希米記》8 章',
+        book: '尼希米記',
+        chapter: 2,
+        mapPos: [31.7746, 35.2348],
+        mapPlace: '耶路撒冷城牆',
+        bioName: '尼希米',
+        quote: '你們不要憂愁，因靠耶和華而得的喜樂是你們的力量。',
+        murmurs: [
+            '「靠耶和華而得的喜樂是我們的力量！無論重建多艱鉅，主必賜你堅持到底的恩典。」',
+            '「五十二日就起返晒成圈耶路撒冷城牆，我呢個項目經理夠晒效率啦掛？」',
+            '「一面禱告、一面踏實做工，神必使你手所作的盡都堅立。」',
+            '「一手攞灰匙一手攞刀開工，仲有人喺隔離吹水叫我停工開會，彩佢都有味！」'
+        ]
+    },
+    {
+        id: 'jonah',
+        name: '約拿',
+        title: '尼尼微先知',
+        role: '先知',
+        icon: '🐋',
+        robeColor: '#1d3557',
+        accentColor: '#a8dadc',
+        prop: 'scroll',
+        headgear: 'fisherman',
+        homeFacility: 'garden',
+        element: 'water',
+        stats: { faith: 76, wisdom: 78, courage: 72, compassion: 74 },
+        requiredCount: 4,
+        books: ['約拿書', '何西阿書', '阿摩司書', '彌迦書'],
+        requirementLabel: '閱讀小先知書（何／摩／拿／彌）4 章',
+        book: '約拿書',
+        chapter: 2,
+        mapPos: [36.3594, 43.1528],
+        mapPlace: '尼尼微',
+        bioName: '約拿',
+        quote: '我遭遇患難求告耶和華，你就應允我；救恩出於耶和華。',
+        murmurs: [
+            '「即使走到最深的海底，只要回轉呼求主，祂滿有憐憫與恩典，必拉你上來。」',
+            '「搭船走佬去他施點知轉乘大魚肚三日三夜，啲海草味到依家仲記得…」',
+            '「神的慈愛寬廣無比，遠超我們所能想像，願我們也學會以恩典待人。」',
+            '「棵蓖麻樹一夜生一夜枯，曬到我成個頭頂都紅晒啦！」'
+        ]
+    },
+    {
+        id: 'mary',
+        name: '馬利亞',
+        title: '順服的器皿',
+        role: '信心典範',
+        icon: '🕯️',
+        robeColor: '#457b9d',
+        accentColor: '#f1faee',
+        prop: 'lamp',
+        headgear: 'halo_robe',
+        homeFacility: 'sanctuary',
+        element: 'light',
+        stats: { faith: 98, wisdom: 89, courage: 90, compassion: 97 },
+        requiredCount: 6,
+        books: ['路加福音'],
+        requirementLabel: '閱讀《路加福音》6 章',
+        book: '路加福音',
+        chapter: 1,
+        mapPos: [32.6996, 35.3035],
+        mapPlace: '拿撒勒',
+        bioName: '馬利亞',
+        quote: '我心尊主為大，我靈以神我的救主為樂。',
+        murmurs: [
+            '「願你心尊主為大，將神的話語反覆思想存在心裡，必得著深沉的平安。」',
+            '「喺耶路撒冷搵咗三日先喺聖殿搵返十二歲嘅耶穌，做阿媽真係嚇到個心離一離！」',
+            '「出於神的話，沒有一句不帶能力的；今日也以溫柔順服的心回應祂吧。」',
+            '「迦拿婚宴冇酒嗰陣我一早知交俾佢就搞掂，唔使慌張嘅～」'
         ]
     }
 ];
@@ -1187,6 +1446,41 @@ function renderFigures() {
             : `解鎖進度：${figure.currentCount} / ${figure.requiredCount} 章`;
 
         card.append(header, quote);
+
+        if (figure.stats) {
+            const statsRow = document.createElement('div');
+            statsRow.className = 'progress-figure-stats';
+            const statDefs = [
+                { key: 'faith', label: '信心', icon: '✨' },
+                { key: 'wisdom', label: '智慧', icon: '📖' },
+                { key: 'courage', label: '勇氣', icon: '🛡️' },
+                { key: 'compassion', label: '慈愛', icon: '🕊️' }
+            ];
+            statDefs.forEach(({ key, label, icon }) => {
+                const value = Math.min(100, Math.max(0, Number(figure.stats[key]) || 0));
+                const item = document.createElement('div');
+                item.className = `progress-figure-stat-bar is-${key}`;
+
+                const head = document.createElement('div');
+                head.className = 'progress-figure-stat-head';
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = `${icon} ${label}`;
+                const valSpan = document.createElement('strong');
+                valSpan.textContent = String(value);
+                head.append(nameSpan, valSpan);
+
+                const track = document.createElement('div');
+                track.className = 'progress-figure-stat-track';
+                const fill = document.createElement('span');
+                fill.className = 'progress-figure-stat-fill';
+                fill.style.width = `${value}%`;
+                track.appendChild(fill);
+
+                item.append(head, track);
+                statsRow.appendChild(item);
+            });
+            card.appendChild(statsRow);
+        }
 
         if (figure.unlocked) {
             const actions = document.createElement('div');

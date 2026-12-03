@@ -6,8 +6,11 @@ const DEFAULT_SETTINGS = {
     sfxEnabled: true,
     sfxVolume: 0.7,
     bgmEnabled: false,
-    bgmVolume: 0.35
+    bgmVolume: 0.35,
+    graphicsQuality: 'auto'
 };
+
+const VALID_GRAPHICS_QUALITIES = new Set(['auto', 'high', 'medium', 'low']);
 
 const VALID_LANDING_MODES = new Set([
     'progress', 'default', 'bible', 'journey', 'geo', 'family', 'bio'
@@ -48,6 +51,7 @@ const I18N_DICTIONARY = {
         'settings.prefsTitle': '介面與預設頁面',
         'settings.language': '預設語言',
         'settings.landing': '開啟應用程式時的預設頁面',
+        'settings.graphicsQuality': '3D 聖城畫質設定',
         'settings.close': '完成'
     },
     en: {
@@ -84,6 +88,7 @@ const I18N_DICTIONARY = {
         'settings.prefsTitle': 'Language & Startup',
         'settings.language': 'Default Language',
         'settings.landing': 'Default Landing Page',
+        'settings.graphicsQuality': '3D Zion Graphics Quality',
         'settings.close': 'Done'
     }
 };
@@ -102,8 +107,31 @@ function normalizeSettings(raw) {
         sfxEnabled: typeof raw.sfxEnabled === 'boolean' ? raw.sfxEnabled : DEFAULT_SETTINGS.sfxEnabled,
         sfxVolume: clampVolume(raw.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
         bgmEnabled: typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : DEFAULT_SETTINGS.bgmEnabled,
-        bgmVolume: clampVolume(raw.bgmVolume, DEFAULT_SETTINGS.bgmVolume)
+        bgmVolume: clampVolume(raw.bgmVolume, DEFAULT_SETTINGS.bgmVolume),
+        graphicsQuality: VALID_GRAPHICS_QUALITIES.has(raw.graphicsQuality)
+            ? raw.graphicsQuality
+            : DEFAULT_SETTINGS.graphicsQuality
     };
+}
+
+function detectAutoGraphicsQuality() {
+    if (typeof navigator === 'undefined') return 'medium';
+    const ua = navigator.userAgent || '';
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    const cores = Number(navigator.hardwareConcurrency) || 4;
+    const mem = Number(navigator.deviceMemory) || 4;
+    if (isMobile) {
+        return (cores >= 6 && mem >= 6) ? 'medium' : 'low';
+    }
+    if (cores >= 6 && mem >= 6) return 'high';
+    if (cores >= 4) return 'medium';
+    return 'low';
+}
+
+function getEffectiveGraphicsQuality() {
+    return currentSettings.graphicsQuality === 'auto'
+        ? detectAutoGraphicsQuality()
+        : currentSettings.graphicsQuality;
 }
 
 function loadSettings() {
@@ -312,6 +340,7 @@ function syncSettingsControls() {
     const bgmVol = document.getElementById('settingBgmVolume');
     const langSelect = document.getElementById('settingLanguage');
     const landingSelect = document.getElementById('settingLandingMode');
+    const qualitySelect = document.getElementById('settingGraphicsQuality');
 
     if (sfxCheck) sfxCheck.checked = currentSettings.sfxEnabled;
     if (sfxVol) sfxVol.value = String(Math.round(currentSettings.sfxVolume * 100));
@@ -319,6 +348,7 @@ function syncSettingsControls() {
     if (bgmVol) bgmVol.value = String(Math.round(currentSettings.bgmVolume * 100));
     if (langSelect) langSelect.value = currentSettings.language;
     if (landingSelect) landingSelect.value = currentSettings.landingMode;
+    if (qualitySelect) qualitySelect.value = currentSettings.graphicsQuality;
     syncSettingsCloudUi();
 }
 
@@ -336,6 +366,11 @@ function updateSettings(patch) {
     applyLanguage(currentSettings.language);
     syncBgmPlayback();
     syncSettingsControls();
+    if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('mapbible:settings-changed', {
+            detail: { ...currentSettings, effectiveGraphicsQuality: getEffectiveGraphicsQuality() }
+        }));
+    }
 }
 
 function initializeAppSettings() {
@@ -384,6 +419,9 @@ function initializeAppSettings() {
     document.getElementById('settingLandingMode')?.addEventListener('change', e => {
         updateSettings({ landingMode: e.target.value });
     });
+    document.getElementById('settingGraphicsQuality')?.addEventListener('change', e => {
+        updateSettings({ graphicsQuality: e.target.value });
+    });
 
     document.getElementById('settingsGoogleSignIn')?.addEventListener('click', () => {
         window.mapBibleCloudSync?.signIn?.();
@@ -418,6 +456,7 @@ window.mapBibleAudio = {
 window.mapBibleSettings = {
     DEFAULT_SETTINGS,
     getSettings: () => ({ ...currentSettings }),
+    getEffectiveGraphicsQuality,
     getInitialLandingMode: () => currentSettings.landingMode,
     updateSettings,
     openSettingsModal,

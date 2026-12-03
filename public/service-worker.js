@@ -20,10 +20,35 @@ const PRE_CACHED_MAP_DATA = [
   '/data/natural-earth-10m-biblical-region.geojson',
   '/data/geo-timeline.geojson',
 ];
+const PRE_CACHED_ZION3D_ASSETS = [
+  '/asset/zion3d/textures/limestone_diff.jpg',
+  '/asset/zion3d/textures/limestone_nor.jpg',
+  '/asset/zion3d/textures/limestone_rough.jpg',
+  '/asset/zion3d/textures/plaster_diff.jpg',
+  '/asset/zion3d/textures/plaster_nor.jpg',
+  '/asset/zion3d/textures/plaster_rough.jpg',
+  '/asset/zion3d/textures/roof_diff.jpg',
+  '/asset/zion3d/textures/roof_nor.jpg',
+  '/asset/zion3d/textures/roof_rough.jpg',
+  '/asset/zion3d/textures/terrain_diff.jpg',
+  '/asset/zion3d/textures/terrain_nor.jpg',
+  '/asset/zion3d/textures/terrain_rough.jpg',
+  '/asset/zion3d/characters/man_king.glb',
+  '/asset/zion3d/characters/man_farmer.glb',
+  '/asset/zion3d/characters/man_adventurer.glb',
+  '/asset/zion3d/characters/woman_medieval.glb',
+  '/asset/zion3d/characters/woman_worker.glb',
+  '/asset/zion3d/characters/donkey.glb',
+  '/asset/zion3d/nature/olive_tree.glb',
+  '/asset/zion3d/nature/olive_tree_2.glb',
+  '/asset/zion3d/nature/cypress_tree.glb',
+  '/asset/zion3d/nature/palm_tree.glb',
+];
 const PRE_CACHED_OFFLINE_ASSETS = [
   '/json/cuv.json',
   '/json/kjv.json',
   ...PRE_CACHED_MAP_DATA,
+  ...PRE_CACHED_ZION3D_ASSETS,
 ];
 const OFFLINE_ACCESS_ASSETS = [
   ...PRE_CACHED_OFFLINE_ASSETS,

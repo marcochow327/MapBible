@@ -4774,6 +4774,59 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     box-shadow: 0 14px 32px rgba(24, 16, 10, 0.45);
 }
 
+.progress-figure-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px 10px;
+    margin: 8px 0 10px;
+}
+
+.progress-figure-stat-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.progress-figure-stat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #4a3525;
+}
+
+.progress-figure-stat-track {
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(139, 94, 60, 0.16);
+    overflow: hidden;
+}
+
+.progress-figure-stat-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+}
+
+.progress-figure-stat-bar.is-faith .progress-figure-stat-fill {
+    background: linear-gradient(90deg, #e09f1f, #f6c945);
+}
+
+.progress-figure-stat-bar.is-wisdom .progress-figure-stat-fill {
+    background: linear-gradient(90deg, #2563eb, #60a5fa);
+}
+
+.progress-figure-stat-bar.is-courage .progress-figure-stat-fill {
+    background: linear-gradient(90deg, #c93b2b, #f07167);
+}
+
+.progress-figure-stat-bar.is-compassion .progress-figure-stat-fill {
+    background: linear-gradient(90deg, #23865c, #52b788);
+}
+
 /* =========================================================== */
 /* =========================== 完 ============================ */
 /* =========================================================== */

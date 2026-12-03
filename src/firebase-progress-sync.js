@@ -126,9 +126,19 @@ function getCloudSyncState() {
 }
 
 function setCloudStatus(message, state = 'info') {
-    if (!cloudStatus) return;
-    cloudStatus.textContent = message;
-    cloudStatus.dataset.state = state;
+    if (cloudStatus) {
+        cloudStatus.textContent = message;
+        cloudStatus.dataset.state = state;
+    }
+    if (signInButton) {
+        if (signedInUser && state === 'success') {
+            signInButton.hidden = true;
+            signInButton.style.display = 'none';
+        } else if (!signedInUser) {
+            signInButton.hidden = false;
+            signInButton.style.display = '';
+        }
+    }
     notifyCloudSyncState();
 }
 
