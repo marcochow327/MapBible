@@ -2309,16 +2309,17 @@ test('all Family records have biography content and Bio mode reference wiring', 
     assert.match(styles, /#bioModeContainer\s*\{[^}]*inset:\s*4\.5rem 0 0;/s);
 });
 
-test('startup loader auto-retries once after 2 seconds and then offers manual retry', () => {
+test('startup loader waits for slow loads and only reloads when requested', () => {
     const main = readProjectFile('src/main.js');
-    const functionStart = main.indexOf('function clearStartupRetryState()');
-    const functionEnd = main.indexOf('\nstartupRetryTimer = window.setTimeout', functionStart);
-    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'startup retry functions should be present');
+    const functionStart = main.indexOf('function clearStartupTimeout()');
+    const functionEnd = main.indexOf('\nstartupTimeoutTimer = window.setTimeout', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'startup timeout functions should be present');
 
     let reloadCount = 0;
-    const values = new Map();
+    let timeoutCallback;
+    let timeoutDelay;
     const loader = {
-        classList: { contains: () => false, add() {} },
+        classList: { contains: () => false },
         setAttribute() {}
     };
     const spinner = { classList: { add() {} } };
@@ -2328,15 +2329,15 @@ test('startup loader auto-retries once after 2 seconds and then offers manual re
         onclick: null
     };
     const sandbox = {
-        STARTUP_RETRY_STORAGE_KEY: 'mapbible-startup-retried',
-        startupRetryTimer: null,
-        sessionStorage: {
-            getItem(key) { return values.get(key) ?? null; },
-            setItem(key, value) { values.set(key, value); },
-            removeItem(key) { values.delete(key); }
-        },
+        STARTUP_TIMEOUT_DELAY_MS: 15000,
+        startupTimeoutTimer: null,
         window: {
             clearTimeout() {},
+            setTimeout(callback, delay) {
+                timeoutCallback = callback;
+                timeoutDelay = delay;
+                return 1;
+            },
             location: { reload() { reloadCount += 1; } }
         },
         document: {
@@ -2354,21 +2355,22 @@ test('startup loader auto-retries once after 2 seconds and then offers manual re
     vm.createContext(sandbox);
     vm.runInContext(
         `${main.slice(functionStart, functionEnd)}
-        globalThis.testHandleStartupTimeout = handleStartupTimeout;`,
+        globalThis.testHandleStartupTimeout = handleStartupTimeout;
+        startupTimeoutTimer = window.setTimeout(handleStartupTimeout, STARTUP_TIMEOUT_DELAY_MS);`,
         sandbox
     );
 
-    sandbox.testHandleStartupTimeout();
-    assert.equal(reloadCount, 1, 'the first timeout should automatically reload once');
-    assert.equal(values.get('mapbible-startup-retried'), 'true');
+    assert.equal(timeoutDelay, 15000, 'the slow-load notice should allow a reasonable startup window');
+    assert.equal(typeof timeoutCallback, 'function');
+    timeoutCallback();
+    assert.equal(reloadCount, 0, 'a slow startup should not automatically reload');
+    assert.match(message.textContent, /仍在嘗試載入/);
+    assert.equal(typeof retryButton.onclick, 'function');
 
     sandbox.testHandleStartupTimeout();
-    assert.equal(reloadCount, 1, 'a second timeout should not create a reload loop');
-    assert.match(message.textContent, /自動重新整理後仍未完成/);
-    assert.equal(typeof retryButton.onclick, 'function');
+    assert.equal(reloadCount, 0, 'the timeout handler should never reload by itself');
     retryButton.onclick();
-    assert.equal(reloadCount, 2, 'the user can still manually retry');
-    assert.equal(values.has('mapbible-startup-retried'), false);
+    assert.equal(reloadCount, 1, 'the user can still manually retry');
 });
 
 test('main startup has one load initializer and no eager Bible prefetch', () => {
@@ -2383,9 +2385,8 @@ test('main startup has one load initializer and no eager Bible prefetch', () => 
     assert.ok(main.includes("typeof window.L?.markerClusterGroup !== 'function'"));
     assert.ok(html.includes('id="startupLoader"'));
     assert.match(main, /function showStartupError\(/);
-    assert.ok(main.includes('const STARTUP_RETRY_DELAY_MS = 2000;'));
-    assert.ok(main.includes("sessionStorage.getItem(STARTUP_RETRY_STORAGE_KEY) === 'true'"));
-    assert.ok(main.includes('if (alreadyRetried)'));
+    assert.ok(main.includes('const STARTUP_TIMEOUT_DELAY_MS = 15000;'));
+    assert.doesNotMatch(main, /STARTUP_RETRY_STORAGE_KEY|mapbible-startup-retried/);
 });
 
 test('main menu puts 3D progress mode first and includes Settings modal', () => {
@@ -2399,6 +2400,145 @@ test('main menu puts 3D progress mode first and includes Settings modal', () => 
     assert.ok(html.includes('id="zionPanelMinigames"'), 'Zion minigames modal must exist');
     assert.ok(html.includes('id="zionPanelFigures"'), 'Zion figures modal must exist');
     assert.ok(html.includes('id="zionPanelAchievements"'), 'Zion achievements modal must exist');
+});
+
+test('HUD compass replaces the reset-view button and stays clickable', () => {
+    const html = readProjectFile('index.html');
+    const sceneStart = html.indexOf('id="progressVillageScene"');
+    const hudActionsStart = html.indexOf('class="zion-hud-actions"');
+    const hudActionsEnd = html.indexOf('</div>', hudActionsStart);
+    const compassIndex = html.indexOf('id="zionCompass"');
+    const sceneMarkup = html.slice(sceneStart, hudActionsStart);
+    const scene = readProjectFile('src/zion-3d-scene.js');
+    const styles = readProjectFile('src/styles/main.css');
+
+    assert.ok(compassIndex > hudActionsStart && compassIndex < hudActionsEnd);
+    assert.match(scene, /const DEFAULT_CAMERA_POS = new THREE\.Vector3\(4, 46, 56\);/);
+    assert.doesNotMatch(sceneMarkup, /id="zionCompass"/);
+    assert.doesNotMatch(html, /id="zionResetCamera"/);
+    assert.ok(scene.includes("document.getElementById('zionCompass')"));
+    assert.ok(scene.includes('this.compassNeedle.style.transform'));
+    assert.match(html, /<span class="zion-compass-label">N<\/span>/);
+    assert.match(html, /class="zion-compass-needle-north"/);
+    assert.match(html, /class="zion-compass-needle-south"/);
+    assert.match(styles, /\.zion-compass\s*\{[^}]*pointer-events:\s*auto;/s);
+    assert.match(styles, /\.zion-compass-needle\s*\{[^}]*transform-origin:\s*center;/s);
+    assert.match(styles, /\.zion-compass-needle\s*\{[^}]*width:\s*0\.45rem;/s);
+    assert.match(styles, /\.zion-compass-label\s*\{[^}]*top:\s*0\.08rem;/s);
+});
+
+test('mobile Zion HUD puts resources above cloud, compass, and Bible actions', () => {
+    const html = readProjectFile('index.html');
+    const styles = readProjectFile('src/styles/main.css');
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
+    const resourceIndex = html.indexOf('class="zion-resource-bar"');
+    const actionsIndex = html.indexOf('class="zion-hud-actions"');
+
+    assert.ok(resourceIndex > 0 && actionsIndex > resourceIndex);
+    assert.match(mobileStyles, /\.zion-hud-top\s*\{[^}]*left:\s*5\.25rem;/s);
+    assert.match(mobileStyles, /\.zion-resource-bar\s*\{[^}]*order:\s*1;/s);
+    assert.match(mobileStyles, /\.zion-hud-actions\s*\{[^}]*order:\s*2;/s);
+    assert.match(mobileStyles, /\.progress-cloud-button\s*\{[^}]*grid-column:\s*1;/s);
+    assert.match(mobileStyles, /#zionCompass\s*\{[^}]*grid-column:\s*2;/s);
+    assert.match(mobileStyles, /#zionContinueReadingBtn\s*\{[^}]*grid-column:\s*3;/s);
+});
+
+test('mobile progress percentage is visible and the river material has no reflections', () => {
+    const styles = readProjectFile('src/styles/main.css');
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
+    const scene = readProjectFile('src/zion-3d-scene.js');
+
+    assert.doesNotMatch(mobileStyles, /\.zion-hud-percent\s*\{[^}]*display:\s*none;/s);
+    assert.match(scene, /this\.riverSurfaceMaterial\.roughness = 1;/);
+    assert.match(scene, /this\.riverSurfaceMaterial\.envMapIntensity = 0;/);
+    assert.match(scene, /this\.riverSurfaceMaterial\.reflectivity = 0;/);
+    assert.match(scene, /this\.riverSurfaceMaterial\.specularIntensity = 0;/);
+});
+
+test('mobile dock hides Build and adds AI immediately before Settings', () => {
+    const html = readProjectFile('index.html');
+    const navStart = html.indexOf('<nav class="zion-side-dock"');
+    const nav = html.slice(navStart, html.indexOf('</nav>', navStart));
+    const styles = readProjectFile('src/styles/main.css');
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
+    const settings = readProjectFile('src/app-settings.js');
+
+    assert.doesNotMatch(nav, /data-zion-panel="build"|dock\.build/);
+    assert.ok(nav.indexOf('id="zionHudAiBtn"') < nav.indexOf('id="zionHudSettingsBtn"'));
+    assert.match(nav, /class="zion-dock-ai-icon" src="\/asset\/chatbot-icon\.png"/);
+    assert.match(html, /id="bibleChatToggle"[\s\S]*?src="\/asset\/bible-chatbot-icon\.png"/);
+    assert.match(styles, /\.zion-dock-ai-btn\s*\{\s*display:\s*none;/);
+    assert.match(mobileStyles, /\.zion-dock-ai-btn\s*\{\s*display:\s*flex;/);
+    assert.match(mobileStyles, /\.zion-dock-ai-icon\s*\{\s*width:\s*1\.05rem;\s*height:\s*1\.05rem;/);
+    assert.match(mobileStyles, /body\.progress-active #bibleChatToggle\s*\{[^}]*visibility:\s*hidden;[^}]*pointer-events:\s*none;/s);
+    assert.match(settings, /document\.getElementById\('bibleChatToggle'\)\?\.click\(\)/);
+});
+
+test('facility upgrades use a bottom card without a dimmed backdrop or title bar', () => {
+    const html = readProjectFile('index.html');
+    const scene = readProjectFile('src/zion-3d-scene.js');
+    const styles = readProjectFile('src/styles/main.css');
+    const settings = readProjectFile('src/app-settings.js');
+
+    assert.match(html, /<dialog id="zionLandmarkDialog"/);
+    assert.doesNotMatch(html, /id="progressLandmarksCard"/);
+    assert.match(scene, /card\.hidden = !selected;/);
+    assert.match(settings, /backdrop\.hidden = panelKey === 'build';/);
+    assert.match(styles, /#zionPanelBuild\s*\{[^}]*background:\s*transparent;/s);
+    assert.match(styles, /#zionPanelBuild\s*\{[^}]*bottom:\s*1rem;/s);
+    assert.match(styles, /\.zion-landmark-dialog::backdrop\s*\{[^}]*background:\s*transparent;/s);
+    assert.match(styles, /\.zion-landmark-dialog\s*\{[^}]*top:\s*auto;[^}]*bottom:\s*1rem;/s);
+    assert.match(styles, /bottom:\s*calc\(4rem \+ env\(safe-area-inset-bottom\)\)/);
+    assert.match(styles, /\.zion-landmark-dialog \.progress-landmark-card\s*\{[^}]*border-color:\s*#d49b32;/s);
+});
+
+test('villager count stays at the end of the resource bar and removes the foundation badge', () => {
+    const html = readProjectFile('index.html');
+    const resourceStart = html.indexOf('class="zion-resource-bar"');
+    const resourceEnd = html.indexOf('</div>', resourceStart);
+    const villagerCount = html.indexOf('id="progressVillagerCount"');
+
+    assert.ok(villagerCount > resourceStart && villagerCount < resourceEnd);
+    assert.doesNotMatch(html, /progress-foundation-label|磐石根基/);
+    assert.match(readProjectFile('src/styles/main.css'), /\.zion-villager-count\s*\{[^}]*white-space:\s*nowrap;/s);
+});
+
+test('Bible chat launcher can be dragged, clamped to the viewport, and persisted', () => {
+    const chatbot = readProjectFile('src/bible-chatbot.js');
+    const functionStart = chatbot.indexOf('function clampChatTogglePosition(');
+    const functionEnd = chatbot.indexOf('\nfunction applyChatTogglePosition', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart);
+
+    const sandbox = { window: { innerWidth: 320, innerHeight: 480 } };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${chatbot.slice(functionStart, functionEnd)}
+        globalThis.testClampChatTogglePosition = clampChatTogglePosition;`,
+        sandbox
+    );
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testClampChatTogglePosition(500, -100, 56, 56))),
+        { left: 256, top: 8 }
+    );
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testClampChatTogglePosition(-200, 999, 56, 56))),
+        { left: 8, top: 416 }
+    );
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testClampChatTogglePosition(80, 120, 56, 56))),
+        { left: 8, top: 120 }
+    );
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testClampChatTogglePosition(200, 120, 56, 56))),
+        { left: 256, top: 120 }
+    );
+    assert.match(chatbot, /toggle\.addEventListener\('pointerdown'/);
+    assert.match(chatbot, /toggle\.addEventListener\('pointermove'/);
+    assert.match(chatbot, /localStorage\.setItem\(CHAT_TOGGLE_POSITION_KEY/);
+    assert.match(chatbot, /panel\.style\.top\s*=/);
+    const styles = readProjectFile('src/styles/main.css');
+    assert.match(styles, /\.bible-chat-toggle\s*\{[^}]*touch-action:\s*none;/s);
+    assert.match(styles, /\.bible-chat-panel,\s*\.bible-chat-panel\[hidden\]\s*\{[^}]*height:\s*90vh;/s);
 });
 
 test('app-settings defaults to 3D progress landing page, zh-TW, and audio preferences', () => {
@@ -2430,4 +2570,148 @@ test('all six resources have a dedicated upgradable facility in progress landmar
     const updated = JSON.parse(vm.runInContext('JSON.stringify(readingProgress.upgrades)', sandbox));
     assert.equal(updated.lumberyard, 1);
     assert.equal(updated.treasury, 1);
+});
+
+test('terrain placement keeps structures clear of the river and bounds camera panning before the horizon', async () => {
+    const hadWindow = Object.hasOwn(globalThis, 'window');
+    const hadDocument = Object.hasOwn(globalThis, 'document');
+    const previousWindow = globalThis.window;
+    const previousDocument = globalThis.document;
+    globalThis.window = {};
+    globalThis.document = { readyState: 'loading', addEventListener() {} };
+
+    try {
+        const {
+            FACILITY_COORDS,
+            alignToTerrainNormal,
+            clampCameraPan,
+            focusCameraOnFacility,
+            getFacilityPlacementCoord,
+            getCompassRotation,
+            isFacilityUpgradeReady,
+            getKidronCenterX,
+            getKidronRiverHalfWidth,
+            getKidronWaterBankBounds,
+            getKidronWaterSurfaceHeight,
+            getTerrainElevationColor,
+            getTerrainSurfaceHeight,
+            getTerrainNormal,
+            isNearKidronRiver
+        } = await import('../src/zion-3d-scene.js');
+        const THREE = await import('three');
+        const debugInfo = globalThis.window.mapBibleZion3D.getDebugInfo();
+        assert.ok(Math.abs(getCompassRotation(new THREE.Vector3(0, 0, -1))) < 1e-8);
+        assert.equal(getCompassRotation(new THREE.Vector3(1, 0, 0)), -90);
+        assert.equal(getCompassRotation(new THREE.Vector3(0, 0, 1)), -180);
+        assert.equal(getCompassRotation(new THREE.Vector3(-1, 0, 0)), 90);
+        assert.equal(
+            isFacilityUpgradeReady({ id: 'garden', affordable: true, nextStageName: '庭院' }),
+            true
+        );
+        assert.equal(
+            isFacilityUpgradeReady({ id: 'garden', affordable: false, nextStageName: '庭院' }),
+            false
+        );
+        assert.equal(
+            isFacilityUpgradeReady({ id: 'garden', affordable: true, nextStageName: null }),
+            false
+        );
+        assert.equal(
+            isFacilityUpgradeReady({
+                id: 'sanctuary',
+                affordable: true,
+                meetsMilestone: false,
+                nextStageName: '石屋'
+            }),
+            false
+        );
+        const garden = getFacilityPlacementCoord(FACILITY_COORDS.garden);
+        const structure = new THREE.Group();
+        alignToTerrainNormal(structure, garden.x, garden.z, Math.PI / 4);
+        const structureUp = new THREE.Vector3(0, 1, 0).applyQuaternion(structure.quaternion);
+        const cameraPosition = new THREE.Vector3(15010, 20, -14020);
+        const panTarget = new THREE.Vector3(15000, 7, -14000);
+        const cameraOffset = cameraPosition.clone().sub(panTarget);
+        clampCameraPan(cameraPosition, panTarget);
+        const focusCameraPosition = new THREE.Vector3(4, 46, 56);
+        const focusTarget = new THREE.Vector3(4, 7, -4);
+        const initialCameraOffset = focusCameraPosition.clone().sub(focusTarget);
+        const facilityFocus = new THREE.Vector3(-18, 5, 24);
+        focusCameraOnFacility(focusCameraPosition, focusTarget, facilityFocus);
+        const lowValleyColor = getTerrainElevationColor(640);
+        const hillsideColor = getTerrainElevationColor(730);
+        const waterBounds = getKidronWaterBankBounds(20);
+        const northernRiverBounds = getKidronWaterBankBounds(-88);
+        const southernRiverBounds = getKidronWaterBankBounds(140);
+
+        assert.ok(getKidronRiverHalfWidth(78) * 2 > 4, 'the southern river should be visibly wider');
+        assert.ok(
+            getKidronWaterSurfaceHeight(-88) > getKidronWaterSurfaceHeight(140),
+            'the extended river should continue downhill beyond the original endpoints'
+        );
+        for (const [bounds, z] of [[northernRiverBounds, -88], [southernRiverBounds, 140]]) {
+            assert.ok(bounds.left < bounds.right, 'the extended river should keep valid banks');
+            assert.ok(
+                Math.abs(getTerrainSurfaceHeight(bounds.left, z) - bounds.surfaceY) < 0.001,
+                'the extended river should meet the terrain at its banks'
+            );
+        }
+        assert.ok(
+            getKidronWaterSurfaceHeight(-28) > getKidronWaterSurfaceHeight(78),
+            'the northern water source should be higher than the southern outlet'
+        );
+        assert.ok(
+            getKidronWaterSurfaceHeight(20) - getTerrainSurfaceHeight(getKidronCenterX(20), 20) > 0.7,
+            'the raised waterline should remain above the rendered terrain trough'
+        );
+        assert.ok(waterBounds.left < getKidronCenterX(20));
+        assert.ok(waterBounds.right > getKidronCenterX(20));
+        assert.ok(waterBounds.right - waterBounds.left > getKidronRiverHalfWidth(20) * 2);
+        assert.ok(Math.abs(getTerrainSurfaceHeight(waterBounds.left, 20) - waterBounds.surfaceY) < 0.001);
+        assert.ok(Math.abs(getTerrainSurfaceHeight(waterBounds.right, 20) - waterBounds.surfaceY) < 0.001);
+        assert.ok(garden.x < FACILITY_COORDS.garden.x, 'the riverside garden should move west, away from the river');
+        const gardenWaterBounds = getKidronWaterBankBounds(garden.z);
+        assert.ok(
+            garden.x <= gardenWaterBounds.left - 7 || garden.x >= gardenWaterBounds.right + 7,
+            'facilities should stay outside the terrain-filled water body'
+        );
+        assert.ok(
+            lowValleyColor.r < hillsideColor.r &&
+                lowValleyColor.g < hillsideColor.g &&
+                lowValleyColor.b < hillsideColor.b,
+            'low valleys should use the same darker palette on the horizon skirt as on the core terrain'
+        );
+        assert.ok(debugInfo.terrainSkirtSize / 2 > debugInfo.cameraFarPlane);
+        assert.ok(
+            debugInfo.cameraDefaultElevation > 35,
+            'the default camera should look down far enough to avoid the foreground terrain underside'
+        );
+        assert.ok(
+            debugInfo.cameraMaxPolarAngle <= Math.PI * 0.4,
+            'camera orbit should prevent near-horizontal views that expose the terrain edge'
+        );
+        assert.ok(
+            debugInfo.cameraPanTargetLimit + debugInfo.cameraFarPlane + debugInfo.cameraMaxDistance <
+                debugInfo.terrainSkirtSize / 2
+        );
+        assert.equal(panTarget.x, debugInfo.cameraPanTargetLimit);
+        assert.equal(panTarget.z, -debugInfo.cameraPanTargetLimit);
+        assert.deepEqual(cameraPosition.clone().sub(panTarget).toArray(), cameraOffset.toArray());
+        assert.deepEqual(focusTarget.toArray(), facilityFocus.toArray());
+        assert.ok(Math.abs(focusCameraPosition.distanceTo(focusTarget) - initialCameraOffset.length() * 0.9) < 1e-8);
+        assert.ok(
+            focusCameraPosition.clone().sub(focusTarget).normalize()
+                .distanceTo(initialCameraOffset.normalize()) < 1e-8,
+            'facility focus should preserve the current camera angle while only slightly zooming in'
+        );
+        assert.ok(Math.exp(-((debugInfo.fogDensity * 1000) ** 2)) < 0.05);
+        assert.ok(structureUp.distanceTo(getTerrainNormal(garden.x, garden.z)) < 1e-6);
+        assert.equal(isNearKidronRiver(getKidronCenterX(20), 20, 4), true);
+        assert.equal(isNearKidronRiver(waterBounds.right + 4.1, 20, 4), false);
+    } finally {
+        if (hadWindow) globalThis.window = previousWindow;
+        else Reflect.deleteProperty(globalThis, 'window');
+        if (hadDocument) globalThis.document = previousDocument;
+        else Reflect.deleteProperty(globalThis, 'document');
+    }
 });

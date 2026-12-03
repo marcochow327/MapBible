@@ -331,6 +331,42 @@ test('renders the regional basemap after the application is ready on mobile', as
   console.log(`Mobile cold start: load ${startupMetrics.navigationLoadMs} ms, app ready ${startupMetrics.appReadyMs} ms, regional map ${regionalReadyMs} ms`);
 });
 
+test('keeps Zion controls within the mobile viewport without overlapping chat', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route('**/*.js', route => route.abort());
+  await page.goto('/');
+  await page.locator('#readingProgressContainer').evaluate(element => element.classList.add('active'));
+
+  const layout = await page.evaluate(() => {
+    const bounds = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error(`Missing layout element: ${selector}`);
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    };
+    const dock = bounds('.zion-side-dock');
+    const chat = bounds('.bible-chat-widget');
+    const hud = bounds('.zion-hud-top');
+    return {
+      viewportWidth: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      dock,
+      chat,
+      hud,
+      buttonHeights: Array.from(document.querySelectorAll('.zion-dock-btn'))
+        .map(button => button.getBoundingClientRect().height),
+    };
+  });
+
+  expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
+  expect(layout.dock.left).toBeGreaterThanOrEqual(0);
+  expect(layout.dock.right).toBeLessThanOrEqual(layout.viewportWidth);
+  expect(layout.chat.bottom).toBeLessThanOrEqual(layout.dock.top);
+  expect(layout.hud.bottom).toBeLessThan(layout.dock.top);
+  expect(layout.buttonHeights).toHaveLength(6);
+  expect(layout.buttonHeights.every(height => height >= 44)).toBe(true);
+});
+
 test('offline access defaults on, can be disabled, and reports acknowledgements', async ({ page }) => {
   await routeReferenceFeeds(page, () => false);
   await page.goto('/');

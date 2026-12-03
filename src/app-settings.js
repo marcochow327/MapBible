@@ -37,6 +37,7 @@ const I18N_DICTIONARY = {
         'dock.figures': '人物',
         'dock.achievements': '成就',
         'dock.map': '地圖',
+        'dock.ai': 'AI',
         'dock.settings': '設定',
         'settings.title': '⚙️ 系統設定',
         'settings.cloudTitle': 'Google 雲端同步',
@@ -74,6 +75,7 @@ const I18N_DICTIONARY = {
         'dock.figures': 'Figures',
         'dock.achievements': 'Progress',
         'dock.map': 'Map',
+        'dock.ai': 'AI',
         'dock.settings': 'Settings',
         'settings.title': '⚙️ App Settings',
         'settings.cloudTitle': 'Google Cloud Sync',
@@ -303,7 +305,7 @@ function openZionPanel(panelKey) {
     const panel = document.getElementById(ZION_PANELS[panelKey]);
     const backdrop = document.getElementById('zionPanelBackdrop');
     if (panel) panel.hidden = false;
-    if (backdrop) backdrop.hidden = false;
+    if (backdrop) backdrop.hidden = panelKey === 'build';
     document.querySelectorAll(`[data-zion-panel="${panelKey}"]`).forEach(btn => {
         btn.classList.add('is-active');
         btn.setAttribute('aria-expanded', 'true');
@@ -390,6 +392,9 @@ function initializeAppSettings() {
         playSfx('click');
     });
     document.getElementById('zionHudSettingsBtn')?.addEventListener('click', openSettingsModal);
+    document.getElementById('zionHudAiBtn')?.addEventListener('click', () => {
+        document.getElementById('bibleChatToggle')?.click();
+    });
     document.getElementById('settingsCloseBtn')?.addEventListener('click', () => {
         document.getElementById('appSettingsDialog')?.close();
         playSfx('click');

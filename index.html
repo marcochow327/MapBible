@@ -353,10 +353,6 @@
     <div id="progressVillageScene" class="progress-village-scene" data-house-level="0" role="img" aria-label="磐石聖城：風雨棚屋，1 位村民">
         <div id="progressZion3DCanvas" class="zion-3d-canvas" aria-hidden="true"></div>
         <div id="zionMurmurLayer" class="zion-murmur-layer" aria-hidden="true"></div>
-        <div id="zionCompass" class="zion-compass" title="正北方向 (True North)">
-            <span id="zionCompassNeedle" class="zion-compass-needle">▲</span>
-            <span class="zion-compass-label">N</span>
-        </div>
         <span id="progressHouseNameOverlay" class="progress-house-name-mobile" aria-hidden="true">風雨棚屋</span>
         <span class="zion-3d-hint" data-i18n="hud.hint">拖曳旋轉 · 滾輪縮放 · 點擊建築或人物查看升級</span>
 
@@ -411,8 +407,6 @@
         <div class="village-rock village-rock-back"></div>
         <div class="village-rock village-rock-front"></div>
         <div id="progressVillagerWalkers" class="progress-villager-walkers" aria-hidden="true"></div>
-        <span id="progressVillagerCount" class="progress-villager-count">村民 1 / 8</span>
-        <span class="progress-foundation-label">磐石根基</span>
     </div>
 
     <header class="zion-hud-top">
@@ -430,6 +424,7 @@
             <span class="zion-res-chip" title="石材"><span>🪨</span><strong id="progressStone">0</strong></span>
             <span class="zion-res-chip" title="銀幣（他連得）"><span>🥈</span><strong id="progressSilver">0</strong></span>
             <span class="zion-res-chip" title="金幣"><span>🥇</span><strong id="progressGold">0</strong></span>
+            <span id="progressVillagerCount" class="zion-villager-count">村民 1 / 8</span>
         </div>
 
         <div class="zion-hud-actions">
@@ -441,15 +436,20 @@
                 </svg>
             </button>
             <button id="zionAtmosphereToggle" class="zion-reset-camera" type="button" title="切換日夜與天氣（正午／自動循環／黎明／黃昏／夜晚／細雨）">☀️ 正午</button>
-            <button id="zionResetCamera" class="zion-reset-camera" type="button" title="重置 3D 視角" data-i18n="hud.resetCamera">↺ 重置視角</button>
+            <button id="zionCompass" class="zion-compass" type="button" aria-label="點擊重置 3D 視角" title="正北方向 · 點擊重置視角">
+                <span id="zionCompassRose" class="zion-compass-rose" aria-hidden="true">
+                    <span class="zion-compass-label">N</span>
+                    <span id="zionCompassNeedle" class="zion-compass-needle">
+                        <span class="zion-compass-needle-north"></span>
+                        <span class="zion-compass-needle-south"></span>
+                        <span class="zion-compass-needle-pivot"></span>
+                    </span>
+                </span>
+            </button>
         </div>
     </header>
 
     <nav class="zion-side-dock" aria-label="聖城功能列">
-        <button type="button" class="zion-dock-btn" data-zion-panel="build" aria-expanded="false" aria-controls="zionPanelBuild">
-            <span aria-hidden="true">🏰</span>
-            <span data-i18n="dock.build">建造</span>
-        </button>
         <button type="button" class="zion-dock-btn" data-zion-panel="minigames" aria-expanded="false" aria-controls="zionPanelMinigames">
             <span aria-hidden="true">🎮</span>
             <span data-i18n="dock.minigames">小遊戲</span>
@@ -466,6 +466,10 @@
             <span aria-hidden="true">🌍</span>
             <span data-i18n="dock.map">地圖</span>
         </button>
+        <button id="zionHudAiBtn" type="button" class="zion-dock-btn zion-dock-ai-btn" aria-label="開啟聖經小幫手">
+            <img class="zion-dock-ai-icon" src="/asset/chatbot-icon.png" alt="" aria-hidden="true">
+            <span data-i18n="dock.ai">AI</span>
+        </button>
         <button id="zionHudSettingsBtn" type="button" class="zion-dock-btn">
             <span aria-hidden="true">⚙️</span>
             <span data-i18n="dock.settings">設定</span>
@@ -480,7 +484,7 @@
             <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
         </header>
         <div class="zion-panel-body">
-            <div class="zion-sanctuary-box">
+            <div class="zion-sanctuary-box" data-facility-id="sanctuary">
                 <p id="progressHouseDescription">每完成一章，就收集建屋材料；讓信仰與聖城一同成長。</p>
                 <div class="progress-house-actions">
                     <button id="progressUpgradeHouse" type="button">
@@ -494,13 +498,19 @@
                 </div>
                 <p id="progressHouseStatus" class="progress-house-status" role="status"></p>
             </div>
-            <section id="progressLandmarksCard" class="zion-subcard" aria-labelledby="progressLandmarksTitle">
-                <h3 id="progressLandmarksTitle">聖城環境建設（3D 即時景觀）</h3>
-                <p id="progressLandmarksStatus" class="progress-house-status" role="status"></p>
-                <div id="progressLandmarksGrid" class="progress-landmarks-grid"></div>
-            </section>
         </div>
     </aside>
+
+    <dialog id="zionLandmarkDialog" class="zion-landmark-dialog" aria-labelledby="progressLandmarksTitle">
+        <header class="zion-panel-header">
+            <h2 id="progressLandmarksTitle">聖城環境建設（3D 即時景觀）</h2>
+            <button id="zionLandmarkDialogClose" type="button" class="zion-landmark-dialog-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div class="zion-landmark-dialog-body">
+            <p id="progressLandmarksStatus" class="progress-house-status" role="status"></p>
+            <div id="progressLandmarksGrid" class="progress-landmarks-grid"></div>
+        </div>
+    </dialog>
 
     <section id="zionPanelMinigames" class="zion-modal-panel" role="dialog" aria-labelledby="progressMiniGamesTitle" hidden>
         <header class="zion-panel-header">
@@ -613,7 +623,7 @@
             <button type="submit">送出</button>
         </form>
     </section>
-    <button id="bibleChatToggle" type="button" class="bible-chat-toggle" aria-label="開啟聖經小幫手" aria-expanded="false" aria-controls="bibleChatPanel">
+    <button id="bibleChatToggle" type="button" class="bible-chat-toggle" aria-label="開啟聖經小幫手" title="拖曳移動 · 點擊開啟聖經小幫手" aria-expanded="false" aria-controls="bibleChatPanel">
         <img src="/asset/bible-chatbot-icon.png" alt="" aria-hidden="true">
     </button>
 </div>

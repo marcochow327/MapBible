@@ -14,8 +14,7 @@ let unlockedFigureMarkers = new Map();
 let searchTimeout = null;
 let searchLogicAbortController = null;
 let sidebarVerseRequestId = 0;
-const STARTUP_RETRY_STORAGE_KEY = 'mapbible-startup-retried';
-const STARTUP_RETRY_DELAY_MS = 2000;
+const STARTUP_TIMEOUT_DELAY_MS = 15000;
 const OFFLINE_ACCESS_STORAGE_KEY = 'mapbible-offline-access';
 const OFFLINE_ACCESS_ASSETS = [
     '/json/cuv.json',
@@ -23,7 +22,7 @@ const OFFLINE_ACCESS_ASSETS = [
     '/data/natural-earth-50m-countries.geojson',
     '/data/natural-earth-10m-biblical-region.geojson'
 ];
-let startupRetryTimer = null;
+let startupTimeoutTimer = null;
 let regionalBasemapLoad = null;
 
 // 定義每個模式的 UI 配置
@@ -2191,12 +2190,10 @@ window.createLocalFamilyBackup = function() {
     }
 }
 
-function clearStartupRetryState() {
-    try {
-        sessionStorage.removeItem(STARTUP_RETRY_STORAGE_KEY);
-    } catch (error) {
-        console.warn('無法清除啟動重試狀態', error);
-    }
+function clearStartupTimeout() {
+    if (startupTimeoutTimer === null) return;
+    window.clearTimeout(startupTimeoutTimer);
+    startupTimeoutTimer = null;
 }
 
 function hideStartupLoader() {
@@ -2207,11 +2204,7 @@ function hideStartupLoader() {
     }
     scheduleRegionalBasemapLoad();
     sendOfflineAccessPreference(getOfflineAccessEnabled());
-    if (startupRetryTimer !== null) {
-        window.clearTimeout(startupRetryTimer);
-        startupRetryTimer = null;
-    }
-    clearStartupRetryState();
+    clearStartupTimeout();
 }
 
 function showStartupError(errorMessage = '地圖載入失敗，請檢查網路連線後重新載入。') {
@@ -2221,52 +2214,33 @@ function showStartupError(errorMessage = '地圖載入失敗，請檢查網路�
     const retryButton = document.getElementById('startupRetry');
     if (!loader || !message) return;
 
+    clearStartupTimeout();
     loader.setAttribute('role', 'alert');
     spinner?.classList.add('hidden');
     message.textContent = errorMessage;
     retryButton?.classList.remove('hidden');
     if (retryButton) {
         retryButton.onclick = () => {
-            clearStartupRetryState();
             window.location.reload();
         };
     }
 }
 
 function handleStartupTimeout() {
-    startupRetryTimer = null;
+    startupTimeoutTimer = null;
     const loader = document.getElementById('startupLoader');
     if (!loader || loader.classList.contains('hidden')) {
-        clearStartupRetryState();
         return;
     }
 
-    let alreadyRetried;
-    try {
-        alreadyRetried = sessionStorage.getItem(STARTUP_RETRY_STORAGE_KEY) === 'true';
-    } catch (error) {
-        console.error('無法讀取啟動重試狀態', error);
-        showStartupError('啟動逾時，無法安全地自動重新整理，請手動重新載入。');
-        return;
-    }
-
-    if (alreadyRetried) {
-        showStartupError('啟動超過 2 秒且自動重新整理後仍未完成，請檢查連線後手動重新載入。');
-        return;
-    }
-
-    try {
-        sessionStorage.setItem(STARTUP_RETRY_STORAGE_KEY, 'true');
-    } catch (error) {
-        console.error('無法記錄啟動重試狀態', error);
-        showStartupError('啟動超過 2 秒；無法安全自動重新整理，請手動重新載入。');
-        return;
-    }
-
-    window.location.reload();
+    const message = document.getElementById('startupMessage');
+    const retryButton = document.getElementById('startupRetry');
+    if (message) message.textContent = '載入時間較長，仍在嘗試載入。您可以繼續等候，或手動重新載入。';
+    retryButton?.classList.remove('hidden');
+    if (retryButton) retryButton.onclick = () => window.location.reload();
 }
 
-startupRetryTimer = window.setTimeout(handleStartupTimeout, STARTUP_RETRY_DELAY_MS);
+startupTimeoutTimer = window.setTimeout(handleStartupTimeout, STARTUP_TIMEOUT_DELAY_MS);
 
 // ====================== 載入初始化（支援本機測試 Online CSV） ======================
 window.addEventListener('load', async function() {

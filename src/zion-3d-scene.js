@@ -13,11 +13,45 @@ const ORIGIN_LNG = 35.2345;
 const METERS_PER_LAT = 111195;
 const METERS_PER_LNG = 111195 * Math.cos((ORIGIN_LAT * Math.PI) / 180);
 const WORLD_SCALE = 1 / 12; // 1 world unit = 12 meters -> 180 units = 2160m x 2160m
-const TERRAIN_SIZE = 180;
+const TERRAIN_SIZE = 1200;
 const TERRAIN_SEGMENTS = 96;
+const CAMERA_FAR_PLANE = 2400;
+const TERRAIN_SKIRT_SIZE = 12000;
+const TERRAIN_SKIRT_SEGMENTS = 256;
+const HORIZON_FOG_DENSITY = 0.0018;
+const CAMERA_MAX_DISTANCE = 135;
+const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.39;
+const CAMERA_PAN_TARGET_LIMIT = TERRAIN_SKIRT_SIZE / 2 - CAMERA_FAR_PLANE - CAMERA_MAX_DISTANCE - 100;
+const KIDRON_RIVER_Z_START = -88;
+const KIDRON_RIVER_Z_END = 140;
+const KIDRON_WATER_LEVEL_OFFSET = 0.72;
+const KIDRON_WATER_VOLUME_DEPTH = 0.42;
+const FACILITY_RIVER_CLEARANCE = 7;
+const HOUSE_RIVER_CLEARANCE = 4;
+const TREE_RIVER_CLEARANCE = 2.5;
+const TERRAIN_PALETTE = {
+    deepValley: new THREE.Color(0x698856),
+    valley: new THREE.Color(0x88a468),
+    slope: new THREE.Color(0xa6b67d),
+    hillRock: new THREE.Color(0xd5c29e)
+};
+const LOCKED_FACILITY_MATERIAL = new THREE.MeshBasicMaterial({ color: 0x08090a });
+const LOCKED_FACILITY_POINTS_MATERIAL = new THREE.PointsMaterial({ color: 0x08090a, size: 0.16 });
+const UPGRADE_MARKER_STEM_GEOMETRY = new THREE.BoxGeometry(0.24, 0.9, 0.24);
+const UPGRADE_MARKER_DOT_GEOMETRY = new THREE.SphereGeometry(0.2, 12, 10);
+const UPGRADE_MARKER_MATERIAL = new THREE.MeshStandardMaterial({
+    color: 0xffd21f,
+    emissive: 0xffa900,
+    emissiveIntensity: 0.65,
+    roughness: 0.35,
+    metalness: 0.08,
+    toneMapped: false
+});
+let facilityGlowTexture = null;
 
-const DEFAULT_CAMERA_POS = new THREE.Vector3(-4, 38, 56);
+const DEFAULT_CAMERA_POS = new THREE.Vector3(4, 46, 56);
 const DEFAULT_TARGET = new THREE.Vector3(4, 7, -4);
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 const TEXTURE_PATHS = {
     limestone: {
@@ -154,9 +188,63 @@ function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
 
+export function clampCameraPan(cameraPosition, target) {
+    const x = clamp(target.x, -CAMERA_PAN_TARGET_LIMIT, CAMERA_PAN_TARGET_LIMIT);
+    const z = clamp(target.z, -CAMERA_PAN_TARGET_LIMIT, CAMERA_PAN_TARGET_LIMIT);
+    const dx = x - target.x;
+    const dz = z - target.z;
+
+    target.x = x;
+    target.z = z;
+    cameraPosition.x += dx;
+    cameraPosition.z += dz;
+}
+
+export function focusCameraOnFacility(cameraPosition, target, facilityPosition, zoomFactor = 0.9) {
+    const offset = cameraPosition.clone().sub(target).multiplyScalar(zoomFactor);
+    target.copy(facilityPosition);
+    cameraPosition.copy(target).add(offset);
+}
+
+export function getCompassRotation(viewDirection) {
+    return (-Math.atan2(viewDirection.x, -viewDirection.z) * 180) / Math.PI;
+}
+
+export function isFacilityUpgradeReady(facility) {
+    return Boolean(
+        facility?.affordable &&
+        facility.nextStageName &&
+        (facility.id !== 'sanctuary' || facility.meetsMilestone)
+    );
+}
+
 function smoothstep(edge0, edge1, x) {
     const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
     return t * t * (3 - 2 * t);
+}
+
+function setTerrainElevationColor(target, elevationMeters) {
+    if (elevationMeters < 690) {
+        target.copy(TERRAIN_PALETTE.deepValley).lerp(
+            TERRAIN_PALETTE.valley,
+            smoothstep(625, 690, elevationMeters)
+        );
+    } else if (elevationMeters < 750) {
+        target.copy(TERRAIN_PALETTE.valley).lerp(
+            TERRAIN_PALETTE.slope,
+            smoothstep(690, 750, elevationMeters)
+        );
+    } else {
+        target.copy(TERRAIN_PALETTE.slope).lerp(
+            TERRAIN_PALETTE.hillRock,
+            smoothstep(750, 825, elevationMeters)
+        );
+    }
+    return target;
+}
+
+export function getTerrainElevationColor(elevationMeters) {
+    return setTerrainElevationColor(new THREE.Color(), elevationMeters);
 }
 
 function pointInPolygonXZ(x, z, polygon) {
@@ -203,8 +291,36 @@ function seededRandom(seed) {
     };
 }
 
-function getKidronCenterX(z) {
+export function getKidronCenterX(z) {
     return 32 - 0.14 * Math.max(z + 20, -20) - 4 * Math.sin(z * 0.035);
+}
+
+export function getKidronRiverHalfWidth(z) {
+    const t = clamp((z - KIDRON_RIVER_Z_START) / (KIDRON_RIVER_Z_END - KIDRON_RIVER_Z_START), 0, 1);
+    return 1.5 + Math.sin(t * Math.PI * 3) * 0.2 + t * 0.8;
+}
+
+export function isNearKidronRiver(x, z, clearance) {
+    if (z < KIDRON_RIVER_Z_START - clearance || z > KIDRON_RIVER_Z_END + clearance) return false;
+    const riverZ = clamp(z, KIDRON_RIVER_Z_START, KIDRON_RIVER_Z_END);
+    const bounds = getKidronWaterBankBounds(riverZ);
+    return x >= bounds.left - clearance && x <= bounds.right + clearance;
+}
+
+export function getFacilityPlacementCoord(coord) {
+    const { x, z } = coord;
+    if (z < KIDRON_RIVER_Z_START || z > KIDRON_RIVER_Z_END) return coord;
+
+    const centerX = getKidronCenterX(z);
+    const bounds = getKidronWaterBankBounds(z);
+    const safeLeft = bounds.left - FACILITY_RIVER_CLEARANCE;
+    const safeRight = bounds.right + FACILITY_RIVER_CLEARANCE;
+    if (x < safeLeft || x > safeRight) return coord;
+
+    return {
+        x: x < centerX ? safeLeft : safeRight,
+        z
+    };
 }
 
 export function getElevationMeters(x, z) {
@@ -262,8 +378,85 @@ export function getTerrainHeight(x, z) {
     return (getElevationMeters(x, z) - 700) * 0.08 + 7.5;
 }
 
+export function getTerrainSurfaceHeight(x, z) {
+    const halfSize = TERRAIN_SIZE / 2;
+    const step = TERRAIN_SIZE / TERRAIN_SEGMENTS;
+    const maxGridCoordinate = TERRAIN_SEGMENTS - 1e-6;
+    const gridX = clamp((x + halfSize) / step, 0, maxGridCoordinate);
+    const gridZ = clamp((z + halfSize) / step, 0, maxGridCoordinate);
+    const cellX = Math.floor(gridX);
+    const cellZ = Math.floor(gridZ);
+    const u = gridX - cellX;
+    const v = gridZ - cellZ;
+    const x0 = -halfSize + cellX * step;
+    const z0 = -halfSize + cellZ * step;
+    const lowerLeft = getTerrainHeight(x0, z0);
+    const lowerRight = getTerrainHeight(x0 + step, z0);
+    const upperLeft = getTerrainHeight(x0, z0 + step);
+    const upperRight = getTerrainHeight(x0 + step, z0 + step);
+    return v >= u
+        ? (1 - v) * lowerLeft + (v - u) * upperLeft + u * upperRight
+        : (1 - u) * lowerLeft + (u - v) * lowerRight + v * upperRight;
+}
+
+export function getKidronWaterSurfaceHeight(z) {
+    return getTerrainSurfaceHeight(getKidronCenterX(z), z) + KIDRON_WATER_LEVEL_OFFSET;
+}
+
+export function getKidronWaterBankBounds(z) {
+    const centerX = getKidronCenterX(z);
+    const surfaceY = getKidronWaterSurfaceHeight(z);
+    const findBank = direction => {
+        let inside = centerX;
+        let outside = centerX + direction * 32;
+        for (let i = 0; i < 18; i++) {
+            const mid = (inside + outside) * 0.5;
+            if (getTerrainSurfaceHeight(mid, z) < surfaceY) inside = mid;
+            else outside = mid;
+        }
+        return (inside + outside) * 0.5;
+    };
+    return {
+        left: findBank(-1),
+        right: findBank(1),
+        surfaceY
+    };
+}
+
+function sampleKidronWaterStation(stations, z) {
+    const position = clamp(
+        (z - KIDRON_RIVER_Z_START) / (KIDRON_RIVER_Z_END - KIDRON_RIVER_Z_START),
+        0,
+        1
+    ) * (stations.length - 1);
+    const index = Math.min(Math.floor(position), stations.length - 2);
+    const t = position - index;
+    const start = stations[index];
+    const end = stations[index + 1];
+    return {
+        left: start.left + (end.left - start.left) * t,
+        right: start.right + (end.right - start.right) * t,
+        surfaceY: start.surfaceY + (end.surfaceY - start.surfaceY) * t
+    };
+}
+
+export function getTerrainNormal(x, z) {
+    const sampleStep = 0.5;
+    const slopeX = (getTerrainHeight(x + sampleStep, z) - getTerrainHeight(x - sampleStep, z)) / (sampleStep * 2);
+    const slopeZ = (getTerrainHeight(x, z + sampleStep) - getTerrainHeight(x, z - sampleStep)) / (sampleStep * 2);
+    return new THREE.Vector3(-slopeX, 1, -slopeZ).normalize();
+}
+
+export function alignToTerrainNormal(object, x, z, heading = 0) {
+    const alignment = new THREE.Quaternion().setFromUnitVectors(WORLD_UP, getTerrainNormal(x, z));
+    if (heading) {
+        alignment.multiply(new THREE.Quaternion().setFromAxisAngle(WORLD_UP, heading));
+    }
+    object.quaternion.copy(alignment);
+}
+
 function resolveFacilityWorldPos(id) {
-    const coord = FACILITY_COORDS[id] || { x: 0, z: 0 };
+    const coord = getFacilityPlacementCoord(FACILITY_COORDS[id] || { x: 0, z: 0 });
     return { x: coord.x, y: getTerrainHeight(coord.x, coord.z), z: coord.z };
 }
 
@@ -306,15 +499,57 @@ function createFlowingWaterTexture() {
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-        ctx.fillStyle = '#2b8db8';
+        const waterGradient = ctx.createLinearGradient(0, 0, canvas.width, 0);
+        waterGradient.addColorStop(0, '#1b4955');
+        waterGradient.addColorStop(0.2, '#286773');
+        waterGradient.addColorStop(0.52, '#347b82');
+        waterGradient.addColorStop(0.82, '#286773');
+        waterGradient.addColorStop(1, '#1b4955');
+        ctx.fillStyle = waterGradient;
         ctx.fillRect(0, 0, 128, 256);
-        for (let i = 0; i < 42; i++) {
-            const x = (i * 37) % 120;
-            const y = (i * 53) % 240;
-            const w = 6 + (i % 4) * 4;
-            const h = 22 + (i % 3) * 14;
-            ctx.fillStyle = i % 3 === 0 ? 'rgba(215, 246, 255, 0.55)' : 'rgba(92, 196, 238, 0.42)';
-            ctx.fillRect(x, y, w, h);
+        for (let i = 0; i < 18; i++) {
+            const x = (i * 41) % 128;
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.bezierCurveTo(
+                x + Math.sin(i * 1.7) * 18,
+                72,
+                x + Math.cos(i * 0.9) * 16,
+                176,
+                x + Math.sin(i * 2.3) * 12,
+                256
+            );
+            ctx.strokeStyle = i % 3 === 0
+                ? 'rgba(220, 245, 239, 0.3)'
+                : 'rgba(119, 190, 190, 0.24)';
+            ctx.lineWidth = 1.5 + (i % 3) * 1.1;
+            ctx.stroke();
+        }
+        const rippleRandom = seededRandom(9921);
+        for (let i = 0; i < 28; i++) {
+            const x = rippleRandom() * canvas.width;
+            const y = rippleRandom() * canvas.height;
+            ctx.beginPath();
+            ctx.ellipse(
+                x,
+                y,
+                3 + rippleRandom() * 8,
+                0.6 + rippleRandom() * 1.2,
+                Math.sin(i * 0.8) * 0.12,
+                0,
+                Math.PI * 2
+            );
+            ctx.strokeStyle = 'rgba(205, 235, 228, 0.14)';
+            ctx.lineWidth = 0.7;
+            ctx.stroke();
+        }
+        for (let i = 0; i < 38; i++) {
+            const x = (i * 53) % 126;
+            const y = (i * 71) % 252;
+            ctx.fillStyle = 'rgba(219, 241, 232, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(x, y, 1 + (i % 3) * 0.45, 2.4 + (i % 4), -0.18, 0, Math.PI * 2);
+            ctx.fill();
         }
     }
     const tex = new THREE.CanvasTexture(canvas);
@@ -612,6 +847,68 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
 
 function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats = {}) {
     const group = new THREE.Group();
+    const finishFacility = () => {
+        const buildingBounds = new THREE.Box3();
+        group.traverse(object => {
+            if (object.isMesh && object.name !== 'facility-glow-ring') {
+                buildingBounds.expandByObject(object);
+            }
+        });
+        group.userData.buildingTopY = buildingBounds.isEmpty() ? 3 : buildingBounds.max.y;
+
+        if (id !== 'sanctuary' && level === 0) {
+            group.traverse(object => {
+                if (object.isMesh) object.material = LOCKED_FACILITY_MATERIAL;
+                else if (object.isPoints) object.material = LOCKED_FACILITY_POINTS_MATERIAL;
+            });
+        }
+
+        const glowTexture = facilityGlowTexture || (() => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('Unable to create the facility glow texture');
+            const gradient = context.createRadialGradient(64, 64, 2, 64, 64, 64);
+            gradient.addColorStop(0, 'rgba(255, 222, 128, 0.5)');
+            gradient.addColorStop(0.35, 'rgba(255, 190, 65, 0.24)');
+            gradient.addColorStop(1, 'rgba(255, 160, 40, 0)');
+            context.fillStyle = gradient;
+            context.fillRect(0, 0, 128, 128);
+            facilityGlowTexture = new THREE.CanvasTexture(canvas);
+            facilityGlowTexture.colorSpace = THREE.SRGBColorSpace;
+            return facilityGlowTexture;
+        })();
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: glowTexture,
+            transparent: true,
+            opacity: 0.82,
+            depthWrite: false,
+            toneMapped: false
+        }));
+        glow.name = 'facility-glow';
+        const isSanctuary = id === 'sanctuary';
+        glow.position.y = isSanctuary ? 4.5 : 3.2;
+        glow.scale.setScalar(isSanctuary ? 20 : 15);
+        glow.renderOrder = 2;
+        group.add(glow);
+
+        const halo = new THREE.Mesh(
+            new THREE.TorusGeometry(isSanctuary ? 7.3 : 4.15, 0.1, 8, 48),
+            new THREE.MeshBasicMaterial({
+                color: 0xffc763,
+                transparent: true,
+                opacity: 0.86,
+                depthWrite: false,
+                toneMapped: false
+            })
+        );
+        halo.name = 'facility-glow-ring';
+        halo.rotation.x = -Math.PI / 2;
+        halo.position.y = 0.48;
+        group.add(halo);
+        return group;
+    };
     const stoneMat = sharedMats.limestone || new THREE.MeshStandardMaterial({ color: 0xe3d5be, roughness: 0.85 });
     const darkStoneMat = sharedMats.trim || new THREE.MeshStandardMaterial({ color: 0xb0a18d, roughness: 0.9 });
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
@@ -690,7 +987,7 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats =
             }
             group.add(mainHall, goldDome, spire);
         }
-        return group;
+        return finishFacility();
     }
 
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.5, 0.45, 16), darkStoneMat);
@@ -703,13 +1000,70 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats =
     group.add(inner);
 
     if (id === 'garden') {
-        const pool = new THREE.Mesh(new THREE.CylinderGeometry(1.5 + level * 0.15, 1.6 + level * 0.15, 0.25, 18), waterMat);
+        const poolRadius = 1.5 + level * 0.15;
+        const pool = new THREE.Mesh(new THREE.CylinderGeometry(poolRadius, poolRadius + 0.1, 0.25, 32), waterMat);
         pool.position.y = 0.25;
+        pool.receiveShadow = true;
         inner.add(pool);
-        const fountain = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, 0.8 + level * 0.35, 10), stoneMat);
+        const poolSurface = new THREE.Mesh(new THREE.CircleGeometry(poolRadius - 0.08, 32), waterMat);
+        poolSurface.rotation.x = -Math.PI / 2;
+        poolSurface.position.y = 0.38;
+        inner.add(poolSurface);
+        const basinRim = new THREE.Mesh(
+            new THREE.RingGeometry(poolRadius - 0.08, poolRadius + 0.14, 32),
+            stoneMat
+        );
+        basinRim.rotation.x = -Math.PI / 2;
+        basinRim.position.y = 0.39;
+        basinRim.receiveShadow = true;
+        inner.add(basinRim);
+        const fountainHeight = 0.8 + level * 0.35;
+        const fountain = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, fountainHeight, 16), stoneMat);
         fountain.position.y = 0.65;
         fountain.castShadow = true;
         inner.add(fountain);
+        const fountainTop = fountain.position.y + fountainHeight / 2;
+        const jetMaterial = new THREE.MeshBasicMaterial({
+            color: 0x9beaff,
+            transparent: true,
+            opacity: 0.82,
+            depthWrite: false
+        });
+        const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.12, 0.58, 12), jetMaterial);
+        jet.position.y = fountainTop + 0.29;
+        inner.add(jet);
+        const sprayCount = 18;
+        const sprayPositions = new Float32Array(sprayCount * 3);
+        const sprayPhases = [];
+        for (let i = 0; i < sprayCount; i++) sprayPhases.push(i / sprayCount);
+        const sprayGeometry = new THREE.BufferGeometry();
+        sprayGeometry.setAttribute('position', new THREE.BufferAttribute(sprayPositions, 3));
+        const sprayPoints = new THREE.Points(
+            sprayGeometry,
+            new THREE.PointsMaterial({
+                color: 0xd7f8ff,
+                size: 0.16,
+                transparent: true,
+                opacity: 0.88,
+                depthWrite: false
+            })
+        );
+        inner.add(sprayPoints);
+        const rippleRings = [0, 0.5].map(phase => {
+            const material = new THREE.MeshBasicMaterial({
+                color: 0xa5efff,
+                transparent: true,
+                opacity: 0.48,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.27, 24), material);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.395;
+            inner.add(ring);
+            return { mesh: ring, phase };
+        });
+        group.userData.fountainRig = { jet, fountainTop, sprayPoints, sprayPhases, rippleRings };
         for (let i = 0; i < 2 + level; i++) {
             const angle = (i / (2 + level)) * Math.PI * 2;
             const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.9, 6), woodMat);
@@ -785,7 +1139,7 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats =
         inner.add(vault, dome);
     }
 
-    return group;
+    return finishFacility();
 }
 
 class Zion3DSceneController {
@@ -810,7 +1164,9 @@ class Zion3DSceneController {
         this.particleSystems = [];
         this.swayingTrees = [];
         this.birds = [];
-        this.waterSegments = [];
+        this.riverWaterStations = [];
+        this.riverFlowPoints = null;
+        this.riverFlowData = [];
         this.nightLampSprites = [];
         this.nightPointLights = [];
         this.windowGlowMat = null;
@@ -818,8 +1174,6 @@ class Zion3DSceneController {
         this.holyPointLight = null;
         this.dustPoints = null;
         this.rainLines = null;
-        this.riverSplashPoints = null;
-        this.riverSplashData = [];
         this.waterFlowTex = null;
         this.cloudShadowMesh = null;
         this.starField = null;
@@ -834,6 +1188,7 @@ class Zion3DSceneController {
 
         // Shared PBR materials upgraded asynchronously when textures finish downloading
         this.sharedMats = {};
+        this.riverSurfaceMaterial = null;
         this.pbrTextures = {};
         this.pbrLoaded = false;
         this.glbTemplates = {};
@@ -858,7 +1213,9 @@ class Zion3DSceneController {
         this.selectedFacilityId = null;
         this.murmurLayer = null;
         this.compassNeedle = null;
+        this.compassDirection = new THREE.Vector3();
         this.inspectorEl = null;
+        this.landmarkDialog = null;
 
         this.lastSignature = '';
         this.lastFrameTime = performance.now();
@@ -897,7 +1254,7 @@ class Zion3DSceneController {
             antialias: this.quality !== 'low',
             powerPreference: 'high-performance'
         });
-        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.shadowMap.type = THREE.PCFShadowMap;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 0.82;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -905,9 +1262,9 @@ class Zion3DSceneController {
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0xd5ecf2);
         this.scene.environmentIntensity = 0.1;
-        this.scene.fog = new THREE.FogExp2(0xd5ecf2, 0.0014);
+        this.scene.fog = new THREE.FogExp2(0xd5ecf2, HORIZON_FOG_DENSITY);
 
-        this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 2400);
+        this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, CAMERA_FAR_PLANE);
         this.camera.position.copy(DEFAULT_CAMERA_POS);
 
         this.controls = new OrbitControls(this.camera, this.canvas);
@@ -917,9 +1274,10 @@ class Zion3DSceneController {
         this.controls.enablePan = true;
         this.controls.screenSpacePanning = false;
         this.controls.minDistance = 12;
-        this.controls.maxDistance = 135;
-        this.controls.maxPolarAngle = Math.PI * 0.455;
+        this.controls.maxDistance = CAMERA_MAX_DISTANCE;
+        this.controls.maxPolarAngle = CAMERA_MAX_POLAR_ANGLE;
         this.controls.update();
+        clampCameraPan(this.camera.position, this.controls.target);
 
         this.initSharedMaterials();
         this.buildSkyAndLights();
@@ -975,15 +1333,35 @@ class Zion3DSceneController {
                 roughness: 0.82,
                 metalness: 0.04
             }),
-            water: new THREE.MeshStandardMaterial({
+            water: new THREE.MeshPhysicalMaterial({
                 color: 0x45b3e0,
                 map: (this.waterFlowTex = createFlowingWaterTexture()),
                 emissive: 0x0f3c54,
-                emissiveIntensity: 0.2,
-                roughness: 0.16,
-                metalness: 0.35
+                emissiveIntensity: 0.12,
+                roughness: 0.18,
+                metalness: 0.04,
+                clearcoat: 0.78,
+                clearcoatRoughness: 0.14
+            }),
+            waterVolume: new THREE.MeshStandardMaterial({
+                color: 0x173f4a,
+                roughness: 1,
+                metalness: 0,
+                envMapIntensity: 0,
+                side: THREE.DoubleSide
             })
         };
+        this.riverSurfaceMaterial = this.sharedMats.water.clone();
+        this.riverSurfaceMaterial.color.setHex(0x84a8a6);
+        this.riverSurfaceMaterial.emissive.setHex(0x0b2427);
+        this.riverSurfaceMaterial.emissiveIntensity = 0.065;
+        this.riverSurfaceMaterial.roughness = 1;
+        this.riverSurfaceMaterial.metalness = 0;
+        this.riverSurfaceMaterial.clearcoat = 0;
+        this.riverSurfaceMaterial.clearcoatRoughness = 1;
+        this.riverSurfaceMaterial.envMapIntensity = 0;
+        this.riverSurfaceMaterial.reflectivity = 0;
+        this.riverSurfaceMaterial.specularIntensity = 0;
         this.windowGlowMat = new THREE.MeshStandardMaterial({
             color: 0x3a2d21,
             emissive: 0xffb347,
@@ -1024,7 +1402,7 @@ class Zion3DSceneController {
         }
         this.murmurLayer = murmurLayer;
 
-        this.compassNeedle = document.querySelector('#zionCompassRose .zion-compass-needle, .zion-compass-needle');
+        this.compassNeedle = document.getElementById('zionCompassNeedle');
 
         let inspector = this.sceneEl.querySelector('#zionFacilityInspector, .zion-facility-inspector');
         if (!inspector) {
@@ -1036,7 +1414,34 @@ class Zion3DSceneController {
         }
         this.inspectorEl = inspector;
 
-        const resetBtn = document.getElementById('zionResetCamera');
+        this.landmarkDialog = document.getElementById('zionLandmarkDialog');
+        if (this.landmarkDialog && !this.landmarkDialog.dataset.zionBound) {
+            this.landmarkDialog.dataset.zionBound = '1';
+            document.getElementById('zionLandmarkDialogClose')?.addEventListener('click', () => {
+                this.landmarkDialog.close();
+            });
+            this.landmarkDialog.addEventListener('click', event => {
+                if (event.target === this.landmarkDialog) this.landmarkDialog.close();
+            });
+            this.landmarkDialog.addEventListener('close', () => {
+                const selectedGroup = this.facilityGroups.get(this.selectedFacilityId);
+                const selectionRing = selectedGroup?.getObjectByName('facility-selection-ring');
+                if (selectionRing) selectedGroup.remove(selectionRing);
+                this.selectedFacilityId = null;
+                document.querySelectorAll('.is-selected-facility').forEach(element => {
+                    element.classList.remove('is-selected-facility');
+                });
+                const grid = document.getElementById('progressLandmarksGrid');
+                if (grid) {
+                    grid.dataset.focusFacilityId = '';
+                    grid.querySelectorAll('.progress-landmark-card').forEach(card => {
+                        card.hidden = false;
+                    });
+                }
+            });
+        }
+
+        const resetBtn = document.getElementById('zionCompass');
         if (resetBtn && !resetBtn.dataset.zionBound) {
             resetBtn.dataset.zionBound = '1';
             resetBtn.addEventListener('click', () => {
@@ -1374,11 +1779,7 @@ class Zion3DSceneController {
         const colors = new Float32Array(pos.count * 3);
 
         const limestoneColor = new THREE.Color(0xe6d7b9);
-        const hillRockColor = new THREE.Color(0xd5c29e);
         const cityPlazaColor = new THREE.Color(0xefe3cb);
-        const valleyGreenColor = new THREE.Color(0x88a468);
-        const oliveSlopeColor = new THREE.Color(0xa6b67d);
-        const deepValleyColor = new THREE.Color(0x698856);
         const tmp = new THREE.Color();
 
         for (let i = 0; i < pos.count; i++) {
@@ -1393,13 +1794,12 @@ class Zion3DSceneController {
             if (insideTM) {
                 tmp.copy(cityPlazaColor);
             } else if (insideCity) {
-                tmp.copy(limestoneColor).lerp(hillRockColor, clamp((elevM - 730) / 40, 0, 0.45));
-            } else if (elevM < 690) {
-                tmp.copy(deepValleyColor).lerp(valleyGreenColor, smoothstep(625, 690, elevM));
-            } else if (elevM < 750) {
-                tmp.copy(valleyGreenColor).lerp(oliveSlopeColor, smoothstep(690, 750, elevM));
+                tmp.copy(limestoneColor).lerp(
+                    TERRAIN_PALETTE.hillRock,
+                    clamp((elevM - 730) / 40, 0, 0.45)
+                );
             } else {
-                tmp.copy(oliveSlopeColor).lerp(hillRockColor, smoothstep(750, 825, elevM));
+                setTerrainElevationColor(tmp, elevM);
             }
 
             const jerichoX = 37 - 0.04 * z;
@@ -1419,13 +1819,17 @@ class Zion3DSceneController {
         mesh.receiveShadow = true;
         this.worldGroup.add(mesh);
 
-        // Seamless extended Judean Hills skirt (3200 x 3200) so no map border is ever visible at low angles
-        const skirtSize = 3200;
-        const skirtGeo = new THREE.PlaneGeometry(skirtSize, skirtSize, 128, 128);
+        const skirtGeo = new THREE.PlaneGeometry(
+            TERRAIN_SKIRT_SIZE,
+            TERRAIN_SKIRT_SIZE,
+            TERRAIN_SKIRT_SEGMENTS,
+            TERRAIN_SKIRT_SEGMENTS
+        );
         skirtGeo.rotateX(-Math.PI / 2);
         const sPos = skirtGeo.attributes.position;
         const sColors = new Float32Array(sPos.count * 3);
         const halfInner = TERRAIN_SIZE * 0.5;
+        const halfSkirt = TERRAIN_SKIRT_SIZE * 0.5;
         for (let i = 0; i < sPos.count; i++) {
             const x = sPos.getX(i);
             const z = sPos.getZ(i);
@@ -1435,13 +1839,14 @@ class Zion3DSceneController {
                 clamp(z, -halfInner, halfInner)
             );
             const rollingHills = edgeDist > 0
-                ? (Math.sin(x * 0.016) * Math.cos(z * 0.015) * 42 + Math.sin((x - z) * 0.008) * 26) * smoothstep(0, 95, edgeDist)
+                ? (Math.sin(x * 0.016) * Math.cos(z * 0.015) * 28 + Math.sin((x - z) * 0.008) * 16) * smoothstep(0, 220, edgeDist)
                 : 0;
-            const yOffset = edgeDist <= 0 ? -5.0 : -5.0 * (1 - smoothstep(0, 20, edgeDist));
+            const seamDrop = 18;
+            const yOffset = edgeDist <= 0 ? -seamDrop : -seamDrop * (1 - smoothstep(0, 80, edgeDist));
             sPos.setY(i, (elevM + rollingHills - 700) * 0.08 + 7.5 + yOffset);
 
             const totalM = elevM + rollingHills;
-            tmp.copy(oliveSlopeColor).lerp(hillRockColor, smoothstep(715, 810, totalM));
+            setTerrainElevationColor(tmp, totalM);
             sColors[i * 3] = tmp.r;
             sColors[i * 3 + 1] = tmp.g;
             sColors[i * 3 + 2] = tmp.b;
@@ -1457,74 +1862,106 @@ class Zion3DSceneController {
         skirtMesh.receiveShadow = true;
         this.worldGroup.add(skirtMesh);
 
-        // Continuous smooth meandering Kidron stream following exact valley trough
-        this.waterSegments = [];
-        const riverSteps = 72;
-        const zStart = -28;
-        const zEnd = 78;
-        const riverVerts = [];
-        const riverUvs = [];
-        const riverIndices = [];
-        for (let i = 0; i <= riverSteps; i++) {
-            const t = i / riverSteps;
+        // Fill the low terrain contour with a volumetric water body.
+        const zStart = KIDRON_RIVER_Z_START;
+        const zEnd = KIDRON_RIVER_Z_END;
+        const waterSteps = Math.ceil((zEnd - zStart) / 1.5);
+        const crossSections = 9;
+        const surfaceVerts = [];
+        const surfaceUvs = [];
+        const surfaceIndices = [];
+        const bottomVerts = [];
+        const volumeIndices = [];
+        const stations = [];
+        for (let i = 0; i <= waterSteps; i++) {
+            const t = i / waterSteps;
             const z = zStart + (zEnd - zStart) * t;
-            const cx = getKidronCenterX(z);
-            const halfW = 0.78 + Math.sin(t * Math.PI * 3) * 0.16 + t * 0.55;
-            const yMid = getTerrainHeight(cx, z) + 0.18;
-            riverVerts.push(cx - halfW, yMid, z, cx + halfW, yMid, z);
-            riverUvs.push(0, t * 12, 1, t * 12);
-            if (i < riverSteps) {
-                const a = i * 2;
-                const b = a + 1;
-                const c = a + 2;
-                const d = a + 3;
-                riverIndices.push(a, c, b, b, c, d);
+            const bounds = getKidronWaterBankBounds(z);
+            stations.push({ z, ...bounds });
+            for (let j = 0; j < crossSections; j++) {
+                const u = j / (crossSections - 1);
+                const x = bounds.left + (bounds.right - bounds.left) * u;
+                const surfaceY = bounds.surfaceY + Math.sin(z * 0.3 + x * 0.17) * 0.012;
+                const bottomY = Math.min(getTerrainSurfaceHeight(x, z), bounds.surfaceY) - KIDRON_WATER_VOLUME_DEPTH;
+                surfaceVerts.push(x, surfaceY, z);
+                surfaceUvs.push(u, t * 18);
+                bottomVerts.push(x, bottomY, z);
+                if (i < waterSteps && j < crossSections - 1) {
+                    const a = i * crossSections + j;
+                    const b = a + 1;
+                    const c = a + crossSections;
+                    const d = c + 1;
+                    surfaceIndices.push(a, c, b, b, c, d);
+                    volumeIndices.push(a, b, c, b, d, c);
+                }
             }
         }
-        const riverGeo = new THREE.BufferGeometry();
-        riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverVerts, 3));
-        riverGeo.setAttribute('uv', new THREE.Float32BufferAttribute(riverUvs, 2));
-        riverGeo.setIndex(riverIndices);
-        riverGeo.computeVertexNormals();
-        const riverMesh = new THREE.Mesh(riverGeo, this.sharedMats.water);
-        riverMesh.receiveShadow = true;
-        this.worldGroup.add(riverMesh);
-        this.waterSegments.push(riverMesh);
+        const volumeVerts = [...bottomVerts];
+        const surfaceVertexCount = surfaceVerts.length / 3;
+        for (let i = 0; i < surfaceVertexCount; i++) {
+            volumeVerts.push(...surfaceVerts.slice(i * 3, i * 3 + 3));
+        }
+        const topOffset = surfaceVertexCount;
+        for (let i = 0; i < waterSteps; i++) {
+            for (const edge of [0, crossSections - 1]) {
+                const topA = topOffset + i * crossSections + edge;
+                const topB = topA + crossSections;
+                const bottomA = i * crossSections + edge;
+                const bottomB = bottomA + crossSections;
+                volumeIndices.push(bottomA, topA, bottomB, topA, topB, bottomB);
+            }
+        }
+        const volumeGeo = new THREE.BufferGeometry();
+        volumeGeo.setAttribute('position', new THREE.Float32BufferAttribute(volumeVerts, 3));
+        volumeGeo.setIndex(volumeIndices);
+        volumeGeo.computeVertexNormals();
+        const volumeMesh = new THREE.Mesh(volumeGeo, this.sharedMats.waterVolume);
+        this.worldGroup.add(volumeMesh);
 
-        // Physics-driven flowing water & splash particles accelerating downhill along Kidron slope
-        const splashCount = 110;
-        const splashPos = new Float32Array(splashCount * 3);
-        const splashRand = seededRandom(4455);
-        this.riverSplashData = [];
-        for (let i = 0; i < splashCount; i++) {
-            const z = zStart + splashRand() * (zEnd - zStart);
-            const offset = (splashRand() - 0.5) * 1.1;
-            const cx = getKidronCenterX(z) + offset;
-            const y = getTerrainHeight(cx, z) + 0.22;
-            splashPos[i * 3] = cx;
-            splashPos[i * 3 + 1] = y;
-            splashPos[i * 3 + 2] = z;
-            this.riverSplashData.push({
+        const surfaceGeo = new THREE.BufferGeometry();
+        surfaceGeo.setAttribute('position', new THREE.Float32BufferAttribute(surfaceVerts, 3));
+        surfaceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(surfaceUvs, 2));
+        surfaceGeo.setIndex(surfaceIndices);
+        surfaceGeo.computeVertexNormals();
+        const surfaceMesh = new THREE.Mesh(surfaceGeo, this.riverSurfaceMaterial);
+        surfaceMesh.receiveShadow = true;
+        this.worldGroup.add(surfaceMesh);
+
+        this.riverWaterStations = stations;
+        const foamCount = 132;
+        const foamPositions = new Float32Array(foamCount * 3);
+        const foamRandom = seededRandom(4455);
+        this.riverFlowData = [];
+        for (let i = 0; i < foamCount; i++) {
+            const z = zStart + foamRandom() * (zEnd - zStart);
+            const edgeFoam = foamRandom() < 0.62;
+            const nearLeftBank = foamRandom() < 0.5;
+            const across = edgeFoam
+                ? (nearLeftBank ? 0.04 + foamRandom() * 0.16 : 0.8 + foamRandom() * 0.16)
+                : 0.18 + foamRandom() * 0.64;
+            const station = sampleKidronWaterStation(stations, z);
+            foamPositions[i * 3] = station.left + (station.right - station.left) * across;
+            foamPositions[i * 3 + 1] = station.surfaceY + 0.035;
+            foamPositions[i * 3 + 2] = z;
+            this.riverFlowData.push({
                 z,
-                offset,
-                vz: 2.8 + splashRand() * 1.8,
-                vy: splashRand() * 1.4,
-                yOffset: 0.22
+                across,
+                speed: 1.8 + foamRandom() * 2.2
             });
         }
-        const splashGeo = new THREE.BufferGeometry();
-        splashGeo.setAttribute('position', new THREE.BufferAttribute(splashPos, 3));
-        this.riverSplashPoints = new THREE.Points(
-            splashGeo,
+        const foamGeo = new THREE.BufferGeometry();
+        foamGeo.setAttribute('position', new THREE.BufferAttribute(foamPositions, 3));
+        this.riverFlowPoints = new THREE.Points(
+            foamGeo,
             new THREE.PointsMaterial({
-                color: 0xe6f8ff,
-                size: 0.32,
+                color: 0xd8f7ff,
+                size: 0.14,
                 transparent: true,
-                opacity: 0.78,
+                opacity: 0.52,
                 depthWrite: false
             })
         );
-        this.worldGroup.add(this.riverSplashPoints);
+        this.worldGroup.add(this.riverFlowPoints);
     }
 
     buildOldCityArchitecture() {
@@ -1559,7 +1996,7 @@ class Zion3DSceneController {
                 const baseY = getTerrainHeight(mx, mz);
                 const wallSeg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, segLen), wallMat);
                 wallSeg.position.set(mx, baseY + 1.0, mz);
-                wallSeg.rotation.y = angle;
+                alignToTerrainNormal(wallSeg, mx, mz, angle);
                 wallSeg.castShadow = true;
                 wallSeg.receiveShadow = true;
                 this.worldGroup.add(wallSeg);
@@ -1569,6 +2006,7 @@ class Zion3DSceneController {
                 const towerY = getTerrainHeight(a.x, a.z);
                 const tower = new THREE.Mesh(new THREE.BoxGeometry(2.0, 3.2, 2.0), trimMat);
                 tower.position.set(a.x, towerY + 1.45, a.z);
+                alignToTerrainNormal(tower, a.x, a.z);
                 tower.castShadow = true;
                 tower.receiveShadow = true;
                 this.worldGroup.add(tower);
@@ -1632,7 +2070,7 @@ class Zion3DSceneController {
             }
 
             gGroup.position.set(gate.x, gy, gate.z);
-            gGroup.rotation.y = gate.rotY;
+            alignToTerrainNormal(gGroup, gate.x, gate.z, gate.rotY);
             this.worldGroup.add(gGroup);
         }
 
@@ -1647,7 +2085,7 @@ class Zion3DSceneController {
             const y = getTerrainHeight(mx, mz);
             const tmWall = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.6, len + 0.4), trimMat);
             tmWall.position.set(mx, y - 0.1, mz);
-            tmWall.rotation.y = ang;
+            alignToTerrainNormal(tmWall, mx, mz, ang);
             tmWall.castShadow = true;
             tmWall.receiveShadow = true;
             this.worldGroup.add(tmWall);
@@ -1673,7 +2111,7 @@ class Zion3DSceneController {
 
         // 3. High-resolution Jerusalem Old City Houses (4 varied Mediterranean archetypes)
         const rand = seededRandom(7741);
-        const facilitySpots = Object.values(FACILITY_COORDS);
+        const facilitySpots = Object.values(FACILITY_COORDS).map(getFacilityPlacementCoord);
         const archMat = new THREE.MeshStandardMaterial({ color: 0x3b2c1e, roughness: 0.9 });
         const woodBeamMat = new THREE.MeshStandardMaterial({ color: 0x7b5230, roughness: 0.85 });
         let placedHouses = 0;
@@ -1689,6 +2127,7 @@ class Zion3DSceneController {
             if (pointInPolygonXZ(x, z, TEMPLE_MOUNT_XZ)) continue;
             if (minDistanceToPolygon(x, z, OLD_CITY_WALL_XZ) < 2.6) continue;
             if (minDistanceToPolygon(x, z, TEMPLE_MOUNT_XZ) < 2.8) continue;
+            if (isNearKidronRiver(x, z, HOUSE_RIVER_CLEARANCE)) continue;
             if (facilitySpots.some(fp => Math.hypot(x - fp.x, z - fp.z) < 6.4)) continue;
             if (Math.abs(x + 12) < 1.8 || Math.abs(z + 10) < 1.6) continue;
 
@@ -1773,7 +2212,8 @@ class Zion3DSceneController {
             }
 
             house.position.set(x, y - 0.12, z);
-            house.rotation.y = (placedHouses % 4) * (Math.PI / 2) + (rand() * 0.24 - 0.12);
+            const heading = (placedHouses % 4) * (Math.PI / 2) + (rand() * 0.24 - 0.12);
+            alignToTerrainNormal(house, x, z, heading);
             this.worldGroup.add(house);
             placedHouses++;
         }
@@ -1789,6 +2229,7 @@ class Zion3DSceneController {
             if (pointInPolygonXZ(x, z, OLD_CITY_WALL_XZ)) continue;
 
             const elev = getElevationMeters(x, z);
+            if (isNearKidronRiver(x, z, TREE_RIVER_CLEARANCE)) continue;
             const onOlivesOrValley = (x > 22 && x < 84 && z > -65 && z < 65) ||
                 (z > 32 && z < 76 && x > -62 && x < 35) ||
                 (x < -58 && z > -40 && z < 55);
@@ -2047,7 +2488,7 @@ class Zion3DSceneController {
             const fogCol = fogNight.clone().lerp(fogDay, dayFactor).lerp(fogSunset, sunsetFactor * 0.45);
             fogCol.lerp(fogRain, this.rainIntensity * 0.65);
             this.scene.fog.color.copy(fogCol);
-            this.scene.fog.density = 0.0014 + this.rainIntensity * 0.003 + nightFactor * 0.0005;
+            this.scene.fog.density = HORIZON_FOG_DENSITY + this.rainIntensity * 0.003 + nightFactor * 0.0005;
         }
 
         // Keep Sky IBL subtle so noon limestone never clips while domes still reflect sky light
@@ -2134,14 +2575,48 @@ class Zion3DSceneController {
         });
 
         if (!force && sig === this.lastSignature) {
-            if (this.selectedFacilityId) this.renderFacilityInspector(this.selectedFacilityId);
+            this.updateUpgradeIndicators(sanctuary, landmarks);
             return;
         }
         this.lastSignature = sig;
 
         this.rebuildFacilities(sanctuaryLevel, landmarks);
         this.rebuildCharacters(figures, snapshot.villagers || 1);
-        if (this.selectedFacilityId) this.renderFacilityInspector(this.selectedFacilityId);
+        this.updateUpgradeIndicators(sanctuary, landmarks);
+    }
+
+    updateUpgradeIndicators(sanctuary, landmarks) {
+        const readiness = new Map([
+            ['sanctuary', isFacilityUpgradeReady({ ...sanctuary, id: 'sanctuary' })],
+            ...landmarks.map(landmark => [landmark.id, isFacilityUpgradeReady(landmark)])
+        ]);
+
+        for (const [facilityId, facilityGroup] of this.facilityGroups) {
+            const marker = facilityGroup.getObjectByName('upgrade-ready-marker');
+            if (!readiness.get(facilityId)) {
+                if (marker) facilityGroup.remove(marker);
+                continue;
+            }
+            if (marker) continue;
+
+            const indicator = new THREE.Group();
+            indicator.name = 'upgrade-ready-marker';
+            const stem = new THREE.Mesh(UPGRADE_MARKER_STEM_GEOMETRY, UPGRADE_MARKER_MATERIAL);
+            stem.position.y = 0.62;
+            stem.castShadow = true;
+            const dot = new THREE.Mesh(UPGRADE_MARKER_DOT_GEOMETRY, UPGRADE_MARKER_MATERIAL);
+            dot.position.y = 0.08;
+            dot.castShadow = true;
+            indicator.add(stem, dot);
+
+            const buildingTopY = Number(facilityGroup.userData.buildingTopY);
+            const baseY = (Number.isFinite(buildingTopY) ? buildingTopY : 3) + 0.58;
+            indicator.position.y = baseY;
+            indicator.userData.baseY = baseY;
+            indicator.userData.phase = Array.from(facilityId)
+                .reduce((sum, character) => sum + character.charCodeAt(0), 0) * 0.17;
+            facilityGroup.add(indicator);
+        }
     }
 
     rebuildFacilities(sanctuaryLevel, landmarks) {
@@ -2160,7 +2635,8 @@ class Zion3DSceneController {
             const pos = resolveFacilityWorldPos(item.id);
             const meshGroup = buildFacilityMesh(item.id, item.level, item.maxLevel, item.sanctuaryLevel, this.sharedMats);
             meshGroup.position.set(pos.x, pos.y, pos.z);
-            meshGroup.userData = { facilityId: item.id };
+            alignToTerrainNormal(meshGroup, pos.x, pos.z);
+            meshGroup.userData.facilityId = item.id;
 
             const hitRadius = item.id === 'sanctuary' ? 7.5 : 5.5;
             const hitbox = new THREE.Mesh(
@@ -2177,6 +2653,7 @@ class Zion3DSceneController {
                     new THREE.RingGeometry(hitRadius * 0.72, hitRadius * 0.85, 28),
                     new THREE.MeshBasicMaterial({ color: 0xf6bd60, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
                 );
+                ring.name = 'facility-selection-ring';
                 ring.rotation.x = -Math.PI / 2;
                 ring.position.y = 0.25;
                 meshGroup.add(ring);
@@ -2387,10 +2864,11 @@ class Zion3DSceneController {
                 return;
             }
 
-            if (this.inspectorEl && !this.inspectorEl.hidden) {
+            if (this.selectedFacilityId) {
+                const selectedGroup = this.facilityGroups.get(this.selectedFacilityId);
+                const selectionRing = selectedGroup?.getObjectByName('facility-selection-ring');
+                if (selectionRing) selectedGroup.remove(selectionRing);
                 this.selectedFacilityId = null;
-                this.inspectorEl.hidden = true;
-                this.syncFromProgressState(true);
             }
         });
 
@@ -2413,21 +2891,97 @@ class Zion3DSceneController {
 
     resetCamera() {
         if (!this.camera || !this.controls) return;
+        const dampingEnabled = this.controls.enableDamping;
+        this.controls.enableDamping = false;
+        this.controls.update();
         this.camera.position.copy(DEFAULT_CAMERA_POS);
         this.controls.target.copy(DEFAULT_TARGET);
         this.controls.update();
+        this.controls.enableDamping = dampingEnabled;
+        clampCameraPan(this.camera.position, this.controls.target);
     }
 
     inspectFacility(facilityId) {
+        if (!this.facilityGroups.has(facilityId)) return;
+        const zoomFactor = this.selectedFacilityId ? 1 : 0.9;
+        const previousGroup = this.facilityGroups.get(this.selectedFacilityId);
+        const previousRing = previousGroup?.getObjectByName('facility-selection-ring');
+        if (previousRing) previousGroup.remove(previousRing);
         this.selectedFacilityId = facilityId;
-        this.syncFromProgressState(true);
+        const group = this.facilityGroups.get(facilityId);
+        if (!group.children.some(child => child.name === 'facility-selection-ring')) {
+            const hitRadius = facilityId === 'sanctuary' ? 7.5 : 5.5;
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(hitRadius * 0.72, hitRadius * 0.85, 28),
+                new THREE.MeshBasicMaterial({
+                    color: 0xf6bd60,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.9,
+                    toneMapped: false
+                })
+            );
+            ring.name = 'facility-selection-ring';
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.25;
+            group.add(ring);
+        }
         const pos = resolveFacilityWorldPos(facilityId);
         if (this.controls) {
-            this.controls.target.set(pos.x, pos.y + 1.8, pos.z);
-            this.camera.position.set(pos.x - 10, pos.y + 18, pos.z + 24);
+            focusCameraOnFacility(
+                this.camera.position,
+                this.controls.target,
+                new THREE.Vector3(pos.x, pos.y + 2.2, pos.z),
+                zoomFactor
+            );
+            clampCameraPan(this.camera.position, this.controls.target);
             this.controls.update();
         }
-        this.renderFacilityInspector(facilityId);
+
+        document.querySelectorAll('.is-selected-facility').forEach(element => {
+            element.classList.remove('is-selected-facility');
+        });
+        const landmarksGrid = document.getElementById('progressLandmarksGrid');
+        if (facilityId === 'sanctuary') {
+            if (this.landmarkDialog?.open) this.landmarkDialog.close();
+            if (landmarksGrid) landmarksGrid.dataset.focusFacilityId = '';
+            const buildPanel = document.getElementById('zionPanelBuild');
+            if (buildPanel?.hidden) window.mapBibleSettings?.openZionPanel?.('build');
+            const focusTarget = document.querySelector('.zion-sanctuary-box[data-facility-id="sanctuary"]');
+            focusTarget?.classList.add('is-selected-facility');
+            if (focusTarget) {
+                window.requestAnimationFrame(() => {
+                    const panelBody = focusTarget.closest('#zionPanelBuild')?.querySelector('.zion-panel-body');
+                    if (!panelBody) return;
+                    const panelRect = panelBody.getBoundingClientRect();
+                    const targetRect = focusTarget.getBoundingClientRect();
+                    const scrollOffset = targetRect.top - panelRect.top -
+                        (panelBody.clientHeight - targetRect.height) / 2;
+                    panelBody.scrollTo({
+                        top: panelBody.scrollTop + scrollOffset,
+                        behavior: 'smooth'
+                    });
+                });
+            }
+            return;
+        }
+
+        if (!landmarksGrid || !this.landmarkDialog) return;
+        landmarksGrid.dataset.focusFacilityId = facilityId;
+        let selectedCard = null;
+        landmarksGrid.querySelectorAll('.progress-landmark-card').forEach(card => {
+            const selected = card.dataset.facilityId === facilityId;
+            card.hidden = !selected;
+            card.classList.toggle('is-selected-facility', selected);
+            if (selected) selectedCard = card;
+        });
+        if (!selectedCard) return;
+        if (!this.landmarkDialog.open) this.landmarkDialog.showModal();
+        if (selectedCard) {
+            window.requestAnimationFrame(() => {
+                selectedCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            });
+        }
     }
 
     inspectFigure(figureId) {
@@ -2658,11 +3212,10 @@ class Zion3DSceneController {
     }
 
     updateMurmursAndCompass(dt) {
-        if (this.compassNeedle && this.camera && this.controls) {
-            const dx = this.camera.position.x - this.controls.target.x;
-            const dz = this.camera.position.z - this.controls.target.z;
-            const deg = (Math.atan2(dx, dz) * 180) / Math.PI;
-            this.compassNeedle.style.transform = `rotate(${-deg}deg)`;
+        if (this.compassNeedle && this.camera) {
+            const viewDirection = this.camera.getWorldDirection(this.compassDirection);
+            const rotation = getCompassRotation(viewDirection);
+            this.compassNeedle.style.transform = `rotate(${rotation}deg)`;
         }
 
         if (!this.murmurLayer || !this.camera || !this.sceneEl) return;
@@ -2789,38 +3342,67 @@ class Zion3DSceneController {
 
         // Physics-driven Kidron river flow: droplets accelerate downhill with slope & splash on rapids
         if (this.waterFlowTex) {
-            this.waterFlowTex.offset.y = (this.waterFlowTex.offset.y - dt * 0.6) % 1;
+            this.waterFlowTex.offset.y = (this.waterFlowTex.offset.y - dt * 0.72) % 1;
         }
         if (this.sharedMats.water) {
             this.sharedMats.water.emissiveIntensity = 0.18 + Math.sin(this.clockTime * 1.8) * 0.05;
-        }
-        if (this.riverSplashPoints && this.riverSplashData.length > 0) {
-            const sPos = this.riverSplashPoints.geometry.attributes.position;
-            const gravity = -9.8;
-            for (let i = 0; i < this.riverSplashData.length; i++) {
-                const d = this.riverSplashData[i];
-                const hNow = getTerrainHeight(getKidronCenterX(d.z), d.z);
-                const hNext = getTerrainHeight(getKidronCenterX(d.z + 1.0), d.z + 1.0);
-                const slope = Math.max(0, hNow - hNext);
-                d.vz = clamp(d.vz + slope * 4.5 * dt, 2.4, 7.5);
-                d.z += d.vz * dt;
-                if (d.z > 78) {
-                    d.z = -28;
-                    d.vz = 2.8;
-                }
-                d.vy += gravity * dt;
-                d.yOffset += d.vy * dt;
-                if (d.yOffset <= 0.18) {
-                    d.yOffset = 0.18;
-                    d.vy = 0.8 + slope * 3.8 + ((i % 5) * 0.18);
-                }
-                const x = getKidronCenterX(d.z) + d.offset;
-                const groundY = getTerrainHeight(x, d.z);
-                sPos.setXYZ(i, x, groundY + d.yOffset, d.z);
+            if (this.riverSurfaceMaterial) {
+                this.riverSurfaceMaterial.emissiveIntensity =
+                    0.065 + Math.sin(this.clockTime * 1.8) * 0.012;
             }
-            sPos.needsUpdate = true;
         }
-
+        if (this.riverFlowPoints && this.riverWaterStations.length > 1) {
+            const flowPosition = this.riverFlowPoints.geometry.attributes.position;
+            for (let i = 0; i < this.riverFlowData.length; i++) {
+                const particle = this.riverFlowData[i];
+                const zNext = Math.min(particle.z + 1, KIDRON_RIVER_Z_END);
+                const downhill = Math.max(
+                    0,
+                    getKidronWaterSurfaceHeight(particle.z) - getKidronWaterSurfaceHeight(zNext)
+                );
+                particle.z += particle.speed * (1 + downhill * 10) * dt;
+                if (particle.z > KIDRON_RIVER_Z_END) {
+                    particle.z = KIDRON_RIVER_Z_START +
+                        (particle.z - KIDRON_RIVER_Z_END);
+                }
+                const station = sampleKidronWaterStation(this.riverWaterStations, particle.z);
+                flowPosition.setXYZ(
+                    i,
+                    station.left + (station.right - station.left) * particle.across,
+                    station.surfaceY + 0.035,
+                    particle.z
+                );
+            }
+            flowPosition.needsUpdate = true;
+        }
+        for (const group of this.facilityGroups.values()) {
+            const upgradeMarker = group.getObjectByName('upgrade-ready-marker');
+            if (upgradeMarker) {
+                upgradeMarker.position.y = upgradeMarker.userData.baseY +
+                    Math.sin(this.clockTime * 1.8 + upgradeMarker.userData.phase) * 0.3;
+            }
+            const rig = group.userData.fountainRig;
+            if (!rig) continue;
+            rig.jet.scale.y = 0.92 + Math.sin(this.clockTime * 5.5) * 0.08;
+            const spray = rig.sprayPoints.geometry.attributes.position;
+            for (let i = 0; i < rig.sprayPhases.length; i++) {
+                const t = (this.clockTime * 0.9 + rig.sprayPhases[i]) % 1;
+                const angle = i * 2.399 + this.clockTime * 0.45;
+                const radius = 0.04 + t * 0.28;
+                spray.setXYZ(
+                    i,
+                    Math.cos(angle) * radius,
+                    rig.fountainTop + 0.56 + t * 0.38 - t * t * 0.68,
+                    Math.sin(angle) * radius
+                );
+            }
+            spray.needsUpdate = true;
+            for (const ripple of rig.rippleRings) {
+                const t = (this.clockTime * 0.72 + ripple.phase) % 1;
+                ripple.mesh.scale.setScalar(0.7 + t * 1.45);
+                ripple.mesh.material.opacity = (1 - t) * 0.48;
+            }
+        }
         // Soaring doves / birds
         for (const b of this.birds) {
             b.angle += dt * b.speed;
@@ -2869,6 +3451,7 @@ class Zion3DSceneController {
         }
 
         this.controls.update();
+        clampCameraPan(this.camera.position, this.controls.target);
         this.updateMurmursAndCompass(dt);
 
         if (this.composer && this.quality === 'high') {
@@ -2881,6 +3464,13 @@ class Zion3DSceneController {
     getDebugInfo() {
         return {
             terrainSize: TERRAIN_SIZE,
+            terrainSkirtSize: TERRAIN_SKIRT_SIZE,
+            cameraFarPlane: CAMERA_FAR_PLANE,
+            cameraMaxDistance: CAMERA_MAX_DISTANCE,
+            cameraMaxPolarAngle: CAMERA_MAX_POLAR_ANGLE,
+            cameraDefaultElevation: DEFAULT_CAMERA_POS.y - DEFAULT_TARGET.y,
+            cameraPanTargetLimit: CAMERA_PAN_TARGET_LIMIT,
+            fogDensity: this.scene?.fog?.density ?? HORIZON_FOG_DENSITY,
             quality: this.quality,
             pbrLoaded: this.pbrLoaded,
             glbLoaded: this.glbLoaded,

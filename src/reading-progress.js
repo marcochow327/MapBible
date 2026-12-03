@@ -1364,6 +1364,11 @@ function renderLandmarks() {
     getLandmarksState().forEach(landmark => {
         const card = document.createElement('article');
         card.className = `progress-landmark-card ${landmark.level >= landmark.maxLevel ? 'is-maxed' : ''}`;
+        card.dataset.facilityId = landmark.id;
+        card.hidden = Boolean(grid.dataset.focusFacilityId && grid.dataset.focusFacilityId !== landmark.id);
+        if (grid.dataset.focusFacilityId === landmark.id) {
+            card.classList.add('is-selected-facility');
+        }
 
         const header = document.createElement('div');
         header.className = 'progress-landmark-header';

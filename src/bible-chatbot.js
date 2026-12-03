@@ -1,3 +1,7 @@
+const CHAT_TOGGLE_POSITION_KEY = 'mapbible-chat-toggle-position';
+let chatToggleDrag = null;
+let suppressNextChatToggleClick = false;
+
 const CHAT_TOPIC_GUIDES = [
     {
         keywords: ['創造', '天地', '受造', 'creation', 'created the world', 'who created'],
@@ -941,24 +945,140 @@ async function respondToChatQuestion(input) {
 function setChatPanelOpen(isOpen) {
     const panel = document.getElementById('bibleChatPanel');
     const toggle = document.getElementById('bibleChatToggle');
+    const widget = document.getElementById('bibleChatWidget');
     panel.hidden = !isOpen;
     panel.setAttribute('aria-hidden', String(!isOpen));
     toggle.setAttribute('aria-expanded', String(isOpen));
     toggle.setAttribute('aria-label', isOpen ? '關閉聖經小幫手' : '開啟聖經小幫手');
-    if (isOpen) document.getElementById('bibleChatInput').focus();
+    if (isOpen) {
+        positionChatPanel(widget, toggle, panel);
+        document.getElementById('bibleChatInput').focus();
+    }
+}
+
+function clampChatTogglePosition(left, top, width, height) {
+    const margin = 8;
+    const leftEdge = margin;
+    const rightEdge = Math.max(margin, window.innerWidth - width - margin);
+    return {
+        left: left + width / 2 < window.innerWidth / 2 ? leftEdge : rightEdge,
+        top: Math.min(Math.max(top, margin), Math.max(margin, window.innerHeight - height - margin))
+    };
+}
+
+function applyChatTogglePosition(widget, toggle, left, top, persist = false) {
+    const rect = toggle.getBoundingClientRect();
+    const position = clampChatTogglePosition(left, top, rect.width, rect.height);
+    widget.classList.add('is-positioned');
+    widget.style.left = `${position.left}px`;
+    widget.style.top = `${position.top}px`;
+    widget.style.right = 'auto';
+    widget.style.bottom = 'auto';
+    if (persist) {
+        try {
+            localStorage.setItem(CHAT_TOGGLE_POSITION_KEY, JSON.stringify(position));
+        } catch (error) {
+            console.warn('無法儲存聖經小幫手的位置', error);
+        }
+    }
+}
+
+function restoreChatTogglePosition(widget, toggle) {
+    try {
+        const saved = localStorage.getItem(CHAT_TOGGLE_POSITION_KEY);
+        if (!saved) return;
+        const position = JSON.parse(saved);
+        if (!Number.isFinite(position?.left) || !Number.isFinite(position?.top)) {
+            throw new Error('儲存的聊天按鈕位置格式無效');
+        }
+        applyChatTogglePosition(widget, toggle, position.left, position.top);
+    } catch (error) {
+        console.warn('無法還原聖經小幫手的位置', error);
+    }
+}
+
+function positionChatPanel(widget, toggle, panel) {
+    const rect = toggle.getBoundingClientRect();
+    const margin = 8;
+    const panelHeight = panel.getBoundingClientRect().height;
+    const maxTop = Math.max(margin, window.innerHeight - panelHeight - margin);
+    const panelTop = Math.min(
+        Math.max(rect.top + rect.height / 2 - panelHeight / 2, margin),
+        maxTop
+    );
+
+    widget.classList.toggle('is-panel-left', rect.left + rect.width / 2 < window.innerWidth / 2);
+    panel.style.top = `${panelTop - rect.top}px`;
+    panel.style.bottom = 'auto';
 }
 
 function initializeBibleChatbot() {
     const form = document.getElementById('bibleChatForm');
     const input = document.getElementById('bibleChatInput');
     const panel = document.getElementById('bibleChatPanel');
+    const widget = document.getElementById('bibleChatWidget');
+    const toggle = document.getElementById('bibleChatToggle');
+
+    restoreChatTogglePosition(widget, toggle);
+    toggle.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || (event.button !== undefined && event.button !== 0)) return;
+        const rect = toggle.getBoundingClientRect();
+        chatToggleDrag = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            left: rect.left,
+            top: rect.top,
+            moved: false
+        };
+        toggle.setPointerCapture(event.pointerId);
+    });
+    toggle.addEventListener('pointermove', event => {
+        if (!chatToggleDrag || event.pointerId !== chatToggleDrag.pointerId) return;
+        const deltaX = event.clientX - chatToggleDrag.startX;
+        const deltaY = event.clientY - chatToggleDrag.startY;
+        if (!chatToggleDrag.moved && Math.hypot(deltaX, deltaY) < 6) return;
+
+        chatToggleDrag.moved = true;
+        event.preventDefault();
+        widget.classList.add('is-dragging');
+        toggle.setAttribute('aria-grabbed', 'true');
+        applyChatTogglePosition(widget, toggle, chatToggleDrag.left + deltaX, chatToggleDrag.top + deltaY);
+        if (!panel.hidden) positionChatPanel(widget, toggle, panel);
+    });
+    const finishDrag = event => {
+        if (!chatToggleDrag || event.pointerId !== chatToggleDrag.pointerId) return;
+        if (chatToggleDrag.moved) {
+            const rect = toggle.getBoundingClientRect();
+            applyChatTogglePosition(widget, toggle, rect.left, rect.top, true);
+            suppressNextChatToggleClick = true;
+            window.setTimeout(() => { suppressNextChatToggleClick = false; }, 250);
+        }
+        chatToggleDrag = null;
+        widget.classList.remove('is-dragging');
+        toggle.removeAttribute('aria-grabbed');
+    };
+    toggle.addEventListener('pointerup', finishDrag);
+    toggle.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('resize', () => {
+        if (widget.classList.contains('is-positioned')) {
+            const rect = toggle.getBoundingClientRect();
+            applyChatTogglePosition(widget, toggle, rect.left, rect.top);
+        }
+        if (!panel.hidden) positionChatPanel(widget, toggle, panel);
+    });
 
     appendChatMessage(
         'assistant',
         '你好！我可以整理聖經摘要、回答問題並提供相關章節；問題會傳送至 Gemini。經文查找及介面指令則在本機處理。'
     );
 
-    document.getElementById('bibleChatToggle').addEventListener('click', () => {
+    toggle.addEventListener('click', event => {
+        if (suppressNextChatToggleClick) {
+            suppressNextChatToggleClick = false;
+            event.preventDefault();
+            return;
+        }
         setChatPanelOpen(panel.hidden);
     });
     document.getElementById('bibleChatClose').addEventListener('click', () => setChatPanelOpen(false));

@@ -2,11 +2,11 @@
 
 > 更新日期：2026-12-03。本文記錄 3D「磐石聖城」（[`src/zion-3d-scene.js`](../src/zion-3d-scene.js)）的真實地理座標投影、耶路撒冷高程模型、城門配置、汲淪溪水流物理、寫實材質與離線快取架構。
 
-## 地理投影與無邊界地平線
+## 地理投影與延伸地平線平移限制
 
 - **投影基準**：以聖殿山與舊城中心 `[31.7767, 35.2345]` 為世界原點 `(0, 0)`，採等距比例 `1 世界單位 = 12 公尺`，並以正北朝 `-Z`、正東朝 `+X` 對齊。
 - **核心高精度地形**：`180 × 180` 世界單位（約 `2.16 × 2.16 公里`，`96 × 96` 網格）完整涵蓋耶路撒冷舊城、聖殿山、錫安山、欣嫩子谷、汲淪溪谷與橄欖山。
-- **無邊界延伸地平線**：核心地形外圍銜接 `3200 × 3200`（`128 × 128` 網格）綿延猶大山地延伸層，內圈接縫下沉 `5` 單位後平滑過渡至外圈山丘，搭配大氣霧氣融合遠景，避免在低角度平視時看到地圖邊界或山谷破面。
+- **延伸地平線與平移限制**：核心地形外圍銜接 `12000 × 12000`（`256 × 256` 網格）綿延猶大山地延伸層。相機平移目標限制在安全範圍內，使外緣位於 `2400` 單位遠裁切面之外，並保留最大相機距離與緩衝；指數霧氣漸進淡化遠方地形與物件。
 
 ## 耶路撒冷高程模型與設施分布
 
@@ -29,8 +29,8 @@
 
 ## 汲淪溪水流物理與寫實環境
 
-- **連續河道網格**：以 `72` 段連續彎曲 `BufferGeometry` 河面沿 `getKidronCenterX(z)` 貼合汲淪溪谷最低谷線，隨地形由北向南自然加寬流淌。
-- **重力水流與水花粒子**：結合動態水流紋理捲動與 110 顆受重力加速度（`-9.8 m/s²`）與實際地形坡度（`slope = hNow - hNext`）驅動的水滴粒子，於溪谷落差處加速並反彈飛濺水花。
+- **地形淹水與立體水體**：依汲淪溪谷的實際高程找出低於水位的地形範圍，以南北開放的水體填滿低窪處，而非使用固定寬度的河面帶；水位自北方高處向南方低處下降。
+- **北向南水流與噴泉**：流紋與泡沫由北向南移動，並隨下坡加速；活水花園另有動態噴泉水柱、飛濺水珠與擴散漣漪。
 - **精細城區建築與樹木**：舊城四區配置 4 款地中海石造與泥灰建築（石基座、女兒牆、圓拱門、雙層階梯、木造涼棚、陶瓦屋頂與夜間暖光窗戶），並於背景非同步載入 Quaternius（CC0-1.0）高多邊形橄欖樹、柏樹與棕櫚樹，及 Poly Haven（CC0-1.0）1K PBR 石灰岩／泥灰／地形／陶瓦材質。
 - **日夜天色、飛鳥與畫質設定**：預設為「☀️ 正午」高空日光，亦可於頂部切換「自動日夜／黎明／黃昏／夜晚／細雨」；支援微風搖曳樹冠、盤旋白鴿、陽光微塵，並於「⚙️ 系統設定」提供自動偵測／高／中／低畫質與背景 Service Worker 離線快取。
 
@@ -40,11 +40,11 @@
 
 > Updated: 2026-12-03. Documents the geographic projection, Jerusalem elevation model, city gates, Kidron River flow physics, PBR materials, and offline caching implemented in [`src/zion-3d-scene.js`](../src/zion-3d-scene.js).
 
-## Geographic Projection and Seamless Horizon
+## Geographic Projection and Extended Horizon Pan Bounds
 
 - **Projection Origin**: Centered at `[31.7767, 35.2345]` (Old City / Temple Mount) at `1 world unit = 12 meters`, with True North along `-Z` and East along `+X`.
 - **High-Detail Core Terrain**: `180 × 180` world units (`~2.16 × 2.16 km`, `96 × 96` grid) covering the Old City, Temple Mount, Mount Zion, Hinnom Valley, Kidron Valley, and Mount of Olives.
-- **Endless Horizon Skirt**: Surrounded by a `3200 × 3200` (`128 × 128` grid) rolling Judean Hills skirt tucked `5` units beneath the inner valley floor and smoothly blending upward outside `±90` units, eliminating visible map borders or valley clipping at low camera angles.
+- **Extended Horizon and Pan Bounds**: A `12000 × 12000` (`256 × 256` grid) rolling Judean Hills skirt surrounds the high-detail core. Camera pan targets are clamped to keep its outer edge beyond the `2400`-unit far plane, accounting for maximum camera distance and an additional margin. Exponential haze gradually softens distant terrain and objects.
 
 ## Jerusalem Elevation Model and Facility Placement
 
@@ -67,7 +67,7 @@ The Old City perimeter wall opens into real archways at 10 historic and ancient 
 
 ## Kidron River Physics and Realistic Atmosphere
 
-- **Continuous Meandering River**: Built from a 72-segment `BufferGeometry` ribbon aligned to `getKidronCenterX(z)` along the lowest Kidron trough, widening organically downstream.
-- **Slope-Driven Flow & Splashing**: Combines scrolling water-surface UVs with 110 physics droplets accelerated by the local terrain gradient (`slope = hNow - hNext`) and bouncing under `-9.8 m/s²` gravity at steeper rapids.
+- **Terrain-Filled Water Body**: An open-ended water volume fills terrain below the Kidron waterline instead of drawing a fixed-width ribbon. The water surface follows the low terrain contour and descends from the northern high source toward the south.
+- **North-to-South Flow & Fountain**: Flow streaks and foam move downstream and accelerate with the slope. The Living Water Garden retains its animated fountain jet, spray droplets, and expanding pool ripples.
 - **Detailed Architecture, Foliage & Characters**: 4 distinct Mediterranean limestone/plaster house archetypes (stone plinths, parapets, arched doors, two-story stairs, wooden pergolas, terracotta roofs, night-lit windows), paired with CC0-1.0 Quaternius high-poly trees and rigged humanoid/donkey GLBs plus CC0-1.0 Poly Haven 1K PBR textures.
 - **Atmosphere & Quality Profiles**: Defaults to crisp **Noon** daylight with one-click switching between Auto Cycle, Dawn, Sunset, Night (moonlight + gate torches + sanctuary glow), and Rain; device-aware Auto/High/Medium/Low graphics profiles live in Settings, and all 3D textures/models are background-cached by `public/service-worker.js` when Offline Access is enabled.
