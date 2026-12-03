@@ -989,7 +989,9 @@ function setChatPanelOpen(isOpen) {
     toggle.setAttribute('aria-label', isOpen ? '關閉聖經小幫手' : '開啟聖經小幫手');
     if (isOpen) {
         positionChatPanel(widget, toggle, panel);
-        document.getElementById('bibleChatInput').focus();
+        if (!window.matchMedia('(max-width: 760px)').matches) {
+            document.getElementById('bibleChatInput').focus();
+        }
     }
 }
 

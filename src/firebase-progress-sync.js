@@ -13,6 +13,12 @@ const firebaseConfig = {
 };
 globalThis.__MAPBIBLE_FIREBASE_CONFIG__ = firebaseConfig;
 
+const isLocalhost = typeof window !== 'undefined' &&
+    (window.location?.hostname === 'localhost' || window.location?.hostname === '127.0.0.1');
+if (isLocalhost) {
+    globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+}
+
 const DEFAULT_FIREBASE_AI_MODEL = 'gemini-3.5-flash-lite';
 let firebaseAiModelPromise = null;
 let appCheckInitialized = false;
@@ -21,14 +27,9 @@ async function ensureAppCheckInitialized(app) {
     if (appCheckInitialized) {
         return;
     }
-    const isLocalhost = typeof window !== 'undefined' &&
-        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
     const recaptchaKey = import.meta.env.VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY?.trim() || '';
     if (!isLocalhost && !recaptchaKey) {
         throw new Error('Firebase App Check requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost.');
-    }
-    if (isLocalhost) {
-        self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
     }
     const appCheckSdk = await import('firebase/app-check');
     appCheckSdk.initializeAppCheck(app, {

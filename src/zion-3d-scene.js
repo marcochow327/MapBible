@@ -153,15 +153,16 @@ const ATMOSPHERE_MODES = [
     { id: 'rain', label: '🌧️ 細雨' }
 ];
 
-const AUTO_WEATHER_INTERVAL_SECONDS = 30;
 const AUTO_DAY_CYCLE_SECONDS = 160;
 const AUTO_DAY_PHASE_SECONDS = AUTO_DAY_CYCLE_SECONDS / 4;
 const AUTO_DAY_CYCLE_POINTS = [0.24, 0.48, 0.76, 0.96, 1.24];
+const AUTO_RAIN_CHANCE = 7 / 365;
 
 export function getAutoRainSchedule(random = Math.random) {
     return {
+        shouldRain: random() < AUTO_RAIN_CHANCE,
         duration: 18 + random() * 12,
-        interval: AUTO_WEATHER_INTERVAL_SECONDS
+        interval: AUTO_DAY_CYCLE_SECONDS
     };
 }
 
@@ -1594,7 +1595,7 @@ class Zion3DSceneController {
         this.cycleTime = 0.48;
         this.autoDayElapsed = AUTO_DAY_PHASE_SECONDS;
         this.rainIntensity = 0;
-        this.autoRainTimer = AUTO_WEATHER_INTERVAL_SECONDS;
+        this.autoRainTimer = AUTO_DAY_CYCLE_SECONDS;
         this.autoRainRemaining = 0;
         this.lastEnvUpdateTime = -10;
 
@@ -3025,7 +3026,7 @@ class Zion3DSceneController {
             this.autoRainTimer -= dt;
             if (this.autoRainTimer <= 0 && this.autoRainRemaining <= 0) {
                 const schedule = getAutoRainSchedule();
-                this.autoRainRemaining = schedule.duration;
+                if (schedule.shouldRain) this.autoRainRemaining = schedule.duration;
                 this.autoRainTimer = schedule.interval;
             }
             if (this.autoRainRemaining > 0) {

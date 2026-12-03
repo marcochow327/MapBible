@@ -885,6 +885,12 @@ test('Firebase App Check failures explain how to register a local debug token', 
     assert.match(chatbot, /appendChatMessage\('assistant', getChatProcessingFailureNotice\(error\)\)/);
 
     const firebaseSync = readProjectFile('src/firebase-progress-sync.js');
+    const debugFlagIndex = firebaseSync.indexOf('globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = true;');
+    const appCheckImportIndex = firebaseSync.indexOf("await import('firebase/app-check')");
+    const appCheckInitializationIndex = firebaseSync.indexOf('appCheckSdk.initializeAppCheck');
+    assert.ok(debugFlagIndex >= 0);
+    assert.ok(debugFlagIndex < appCheckImportIndex);
+    assert.ok(appCheckImportIndex < appCheckInitializationIndex);
     assert.match(
         firebaseSync,
         /if \(!isLocalhost && !recaptchaKey\)\s*\{\s*throw new Error\([^)]*VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY/s
@@ -938,6 +944,44 @@ test('mobile AI chat keeps its top edge fixed and raises its bottom above the ke
         mobileStyles,
         /\.bible-chat-panel\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*max\(\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\),\s*calc\(var\(--chat-keyboard-inset,\s*0px\) \+ 0\.5rem\)\s*\);/s
     );
+});
+
+test('opening mobile AI chat does not autofocus and trigger the keyboard', () => {
+    const chatbot = readProjectFile('src/bible-chatbot.js');
+    const functionStart = chatbot.indexOf('function setChatPanelOpen(');
+    const functionEnd = chatbot.indexOf('\nfunction clampChatTogglePosition', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart);
+
+    let focusCount = 0;
+    const panel = { setAttribute() {} };
+    const toggle = { setAttribute() {} };
+    const sandbox = {
+        window: { matchMedia: () => ({ matches: true }) },
+        document: {
+            getElementById(id) {
+                return {
+                    bibleChatPanel: panel,
+                    bibleChatToggle: toggle,
+                    bibleChatWidget: {},
+                    bibleChatInput: { focus() { focusCount += 1; } }
+                }[id];
+            }
+        },
+        positionChatPanel() {}
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${chatbot.slice(functionStart, functionEnd)}
+        globalThis.testSetChatPanelOpen = setChatPanelOpen;`,
+        sandbox
+    );
+
+    sandbox.testSetChatPanelOpen(true);
+    assert.equal(focusCount, 0);
+
+    sandbox.window.matchMedia = () => ({ matches: false });
+    sandbox.testSetChatPanelOpen(true);
+    assert.equal(focusCount, 1);
 });
 
 test('First unread Bible reference follows canonical book and chapter order', () => {
@@ -3316,6 +3360,30 @@ test('gate notices stay brief, persist while pressed, and use distinct pale ston
     assert.match(styles, /\.progress-achievement-outline\.is-detailed\s*\{[^}]*\n\s*line-clamp:\s*unset/);
 });
 
+test('automatic rain has a 7-in-365 chance per simulated day', () => {
+    const scene = readProjectFile('src/zion-3d-scene.js');
+    const scheduleFunction = scene.match(/export function getAutoRainSchedule\(random = Math\.random\) \{[\s\S]*?\n\}/);
+    assert.ok(scheduleFunction, 'getAutoRainSchedule should be declared in src/zion-3d-scene.js');
+    assert.match(scene, /const AUTO_RAIN_CHANCE = 7 \/ 365;/);
+
+    const sandbox = {
+        AUTO_RAIN_CHANCE: 7 / 365,
+        AUTO_DAY_CYCLE_SECONDS: 160
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${scheduleFunction[0].replace('export ', '')}
+        globalThis.testGetAutoRainSchedule = getAutoRainSchedule;`,
+        sandbox
+    );
+
+    assert.deepEqual(
+        { ...sandbox.testGetAutoRainSchedule(() => 0) },
+        { shouldRain: true, duration: 18, interval: 160 }
+    );
+    assert.equal(sandbox.testGetAutoRainSchedule(() => 7 / 365).shouldRain, false);
+});
+
 test('terrain placement keeps structures clear of the river and bounds camera panning before the horizon', async () => {
     const hadWindow = Object.hasOwn(globalThis, 'window');
     const hadDocument = Object.hasOwn(globalThis, 'document');
@@ -3356,10 +3424,14 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
         const THREE = await import('three');
         const debugInfo = globalThis.window.mapBibleZion3D.getDebugInfo();
         assert.equal(debugInfo.atmosphereMode, 'auto');
-        assert.deepEqual(getAutoRainSchedule(() => 0), { duration: 18, interval: 30 });
+        assert.deepEqual(
+            getAutoRainSchedule(() => 0),
+            { shouldRain: true, duration: 18, interval: 160 }
+        );
         const longRainSchedule = getAutoRainSchedule(() => 0.999);
         assert.ok(longRainSchedule.duration < 30);
-        assert.equal(longRainSchedule.interval, 30);
+        assert.equal(longRainSchedule.shouldRain, false);
+        assert.equal(longRainSchedule.interval, 160);
         assert.deepEqual(
             [0, 40, 80, 120, 160].map(getAutoDayCycleTime),
             [0.24, 0.48, 0.76, 0.96, 0.24]
