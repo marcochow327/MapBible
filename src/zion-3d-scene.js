@@ -1728,16 +1728,6 @@ class Zion3DSceneController {
 
         this.controls.update();
 
-        // Check zoom-out threshold to seamlessly cross over to Leaflet 2D map
-        if (
-            !this.isTransitioning &&
-            !this.enteringFromTop &&
-            Date.now() > this.transitionCooldownUntil &&
-            this.controls.getDistance() >= ZOOM_OUT_THRESHOLD
-        ) {
-            this.transitionToMap();
-        }
-
         this.updateMurmursAndCompass(dt);
         this.renderer.render(this.scene, this.camera);
     }

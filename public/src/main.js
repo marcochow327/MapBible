@@ -671,15 +671,6 @@ const modeConfigs = {
                         ? c.distanceTo([31.7767, 35.2345])
                         : Infinity;
                     enterBtn.hidden = !(z >= 14 && dist <= 3500);
-
-                    if (
-                        z >= 16 &&
-                        dist <= 1600 &&
-                        !window._zionEntering3D &&
-                        Date.now() > (window._zionTransitionCooldownUntil || 0)
-                    ) {
-                        window.enterZion3DFromMap();
-                    }
                 };
 
                 window.enterZion3DFromMap = () => {

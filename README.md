@@ -11,13 +11,15 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 
 ### 主要功能
 
-- **地圖模式**：探索地點、歷史背景及經文參照。
+- **磐石聖城 3D（預設首頁）**：全螢幕 Three.js 互動場景，以耶路撒冷真實經緯度與海拔比例建構（橄欖山、汲淪溪谷、欣嫩子谷、聖殿山高台、錫安山與俄斐勒山脊，正北朝上）。城牆設有 10 座歷史與古門（大馬士革門、希律門、獅子門、金門、胡爾達門、古水門、糞廠門、錫安門、雅法門、新門），居民會自由進出城門。支援拖曳旋轉、滾輪縮放、點擊 7 座資源設施查看與升級，並可透過選單或地圖按鈕與 2D 耶路撒冷地圖平滑切換。
+- **讀經進度、使徒先知與聖經小遊戲**：在讀經畫面勾選已完成章節，追蹤 1,189 章閱讀進度；收集香柏木、石材、他連得、金幣、嗎哪與活水（支援最高 8 小時離線收成），達成章節里程碑即可將聖殿由棚屋升級為金色聖殿、解鎖 9 位使徒與先知進駐聖城（具專屬服飾、元素特效與廣東話碎念），並透過離線聖經小遊戲與經文大綱成就卡獲得額外資源。
+- **地圖模式**：探索聖經地點、歷史背景及經文參照；放大至耶路撒冷一帶時可點擊「🏰 進入 3D 聖城」按鈕平滑進入 3D 場景。
 - **旅程模式**：瀏覽聖經人物或事件相關路線與站點。
 - **勢力模式**：配合時間軸查看不同時期的歷史疆域。
 - **族譜模式**：切換路加與馬太家譜，瀏覽人物及世代關係。路加家譜以亞當為主軸起點，馬太家譜以亞伯拉罕為起點。
 - **生平模式**：依族譜人物查看簡介、生平內容及可點擊的經文索引，並可切換人物或使用左右滑動瀏覽。
 - **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文參照可返回對應章節。
-- **我的進度**：在讀經畫面勾選已完成章節，追蹤 1,189 章閱讀進度；收集香柏木、石材、他連得、金幣與嗎哪，將棚屋逐步升級為金色聖殿、招募漫步村民，並依聖經信息的 `Outline` 欄位逐段解鎖經文成就卡（創世記有 8 段）。
+- **系統設定**：可於主選單或側邊欄開啟，管理 Google 雲端進度同步、互動音效與背景琴聲音樂音量、預設介面語言（預設繁體中文／English）與開啟應用程式時的預設首頁。
 - **聖經小幫手**：使用 Firebase AI Logic（`gemini-3.5-flash-lite`），搭配本機逐章摘要回答問題並提供可點擊章節參照；經文查找及介面指令仍在本機處理。使用者問題、最近對話及相關摘要會傳送至 Gemini，離線或無法連線時會自動回退至本機摘要搜尋。
 
 ### 架構與離線支援
@@ -55,7 +57,7 @@ AI 問答由前端透過 Firebase AI Logic（`firebase/ai`，預設模型 `gemin
 ### 主要目錄
 
 - `index.html`：網站頁面及目前的 JavaScript 載入入口。
-- `src/`：現行 JavaScript 功能（`main.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`Bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
+- `src/`：現行 JavaScript 功能（`main.js`、`zion-3d-scene.js`、`reading-progress.js`、`bible-minigames.js`、`app-settings.js`、`firebase-progress-sync.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`Bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
 - `json/`：四種本地聖經譯本；建置前會同步至 `public/json/`。
 - `public/data/`：地點、旅程、族譜和聖經書卷信息 CSV 快照，以及預先快取的 Natural Earth 離線國界資料。
 - `public/service-worker.js`：正式 Service Worker。
@@ -109,14 +111,16 @@ MapBible is a web application that supports Bible reading with an interactive ma
 
 ### Features
 
-- **Map mode**: Explore locations, historical context, and Scripture references.
+- **Zion 3D City (default landing page)**: Full-screen Three.js scene projected to real Jerusalem lat/lng and elevation (Mount of Olives, Kidron & Hinnom valleys, Temple Mount plateau, Mount Zion, and Ophel spur, True North up). Features 10 historic and ancient gates (Damascus, Herod's, Lions', Golden, Huldah, ancient Water/Fountain, Dung, Zion, Jaffa, and New Gate) with open archways for residents walking in and out, 7 clickable upgradable resource facilities, orbit/pan/zoom controls, and smooth transitions into and out of the 2D Jerusalem map via the menu or map buttons.
+- **Reading Progress, Biblical Figures & Mini-Games**: Track all 1,189 chapters in the Bible reader, gather cedar wood, stone, talents, gold, manna, and living water (with up to 8-hour offline catch-up), upgrade the Sanctuary through chapter milestones into a Golden Temple, unlock 9 prophets and apostles (with custom attire, elemental VFX, and Cantonese murmurs), play offline Bible mini-games, and unlock Scripture `Outline` achievements.
+- **Map mode**: Explore biblical locations, historical context, and Scripture references; zooming near Jerusalem reveals an **Enter 3D Zion** button to transition into the 3D scene.
 - **Journey mode**: Browse routes and stops associated with biblical people and events.
 - **Sphere mode**: View historical territories across periods using a timeline.
 - **Family mode**: Switch between Luke's and Matthew's genealogies and browse people and generations. Luke's tree starts from Adam; Matthew's starts from Abraham.
 - **Bio mode**: Read family members' biographies and follow linked Scripture references. Select people or swipe left and right to browse.
 - **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. Scripture references link back to the relevant passage.
+- **Settings**: Manage Google Cloud progress sync, Web Audio sound effects and background harp loop volume, default UI language (`zh-TW` default / `en`), and default landing page (`mapbible-app-settings` in `localStorage`).
 - **Bible helper**: Uses Firebase AI Logic (`gemini-3.5-flash-lite`) with local chapter summaries to answer questions and provide clickable chapter references. Scripture lookup and app-mode commands remain local, and offline or failed requests fall back to local summary search.
-- **My Progress**: Check off completed chapters in the Bible reader and track progress across all 1,189 chapters. Collect cedar wood, stone, talents, gold, and manna, upgrade the shelter into a golden temple, recruit villagers who wander the village, and unlock a Scripture achievement for each `Outline` section (Genesis has eight).
 
 ### Architecture and Offline Support
 
@@ -148,12 +152,12 @@ GitHub source, translations, and reference data
 
 `netlify.toml` sets the build command to `npm run build` and the publish directory to `dist`. Whether the Netlify account is linked to GitHub and whether pushes trigger deployments must be verified in the Netlify project.
 
-AI answers are proxied by `netlify/functions/bible-chat.mjs` using the pinned OpenRouter model `nvidia/nemotron-3-ultra-550b-a55b:free`. The API key stays server-side: set `OPENROUTER_API_KEY` in the Netlify project's environment variables and redeploy. Never put the key in frontend code, commit it, or use a `VITE_` variable. Questions, up to three recent conversation turns, and relevant summaries are sent to OpenRouter; review OpenRouter's and model providers' data policies. The function applies a temporary per-IP limit per runtime instance, not a global quota; add platform-level traffic limits or authentication for higher public traffic. If the pinned model is temporarily unavailable, the chatbot falls back to local summary search. The plain Vite dev server does not run Netlify Functions, so local AI requests fail explicitly and fall back to local summary search.
+AI answers call Google AI directly from the frontend via Firebase AI Logic (`firebase/ai`, default model `gemini-3.5-flash-lite`), protected by Firebase App Check (debug token for local development, reCAPTCHA Enterprise in production). Configure `VITE_FIREBASE_*` and `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` in `.env` (see [Google sign-in and progress sync](docs/firebase-setup.md)). When AI is unavailable or offline, chat automatically falls back to local summary search.
 
 ### Key Directories
 
 - `index.html`: Website markup and current JavaScript loading entry.
-- `src/`: Active JavaScript features (`main.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `Bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
+- `src/`: Active JavaScript features (`main.js`, `zion-3d-scene.js`, `reading-progress.js`, `bible-minigames.js`, `app-settings.js`, `firebase-progress-sync.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `Bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
 - `json/`: The four local Bible translations, synchronized to `public/json/` before builds.
 - `public/data/`: Location, journey, family, and Bible-information CSV snapshots, plus Natural Earth offline country boundaries.
 - `public/service-worker.js`: Production Service Worker.
@@ -178,18 +182,7 @@ npm run dev:5500
 
 Then open `http://127.0.0.1:5500/`. If Vite reports that the port is already in use, stop VS Code Live Server or choose another Vite port. Use Vite rather than Live Server: Live Server serves the source files directly and cannot resolve this project's npm modules or `public/` asset paths.
 
-To test OpenRouter AI locally, create a `.env` file in the project root (it is ignored by `.gitignore`) containing only `OPENROUTER_API_KEY=your-key`. In the same PowerShell window, load the key into the Netlify Dev process environment and start the local server:
-
-```powershell
-$line = Get-Content .env | Where-Object { $_ -match '^\s*OPENROUTER_API_KEY\s*=' } | Select-Object -First 1
-if (-not $line) { throw 'Set OPENROUTER_API_KEY in .env first.' }
-$key = ($line -split '=', 2)[1].Trim().Trim('"').Trim("'")
-if (-not $key) { throw 'OPENROUTER_API_KEY is empty.' }
-$env:OPENROUTER_API_KEY = $key
-npx --yes netlify-cli dev
-```
-
-Then open `http://localhost:5500/`. `npm run dev:5500` alone does not provide the AI function. This is local testing, not offline AI: requests to OpenRouter still require internet access. With no network, the chatbot falls back to local summary search. Never commit `.env`.
+To test Firebase AI chat and cloud sync locally, create a `.env` file in the project root (ignored by `.gitignore`) with your `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, etc. When running `npm run dev` or `npm run dev:5500` on `localhost` / `127.0.0.1`, App Check automatically enables the debug provider and prints a debug token in the browser console; register it under **App Check -> Apps -> Manage debug tokens** in Firebase Console. Offline requests automatically fall back to local summary search. Never commit `.env`.
 
 Available checks:
 
