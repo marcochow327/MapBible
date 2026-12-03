@@ -2309,6 +2309,121 @@ test('all Family records have biography content and Bio mode reference wiring', 
     assert.match(styles, /#bioModeContainer\s*\{[^}]*inset:\s*4\.5rem 0 0;/s);
 });
 
+test('startup loader shows accessible percentage progress', () => {
+    const main = readProjectFile('src/main.js');
+    const html = readProjectFile('index.html');
+    const functionStart = main.indexOf('function updateStartupProgress(value)');
+    const functionEnd = main.indexOf('\nfunction clearStartupTimeout()', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'startup progress updater should be present');
+    assert.match(html, /id="startupProgressBar"[^>]*role="progressbar"[^>]*aria-valuenow="0"/);
+    assert.match(html, /id="startupProgressLabel"[^>]*>0%<\/span>/);
+    assert.match(html, /class="flex w-64 flex-col items-center gap-2">[\s\S]*id="startupProgressBar"[\s\S]*id="startupProgressLabel"/);
+
+    function createProgressHarness(savedTimings = null) {
+        let now = 0;
+        let intervalCallback = null;
+        const attributes = { 'aria-valuenow': '0' };
+        const fill = { style: { width: '0%' } };
+        const label = { textContent: '0%' };
+        const storage = {};
+        if (savedTimings) storage['mapbible-startup-step-timings-v1'] = JSON.stringify(savedTimings);
+        const sandbox = {
+            document: {
+                getElementById(id) {
+                    return {
+                        startupProgressBar: { setAttribute(name, value) { attributes[name] = value; } },
+                        startupProgressFill: fill,
+                        startupProgressLabel: label
+                    }[id] || null;
+                }
+            },
+            localStorage: {
+                getItem(key) { return storage[key] || null; },
+                setItem(key, value) { storage[key] = value; }
+            },
+            performance: { now() { return now; } },
+            window: {
+                setInterval(callback) { intervalCallback = callback; return 1; },
+                clearInterval() {}
+            },
+            console,
+            Math
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(
+            `const STARTUP_PROGRESS_STORAGE_KEY = 'mapbible-startup-step-timings-v1';
+            const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
+            const STARTUP_PROGRESS_FALLBACK_ESTIMATE_MS = 1000;
+            let startupProgressStepsCompleted = 0;
+            let startupProgressCurrentStepId = null;
+            let startupProgressCurrentStepStartedAt = 0;
+            let startupProgressStepEstimates = null;
+            let startupProgressStepTimings = {};
+            let startupProgressTimer = null;
+            let startupProgressDisplayedPercent = 0;
+            ${main.slice(functionStart, functionEnd)}
+            globalThis.testBeginStartupProgressStep = beginStartupProgressStep;
+            globalThis.testCompleteStartupProgressStep = completeStartupProgressStep;
+            globalThis.testTickStartupProgress = updateStartupProgressFromTiming;`,
+            sandbox
+        );
+        return {
+            sandbox,
+            attributes,
+            fill,
+            label,
+            storage,
+            setNow(value) { now = value; },
+            tick() { intervalCallback?.(); }
+        };
+    }
+
+    const steps = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
+    const durations = [500, 1500, 2000, 250, 750];
+    const expectedPercents = [0, 0, 99, 99, 100];
+    const firstLoad = createProgressHarness();
+    let elapsedMs = 0;
+    steps.forEach((stepId, index) => {
+        firstLoad.sandbox.testBeginStartupProgressStep(stepId);
+        if (index === 0) {
+            firstLoad.setNow(250);
+            firstLoad.tick();
+            assert.equal(firstLoad.label.textContent, '0%', 'non-basemap steps should not affect the percentage');
+        }
+        if (index === 2) {
+            firstLoad.setNow(elapsedMs + 500);
+            for (let tick = 0; tick < 25; tick++) firstLoad.tick();
+            assert.equal(firstLoad.label.textContent, '25%', 'basemap progress should advance in 1% increments');
+        }
+        elapsedMs += durations[index];
+        firstLoad.setNow(elapsedMs);
+        firstLoad.sandbox.testCompleteStartupProgressStep(stepId);
+        const expectedPercent = index === 2 ? 26 : index === 3 ? 27 : expectedPercents[index];
+        assert.equal(firstLoad.attributes['aria-valuenow'], String(expectedPercent));
+        assert.equal(firstLoad.fill.style.width, `${expectedPercent}%`);
+        assert.equal(firstLoad.label.textContent, `${expectedPercent}%`);
+    });
+
+    const storedTimings = JSON.parse(firstLoad.storage['mapbible-startup-step-timings-v1']);
+    assert.equal(storedTimings.vendor.averageMs, 500);
+    assert.equal(storedTimings.appMap.averageMs, 1500);
+    assert.equal(storedTimings.basemap.averageMs, 2000);
+
+    const nextLoad = createProgressHarness(storedTimings);
+    nextLoad.sandbox.testBeginStartupProgressStep('vendor');
+    nextLoad.setNow(1000);
+    nextLoad.sandbox.testCompleteStartupProgressStep('vendor');
+    assert.equal(nextLoad.attributes['aria-valuenow'], '0', 'vendor timing should not affect basemap progress');
+    nextLoad.sandbox.testBeginStartupProgressStep('appMap');
+    nextLoad.setNow(2000);
+    nextLoad.sandbox.testCompleteStartupProgressStep('appMap');
+    assert.equal(nextLoad.attributes['aria-valuenow'], '0', 'app/map timing should not affect basemap progress');
+    nextLoad.sandbox.testBeginStartupProgressStep('basemap');
+    nextLoad.setNow(2500);
+    for (let tick = 0; tick < 25; tick++) nextLoad.tick();
+    assert.equal(nextLoad.attributes['aria-valuenow'], '25', 'the saved basemap average should estimate progress');
+});
+
 test('startup loader waits for slow loads and only reloads when requested', () => {
     const main = readProjectFile('src/main.js');
     const functionStart = main.indexOf('function clearStartupTimeout()');

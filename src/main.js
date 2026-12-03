@@ -15,6 +15,9 @@ let searchTimeout = null;
 let searchLogicAbortController = null;
 let sidebarVerseRequestId = 0;
 const STARTUP_TIMEOUT_DELAY_MS = 15000;
+const STARTUP_PROGRESS_STORAGE_KEY = 'mapbible-startup-step-timings-v1';
+const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
+const STARTUP_PROGRESS_FALLBACK_ESTIMATE_MS = 1000;
 const OFFLINE_ACCESS_STORAGE_KEY = 'mapbible-offline-access';
 const OFFLINE_ACCESS_ASSETS = [
     '/json/cuv.json',
@@ -23,6 +26,13 @@ const OFFLINE_ACCESS_ASSETS = [
     '/data/natural-earth-10m-biblical-region.geojson'
 ];
 let startupTimeoutTimer = null;
+let startupProgressStepsCompleted = 0;
+let startupProgressCurrentStepId = null;
+let startupProgressCurrentStepStartedAt = 0;
+let startupProgressStepEstimates = null;
+let startupProgressStepTimings = {};
+let startupProgressTimer = null;
+let startupProgressDisplayedPercent = 0;
 let regionalBasemapLoad = null;
 
 // 定義每個模式的 UI 配置
@@ -2190,6 +2200,124 @@ window.createLocalFamilyBackup = function() {
     }
 }
 
+function updateStartupProgress(value) {
+    const progressBar = document.getElementById('startupProgressBar');
+    const progressFill = document.getElementById('startupProgressFill');
+    const progressLabel = document.getElementById('startupProgressLabel');
+    const percent = Math.max(0, Math.min(100, Math.round(value)));
+    startupProgressDisplayedPercent = percent;
+    if (progressBar) progressBar.setAttribute('aria-valuenow', String(percent));
+    if (progressFill) progressFill.style.width = `${percent}%`;
+    if (progressLabel) progressLabel.textContent = `${percent}%`;
+}
+
+function updateStartupProgressOnePercentAtATime(value) {
+    const targetPercent = Math.max(0, Math.min(99, Math.floor(value)));
+    if (targetPercent <= startupProgressDisplayedPercent) return;
+    updateStartupProgress(Math.min(targetPercent, startupProgressDisplayedPercent + 1));
+}
+
+function loadStartupProgressStepEstimates() {
+    let savedTimings = {};
+    try {
+        const stored = localStorage.getItem(STARTUP_PROGRESS_STORAGE_KEY);
+        if (stored) {
+            const parsed = JSON.parse(stored);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new Error('Stored startup step timings must be an object');
+            }
+            savedTimings = parsed;
+        }
+    } catch (error) {
+        console.warn('Could not read startup step timings; using fallback estimates.', error);
+    }
+
+    startupProgressStepTimings = savedTimings;
+    startupProgressStepEstimates = {};
+    STARTUP_PROGRESS_STEP_IDS.forEach(stepId => {
+        const averageMs = Number(savedTimings[stepId]?.averageMs);
+        startupProgressStepEstimates[stepId] = Number.isFinite(averageMs) && averageMs > 0
+            ? averageMs
+            : STARTUP_PROGRESS_FALLBACK_ESTIMATE_MS;
+    });
+}
+
+function updateStartupProgressFromTiming() {
+    if (!startupProgressStepEstimates) return;
+
+    const basemapStepIndex = STARTUP_PROGRESS_STEP_IDS.indexOf('basemap');
+    let basemapElapsedMs = 0;
+    if (startupProgressStepsCompleted > basemapStepIndex) {
+        basemapElapsedMs = startupProgressStepTimings.basemap?.lastDurationMs || 0;
+    } else if (startupProgressCurrentStepId === 'basemap') {
+        basemapElapsedMs = Math.max(0, performance.now() - startupProgressCurrentStepStartedAt);
+    }
+
+    const basemapEstimateMs = startupProgressStepEstimates.basemap;
+    updateStartupProgressOnePercentAtATime(Math.min(99, basemapElapsedMs / basemapEstimateMs * 100));
+}
+
+function beginStartupProgressStep(stepId) {
+    if (!startupProgressStepEstimates) loadStartupProgressStepEstimates();
+    const expectedStepId = STARTUP_PROGRESS_STEP_IDS[startupProgressStepsCompleted];
+    if (stepId !== expectedStepId || startupProgressCurrentStepId) {
+        throw new Error(`Unexpected startup progress step: ${stepId}`);
+    }
+
+    startupProgressCurrentStepId = stepId;
+    startupProgressCurrentStepStartedAt = performance.now();
+    if (stepId === 'basemap' && startupProgressTimer === null) {
+        const intervalMs = Math.max(10, Math.min(50, Math.round(startupProgressStepEstimates.basemap / 100)));
+        startupProgressTimer = window.setInterval(updateStartupProgressFromTiming, intervalMs);
+    }
+}
+
+function saveStartupProgressStepTimings() {
+    const updatedTimings = {};
+    STARTUP_PROGRESS_STEP_IDS.forEach(stepId => {
+        const previousAverage = Number(startupProgressStepTimings[stepId]?.averageMs);
+        const durationMs = startupProgressStepTimings[stepId].lastDurationMs;
+        updatedTimings[stepId] = {
+            averageMs: Number.isFinite(previousAverage) && previousAverage > 0
+                ? previousAverage * 0.75 + durationMs * 0.25
+                : durationMs,
+            lastDurationMs: durationMs
+        };
+    });
+
+    try {
+        localStorage.setItem(STARTUP_PROGRESS_STORAGE_KEY, JSON.stringify(updatedTimings));
+        startupProgressStepTimings = updatedTimings;
+    } catch (error) {
+        console.warn('Could not save startup step timings.', error);
+    }
+}
+
+function completeStartupProgressStep(stepId) {
+    if (startupProgressStepsCompleted >= STARTUP_PROGRESS_STEP_IDS.length) return;
+    if (startupProgressCurrentStepId !== stepId) {
+        throw new Error(`Cannot complete inactive startup progress step: ${stepId}`);
+    }
+
+    const durationMs = Math.max(1, performance.now() - startupProgressCurrentStepStartedAt);
+    const previousTiming = startupProgressStepTimings[stepId] || {};
+    startupProgressStepTimings[stepId] = { ...previousTiming, lastDurationMs: durationMs };
+    startupProgressStepsCompleted += 1;
+    startupProgressCurrentStepId = null;
+
+    if (startupProgressStepsCompleted === STARTUP_PROGRESS_STEP_IDS.length) {
+        if (startupProgressTimer !== null) {
+            window.clearInterval(startupProgressTimer);
+            startupProgressTimer = null;
+        }
+        saveStartupProgressStepTimings();
+        updateStartupProgress(100);
+        return;
+    }
+
+    updateStartupProgressFromTiming();
+}
+
 function clearStartupTimeout() {
     if (startupTimeoutTimer === null) return;
     window.clearTimeout(startupTimeoutTimer);
@@ -2198,6 +2326,7 @@ function clearStartupTimeout() {
 
 function hideStartupLoader() {
     const loader = document.getElementById('startupLoader');
+    completeStartupProgressStep('ready');
     if (loader) loader.classList.add('hidden');
     if (!performance.getEntriesByName('mapbible:app-ready').length) {
         performance.mark('mapbible:app-ready');
@@ -2215,6 +2344,10 @@ function showStartupError(errorMessage = '地圖載入失敗，請檢查網路�
     if (!loader || !message) return;
 
     clearStartupTimeout();
+    if (startupProgressTimer !== null) {
+        window.clearInterval(startupProgressTimer);
+        startupProgressTimer = null;
+    }
     loader.setAttribute('role', 'alert');
     spinner?.classList.add('hidden');
     message.textContent = errorMessage;
@@ -2248,6 +2381,7 @@ window.addEventListener('load', async function() {
     isInitialized = true;
 
     try {
+        beginStartupProgressStep('vendor');
         if (!window.MAPBIBLE_VENDOR_READY) {
             throw new Error('Leaflet vendor readiness promise is missing');
         }
@@ -2255,14 +2389,20 @@ window.addEventListener('load', async function() {
         if (typeof window.L?.markerClusterGroup !== 'function') {
             throw new Error('Leaflet.markercluster is not available');
         }
+        completeStartupProgressStep('vendor');
 
+        beginStartupProgressStep('appMap');
         initializeOfflineAccessControl();
         initializeAcknowledgements();
 
         // 1. 基礎 UI/地圖初始化
         if (typeof initApp === 'function') initApp();
+        completeStartupProgressStep('appMap');
+        beginStartupProgressStep('basemap');
         await window.OFFLINE_BASEMAP_READY;
+        completeStartupProgressStep('basemap');
 
+        beginStartupProgressStep('landing');
         const menuBtn = document.getElementById('menuBtn');
         const menuDropdown = document.getElementById('menuDropdown');
         if (menuBtn && menuDropdown) {
@@ -2295,6 +2435,8 @@ window.addEventListener('load', async function() {
         } else {
             changeMode(initialLandingMode);
         }
+        completeStartupProgressStep('landing');
+        beginStartupProgressStep('ready');
         if (initialLandingMode !== 'default') {
             hideStartupLoader();
         }
