@@ -4,8 +4,8 @@
 
 ## 已完成
 
-- [x] **提供首次離線使用的參照資料**：將地點、旅程及族譜 CSV 快照納入 `public/data/`，Service Worker 於安裝時快取。E2E 測試確認 Google Sheets 不可用時仍可載入三種資料。
-- [x] **建立參照資料更新及備援流程**：`npm run sync:data` 下載並驗證來源 CSV；正式執行路徑依序使用線上試算表、已快取回應及內建快照。Node 與瀏覽器測試涵蓋離線備援。
+- [x] **提供首次離線使用的參照資料**：地點、旅程、族譜、地理勢力及聖經書卷信息 CSV 快照納入 `public/data/`，Service Worker 於安裝時快取。
+- [x] **建立參照資料更新及備援流程**：`npm run sync:data` 下載並驗證五個來源 CSV；正式執行路徑依序使用線上試算表、已快取回應及內建快照。Node 與瀏覽器測試涵蓋離線備援。
 - [x] **改善 Service Worker 更新安全性**：按建置內容產生獨立快取版本；更新安裝失敗時不會取代既有快取。Node 測試驗證失敗更新後舊快取仍在。
 - [x] **提供離線聖經閱讀**：Service Worker 預快取 CUV、KJV；NCV、BBE 成功載入後快取。E2E 測試驗證離線重載後可讀取 CUV。
 - [x] **本地建置前端依賴**：地圖、CSV、CSS 相關前端套件由本地依賴建置，不再需要 CDN 才能啟動核心介面。外部地圖圖磚仍需網路。
@@ -23,13 +23,13 @@
 - [ ] 在 Netlify 確認網站已連結正確 GitHub 儲存庫及部署分支。
 - [ ] 推送變更並確認 Netlify 自動建置、發布成功；檢查正式網站的頁面、譯本、參照資料與 Service Worker。
 - [ ] 在正式網站驗證 Service Worker 安裝、重新連線更新及舊版快取保留。程式庫測試已模擬失敗更新，但不能代替正式環境驗證。
-- [x] 已檢查目前公開網站：首頁回傳 HTTP 200，但 `/service-worker.js` 及 `/data/locations.csv` 回傳 HTTP 404。這表示目前線上部署尚未包含本次離線建置；仍需完成推送及部署驗證。
+- [ ] 重新檢查目前公開網站的首頁、`/service-worker.js`、五份參照資料快照及 Service Worker 更新；先前的 HTTP 狀態可能已過時。
 - [ ] 決定 Google Sheets 更新是否需要觸發 Netlify 建置。現況可由執行中的網站線上同步；`npm run sync:data` 則需另行執行後重新發布。
 
 ### 內容來源與授權
 
 - [ ] 確認 CUV、NCV、KJV、BBE JSON 的實際來源及其複製、散布條件。
-- [ ] 確認 Google Sheets 地點、旅程及族譜資料的來源與使用授權。
+- [ ] 確認 Google Sheets 地點、旅程、族譜、地理勢力及聖經書卷信息資料的來源與使用授權。
 - [ ] 確認地圖圖磚服務的使用條款，並決定是否為專案加入 `LICENSE`。目前不應在未確認來源及權利前宣稱資料或專案採用特定授權。
 
 ### 架構與效能改善
@@ -40,11 +40,9 @@
 
 ## 最新驗證結果
 
-- `npm test`：9 項 Node.js 測試全部通過。
-- `npm run test:e2e`：3 項 Playwright Chromium 測試通過。
-- `npm run typecheck`、`npm run lint`、`npm run format:check`：通過。
-- `npm run build`：通過；Netlify 發布目錄為 `dist/`。
-- 公開網站檢查：首頁 HTTP 200；`/service-worker.js` 與 `/data/locations.csv` HTTP 404，尚未發布本次離線建置。
+- 2026-12-03：`npm test` 84 項全部通過；`npm run build` 成功。Vite 顯示 bundle 超過 500 kB 的建議性警告。
+- `npm run test:e2e`、`npm run typecheck`、`npm run lint`、`npm run format:check`：部署或執行程式碼變更後再跑完整檢查。
+- `netlify.toml` 設定的發布目錄為 `dist/`；正式網站的部署狀態尚待重新確認。
 
 ---
 
@@ -54,8 +52,8 @@ This checklist tracks the offline-reading and GitHub-to-Netlify goals. Repositor
 
 ### Completed
 
-- [x] **Bundle references for first-time offline use**: Location, journey, and family CSV snapshots are included in `public/data/` and precached by the Service Worker. E2E tests confirm all three datasets load when Google Sheets is unavailable.
-- [x] **Add reference-data update and fallback**: `npm run sync:data` downloads and validates source CSVs. The runtime falls back from live spreadsheets to cached responses and then bundled snapshots. Node and browser tests cover offline fallback.
+- [x] **Bundle references for first-time offline use**: Location, journey, family, geo-timeline, and Bible-information CSV snapshots are included in `public/data/` and precached by the Service Worker.
+- [x] **Add reference-data update and fallback**: `npm run sync:data` downloads and validates all five configured CSV feeds. The runtime falls back from live spreadsheets to cached responses and then bundled snapshots. Node and browser tests cover offline fallback.
 - [x] **Make Service Worker updates safer**: Build-content-specific caches isolate versions. A failed update installation does not replace existing caches; a Node test verifies the previous cache remains available.
 - [x] **Support offline Bible reading**: CUV and KJV are precached; NCV and BBE are cached after successful use. E2E tests verify CUV reading after an offline reload.
 - [x] **Bundle front-end dependencies locally**: The map, CSV, and CSS-related libraries are built from local dependencies, so core UI startup no longer requires a CDN. External map tiles still require network access.
@@ -73,13 +71,13 @@ This checklist tracks the offline-reading and GitHub-to-Netlify goals. Repositor
 - [ ] Confirm in Netlify that the site is linked to the correct GitHub repository and deployment branch.
 - [ ] Push the changes and verify that Netlify automatically builds and publishes them. Check the live page, translations, reference data, and Service Worker.
 - [ ] Verify Service Worker installation, reconnect updates, and cache preservation on the live site. The repository test simulates a failed update but cannot replace production verification.
-- [x] Checked the current public site: the homepage returns HTTP 200, but `/service-worker.js` and `/data/locations.csv` return HTTP 404. The live deployment does not yet include this offline build; a push and deployment verification are still required.
+- [ ] Recheck the current public homepage, `/service-worker.js`, all five reference-data snapshots, and Service Worker updates; earlier HTTP status results may be stale.
 - [ ] Decide whether Google Sheets changes should trigger a Netlify build. The current site can synchronize online at runtime; `npm run sync:data` must be run separately and followed by a deployment to publish updated snapshots.
 
 #### Content Sources and Licensing
 
 - [ ] Confirm the actual sources and redistribution terms for the CUV, NCV, KJV, and BBE JSON files.
-- [ ] Confirm the source and usage terms for the Google Sheets location, journey, and family datasets.
+- [ ] Confirm the source and usage terms for the Google Sheets location, journey, family, geo-timeline, and Bible-information datasets.
 - [ ] Confirm map-tile terms and decide whether to add a project `LICENSE`. Do not claim a particular license for the project or its content before verifying provenance and rights.
 
 #### Architecture and Performance
@@ -90,8 +88,6 @@ This checklist tracks the offline-reading and GitHub-to-Netlify goals. Repositor
 
 ### Latest Validation
 
-- `npm test`: all 9 Node.js tests passed.
-- `npm run test:e2e`: all 3 Playwright Chromium tests passed.
-- `npm run typecheck`, `npm run lint`, and `npm run format:check`: passed.
-- `npm run build`: passed; the Netlify publish directory is `dist/`.
-- Public-site check: homepage HTTP 200; `/service-worker.js` and `/data/locations.csv` HTTP 404, so this offline build is not deployed yet.
+- 2026-12-03: all 84 `npm test` cases passed and `npm run build` succeeded. Vite reports an advisory that some bundles exceed 500 kB.
+- Run `npm run test:e2e`, `npm run typecheck`, `npm run lint`, and `npm run format:check` after runtime-code changes.
+- `netlify.toml` sets the Netlify publish directory to `dist/`; the current production deployment still needs verification.

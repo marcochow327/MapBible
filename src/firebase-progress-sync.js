@@ -25,7 +25,7 @@ async function ensureAppCheckInitialized(app) {
         (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
     const recaptchaKey = import.meta.env.VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY?.trim() || '';
     if (!isLocalhost && !recaptchaKey) {
-        return;
+        throw new Error('Firebase App Check requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost.');
     }
     if (isLocalhost) {
         self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
@@ -130,6 +130,8 @@ function setCloudStatus(message, state = 'info') {
         cloudStatus.textContent = message;
         cloudStatus.dataset.state = state;
     }
+    const syncControls = document.getElementById('progressSyncControls');
+    if (syncControls) syncControls.hidden = !message;
     if (signInButton) {
         if (signedInUser && state === 'success') {
             signInButton.hidden = true;
@@ -428,7 +430,7 @@ function formatProgressConflictSummary(label, progress, fallbackUpdatedAt = null
         `【${label}】\n` +
         `• 更新時間：${updatedText}\n` +
         `• 已讀章節：${completedCount} / 1,189 章｜聖殿階段 ${houseLevel}/5｜村民 ${villagers}｜人物 ${figuresCount}/9\n` +
-        `• 資源：嗎哪 ${food}｜活水 ${water}｜木材 ${wood}｜石材 ${stone}｜他連得 ${silver}｜金幣 ${gold}`
+        `• 資源：食物 ${food}｜活水 ${water}｜木材 ${wood}｜石材 ${stone}｜他連得 ${silver}｜金幣 ${gold}`
     );
 }
 
@@ -507,14 +509,25 @@ function updateAuthControls(user) {
 }
 
 async function beginGoogleSignIn() {
+    const provider = new firebaseAuthSdk.GoogleAuthProvider();
     try {
         setCloudStatus('正在開啟 Google 登入…');
-        await firebaseAuthSdk.signInWithPopup(auth, new firebaseAuthSdk.GoogleAuthProvider());
+        await firebaseAuthSdk.signInWithPopup(auth, provider);
         closeEntryDialog();
     } catch (error) {
         if (error?.code === 'auth/popup-closed-by-user') {
             setCloudStatus('登入視窗已關閉；進度仍保存在此裝置。');
             return;
+        }
+        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(error?.code)) {
+            try {
+                setCloudStatus('此瀏覽器無法使用登入彈出視窗，正在改用頁面跳轉…');
+                await firebaseAuthSdk.signInWithRedirect(auth, provider);
+                return;
+            } catch (redirectError) {
+                reportFirebaseError('Google 登入失敗：', redirectError);
+                return;
+            }
         }
         reportFirebaseError('Google 登入失敗：', error);
     }
@@ -524,7 +537,7 @@ function continueAsGuest() {
     try {
         localStorage.setItem(AUTH_CHOICE_STORAGE_KEY, 'guest');
         closeEntryDialog();
-        setCloudStatus('訪客模式：進度、資源與村莊只儲存在這部裝置中。');
+        setCloudStatus('');
     } catch (error) {
         reportFirebaseError('無法儲存訪客模式選擇：', error);
     }
@@ -545,7 +558,7 @@ async function initializeCloudSync() {
     const configured = requiredConfig.every(value => value.length > 0);
     if (!configured) {
         if (signInButton) signInButton.disabled = true;
-        setCloudStatus('Google 雲端同步尚未設定。訪客模式：進度、資源與村莊只儲存在這部裝置中。請依 docs/firebase-setup.md 設定。');
+        setCloudStatus('Google 雲端同步尚未設定。請依 docs/firebase-setup.md 設定。');
         return;
     }
 
@@ -562,6 +575,12 @@ async function initializeCloudSync() {
         entrySignInButton?.addEventListener('click', beginGoogleSignIn);
         signOutButton?.addEventListener('click', signOutOfGoogle);
         entryGuestButton?.addEventListener('click', continueAsGuest);
+        let redirectError = null;
+        try {
+            await firebaseAuthSdk.getRedirectResult(auth);
+        } catch (error) {
+            redirectError = error;
+        }
         window.addEventListener('mapbible:reading-progress-saved', event => {
             queueProgressWrite(event.detail);
         });
@@ -582,7 +601,11 @@ async function initializeCloudSync() {
             updateAuthControls(user);
             if (!user) {
                 clearPendingWrite();
-                setCloudStatus('訪客模式：進度、資源與村莊只儲存在這部裝置中。');
+                if (redirectError) {
+                    reportFirebaseError('Google 登入失敗：', redirectError);
+                } else {
+                    setCloudStatus('');
+                }
                 return;
             }
 

@@ -1,153 +1,111 @@
-# 我的進度：遊戲經濟與平衡評估
+# 我的進度：玩法與資料保存
 
-> 更新日期：2026-12-03。本文記錄已實作的 v5「磐石聖城」規則（含 3D 環境建設、先知與使徒解鎖、離線收成上限及聖經挑戰小遊戲）。
+> 更新日期：2026-12-03。本文集中記錄讀經進度、磐石聖城升級、資源產量、小遊戲及本機／雲端保存規則。
 
-## 目前規則（v5 磐石聖城）
+## 讀經進度與摘要
 
-- 聖經共有 1,189 章；每章首次標記完成時，獎勵只領取一次：木材（香柏木）+5、石材 +3、銀幣（他連得）+1、食物（嗎哪）+5、活水 +1；每累積 10 個已領獎章節，另得金幣 +1。
-- **主建築五階段（讀經里程碑＋資源雙重門檻）**：從初始棚屋到金色聖殿需要四次升級，須同時達成讀經章節里程碑（60 / 298 / 536 / 833 章，即 5% / 25% / 45% / 70%）並支付資源；四次升級總成本為木材 480、石材 360、銀幣 178、金幣 20、食物 430。
-- **聖城環境建設（4 項 3D 景觀，每項 Lv.0–3）**：
-  - `活水花園與生命溪`：每級 +20% 活水產量。
-  - `橄欖園與梯田`：每級 +20% 食物（嗎哪）產量。
-  - `磐石城牆與守望樓`：每級 +2 村民上限（基礎 8 位，最高 14 位）。
-  - `聖城燈臺與廣場`：每級 +25% 聖經挑戰小遊戲資源獎勵。
-- **先知與使徒圖鑑（9 位人物）**：閱讀指定書卷達指定章數自動解鎖（亞伯拉罕、摩西、大衛、以利亞、以賽亞、但以理、彼得、保羅、約翰），每位首次解鎖贈送木材 +10、石材 +10、銀幣 +5、金幣 +1、+5% 被動產量加成，並會同時出現在 **3D 磐石聖城** 與 **主地圖金色標記** 中。
-- **前景與離線產量**：基礎前景產量為每 180 秒食物 +1、每 360 秒活水 +1（各額外村民 +15%、每位已解鎖人物 +5%，再乘以梯田／活水花園加成）。離線期間以 50% 效率計算食物與活水，最多累積 **8 小時**；木材、石材、銀幣、金幣永不靠時間掛機產生。
-- **聖經挑戰小遊戲（3 種離線可用模式）**：經文脈絡、地理尋蹤、人物猜謎；每日最多領取 10 題資源獎勵（可疊加廣場加成與連勝天數），答題後可一鍵前往對應經文、地圖或人物生平。
+- 聖經共有 1,189 章。讀經畫面可逐章勾選已完成狀態；進度頁顯示完成百分比、陪伴時間、最近完成書卷及近期完成章節。
+- 每章首次勾選完成時獲得木材 +5、石材 +3、銀幣 +1、食物 +5、活水 +1；每累積 10 個首次領獎章節，另獲金幣 +1。取消勾選不會收回已領資源，重新勾選亦不會重複領獎。
+- 經文大綱成就會按已完成章節解鎖。成就章節範圍超過 10 章時才會顯示逐章閱讀提示；10 章或以下只顯示一般評語。
 
-目前升級成本及獎勵公式見 [`src/reading-progress.js`](../src/reading-progress.js)；進度頁上的資源顯示見 [`index.html`](../index.html)。
+## 聖殿與聖城建設
 
-## 讀經時間估算
+聖殿升級同時需要完成章數里程碑及支付資源：
 
-讀完整本所需時間取決於個人閱讀速度及每日章數。以下按平均每日讀完指定章數估算；實際章節長短不一，這是進度規劃參考，不是固定閱讀時間。
+| 等級 | 建築階段 | 累積完成章數 |
+| ---: | --- | ---: |
+| 0 | 風雨棚屋 | 起始 |
+| 1 | 磐石木屋 | 60 |
+| 2 | 石造聖所 | 298 |
+| 3 | 錫安會堂 | 536 |
+| 4 | 金色聖殿 | 833 |
 
-| 每日完成章數 | 完讀 1,189 章 | 達到 70%（至少 833 章） |
-|---:|---:|---:|
-| 3 章 | 約 396 日（13 個月） | 約 278 日（9 個月） |
-| 4 章 | 約 297 日（10 個月） | 約 208 日（7 個月） |
-| 5 章 | 約 238 日（8 個月） | 約 167 日（5.5 個月） |
+四次升級的資源總成本為木材 480、石材 360、銀幣 178、金幣 20、食物 430。完成 833 章（約全本 70%）才可達到最高階段。
 
-按一年讀完的計畫，平均每日約 3.26 章；70% 約需 256 日（8.4 個月）。
+六座可升級地標各有三個等級：
 
-## 資源平衡：目前第五階段會太早完成
+| 地標 | 每級效果 |
+| --- | --- |
+| 活水花園與生命溪 | 活水產量 +20% |
+| 橄欖園與磨坊梯田 | 食物產量 +20% |
+| 利巴嫩香柏木坊 | 每次正確的小遊戲額外獲得木材 +2 |
+| 磐石採石場與城牆 | 村民上限 +2；由基礎 8 位提高至最高 14 位 |
+| 他連得市集與廣場 | 小遊戲資源獎勵 +25% |
+| 聖殿金庫與燈臺閣 | 食物及活水產量 +10%，每次正確的小遊戲額外獲得銀幣 +1 |
 
-完成 70% 等於至少完成 833 章。只計首次章節獎勵、不計前景時間獎勵，預計資源如下：
+聖城從 1 位村民開始。每招募一位額外村民，食物及活水產量各增加 15%；城牆等級決定人口上限。
 
-| 資源 | 833 章獎勵 | 升滿房屋及招滿 8 位村民的總成本 | 扣除總成本後 |
-|---|---:|---:|---:|
-| 木材 | 4,165 | 540 | 3,625 |
-| 石材 | 2,499 | 245 | 2,254 |
-| 銀幣 | 833 | 115 | 718 |
-| 金幣 | 83 | 13 | 70 |
-| 食物 | 4,165 | 440 | 3,725 |
-| 活水 | 833 | 21 | 812 |
+## 人物解鎖與資源產量
 
-由於每 10 個已領獎章節給 1 金幣，而升滿房屋共需 13 金幣，金幣是目前的主要門檻。理論上，約完成 **130 章（全本的 10.9%）**便可升滿房屋；同一批章節獎勵也足以招滿村民，前提是沒有把資源用在其他用途。這遠早於希望的 70%。
+完成指定書卷的章數可解鎖 17 位聖經人物：亞伯拉罕、摩西、大衛、以利亞、以賽亞、但以理、彼得、保羅、約翰、挪亞、約書亞、路得、所羅門、以斯帖、尼希米、約拿及馬利亞。每位人物首次解鎖時獲得木材 +10、石材 +10、銀幣 +5、金幣 +1，並使食物及活水產量各增加 5%。
 
-完成 130 章可得木材 650、石材 390、銀幣 130、金幣 13、食物 650、活水 130；升滿房屋及招滿村民合計需要木材 540、石材 245、銀幣 115、金幣 13、食物 440、活水 21。因此金幣恰好成為約 130 章時的限制資源。
+未計加成前，線上停留的基礎產量為每小時食物 +20、活水 +10。村民、人物及設施會按上表加成。離線收成只計食物與活水，採線上產量的 50%，最多補算 8 小時。點擊頂部任一資源可查看每小時產量；木材、石材、銀幣及金幣沒有被動時薪，顯示 +0／小時，但仍可由讀經、小遊戲或人物解鎖取得。
 
-在 70% 時，升滿房屋只消耗約 8% 的木材、10% 的石材、14% 的銀幣、16% 的金幣及 7% 的食物；若同時招滿村民，總消耗仍只佔各資源獎勵的一小部分。前景累積的食物和活水尚未計入，實際剩餘會更多。即使完成全本，資源盈餘也會進一步擴大。
+## 聖經小遊戲
 
-完成全本 1,189 章會得到以下章節獎勵；扣除升滿房屋及招滿 8 位村民後，仍有大量剩餘。此計算同樣未計入前景累積。
+進度頁提供三種小遊戲：經文脈絡、地理尋蹤及人物猜謎。每個本地日最多有 10 次答對獎勵；達上限後仍可繼續遊玩，但不再領取當日小遊戲資源。基本答對獎勵為食物 +8、活水 +2、木材 +4、石材 +2；廣場、香柏木坊及金庫等級可按上表增加獎勵。連續在不同日期答對會累積連勝天數。
 
-| 資源 | 全本章節獎勵 | 扣除房屋及村民成本後 |
-|---|---:|---:|
-| 木材 | 5,945 | 5,405 |
-| 石材 | 3,567 | 3,322 |
-| 銀幣 | 1,189 | 1,074 |
-| 金幣 | 118 | 105 |
-| 食物 | 5,945 | 5,505 |
-| 活水 | 1,189 | 1,168 |
+## 保存與跨版本
 
-## 村民產量建議
+- 進度保存在目前網站來源的瀏覽器 `localStorage`，鍵名為 `mapbible-reading-progress`，包含資料版本及章節、資源、建築、村民、人物、成就、小遊戲和陪伴時間等資料。
+- 一般部署新版或更新 Service Worker 不會清除 `localStorage`。清除網站資料、改用另一個瀏覽器／裝置或更換網站網域，則不會自動帶入該瀏覽器的本機資料。
+- 設定 Firebase 後可使用 Google 登入，將進度同步至 Firestore；如本機與雲端資料不同，應用程式會讓使用者選擇並備份另一份。設定及衝突處理詳見[Google 登入與進度同步](firebase-setup.md)。
 
-若希望村民成為有功能的閒置遊戲元素，建議：
+實作來源：[讀經進度與經濟規則](../src/reading-progress.js)、[小遊戲](../src/bible-minigames.js)、[進度介面](../index.html)。
 
-1. **村民只提高食物及活水的少量產量**；木材、石材、銀幣和金幣繼續由讀經獲得，避免被動生產取代讀經進度。
-2. **離線產量低於前景產量並設上限**（例如只累積最近 8–12 小時），以免離線囤積令升級失去目標感。
-3. 目前頁面可見時每小時已產生 60 食物及 20 活水，遠高於每章的 5 食物及 1 活水。加入村民加成前，宜先降低或限制前景基礎產量，避免兩種產量疊加過快。
+---
 
-以上是平衡建議，不是目前功能；目前村民不會提高前景或離線產量。
+# My Progress: Gameplay and Data Persistence
 
-## 建議的第五階段目標
+> Updated: 2026-12-03. This guide is the consolidated reference for Bible progress, Zion upgrades, resource production, mini-games, and local/cloud saves.
 
-若目標是讓第五階段大約在 70% 讀經進度完成，最穩定的做法是將四次升級與讀經里程碑掛鈎，同時保留資源成本。例如升級門檻可逐步設定為 5%、25%、45%、70%。這樣不必把所有材料成本大幅提高，也能確保金色聖殿不會在約 11% 時提前完成。
+## Reading progress and summary
 
-若只靠資源成本控制進度，升級金幣總需求需由 13 提高至約 83（833 章可得的金幣數）；但其他資源仍會大量剩餘，因此最好同時檢視各階段成本，並在調整後透過實際遊玩測試。
+- The Bible has 1,189 chapters. Check off chapters in the reader; the progress page summarizes completion percentage, companion time, the latest completed book, and recent completed chapters.
+- The first time a chapter is checked complete, it awards +5 wood, +3 stone, +1 silver, +5 food, and +1 living water. Every 10 chapters rewarded for the first time also grant +1 gold. Unchecking a chapter does not claw back rewards, and checking it again does not award them twice.
+- Scripture-outline achievements unlock based on completed chapters. The extra chapter-by-chapter reading nudge appears only for achievement ranges spanning more than 10 chapters; ranges of 10 or fewer show the regular remark only.
 
-# My Progress: Economy and Balance Review
+## Sanctuary and city upgrades
 
-> Updated: 2026-12-03. This document reflects the implemented v5 **City on a Hill (磐石聖城)** economy, 3D environment upgrades, Prophet/Apostle unlocks, capped offline catch-up, and Bible mini-games.
+Sanctuary upgrades require both a completed-chapter milestone and resources:
 
-## Current rules (v5 City on a Hill)
+| Level | Building stage | Cumulative completed chapters |
+| ---: | --- | ---: |
+| 0 | Storm Shelter | Starting stage |
+| 1 | Rock Foundation House | 60 |
+| 2 | Stone Sanctuary | 298 |
+| 3 | Zion Assembly Hall | 536 |
+| 4 | Golden Temple | 833 |
 
-- The Bible has 1,189 chapters. The first check-in for each chapter grants rewards once: +5 cedar wood, +3 stone, +1 silver talent, +5 manna (food), and +1 living water. Every 10 rewarded chapter check-ins also grant +1 gold.
-- **5-Stage Sanctuary (Milestone + Resource Gated)**: Upgrading from the initial shelter to the Golden Temple requires four upgrades gated at 60 / 298 / 536 / 833 chapters (5% / 25% / 45% / 70%) plus total resource costs of 480 wood, 360 stone, 178 silver, 20 gold, and 430 food.
-- **4 Upgradeable 3D City Landmarks (Lv.0–3 each)**:
-  - `Living Water Garden`: +20% living water production per level.
-  - `Olive Grove & Terraces`: +20% food (manna) production per level.
-  - `Rock Walls & Watchtower`: +2 max villagers per level (base 8, up to 14).
-  - `Menorah & Grand Plaza`: +25% mini-game resource rewards per level.
-- **9 Unlockable Biblical Figures**: Patriarchs, Prophets, and Apostles (Abraham, Moses, David, Elijah, Isaiah, Daniel, Peter, Paul, John) unlock upon completing their associated book chapters, granting +10 wood, +10 stone, +5 silver, +1 gold once, +5% food/water rate each, and appearing inside both the **3D City** and as **golden markers on the main Leaflet map**.
-- **Foreground & Capped Offline Production**: Base foreground rates are +1 food per 180s and +1 living water per 360s, scaled by villagers (+15% per extra villager), unlocked figures (+5% each), and garden/grove levels. Offline catch-up accrues food and living water at 50% rate up to an **8-hour cap**; wood, stone, silver, and gold never accrue passively.
-- **Bible Mini-Games (3 offline-capable modes)**: Scripture Context, Biblical Geo Quest, and Biblical Figure Riddle, with a 10/day full-reward cap, streak tracking, plaza multiplier, and deep-links to the Bible reader, Map, and Bio view.
+The four upgrades cost 480 wood, 360 stone, 178 silver, 20 gold, and 430 food in total. The highest stage requires 833 chapters (about 70% of the Bible).
 
-The current reward and upgrade logic is in [`src/reading-progress.js`](../src/reading-progress.js); resource labels on the progress page are in [`index.html`](../index.html).
+Six city landmarks each have three upgrade levels:
 
-## Estimated Bible reading time
+| Landmark | Effect per level |
+| --- | --- |
+| Living Water Garden & Stream | +20% living-water production |
+| Olive Grove & Mill Terraces | +20% food production |
+| Lebanon Cedar Workshop | +2 additional wood per correct mini-game reward |
+| Rock Quarry & City Walls | +2 villager capacity, from a base of 8 to a maximum of 14 |
+| Talent Market & Plaza | +25% mini-game resource rewards |
+| Temple Treasury & Menorah Tower | +10% food and water production, plus +1 silver per correct mini-game reward |
 
-Completion time depends on reading speed and daily chapter targets. These estimates use average chapters completed per day; chapter lengths vary, so they are planning estimates rather than fixed reading-time promises.
+The city starts with one villager. Each additional villager increases food and living-water production by 15%; wall upgrades determine the population cap.
 
-| Chapters per day | All 1,189 chapters | 70% (at least 833 chapters) |
-|---:|---:|---:|
-| 3 | About 396 days (13 months) | About 278 days (9 months) |
-| 4 | About 297 days (10 months) | About 208 days (7 months) |
-| 5 | About 238 days (8 months) | About 167 days (5.5 months) |
+## Figure unlocks and resource production
 
-A one-year reading plan averages about 3.26 chapters per day; reaching 70% would take about 256 days (8.4 months).
+Completing the required number of chapters in specified books unlocks 17 biblical figures: Abraham, Moses, David, Elijah, Isaiah, Daniel, Peter, Paul, John, Noah, Joshua, Ruth, Solomon, Esther, Nehemiah, Jonah, and Mary. Each figure grants +10 wood, +10 stone, +5 silver, and +1 gold once, and increases food and living-water production by 5%.
 
-## Economy balance: Stage 5 currently arrives too early
+Before bonuses, foreground production is +20 food and +10 living water per hour. Villagers, figures, and landmarks scale those rates. Offline catch-up produces only food and living water at 50% of foreground rates, capped at 8 hours. Click any resource chip at the top to see its hourly rate. Wood, stone, silver, and gold have no passive hourly production and display +0/hour, but can still be earned from reading, mini-games, or figure unlocks.
 
-70% completion requires at least 833 chapters. Counting chapter rewards only, and excluding foreground-time rewards, that yields:
+## Bible mini-games
 
-| Resource | Rewards from 833 chapters | Total cost for the max house and 8 villagers | Remaining |
-|---|---:|---:|---:|
-| Wood | 4,165 | 540 | 3,625 |
-| Stone | 2,499 | 245 | 2,254 |
-| Silver | 833 | 115 | 718 |
-| Gold | 83 | 13 | 70 |
-| Food | 4,165 | 440 | 3,725 |
-| Living water | 833 | 21 | 812 |
+The progress page has three modes: Scripture Context, Biblical Geography, and Biblical Figure Riddle. Up to 10 correct answers per local calendar day earn rewards; after the cap, play continues without further daily resource rewards. The base reward per correct answer is +8 food, +2 living water, +4 wood, and +2 stone. Plaza, Cedar Workshop, and Treasury levels add rewards as listed above. Correct answers on consecutive calendar days build the streak.
 
-Gold is the main current gate: one gold is awarded for every 10 rewarded chapters, and the full house requires 13 gold. In theory, the Golden Temple can therefore be reached after about **130 chapters (10.9% of the Bible)**. The rewards from those chapters are also enough to recruit all villagers, assuming resources are not spent elsewhere. This is far earlier than the desired 70%.
+## Persistence and app updates
 
-130 chapter check-ins yield 650 wood, 390 stone, 130 silver, 13 gold, 650 food, and 130 living water. Upgrading the house fully and recruiting all villagers costs 540 wood, 245 stone, 115 silver, 13 gold, 440 food, and 21 living water in total. Gold is therefore exactly the limiting resource at around 130 chapters.
+- Progress is stored in origin-scoped browser `localStorage` under `mapbible-reading-progress`, with a data version. It includes chapter check-ins, resources, buildings, villagers, figures, achievements, mini-game stats, and companion time.
+- Normal app deployments and Service Worker updates do not clear `localStorage`. Clearing site data, switching browsers/devices, or changing the site origin does not automatically move that browser's local save.
+- After Firebase is configured, Google sign-in can sync progress through Firestore. If local and cloud data differ, the app asks which copy to use and backs up the other. See [Google sign-in and progress sync](firebase-setup.md) for setup and conflict handling.
 
-At 70%, house upgrades alone consume only about 8% of wood, 10% of stone, 14% of silver, 16% of gold, and 7% of food earned. Even after recruiting all villagers, only a small fraction of each resource has been spent. Foreground-time rewards for food and water are not included, so actual surpluses would be higher. Completing the entire Bible would increase the surplus further.
-
-Completing all 1,189 chapters yields the following chapter rewards. Even after fully upgrading the house and recruiting all 8 villagers, substantial resources remain. Foreground-time rewards are excluded.
-
-| Resource | Chapter rewards for all chapters | Remaining after house and villagers |
-|---|---:|---:|
-| Wood | 5,945 | 5,405 |
-| Stone | 3,567 | 3,322 |
-| Silver | 1,189 | 1,074 |
-| Gold | 118 | 105 |
-| Food | 5,945 | 5,505 |
-| Living water | 1,189 | 1,168 |
-
-## Suggested villager production
-
-If villagers are meant to be functional idle-game characters:
-
-1. Let villagers modestly increase **food and living water only**. Keep wood, stone, silver, and gold tied to Bible reading so passive production does not replace reading progress.
-2. Make offline production slower than foreground production and cap it (for example, to the most recent 8–12 hours) to preserve upgrade goals.
-3. The current visible-page rate already grants 60 food and 20 water per hour, far more than the 5 food and 1 water awarded per chapter. Reduce or cap the foreground base rates before stacking villager bonuses.
-
-These are balance recommendations, not current features. Villagers currently provide no foreground or offline production bonus.
-
-## Recommended Stage 5 target
-
-To make Stage 5 arrive around 70% reading progress, the most reliable approach is to tie the four upgrades to reading milestones while retaining resource costs. For example, unlock upgrades at 5%, 25%, 45%, and 70%. This avoids dramatically inflating every material cost and prevents the Golden Temple from arriving at around 11%.
-
-If progression is controlled only through resources, total upgrade gold should rise from 13 to about 83 (the gold earned from 833 chapters). Other resources would still be substantially overproduced, so review the costs at each stage as well and test the revised economy through actual play.
+Implementation sources: [reading progress and economy](../src/reading-progress.js), [mini-games](../src/bible-minigames.js), and [progress UI](../index.html).

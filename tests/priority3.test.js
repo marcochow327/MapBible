@@ -12,6 +12,55 @@ function readProjectFile(relativePath) {
     return fs.readFileSync(path.join(projectRoot, relativePath), 'utf8');
 }
 
+function createAppSettingsSandbox(savedSettings = null) {
+    const storedValues = new Map(
+        savedSettings ? [['mapbible-app-settings', JSON.stringify(savedSettings)]] : []
+    );
+    const dispatchedEvents = [];
+    const sandbox = {
+        CustomEvent: class {
+            constructor(type, options = {}) {
+                this.type = type;
+                this.detail = options.detail;
+            }
+        },
+        document: {
+            addEventListener() {},
+            querySelectorAll() {
+                return [];
+            },
+            getElementById() {
+                return null;
+            },
+            documentElement: {}
+        },
+        localStorage: {
+            getItem(key) {
+                return storedValues.get(key) || null;
+            },
+            setItem(key, value) {
+                storedValues.set(key, value);
+            }
+        },
+        navigator: {
+            userAgent: 'test',
+            hardwareConcurrency: 8,
+            deviceMemory: 8
+        },
+        window: {
+            addEventListener() {},
+            clearInterval() {},
+            dispatchEvent(event) {
+                dispatchedEvents.push(event);
+            }
+        },
+        console
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(readProjectFile('src/app-settings.js'), sandbox);
+    return { settings: sandbox.window.mapBibleSettings, dispatchedEvents, storedValues };
+}
+
 function createReadingProgressSandbox(savedProgress = null) {
     const storedValues = new Map(
         savedProgress ? [['mapbible-reading-progress', JSON.stringify(savedProgress)]] : []
@@ -19,30 +68,45 @@ function createReadingProgressSandbox(savedProgress = null) {
     const nodes = new Map();
     const writes = [];
     const dispatchedEvents = [];
-    const createNode = () => ({
-        textContent: '',
-        disabled: false,
-        hidden: false,
-        style: {},
-        dataset: {},
-        children: [],
-        nextElementSibling: { textContent: '' },
-        classList: {
-            add() {},
-            remove() {},
-            toggle() {}
-        },
-        setAttribute() {},
-        replaceChildren(...children) {
-            this.children = children;
-        },
-        appendChild(child) {
-            this.children.push(child);
-        },
-        append(...children) {
-            this.children.push(...children);
-        }
-    });
+    const createNode = () => {
+        const classes = new Set();
+        return {
+            textContent: '',
+            disabled: false,
+            hidden: false,
+            style: {},
+            dataset: {},
+            children: [],
+            nextElementSibling: { textContent: '' },
+            classList: {
+                add(...names) { names.forEach(name => classes.add(name)); },
+                remove(...names) { names.forEach(name => classes.delete(name)); },
+                toggle(name, force) {
+                    if (force === undefined ? !classes.has(name) : force) classes.add(name);
+                    else classes.delete(name);
+                    return classes.has(name);
+                },
+                contains(name) { return classes.has(name); }
+            },
+            listeners: {},
+            attributes: {},
+            addEventListener(type, listener) {
+                this.listeners[type] = listener;
+            },
+            setAttribute(name, value) {
+                this.attributes[name] = value;
+            },
+            replaceChildren(...children) {
+                this.children = children;
+            },
+            appendChild(child) {
+                this.children.push(child);
+            },
+            append(...children) {
+                this.children.push(...children);
+            },
+        };
+    };
     const document = {
         addEventListener() {},
         getElementById(id) {
@@ -107,11 +171,38 @@ function createReadingProgressSandbox(savedProgress = null) {
             achievementToastQueue.map(achievement => achievement.title);
         globalThis.testUpgradeHouse = upgradeHouse;
         globalThis.testRecruitVillager = recruitVillager;
-        globalThis.testRenderHouse = renderHouse;`,
+        globalThis.testRenderHouse = renderHouse;
+        globalThis.testRenderFigures = renderFigures;
+        globalThis.testRenderReadingProgress = renderReadingProgress;
+        globalThis.testShowResourceHourlyRate = showResourceHourlyRate;
+        globalThis.testDismissResourceHourlyRate = dismissResourceHourlyRate;`,
         sandbox
     );
     return { sandbox, nodes, writes, dispatchedEvents };
 }
+
+test('graphics settings default to Medium quality and a 30 FPS cap', () => {
+    const { settings } = createAppSettingsSandbox();
+    const current = settings.getSettings();
+
+    assert.equal(current.graphicsQuality, 'medium');
+    assert.equal(current.graphicsFps, 30);
+});
+
+test('graphics settings persist supported FPS caps and reject unsupported values', () => {
+    const { settings, dispatchedEvents, storedValues } = createAppSettingsSandbox({
+        graphicsQuality: 'auto'
+    });
+
+    settings.updateSettings({ graphicsFps: 60 });
+    assert.equal(settings.getSettings().graphicsFps, 60);
+    assert.equal(JSON.parse(storedValues.get('mapbible-app-settings')).graphicsFps, 60);
+    assert.equal(dispatchedEvents[dispatchedEvents.length - 1].detail.graphicsFps, 60);
+
+    settings.updateSettings({ graphicsFps: 45 });
+    assert.equal(settings.getSettings().graphicsFps, 30);
+    assert.equal(settings.getSettings().graphicsQuality, 'auto');
+});
 
 test('local script references resolve with exact filename casing', () => {
     const html = readProjectFile('index.html');
@@ -506,6 +597,19 @@ test('AI chat formats bold text and links only the first cited verse without add
             element.parent = this;
         }
     };
+    const chatPanel = {
+        hidden: false,
+        attributes: {},
+        setAttribute(name, value) {
+            this.attributes[name] = value;
+        }
+    };
+    const chatToggle = {
+        attributes: {},
+        setAttribute(name, value) {
+            this.attributes[name] = value;
+        }
+    };
     class FakeElement {
         constructor(tagName) {
             this.tagName = tagName;
@@ -543,7 +647,12 @@ test('AI chat formats bold text and links only the first cited verse without add
             addEventListener() {},
             createElement: tagName => new FakeElement(tagName),
             createTextNode: text => ({ tagName: '#text', textContent: text }),
-            getElementById: () => messages
+            getElementById: id => ({
+                bibleChatPanel: chatPanel,
+                bibleChatToggle: chatToggle,
+                bibleChatWidget: {},
+                bibleChatMessages: messages
+            })[id] || messages
         }
     };
     vm.createContext(sandbox);
@@ -578,6 +687,9 @@ test('AI chat formats bold text and links only the first cited verse without add
     assert.equal(jumpedTo[0], '猶大書');
     assert.equal(jumpedTo[1], 1);
     assert.equal(jumpedTo[2], 5);
+    assert.equal(chatPanel.hidden, true);
+    assert.equal(chatPanel.attributes['aria-hidden'], 'true');
+    assert.equal(chatToggle.attributes['aria-expanded'], 'false');
     assert.equal(messages.children.length, 1);
 });
 
@@ -648,7 +760,7 @@ test('Random location selection zooms to a random mapped marker', () => {
     const source = readProjectFile('src/main.js');
     const helper = source.match(/window\.openRandomBibleLocation = function\(\) \{[\s\S]*?\n\};/);
     assert.ok(helper, 'openRandomBibleLocation should be declared in src/main.js');
-    const selectedMarker = { locData: { name: '隨機地點' } };
+    const selectedMarker = { locData: { name: '我又要飛啦~' } };
     const calls = [];
     const math = Object.create(Math);
     math.random = () => 0.75;
@@ -663,12 +775,20 @@ test('Random location selection zooms to a random mapped marker', () => {
     };
     vm.runInNewContext(helper[0], context);
 
-    assert.equal(context.window.openRandomBibleLocation(), '隨機地點');
-    assert.deepEqual(calls, ['default', 'stop', '隨機地點']);
+    assert.equal(context.window.openRandomBibleLocation(), '我又要飛啦~');
+    assert.deepEqual(calls, ['default', 'stop', '我又要飛啦~']);
+});
+
+test('AI chat random-location suggestion uses the playful label and command', () => {
+    const html = readProjectFile('index.html');
+    const chatbot = readProjectFile('src/bible-chatbot.js');
+    assert.match(html, /data-chat-suggestion="我又要飛啦~">我又要飛啦~<\/button>/);
+    assert.match(chatbot, /quickAction === '我又要飛啦~'\s*\|\|\s*quickAction === '隨機地點'/);
 });
 
 test('Random location chat action confirms the map focus action', () => {
     const messages = [];
+    let panelOpen = true;
     const sandbox = {
         window: { openRandomBibleLocation: () => '耶路撒冷' },
         document: { addEventListener() {} }
@@ -680,10 +800,17 @@ test('Random location chat action confirms the map focus action', () => {
         sandbox
     );
     sandbox.appendChatMessage = (_role, text) => messages.push(text);
+    sandbox.setChatPanelOpen = isOpen => { panelOpen = isOpen; };
 
-    sandbox.testOpenRandomBibleLocationFromChat();
+    assert.equal(sandbox.testOpenRandomBibleLocationFromChat(), true);
 
     assert.deepEqual(messages, ['已隨機選擇「耶路撒冷」，正在地圖上聚焦並開啟地點資訊。']);
+    assert.equal(panelOpen, false);
+
+    sandbox.window.openRandomBibleLocation = () => null;
+    panelOpen = true;
+    assert.equal(sandbox.testOpenRandomBibleLocationFromChat(), false);
+    assert.equal(panelOpen, true);
 });
 
 test('Daily devotion asks for one chapter, one topic, personal reflection, and a concrete action', async () => {
@@ -711,6 +838,93 @@ test('Daily devotion asks for one chapter, one topic, personal reflection, and a
     assert.match(request, /兩個連結個人生活的反思問題/);
     assert.match(request, /一項今天可以實踐的具體行動/);
     assert.equal(recordedQuestion, '每日靈修');
+});
+
+test('Firebase App Check failures explain how to register a local debug token', () => {
+    const chatbot = readProjectFile('src/bible-chatbot.js');
+    const functionStart = chatbot.indexOf('function getAiFailureNotice(');
+    const functionEnd = chatbot.indexOf('\nasync function respondToChatQuestion', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart);
+
+    const sandbox = {};
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${chatbot.slice(functionStart, functionEnd)}
+        globalThis.testGetAiFailureNotice = getAiFailureNotice;`,
+        sandbox
+    );
+
+    const notice = sandbox.testGetAiFailureNotice({
+        message: 'Firebase App Check token is invalid. (AI/fetch-error)'
+    });
+    assert.match(notice, /AppCheck debug token/);
+    assert.match(notice, /Manage debug tokens/);
+    assert.equal(
+        sandbox.testGetAiFailureNotice({
+            message: 'Firebase App Check requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost.'
+        }),
+        notice
+    );
+    assert.equal(
+        sandbox.testGetAiFailureNotice(new Error('network unavailable')),
+        'AI 暫時無法使用，以下改為本機摘要搜尋結果。'
+    );
+    assert.match(chatbot, /appendChatMessage\('assistant', getAiFailureNotice\(error\)\)/);
+
+    const firebaseSync = readProjectFile('src/firebase-progress-sync.js');
+    assert.match(
+        firebaseSync,
+        /if \(!isLocalhost && !recaptchaKey\)\s*\{\s*throw new Error\([^)]*VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY/s
+    );
+});
+
+test('mobile AI chat keeps its top edge fixed and raises its bottom above the keyboard', () => {
+    const chatbot = readProjectFile('src/bible-chatbot.js');
+    const functionStart = chatbot.indexOf('function updateChatPanelKeyboardInset(');
+    const functionEnd = chatbot.indexOf('\nfunction initializeBibleChatbot', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart);
+
+    const input = {};
+    const values = new Map();
+    const panel = {
+        style: {
+            setProperty(name, value) {
+                values.set(name, value);
+            },
+            removeProperty(name) {
+                values.delete(name);
+            }
+        }
+    };
+    const sandbox = {
+        CHAT_KEYBOARD_INSET_THRESHOLD: 80,
+        window: {
+            innerHeight: 800,
+            visualViewport: { offsetTop: 0, height: 460 },
+            matchMedia: () => ({ matches: true })
+        },
+        document: { activeElement: input }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${chatbot.slice(functionStart, functionEnd)}
+        globalThis.testUpdateChatPanelKeyboardInset = updateChatPanelKeyboardInset;`,
+        sandbox
+    );
+
+    sandbox.testUpdateChatPanelKeyboardInset(panel, input);
+    assert.equal(values.get('--chat-keyboard-inset'), '340px');
+
+    sandbox.window.visualViewport.height = 780;
+    sandbox.testUpdateChatPanelKeyboardInset(panel, input);
+    assert.equal(values.has('--chat-keyboard-inset'), false);
+
+    const styles = readProjectFile('src/styles/main.css');
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
+    assert.match(
+        mobileStyles,
+        /\.bible-chat-panel\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*max\(\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\),\s*calc\(var\(--chat-keyboard-inset,\s*0px\) \+ 0\.5rem\)\s*\);/s
+    );
 });
 
 test('First unread Bible reference follows canonical book and chapter order', () => {
@@ -881,6 +1095,22 @@ test('Bible outline paragraphs produce one range-based achievement each', () => 
     assert.throws(() => sandbox.testParseBibleOutline('創世記', '缺少經文範圍'), /Invalid outline entry/);
 });
 
+test('achievement reading nudge appears only for sections spanning more than ten chapters', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    const tenChapterDescription = sandbox.testParseBibleOutline(
+        '創世記',
+        '1:1–10:1 十章範圍'
+    )[0].description;
+    const elevenChapterDescription = sandbox.testParseBibleOutline(
+        '創世記',
+        '1:1–11:1 十一章範圍'
+    )[0].description;
+
+    assert.doesNotMatch(tenChapterDescription, /呢段跨/);
+    assert.doesNotMatch(tenChapterDescription, /一章都要睇入腦/);
+    assert.match(elevenChapterDescription, /呢段跨 11 章，逐章跟住讀，唔好跳讀呃自己。/);
+});
+
 test('outline achievements unlock after every chapter in that outline range is checked', () => {
     const { sandbox, nodes } = createReadingProgressSandbox();
     sandbox.testPrepareGenesisAchievements(
@@ -907,7 +1137,7 @@ test('outline achievements unlock after every chapter in that outline range is c
     }
 
     assert.equal(nodes.get('achievementToastTitle').textContent, '創造與安息');
-    assert.equal(nodes.get('achievementToastDescription').textContent.split('\n').length, 2);
+    assert.equal(nodes.get('achievementToastDescription').textContent.split('\n').length, 1);
     assert.deepEqual(
         JSON.parse(JSON.stringify(sandbox.testGetAchievementToastQueue())),
         ['伊甸園、人類越界與早期家庭']
@@ -1129,15 +1359,17 @@ test('house action buttons show current and required resources with affordabilit
         ['4/30 木材', '4/30 木材（香柏木）', 'progress-resource-cost is-insufficient'],
         ['24/20 石材', '24/20 石材', 'progress-resource-cost is-affordable'],
         ['8/8 銀幣', '8/8 銀幣（他連得）', 'progress-resource-cost is-affordable'],
-        ['30/30 食物', '30/30 食物（嗎哪）', 'progress-resource-cost is-affordable'],
+        ['30/30 食物', '30/30 食物', 'progress-resource-cost is-affordable'],
         ['0/60 章 (5%)', '需完成 60 章（5%）', 'progress-resource-cost is-insufficient']
     ]);
     assert.deepEqual(recruitRequirements.map(({ textContent, title, className }) => [textContent, title, className]), [
         ['4/15 木材', '4/15 木材（香柏木）', 'progress-resource-cost is-insufficient'],
-        ['30/5 食物', '30/5 食物（嗎哪）', 'progress-resource-cost is-affordable'],
+        ['30/5 食物', '30/5 食物', 'progress-resource-cost is-affordable'],
         ['0/2 活水', '0/2 活水', 'progress-resource-cost is-insufficient']
     ]);
     assert.match(readProjectFile('index.html'), /<small>活水<\/small>/);
+    assert.match(readProjectFile('index.html'), /title="食物"/);
+    assert.doesNotMatch(readProjectFile('src/reading-progress.js'), /食物（嗎哪）|嗎哪設施/);
 });
 
 test('house upgrades spend materials and villager recruitment respects its cap', () => {
@@ -1223,6 +1455,145 @@ test('completing figure chapters unlocks prophets/apostles and grants bonus once
     sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
     progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
     assert.equal(progress.gold, 1);
+});
+
+test('selecting an unlocked person from the figure panel focuses them in the Zion scene', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.window.getBibleBookChapterCounts = () => [
+        { name: '創世記', chapters: 50 }
+    ];
+    sandbox.testSetBibleReadingProgress([
+        '創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5'
+    ]);
+
+    const actions = [];
+    sandbox.window.mapBibleSettings = {
+        closeZionPanels: () => actions.push('close')
+    };
+    sandbox.window.mapBibleZion3D = {
+        inspectFigure: figureId => actions.push(`focus:${figureId}`)
+    };
+    sandbox.testRenderFigures();
+
+    const card = nodes.get('progressFiguresGrid').children[0];
+    const header = card.children[0];
+    assert.equal(header.attributes.role, 'button');
+    assert.equal(header.attributes['aria-label'], '前往聖城查看亞伯拉罕');
+    card.listeners.click({ target: header });
+    assert.deepEqual(actions, ['close', 'focus:abraham']);
+    card.listeners.click({
+        target: { closest: selector => selector === '.progress-figure-actions' ? {} : null }
+    });
+    assert.deepEqual(actions, ['close', 'focus:abraham']);
+
+    const scene = readProjectFile('src/zion-3d-scene.js');
+    const inspectFigureStart = scene.indexOf('    inspectFigure(figureId) {');
+    const inspectFigureEnd = scene.indexOf('    renderFacilityInspector(facilityId) {', inspectFigureStart);
+    assert.match(scene.slice(inspectFigureStart, inspectFigureEnd), /this\.focusAnim = \{[\s\S]*?duration: 1100/);
+});
+
+test('resource chips show current hourly gains without putting them in achievements', () => {
+    const html = readProjectFile('index.html');
+    const source = readProjectFile('src/reading-progress.js');
+    const { sandbox } = createReadingProgressSandbox();
+    const notice = sandbox.document.getElementById('zionResourceRateNotice');
+
+    sandbox.testShowResourceHourlyRate('food');
+    assert.equal(notice.textContent, '食物 +20/小時');
+    sandbox.testShowResourceHourlyRate('water');
+    assert.equal(notice.textContent, '活水 +10/小時');
+
+    vm.runInContext('readingProgress.villagers = 2; readingProgress.upgrades.grove = 1;', sandbox);
+    sandbox.testShowResourceHourlyRate('food');
+    assert.equal(notice.textContent, '食物 +28/小時');
+
+    for (const [resource, label] of [
+        ['wood', '木材'], ['stone', '石材'], ['silver', '銀幣'], ['gold', '金幣']
+    ]) {
+        sandbox.testShowResourceHourlyRate(resource);
+        assert.equal(notice.textContent, `${label} +0/小時`);
+    }
+
+    assert.equal(notice.hidden, false);
+    assert.match(html, /data-resource-rate="food"/);
+    assert.match(html, /data-resource-rate="gold"/);
+    assert.doesNotMatch(html, /id="progressProductionSummary"/);
+    assert.doesNotMatch(source, /目前聖城產量/);
+});
+
+test('resource gain notices fade when a different location is tapped', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    const notice = sandbox.document.getElementById('zionResourceRateNotice');
+
+    sandbox.testShowResourceHourlyRate('stone');
+    sandbox.testDismissResourceHourlyRate({ target: { closest: () => null } });
+
+    assert.equal(notice.hidden, false);
+    assert.equal(notice.classList.contains('is-fading'), true);
+
+    sandbox.testShowResourceHourlyRate('gold');
+    assert.equal(notice.textContent, '金幣 +0/小時');
+    assert.equal(notice.classList.contains('is-fading'), false);
+
+    const styles = readProjectFile('src/styles/main.css');
+    const source = readProjectFile('src/reading-progress.js');
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
+    assert.match(styles, /\.zion-resource-rate-notice\.is-fading\s*\{[^}]*opacity:\s*0;/s);
+    assert.match(source, /document\.addEventListener\('pointerdown', dismissResourceHourlyRate\)/);
+    assert.match(mobileStyles, /\.zion-resource-rate-notice\s*\{[^}]*top:\s*calc\(100% \+ 0\.35rem\);[^}]*left:\s*var\(--resource-rate-notice-offset,\s*0px\);/s);
+    assert.doesNotMatch(mobileStyles, /\.zion-hud-top\.has-resource-rate-notice \.zion-hud-actions/);
+});
+
+test('reading overview combines completion, companion time, and latest completed book', () => {
+    const html = readProjectFile('index.html');
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.window.getBibleBookChapterCounts = () => [
+        { name: '創世記', chapters: 50 },
+        { name: '出埃及記', chapters: 40 }
+    ];
+    sandbox.testSetBibleReadingProgress(['創世記:1', '出埃及記:3']);
+    vm.runInContext('readingProgress.activeSeconds = 3661;', sandbox);
+    sandbox.testRenderReadingProgress();
+
+    assert.equal(nodes.get('progressSummaryPercent').textContent, '0.2%');
+    assert.equal(nodes.get('progressActiveTime').textContent, '1 小時 1 分鐘');
+    assert.equal(nodes.get('progressRecentBook').textContent, '出埃及記');
+    assert.match(html, /class="zion-subcard progress-overview-card"[\s\S]*id="progressRecentList"/);
+    assert.match(html, /讀經完成進度[\s\S]*陪伴時間：[\s\S]*最近完成書卷：/);
+});
+
+test('guest mode hides the cloud status panel but sync messages remain visible', () => {
+    const html = readProjectFile('index.html');
+    const firebaseSync = readProjectFile('src/firebase-progress-sync.js');
+    const setStatusStart = firebaseSync.indexOf('function setCloudStatus(');
+    const setStatusEnd = firebaseSync.indexOf('\nfunction formatFirebaseError(', setStatusStart);
+    const cloudStatus = { textContent: '', dataset: {} };
+    const syncControls = { hidden: true };
+    const sandbox = {
+        cloudStatus,
+        signInButton: null,
+        signedInUser: null,
+        document: {
+            getElementById(id) {
+                return id === 'progressSyncControls' ? syncControls : null;
+            }
+        },
+        notifyCloudSyncState() {}
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${firebaseSync.slice(setStatusStart, setStatusEnd)}
+        globalThis.testSetCloudStatus = setCloudStatus;`,
+        sandbox
+    );
+
+    sandbox.testSetCloudStatus('');
+    assert.equal(syncControls.hidden, true);
+    sandbox.testSetCloudStatus('已同步至 Google 帳戶。', 'success');
+    assert.equal(syncControls.hidden, false);
+    assert.equal(cloudStatus.textContent, '已同步至 Google 帳戶。');
+    assert.match(html, /id="progressSyncControls" class="progress-sync-controls" hidden/);
+    assert.doesNotMatch(html, /訪客模式：進度、資源與村莊只儲存在這部裝置中/);
 });
 
 test('offline catch-up grants capped 8-hour food and living water only', () => {
@@ -1346,6 +1717,47 @@ test('CCBibleStudy Psalm links use the site three-digit page numbers', () => {
         linkFor(119),
         'https://www.ccbiblestudy.org/Old%20Testament/19Psa/19CT119.htm'
     );
+});
+
+test('Firebase sign-in falls back to redirect when the popup is unavailable', async () => {
+    const source = readProjectFile('src/firebase-progress-sync.js');
+    const start = source.indexOf('async function beginGoogleSignIn()');
+    const end = source.indexOf('\nfunction continueAsGuest()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const calls = [];
+    const statuses = [];
+    class GoogleAuthProvider {}
+    const sandbox = {
+        firebaseAuthSdk: {
+            GoogleAuthProvider,
+            async signInWithPopup() {
+                calls.push('popup');
+                const error = new Error('popup blocked');
+                error.code = 'auth/popup-blocked';
+                throw error;
+            },
+            async signInWithRedirect(_auth, provider) {
+                calls.push(provider instanceof GoogleAuthProvider ? 'redirect' : 'invalid-provider');
+            }
+        },
+        auth: {},
+        setCloudStatus: message => statuses.push(message),
+        closeEntryDialog() {},
+        reportFirebaseError: () => assert.fail('redirect fallback should not report an error')
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${source.slice(start, end)}\nglobalThis.testBeginGoogleSignIn = beginGoogleSignIn;`,
+        sandbox
+    );
+
+    await sandbox.testBeginGoogleSignIn();
+
+    assert.deepEqual(calls, ['popup', 'redirect']);
+    assert.match(statuses[1], /改用頁面跳轉/);
+    assert.match(source, /await firebaseAuthSdk\.getRedirectResult\(auth\)/);
 });
 
 test('production runtime and Bible files stay synchronized from canonical sources', () => {
@@ -2242,6 +2654,67 @@ test('Bio mode fills missing Biography values from the bundled Family snapshot o
     );
 });
 
+test('Bio desktop navigation buttons follow Family order and disable at the ends', () => {
+    const people = [
+        { Name: '亞當', en: 'Adam', PersonID: 'Adam001', Biography: '簡介：第一位人物' },
+        { Name: '該隱', en: 'Cain', PersonID: 'Cain001', Biography: '簡介：第二位人物' },
+        { Name: '亞伯', en: 'Abel', PersonID: 'Abel001', Biography: '簡介：第三位人物' }
+    ];
+    const elements = {
+        bioPersonSelect: {
+            innerHTML: '',
+            value: '',
+            onchange: null
+        },
+        bioPersonDetails: {
+            innerHTML: '',
+            onclick: null
+        },
+        bioModeContent: {
+            ontouchstart: null,
+            ontouchend: null
+        },
+        bioPersonPrevious: {
+            disabled: false,
+            onclick: null,
+            attributes: {},
+            setAttribute(name, value) { this.attributes[name] = value; }
+        },
+        bioPersonNext: {
+            disabled: false,
+            onclick: null,
+            attributes: {},
+            setAttribute(name, value) { this.attributes[name] = value; }
+        }
+    };
+    const sandbox = {
+        window: { familyDataRows: people },
+        document: { getElementById: id => elements[id] || null }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(readProjectFile('src/Bio.js'), sandbox);
+    sandbox.window.initBioMode(people);
+
+    assert.equal(elements.bioPersonPrevious.disabled, true);
+    assert.equal(elements.bioPersonNext.disabled, false);
+    elements.bioPersonNext.onclick();
+    assert.equal(elements.bioPersonSelect.value, 'Cain001');
+    assert.equal(elements.bioPersonPrevious.disabled, false);
+    elements.bioPersonNext.onclick();
+    assert.equal(elements.bioPersonSelect.value, 'Abel001');
+    assert.equal(elements.bioPersonNext.disabled, true);
+    elements.bioPersonPrevious.onclick();
+    assert.equal(elements.bioPersonSelect.value, 'Cain001');
+    assert.equal(elements.bioPersonPrevious.attributes['aria-label'], '上一位人物');
+    assert.equal(elements.bioPersonNext.attributes['aria-label'], '下一位人物');
+
+    const html = readProjectFile('index.html');
+    assert.match(html, /id="bioPersonPrevious"/);
+    assert.match(html, /id="bioPersonNext"/);
+    const styles = readProjectFile('src/styles/main.css');
+    assert.match(styles, /@media \(min-width: 641px\)\s*\{\s*\.bio-person-nav\s*\{\s*display: flex;/);
+});
+
 test('Bio scripture index references render as interactive Bible links', () => {
     const sandbox = { window: {} };
     vm.createContext(sandbox);
@@ -2517,18 +2990,41 @@ test('main menu puts 3D progress mode first and includes Settings modal', () => 
     assert.ok(html.includes('id="zionPanelAchievements"'), 'Zion achievements modal must exist');
 });
 
+test('mobile Zion panels and System settings use the dock-clearing window layout', () => {
+    const html = readProjectFile('index.html');
+    const styles = readProjectFile('src/styles/main.css');
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
+    const minigameMarkup = html.slice(
+        html.indexOf('id="zionPanelMinigames"'),
+        html.indexOf('id="zionPanelFigures"')
+    );
+
+    assert.match(minigameMarkup, /data-game-mode="scripture"[^>]*>📖 經文<\/button>/);
+    assert.match(minigameMarkup, /data-game-mode="geo"[^>]*>🗺️ 地理<\/button>/);
+    assert.match(minigameMarkup, /data-game-mode="figure"[^>]*>👤 人物<\/button>/);
+    assert.match(mobileStyles, /#readingProgressContainer:has\(#zionPanelFigures:not\(\[hidden\]\)\),[\s\S]*?#readingProgressContainer:has\(#zionPanelAchievements:not\(\[hidden\]\)\)\s*\{[^}]*z-index:\s*5002;/);
+    assert.match(mobileStyles, /#readingProgressContainer:has\(#zionPanelFigures:not\(\[hidden\]\)\) \.zion-side-dock,[\s\S]*?#readingProgressContainer:has\(#zionPanelAchievements:not\(\[hidden\]\)\) \.zion-side-dock\s*\{[^}]*z-index:\s*29;/);
+    assert.match(mobileStyles, /#zionPanelFigures,\s*#zionPanelMinigames,\s*#zionPanelAchievements\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);[^}]*left:\s*0\.5rem;[^}]*width:\s*auto;[^}]*transform:\s*none;/s);
+    assert.match(mobileStyles, /\.bible-chat-panel\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*max\([^}]*var\(--chat-keyboard-inset,\s*0px\)[^}]*\);[^}]*left:\s*0\.5rem;[^}]*width:\s*auto;[^}]*height:\s*auto;/s);
+    assert.match(mobileStyles, /\.app-settings-dialog\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(5\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(0\.5rem \+ env\(safe-area-inset-bottom\)\);[^}]*left:\s*0\.5rem;[^}]*max-height:\s*none;[^}]*overflow-y:\s*auto;/s);
+    assert.match(mobileStyles, /body\.progress-active \.app-settings-dialog\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
+    assert.match(mobileStyles, /#zionPanelMinigames \.progress-minigame-tabs\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*margin:\s*0\.45rem 0;/s);
+    assert.match(mobileStyles, /#zionPanelMinigames \.zion-panel-body\s*\{[^}]*gap:\s*0\.6rem;[^}]*padding:\s*0\.65rem 0\.8rem;/s);
+});
+
 test('HUD compass replaces the reset-view button and stays clickable', () => {
     const html = readProjectFile('index.html');
     const sceneStart = html.indexOf('id="progressVillageScene"');
     const hudActionsStart = html.indexOf('class="zion-hud-actions"');
-    const hudActionsEnd = html.indexOf('</div>', hudActionsStart);
     const compassIndex = html.indexOf('id="zionCompass"');
-    const sceneMarkup = html.slice(sceneStart, hudActionsStart);
+    const hudTopStart = html.indexOf('<header class="zion-hud-top">');
+    const sceneMarkup = html.slice(sceneStart, hudTopStart);
     const scene = readProjectFile('src/zion-3d-scene.js');
     const styles = readProjectFile('src/styles/main.css');
 
-    assert.ok(compassIndex > hudActionsStart && compassIndex < hudActionsEnd);
-    assert.match(scene, /const DEFAULT_CAMERA_POS = new THREE\.Vector3\(4, 46, 56\);/);
+    assert.ok(compassIndex > hudTopStart && compassIndex < hudActionsStart);
+    assert.match(scene, /const DEFAULT_CAMERA_POS = new THREE\.Vector3\(4, 66, 86\);/);
+    assert.match(html, /id="zionAtmosphereToggle"[^>]*>🌤️ 自動天氣<\/button>/);
     assert.doesNotMatch(sceneMarkup, /id="zionCompass"/);
     assert.doesNotMatch(html, /id="zionResetCamera"/);
     assert.ok(scene.includes("document.getElementById('zionCompass')"));
@@ -2542,20 +3038,32 @@ test('HUD compass replaces the reset-view button and stays clickable', () => {
     assert.match(styles, /\.zion-compass-label\s*\{[^}]*top:\s*0\.08rem;/s);
 });
 
-test('mobile Zion HUD puts resources above cloud, compass, and Bible actions', () => {
+test('mobile Zion HUD aligns resources and compass above Bible actions', () => {
     const html = readProjectFile('index.html');
     const styles = readProjectFile('src/styles/main.css');
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
     const resourceIndex = html.indexOf('class="zion-resource-bar"');
     const actionsIndex = html.indexOf('class="zion-hud-actions"');
+    const resourceRates = Array.from(
+        html.slice(resourceIndex, actionsIndex).matchAll(/data-resource-rate="([^"]+)"/g),
+        match => match[1]
+    );
 
     assert.ok(resourceIndex > 0 && actionsIndex > resourceIndex);
-    assert.match(mobileStyles, /\.zion-hud-top\s*\{[^}]*left:\s*5\.25rem;/s);
-    assert.match(mobileStyles, /\.zion-resource-bar\s*\{[^}]*order:\s*1;/s);
-    assert.match(mobileStyles, /\.zion-hud-actions\s*\{[^}]*order:\s*2;/s);
-    assert.match(mobileStyles, /\.progress-cloud-button\s*\{[^}]*grid-column:\s*1;/s);
-    assert.match(mobileStyles, /#zionCompass\s*\{[^}]*grid-column:\s*2;/s);
-    assert.match(mobileStyles, /#zionContinueReadingBtn\s*\{[^}]*grid-column:\s*3;/s);
+    assert.deepEqual(resourceRates, ['food', 'water', 'wood', 'silver', 'stone', 'gold']);
+    assert.match(mobileStyles, /\.zion-hud-top\s*\{[^}]*top:\s*calc\(1rem \+ env\(safe-area-inset-top\)\);[^}]*left:\s*5\.25rem;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+2\.25rem;[^}]*"resources compass"/s);
+    assert.match(mobileStyles, /\.zion-hud-title-pill\s*\{[^}]*grid-area:\s*title;[^}]*justify-self:\s*end;[^}]*width:\s*max-content;/s);
+    assert.match(mobileStyles, /\.zion-resource-bar\s*\{[^}]*grid-area:\s*resources;[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/s);
+    assert.match(mobileStyles, /\.zion-res-chip\[data-resource-rate="stone"\]\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*2;/s);
+    assert.match(mobileStyles, /\.zion-res-chip\[data-resource-rate="silver"\]\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*2;/s);
+    assert.match(mobileStyles, /\.zion-res-chip\[data-resource-rate="gold"\]\s*\{[^}]*grid-column:\s*3;[^}]*grid-row:\s*2;/s);
+    assert.match(mobileStyles, /\.zion-villager-count\s*\{[^}]*grid-column:\s*4;[^}]*grid-row:\s*1 \/ span 2;[^}]*grid-template-rows:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);[^}]*align-self:\s*stretch;/s);
+    assert.match(mobileStyles, /\.zion-villager-count\s*\{[^}]*display:\s*grid;/s);
+    assert.match(mobileStyles, /\.zion-hud-actions\s*\{[^}]*grid-area:\s*actions;[^}]*grid-template-columns:\s*2\.25rem minmax\(0,\s*1fr\);/s);
+    assert.match(mobileStyles, /\.zion-hud-actions \.progress-cloud-button\s*\{[^}]*display:\s*none;/s);
+    assert.match(mobileStyles, /\.zion-hud-top > #zionCompass\s*\{[^}]*grid-area:\s*compass;/s);
+    assert.match(mobileStyles, /\.zion-hud-actions #zionContinueReadingBtn\s*\{[^}]*grid-column:\s*2;/s);
+    assert.match(html, /<span id="progressVillagerCount" class="zion-villager-count">\s*<span>村民<\/span>\s*<strong id="progressVillagerValue">1 \/ 8<\/strong>/);
 });
 
 test('mobile progress percentage is visible and the river material has no reflections', () => {
@@ -2579,6 +3087,7 @@ test('mobile dock hides Build and adds AI immediately before Settings', () => {
     const settings = readProjectFile('src/app-settings.js');
 
     assert.doesNotMatch(nav, /data-zion-panel="build"|dock\.build/);
+    assert.ok(nav.indexOf('data-zion-panel="figures"') < nav.indexOf('data-zion-panel="minigames"'));
     assert.ok(nav.indexOf('id="zionHudAiBtn"') < nav.indexOf('id="zionHudSettingsBtn"'));
     assert.match(nav, /class="zion-dock-ai-icon" src="\/asset\/chatbot-icon\.png"/);
     assert.match(html, /id="bibleChatToggle"[\s\S]*?src="\/asset\/bible-chatbot-icon\.png"/);
@@ -2598,6 +3107,7 @@ test('facility upgrades use a bottom card without a dimmed backdrop or title bar
     assert.match(html, /<dialog id="zionLandmarkDialog"/);
     assert.doesNotMatch(html, /id="progressLandmarksCard"/);
     assert.match(scene, /card\.hidden = !selected;/);
+    assert.match(scene, /if \(facilityId !== 'sanctuary'\) \{\s*window\.mapBibleSettings\?\.closeZionPanels\?\.\(\);\s*\}/);
     assert.match(settings, /backdrop\.hidden = panelKey === 'build';/);
     assert.match(styles, /#zionPanelBuild\s*\{[^}]*background:\s*transparent;/s);
     assert.match(styles, /#zionPanelBuild\s*\{[^}]*bottom:\s*1rem;/s);
@@ -2654,6 +3164,32 @@ test('Bible chat launcher can be dragged, clamped to the viewport, and persisted
     const styles = readProjectFile('src/styles/main.css');
     assert.match(styles, /\.bible-chat-toggle\s*\{[^}]*touch-action:\s*none;/s);
     assert.match(styles, /\.bible-chat-panel,\s*\.bible-chat-panel\[hidden\]\s*\{[^}]*height:\s*90vh;/s);
+    assert.match(styles, /@media \(min-width:\s*481px\)\s*\{[^}]*\.bible-chat-widget:not\(\.is-panel-left\) \.bible-chat-panel\s*\{[^}]*right:\s*calc\(100% \+ 0\.5rem\);/s);
+    assert.match(styles, /@media \(min-width:\s*481px\)\s*\{[\s\S]*?\.bible-chat-widget\.is-panel-left \.bible-chat-panel\s*\{[^}]*left:\s*calc\(100% \+ 0\.5rem\);/s);
+    assert.match(styles, /@media \(max-width:\s*760px\) \{[\s\S]*?\.bible-chat-widget\s*\{[^}]*right:\s*0\.65rem;[^}]*bottom:\s*calc\(0\.65rem \+ env\(safe-area-inset-bottom\)\);[\s\S]*?body\.progress-active \.bible-chat-widget\s*\{[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
+
+    const positionStart = chatbot.indexOf('function positionChatPanel(');
+    const positionEnd = chatbot.indexOf('\nfunction initializeBibleChatbot', positionStart);
+    const removedStyles = [];
+    const removedClasses = [];
+    const mobilePositionSandbox = {
+        window: { matchMedia: () => ({ matches: true }) },
+        removedStyles,
+        removedClasses
+    };
+    vm.createContext(mobilePositionSandbox);
+    vm.runInContext(
+        `${chatbot.slice(positionStart, positionEnd)}
+        globalThis.testPositionChatPanel = positionChatPanel;`,
+        mobilePositionSandbox
+    );
+    mobilePositionSandbox.testPositionChatPanel(
+        { classList: { remove: name => removedClasses.push(name) } },
+        {},
+        { style: { removeProperty: name => removedStyles.push(name) } }
+    );
+    assert.deepEqual(removedClasses, ['is-panel-left']);
+    assert.deepEqual(removedStyles, ['top', 'bottom']);
 });
 
 test('app-settings defaults to 3D progress landing page, zh-TW, and audio preferences', () => {
@@ -2662,6 +3198,43 @@ test('app-settings defaults to 3D progress landing page, zh-TW, and audio prefer
     assert.match(settingsSrc, /language:\s*'zh-TW'/);
     assert.match(settingsSrc, /sfxEnabled:\s*true/);
     assert.match(settingsSrc, /bgmEnabled:\s*false/);
+});
+
+test('settings title and tabs share a compact header with localized labels', () => {
+    const html = readProjectFile('index.html');
+    const settingsSrc = readProjectFile('src/app-settings.js');
+    const styles = readProjectFile('src/styles/main.css');
+
+    assert.match(html, /class="app-settings-header"[\s\S]*?data-i18n="settings\.title">⚙️ 系統<\/h2>[\s\S]*?data-settings-tab="general"[^>]*data-i18n="settings\.generalTab">設定<\/button>[\s\S]*?data-settings-tab="interface"[^>]*data-i18n="settings\.interfaceTab">介面與畫質<\/button>[\s\S]*?data-settings-tab="acknowledgements"[^>]*data-i18n="settings\.acknowledgementsTab">鳴謝<\/button>[\s\S]*?id="settingsHeaderCloseBtn"[^>]*data-i18n-aria-label="settings\.closeLabel"/);
+    const interfacePanelStart = html.indexOf('data-settings-panel="interface"');
+    const acknowledgementsPanelStart = html.indexOf('data-settings-panel="acknowledgements"');
+    const interfacePanel = html.slice(interfacePanelStart, acknowledgementsPanelStart);
+    const generalPanel = html.slice(
+        html.indexOf('data-settings-panel="general"'),
+        interfacePanelStart
+    );
+    assert.ok(interfacePanelStart > 0 && acknowledgementsPanelStart > interfacePanelStart);
+    assert.match(interfacePanel, /id="settingLanguage"/);
+    assert.match(interfacePanel, /id="settingLandingMode"/);
+    assert.match(interfacePanel, /id="settingGraphicsQuality"/);
+    assert.match(interfacePanel, /id="settingGraphicsFps"/);
+    assert.doesNotMatch(generalPanel, /id="setting(?:Language|LandingMode|GraphicsQuality|GraphicsFps)"/);
+    assert.match(settingsSrc, /'settings\.generalTab': '設定'/);
+    assert.match(settingsSrc, /'settings\.interfaceTab': '介面與畫質'/);
+    assert.match(settingsSrc, /'settings\.acknowledgementsTab': '鳴謝'/);
+    assert.match(settingsSrc, /'settings\.interfaceTab': 'Interface & Graphics'/);
+    assert.match(settingsSrc, /'settings\.interfaceTitle': '介面與畫質'/);
+    assert.match(settingsSrc, /'settings\.interfaceTitle': 'Interface & Graphics'/);
+    assert.match(settingsSrc, /data-i18n-aria-label[\s\S]*?setAttribute\('aria-label'/);
+    assert.match(settingsSrc, /settingsHeaderCloseBtn[\s\S]*?closeSettingsDialog/);
+    assert.match(settingsSrc, /settingsDialog\?\.addEventListener\('click'[\s\S]*?event\.target !== settingsDialog[\s\S]*?event\.clientY > bounds\.bottom[\s\S]*?closeSettingsDialog\(\)/);
+    assert.match(styles, /\.app-settings-header\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto 2\.1rem;/s);
+    assert.match(styles, /\.app-settings-header-close\s*\{[^}]*width:\s*2\.1rem;[^}]*height:\s*2\.1rem;/s);
+    assert.match(styles, /\.app-settings-header\s*\{[^}]*grid-template-areas:[\s\S]*?"title close"[\s\S]*?"tabs tabs";/s);
+    assert.match(styles, /\.app-settings-dialog\[open\]:has\(\.app-settings-ack:not\(\[hidden\]\)\)\s*\{[^}]*display:\s*flex;[^}]*overflow:\s*hidden;/s);
+    assert.match(styles, /\.app-settings-dialog\[open\]:has\(\.app-settings-ack:not\(\[hidden\]\)\) \.app-settings-ack\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0;[^}]*max-height:\s*none;/s);
+    assert.match(styles, /\.app-settings-dialog\s*\{[^}]*top:\s*calc\(5\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(0\.5rem \+ env\(safe-area-inset-bottom\)\);/s);
+    assert.match(styles, /body\.progress-active \.app-settings-dialog\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
 });
 
 test('all six resources have a dedicated upgradable facility in progress landmarks', () => {
@@ -2697,6 +3270,7 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
 
     try {
         const {
+            CITY_SECTION_POLYGONS_XZ,
             FACILITY_COORDS,
             alignToTerrainNormal,
             clampCameraPan,
@@ -2711,10 +3285,77 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
             getTerrainElevationColor,
             getTerrainSurfaceHeight,
             getTerrainNormal,
-            isNearKidronRiver
+            latLngToZionXZ,
+            getPastureAnimalPlacements,
+            getDefaultZionView,
+            getAutoRainSchedule,
+            getAutoDayCycleTime,
+            getNextMurmurDelay,
+            isNearKidronRiver,
+            selectMurmurSpeakers
         } = await import('../src/zion-3d-scene.js');
         const THREE = await import('three');
         const debugInfo = globalThis.window.mapBibleZion3D.getDebugInfo();
+        assert.equal(debugInfo.atmosphereMode, 'auto');
+        assert.deepEqual(getAutoRainSchedule(() => 0), { duration: 18, interval: 30 });
+        const longRainSchedule = getAutoRainSchedule(() => 0.999);
+        assert.ok(longRainSchedule.duration < 30);
+        assert.equal(longRainSchedule.interval, 30);
+        assert.deepEqual(
+            [0, 40, 80, 120, 160].map(getAutoDayCycleTime),
+            [0.24, 0.48, 0.76, 0.96, 0.24]
+        );
+        assert.deepEqual(FACILITY_COORDS.village, latLngToZionXZ(31.7789, 35.2298));
+        const pastureAnimals = getPastureAnimalPlacements();
+        assert.equal(pastureAnimals.length, 16);
+        assert.equal(pastureAnimals.filter(animal => animal.kind === 'cow').length, 6);
+        assert.equal(pastureAnimals.filter(animal => animal.kind === 'sheep').length, 10);
+        const isInsidePolygon = (x, z, polygon) => {
+            let inside = false;
+            for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+                const a = polygon[i];
+                const b = polygon[j];
+                if ((a.z > z) !== (b.z > z) &&
+                    x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) {
+                    inside = !inside;
+                }
+            }
+            return inside;
+        };
+        const cityWallPolygons = [
+            CITY_SECTION_POLYGONS_XZ.wholeCity,
+            CITY_SECTION_POLYGONS_XZ.davidCity,
+            CITY_SECTION_POLYGONS_XZ.oldCity
+        ];
+        assert.ok(pastureAnimals.every(animal =>
+            !isNearKidronRiver(animal.x, animal.z, 10) &&
+            !cityWallPolygons.some(polygon => isInsidePolygon(animal.x, animal.z, polygon))
+        ));
+        const desktopView = getDefaultZionView(true);
+        const mobileView = getDefaultZionView(false);
+        assert.deepEqual(desktopView.cameraPosition.toArray(), [18, 82, 82]);
+        assert.deepEqual(desktopView.target.toArray(), [18, 6, -6]);
+        assert.deepEqual(mobileView.cameraPosition.toArray(), [4, 66, 86]);
+        assert.deepEqual(mobileView.target.toArray(), [4, 6, -6]);
+        assert.equal(getNextMurmurDelay(() => 0), 5);
+        assert.ok(getNextMurmurDelay(() => 0.999) < 7);
+        assert.equal(
+            selectMurmurSpeakers([
+                { bubbleEl: {}, murmurs: ['one'] },
+                { bubbleEl: {}, murmurs: ['two'] },
+                { bubbleEl: {}, murmurs: ['three'] },
+                { bubbleEl: null, murmurs: ['ineligible'] }
+            ], () => 0).length,
+            2
+        );
+        assert.equal(Object.keys(CITY_SECTION_POLYGONS_XZ).length, 4);
+        for (const [section, polygon] of Object.entries(CITY_SECTION_POLYGONS_XZ)) {
+            assert.ok(polygon.length >= 4, `${section} boundary should be a closed polygon`);
+            assert.ok(
+                polygon.every(point => Math.abs(point.x) < 100 && Math.abs(point.z) < 100),
+                `${section} boundary should map near Jerusalem, not far off the terrain`
+            );
+        }
         assert.ok(Math.abs(getCompassRotation(new THREE.Vector3(0, 0, -1))) < 1e-8);
         assert.equal(getCompassRotation(new THREE.Vector3(1, 0, 0)), -90);
         assert.equal(getCompassRotation(new THREE.Vector3(0, 0, 1)), -180);

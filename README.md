@@ -11,22 +11,22 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 
 ### 主要功能
 
-- **磐石聖城 3D（預設首頁）**：全螢幕 Three.js 互動場景，以耶路撒冷真實經緯度與海拔比例建構（橄欖山、汲淪溪谷、欣嫩子谷、聖殿山高台、錫安山與俄斐勒山脊，正北朝上）。城牆設有 10 座歷史與古門（大馬士革門、希律門、獅子門、金門、胡爾達門、古水門、糞廠門、錫安門、雅法門、新門），居民會自由進出城門。支援拖曳旋轉、滾輪縮放、點擊 7 座資源設施查看與升級，並可透過選單或地圖按鈕與 2D 耶路撒冷地圖平滑切換。
-- **讀經進度、使徒先知與聖經小遊戲**：在讀經畫面勾選已完成章節，追蹤 1,189 章閱讀進度；收集香柏木、石材、他連得、金幣、嗎哪與活水（支援最高 8 小時離線收成），達成章節里程碑即可將聖殿由棚屋升級為金色聖殿、解鎖 17 位聖經人物進駐聖城（具專屬服飾、元素特效與正向信心／幽默廣東話對話），並透過離線聖經小遊戲與經文大綱成就卡獲得額外資源。
+- **磐石聖城 3D（預設首頁）**：全螢幕 Three.js 互動場景，以耶路撒冷經緯度與海拔比例建構。設有 10 座可點擊查看資訊的城門（9 座開放通行、金門封閉）、連續城牆、7 座可升級建築及獨立的村民招募設施；居民與聖經人物會在城內活動。支援旋轉、縮放、點擊建築或人物聚焦，以及與 2D 耶路撒冷地圖平滑切換。
+- **我的進度與聖經小遊戲**：在讀經畫面按章勾選完成狀態；進度頁整合完成百分比、陪伴時間、最近完成書卷及近期章節。首次完成章節可領取一次性資源，並依閱讀里程碑升級聖殿、解鎖 17 位聖經人物及六座城市設施。食物與活水會隨線上停留時間累積，離線最多補算 8 小時；點擊資源列可查看每小時產量。三種小遊戲、經文大綱成就、人物移動與城內對話讓閱讀進度反映在聖城中。詳細規則見[我的進度指南](docs/progress.md)。
 - **地圖模式**：探索聖經地點、歷史背景及經文參照；放大至耶路撒冷一帶時可點擊「🏰 進入 3D 聖城」按鈕平滑進入 3D 場景。
 - **旅程模式**：瀏覽聖經人物或事件相關路線與站點。
 - **勢力模式**：配合時間軸查看不同時期的歷史疆域。
 - **族譜模式**：切換路加與馬太家譜，瀏覽人物及世代關係。路加家譜以亞當為主軸起點，馬太家譜以亞伯拉罕為起點。
 - **生平模式**：依族譜人物查看簡介、生平內容及可點擊的經文索引，並可切換人物或使用左右滑動瀏覽。
 - **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文參照可返回對應章節。
-- **系統設定**：可於主選單或側邊欄開啟，管理 Google 雲端進度同步、互動音效與背景琴聲音樂音量、預設介面語言（預設繁體中文／English）與開啟應用程式時的預設首頁。
+- **系統設定**：視窗標題為「系統」，提供「設定」與「鳴謝」分頁；可管理 Google 雲端進度同步、音效與背景琴聲、介面語言及預設首頁。
 - **聖經小幫手**：使用 Firebase AI Logic（`gemini-3.5-flash-lite`），搭配本機逐章摘要回答問題並提供可點擊章節參照；經文查找及介面指令仍在本機處理。使用者問題、最近對話及相關摘要會傳送至 Gemini，離線或無法連線時會自動回退至本機摘要搜尋。
 
 ### 架構與離線支援
 
 Vite 將 `index.html` 建置為靜態網站。現行瀏覽器功能仍由傳統 JavaScript 模組執行；`src/` 是執行程式的來源，`json/` 是譯本資料的來源。`prebuild` 和 `pretest` 會透過 `scripts/sync-static-assets.js` 將這些檔案同步至 `public/`。TypeScript 模組可由型別檢查，但尚未取代現行瀏覽器執行入口。
 
-正式 Service Worker 位於 `public/service-worker.js`，Vite 建置時會為每個版本產生獨立的應用程式快取。安裝時會預先快取應用程式外殼，以及地點、旅程、族譜和聖經書卷信息 CSV；參照資料使用以下備援順序：
+正式 Service Worker 位於 `public/service-worker.js`，Vite 建置時會為每個版本產生獨立的應用程式快取。安裝時會預先快取應用程式外殼，以及地點、旅程、族譜、地理勢力和聖經書卷信息 CSV；參照資料使用以下備援順序：
 
 1. 從 Google Sheets 載入最新資料。
 2. 網路失敗時使用先前成功載入的 CacheStorage 副本。
@@ -63,6 +63,7 @@ AI 問答由前端透過 Firebase AI Logic（`firebase/ai`，預設模型 `gemin
 - `public/service-worker.js`：正式 Service Worker。
 - `scripts/`：同步執行檔案、參照資料快照及離線地圖資料的工具。
 - `tests/`：Node.js 測試及 Playwright 瀏覽器端測試。
+- `docs/`：聖經、家譜、旅程、地點、地理勢力、讀經進度、3D 聖城及 Firebase 設定指南。
 - `netlify.toml`：Netlify 建置及發布設定。
 
 ### 開始使用與檢查
@@ -82,7 +83,7 @@ npm run dev:5500
 
 接著開啟 `http://127.0.0.1:5500/`。如果 Vite 回報埠號已被佔用，請停止 VS Code Live Server 或選擇其他埠。請使用 Vite 而非 Live Server；Live Server 直接提供原始檔案，無法解析本專案的 npm 模組或 `public/` 資產路徑。
 
-若要在本機測試 Firebase AI 問答與雲端同步，請在專案根目錄建立已被 `.gitignore` 忽略的 `.env`，填入 `VITE_FIREBASE_API_KEY`、`VITE_FIREBASE_AUTH_DOMAIN`、`VITE_FIREBASE_PROJECT_ID`、`VITE_FIREBASE_APP_ID` 等設定。在 `localhost` / `127.0.0.1` 執行 `npm run dev` 或 `npm run dev:5500` 時，App Check 會自動啟用 debug provider 並於瀏覽器 Console 印出 debug token，請將該 token 註冊至 Firebase Console 的 **App Check -> Apps -> Manage debug tokens**。離線時會自動回退至本機摘要搜尋。請勿把 `.env` 提交至 Git。
+若要在本機測試 Firebase AI 問答與雲端同步，請在專案根目錄建立已被 `.gitignore` 忽略的 `.env.local`，填入 `VITE_FIREBASE_API_KEY`、`VITE_FIREBASE_AUTH_DOMAIN`、`VITE_FIREBASE_PROJECT_ID`、`VITE_FIREBASE_APP_ID` 等設定。第一次送出 AI 問題時，`localhost` / `127.0.0.1` 會啟用 App Check debug provider，並在瀏覽器開發者工具 Console 印出 debug token。將目前 token 註冊至 Firebase Console 的 **Security -> App Check -> Apps -> 對應 Web app -> Manage debug tokens**；401 或 invalid token 通常表示 token 尚未註冊，或註冊至不同 Web app。正式環境需設定 `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY`，不可使用 debug token。離線時會自動回退至本機摘要搜尋。請勿把 `.env.local` 提交至 Git。
 
 可用的檢查指令：
 
@@ -111,22 +112,22 @@ MapBible is a web application that supports Bible reading with an interactive ma
 
 ### Features
 
-- **Zion 3D City (default landing page)**: Full-screen Three.js scene projected to real Jerusalem lat/lng and elevation (Mount of Olives, Kidron & Hinnom valleys, Temple Mount plateau, Mount Zion, and Ophel spur, True North up). Features 10 historic and ancient gates (Damascus, Herod's, Lions', Golden, Huldah, ancient Water/Fountain, Dung, Zion, Jaffa, and New Gate) with open archways for residents walking in and out, 7 clickable upgradable resource facilities, orbit/pan/zoom controls, and smooth transitions into and out of the 2D Jerusalem map via the menu or map buttons.
-- **Reading Progress, Biblical Figures & Mini-Games**: Track all 1,189 chapters in the Bible reader, gather cedar wood, stone, talents, gold, manna, and living water (with up to 8-hour offline catch-up), upgrade the Sanctuary through chapter milestones into a Golden Temple, unlock 17 biblical figures (with custom attire, elemental VFX, and faithful/playful murmurs), play offline Bible mini-games, and unlock Scripture `Outline` achievements.
+- **Zion 3D City (default landing page)**: Full-screen Three.js scene projected to Jerusalem coordinates and elevation. It has 10 clickable gates (nine open, the Golden Gate sealed), continuous city walls, seven upgradeable buildings plus a separate villager-recruitment facility, and animated residents and biblical figures. Click a gate, building, or figure to focus the camera; orbit, zoom, and transition smoothly to the 2D Jerusalem map.
+- **My Progress & Bible Mini-Games**: Check off chapters in the Bible reader and track all 1,189 chapters. The progress page combines completion, companion time, the latest completed book, and recent chapters. First-time chapter rewards, chapter milestones, 17 unlockable biblical figures, six upgradeable city landmarks, capped offline food/water production, and hourly resource-rate notices connect reading to the city. Three mini-games and Scripture-outline achievements provide additional goals. See the [progress guide](docs/progress.md) for exact rules.
 - **Map mode**: Explore biblical locations, historical context, and Scripture references; zooming near Jerusalem reveals an **Enter 3D Zion** button to transition into the 3D scene.
 - **Journey mode**: Browse routes and stops associated with biblical people and events.
 - **Sphere mode**: View historical territories across periods using a timeline.
 - **Family mode**: Switch between Luke's and Matthew's genealogies and browse people and generations. Luke's tree starts from Adam; Matthew's starts from Abraham.
 - **Bio mode**: Read family members' biographies and follow linked Scripture references. Select people or swipe left and right to browse.
 - **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. Scripture references link back to the relevant passage.
-- **Settings**: Manage Google Cloud progress sync, Web Audio sound effects and background harp loop volume, default UI language (`zh-TW` default / `en`), and default landing page (`mapbible-app-settings` in `localStorage`).
+- **Settings**: The dialog is titled “System” and has “Settings” and “Acknowledgements” tabs. Manage Google progress sync, audio, UI language (`zh-TW` / `en`), and the default landing page.
 - **Bible helper**: Uses Firebase AI Logic (`gemini-3.5-flash-lite`) with local chapter summaries to answer questions and provide clickable chapter references. Scripture lookup and app-mode commands remain local, and offline or failed requests fall back to local summary search.
 
 ### Architecture and Offline Support
 
 Vite builds `index.html` into a static website. The active browser features still run through legacy JavaScript modules; `src/` is the runtime source and `json/` is the translation-data source. The `prebuild` and `pretest` hooks use `scripts/sync-static-assets.js` to synchronize these files into `public/`. The TypeScript modules are type-checked but have not replaced the active browser entry point.
 
-The production Service Worker is `public/service-worker.js`. Each build receives a separate application cache. Installation precaches the app shell and the location, journey, family, and Bible information CSV files. Reference data follows this fallback order:
+The production Service Worker is `public/service-worker.js`. Each build receives a separate application cache. Installation precaches the app shell and the location, journey, family, geo-timeline, and Bible-information CSV files. Reference data follows this fallback order:
 
 1. Load the latest data from Google Sheets.
 2. If the network fails, use the last successful CacheStorage copy.
@@ -163,6 +164,7 @@ AI answers call Google AI directly from the frontend via Firebase AI Logic (`fir
 - `public/service-worker.js`: Production Service Worker.
 - `scripts/`: Runtime/data synchronization utilities.
 - `tests/`: Node.js and Playwright browser tests.
+- `docs/`: Bilingual references for Bible, family, journeys, locations, geo data, progress, Zion 3D, and Firebase setup.
 - `netlify.toml`: Netlify build and publish settings.
 
 ### Getting Started and Checks
@@ -182,7 +184,7 @@ npm run dev:5500
 
 Then open `http://127.0.0.1:5500/`. If Vite reports that the port is already in use, stop VS Code Live Server or choose another Vite port. Use Vite rather than Live Server: Live Server serves the source files directly and cannot resolve this project's npm modules or `public/` asset paths.
 
-To test Firebase AI chat and cloud sync locally, create a `.env` file in the project root (ignored by `.gitignore`) with your `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, etc. When running `npm run dev` or `npm run dev:5500` on `localhost` / `127.0.0.1`, App Check automatically enables the debug provider and prints a debug token in the browser console; register it under **App Check -> Apps -> Manage debug tokens** in Firebase Console. Offline requests automatically fall back to local summary search. Never commit `.env`.
+To test Firebase AI chat and cloud sync locally, create a `.env.local` file in the project root (ignored by `.gitignore`) with your `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, etc. The first AI request on `localhost` / `127.0.0.1` enables the App Check debug provider and prints a token in the browser developer-tools Console. Register the current token under **Security -> App Check -> Apps -> matching Web app -> Manage debug tokens** in Firebase Console. A 401/invalid-token response usually means the token is not registered or belongs to a different Web app. Production requires `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY`; never ship a debug token. Offline requests automatically fall back to local summary search. Never commit `.env.local`.
 
 Available checks:
 

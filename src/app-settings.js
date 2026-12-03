@@ -7,10 +7,12 @@ const DEFAULT_SETTINGS = {
     sfxVolume: 0.7,
     bgmEnabled: false,
     bgmVolume: 0.35,
-    graphicsQuality: 'auto'
+    graphicsQuality: 'medium',
+    graphicsFps: 30
 };
 
 const VALID_GRAPHICS_QUALITIES = new Set(['auto', 'high', 'medium', 'low']);
+const VALID_GRAPHICS_FPS = new Set([30, 60]);
 
 const VALID_LANDING_MODES = new Set([
     'progress', 'default', 'bible', 'journey', 'geo', 'family', 'bio'
@@ -39,21 +41,26 @@ const I18N_DICTIONARY = {
         'dock.map': '地圖',
         'dock.ai': 'AI',
         'dock.settings': '設定',
-        'settings.title': '⚙️ 系統設定',
+        'settings.title': '⚙️ 系統',
+        'settings.generalTab': '設定',
+        'settings.interfaceTab': '介面與畫質',
+        'settings.acknowledgementsTab': '鳴謝',
         'settings.cloudTitle': 'Google 雲端同步',
         'settings.signIn': '使用 Google 登入',
         'settings.signOut': '登出 Google',
         'settings.audioTitle': '音效與背景音樂',
-        'settings.sfxToggle': '互動音效（點擊、讀經、升級、答題）',
+        'settings.sfxToggle': '互動音效',
         'settings.sfxVolume': '音效音量',
         'settings.sfxTest': '試聽音效',
-        'settings.bgmToggle': '背景音樂（柔和琴聲循環）',
-        'settings.bgmVolume': '背景音樂音量',
-        'settings.prefsTitle': '介面與預設頁面',
+        'settings.bgmToggle': '背景音樂',
+        'settings.bgmVolume': '音樂音量',
+        'settings.interfaceTitle': '介面與畫質',
         'settings.language': '預設語言',
         'settings.landing': '開啟應用程式時的預設頁面',
         'settings.graphicsQuality': '3D 聖城畫質設定',
-        'settings.close': '完成'
+        'settings.graphicsFps': '3D 聖城 FPS 上限',
+        'settings.close': '完成',
+        'settings.closeLabel': '關閉系統設定'
     },
     en: {
         'menu.title': '📖 MapBible Navigation',
@@ -77,21 +84,26 @@ const I18N_DICTIONARY = {
         'dock.map': 'Map',
         'dock.ai': 'AI',
         'dock.settings': 'Settings',
-        'settings.title': '⚙️ App Settings',
+        'settings.title': '⚙️ System',
+        'settings.generalTab': 'Settings',
+        'settings.interfaceTab': 'Interface & Graphics',
+        'settings.acknowledgementsTab': 'Acknowledgements',
         'settings.cloudTitle': 'Google Cloud Sync',
         'settings.signIn': 'Sign in with Google',
         'settings.signOut': 'Sign out',
         'settings.audioTitle': 'Sound Effects & Music',
-        'settings.sfxToggle': 'Sound Effects (clicks, chapters, upgrades, quiz)',
+        'settings.sfxToggle': 'Sound Effects',
         'settings.sfxVolume': 'SFX Volume',
         'settings.sfxTest': 'Test Sound',
-        'settings.bgmToggle': 'Background Music (peaceful harp loop)',
+        'settings.bgmToggle': 'Background Music',
         'settings.bgmVolume': 'Music Volume',
-        'settings.prefsTitle': 'Language & Startup',
+        'settings.interfaceTitle': 'Interface & Graphics',
         'settings.language': 'Default Language',
         'settings.landing': 'Default Landing Page',
         'settings.graphicsQuality': '3D Zion Graphics Quality',
-        'settings.close': 'Done'
+        'settings.graphicsFps': '3D Zion FPS Limit',
+        'settings.close': 'Done',
+        'settings.closeLabel': 'Close settings'
     }
 };
 
@@ -112,7 +124,10 @@ function normalizeSettings(raw) {
         bgmVolume: clampVolume(raw.bgmVolume, DEFAULT_SETTINGS.bgmVolume),
         graphicsQuality: VALID_GRAPHICS_QUALITIES.has(raw.graphicsQuality)
             ? raw.graphicsQuality
-            : DEFAULT_SETTINGS.graphicsQuality
+            : DEFAULT_SETTINGS.graphicsQuality,
+        graphicsFps: VALID_GRAPHICS_FPS.has(Number(raw.graphicsFps))
+            ? Number(raw.graphicsFps)
+            : DEFAULT_SETTINGS.graphicsFps
     };
 }
 
@@ -267,6 +282,12 @@ function applyLanguage(lang = currentSettings.language) {
             el.textContent = dict[key];
         }
     });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+        const key = el.getAttribute('data-i18n-aria-label');
+        if (key && dict[key]) {
+            el.setAttribute('aria-label', dict[key]);
+        }
+    });
 }
 
 // ==================== Side-Dock Sub-Module Panels ====================
@@ -343,6 +364,7 @@ function syncSettingsControls() {
     const langSelect = document.getElementById('settingLanguage');
     const landingSelect = document.getElementById('settingLandingMode');
     const qualitySelect = document.getElementById('settingGraphicsQuality');
+    const fpsSelect = document.getElementById('settingGraphicsFps');
 
     if (sfxCheck) sfxCheck.checked = currentSettings.sfxEnabled;
     if (sfxVol) sfxVol.value = String(Math.round(currentSettings.sfxVolume * 100));
@@ -351,6 +373,7 @@ function syncSettingsControls() {
     if (langSelect) langSelect.value = currentSettings.language;
     if (landingSelect) landingSelect.value = currentSettings.landingMode;
     if (qualitySelect) qualitySelect.value = currentSettings.graphicsQuality;
+    if (fpsSelect) fpsSelect.value = String(currentSettings.graphicsFps);
     syncSettingsCloudUi();
 }
 
@@ -395,9 +418,36 @@ function initializeAppSettings() {
     document.getElementById('zionHudAiBtn')?.addEventListener('click', () => {
         document.getElementById('bibleChatToggle')?.click();
     });
-    document.getElementById('settingsCloseBtn')?.addEventListener('click', () => {
+    const closeSettingsDialog = () => {
         document.getElementById('appSettingsDialog')?.close();
         playSfx('click');
+    };
+    const settingsDialog = document.getElementById('appSettingsDialog');
+    settingsDialog?.addEventListener('click', event => {
+        if (event.target !== settingsDialog) return;
+        const bounds = settingsDialog.getBoundingClientRect();
+        const clickedOutside = event.clientX < bounds.left
+            || event.clientX > bounds.right
+            || event.clientY < bounds.top
+            || event.clientY > bounds.bottom;
+        if (clickedOutside) closeSettingsDialog();
+    });
+    document.getElementById('settingsHeaderCloseBtn')?.addEventListener('click', closeSettingsDialog);
+    document.getElementById('settingsCloseBtn')?.addEventListener('click', closeSettingsDialog);
+
+    document.querySelectorAll('[data-settings-tab]').forEach(tabBtn => {
+        tabBtn.addEventListener('click', () => {
+            const target = tabBtn.dataset.settingsTab;
+            document.querySelectorAll('[data-settings-tab]').forEach(btn => {
+                const active = btn.dataset.settingsTab === target;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', String(active));
+            });
+            document.querySelectorAll('[data-settings-panel]').forEach(panel => {
+                panel.hidden = panel.dataset.settingsPanel !== target;
+            });
+            playSfx('click');
+        });
     });
 
     document.getElementById('settingSfxEnabled')?.addEventListener('change', e => {
@@ -426,6 +476,9 @@ function initializeAppSettings() {
     });
     document.getElementById('settingGraphicsQuality')?.addEventListener('change', e => {
         updateSettings({ graphicsQuality: e.target.value });
+    });
+    document.getElementById('settingGraphicsFps')?.addEventListener('change', e => {
+        updateSettings({ graphicsFps: Number(e.target.value) });
     });
 
     document.getElementById('settingsGoogleSignIn')?.addEventListener('click', () => {

@@ -123,64 +123,16 @@
 						<span class="w-8 text-xl">📖</span>
 						<span class="font-medium text-stone-700 group-hover:text-orange-700" data-i18n="menu.bible">聖經研讀</span>
 					</button>
-                    <button id="settingsmode" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
-                        <span class="w-8 text-xl">⚙️</span>
-                        <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.settings">系統設定</span>
-                    </button>
-                    <button id="acknowledgementsBtn" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-stone-100 rounded-xl transition-all group">
-                        <span class="w-8 text-xl">📄</span>
-                        <span class="font-medium text-stone-700 group-hover:text-stone-900" data-i18n="menu.acknowledgements">致謝</span>
-                    </button>
-                    <label for="offlineAccessCheckbox" class="mt-1 flex cursor-pointer items-center gap-3 border-t border-stone-200 px-4 py-4">
-                        <span class="flex-1">
-                            <span class="block font-medium text-stone-700" data-i18n="menu.offline">離線存取</span>
-                            <span id="offlineAccessStatus" class="block text-xs text-stone-500" aria-live="polite">已啟用</span>
-                        </span>
-                        <input id="offlineAccessCheckbox" type="checkbox" checked class="h-5 w-5 accent-amber-700">
-                    </label>
+                    <div class="mt-1 border-t border-stone-200 pt-1">
+                        <button id="settingsmode" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+                            <span class="w-8 text-xl">⚙️</span>
+                            <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.settings">系統設定</span>
+                        </button>
+                    </div>
 				</div>
                 <div id="journeySubList" class="hidden flex flex-col"></div>
             </div>
         </div>
-    </div>
-
-    <div id="acknowledgementsDialog" class="fixed inset-0 z-[10002] hidden items-center justify-center bg-stone-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="acknowledgementsTitle">
-        <section class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-[#fffdf7] p-5 shadow-2xl md:p-7">
-            <header class="mb-5 flex shrink-0 items-center justify-between gap-4 border-b border-stone-200 pb-3">
-                <h2 id="acknowledgementsTitle" class="text-xl font-bold text-stone-800">致謝與授權</h2>
-                <button id="closeAcknowledgements" type="button" class="rounded-lg px-3 py-2 text-stone-600 hover:bg-stone-100" aria-label="關閉">✕</button>
-            </header>
-            <div class="min-h-0 flex-1 overflow-y-auto space-y-5 text-sm leading-6 text-stone-700">
-                <section>
-                    <h3 class="mb-2 font-bold text-stone-800">繁體中文</h3>
-                    <ul class="list-disc space-y-2 pl-5">
-                        <li><a class="text-blue-700 underline" href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> 國界資料屬公有領域。</li>
-                        <li>古代歷史疆界：<a class="text-blue-700 underline" href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC 政治疆界資料</a>採 ODbL 1.0，依 Talbert 編《Barrington Atlas of the Greek and Roman World》(2000) 並經 AWMC 修訂。</li>
-                        <li><a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a>資料預設為 CC0，個別圖徵的 license 標籤優先。使用腓尼基 <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a>（Woolmer 與 Markoe，2017）、新亞述 <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a>、<a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a>（van de Mieroop，2005；後者另參 Karen Radner，UCL，2012），以及阿爾扎瓦 <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a>（van de Mieroop，2004）。</li>
-                        <li>敘利亞與埃及行省圖徵分別見 OHM <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a>、<a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>；兩者未附歷史文獻來源，地圖中標示為較低可信度。完整來源審查與未採用候選資料見 <code>docs/geo.md</code>。</li>
-                        <li><a class="text-blue-700 underline" href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>；本專案採用 Wikidata 來源的座標，資料集採 CC BY 4.0。</li>
-                        <li>線上地圖圖磚：© <a class="text-blue-700 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 貢獻者</a>，依 ODbL 1.0 提供；圖磚使用遵循<a class="text-blue-700 underline" href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">服務政策</a>。</li>
-                        <li><a class="text-blue-700 underline" href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> 採 BSD-2-Clause；Leaflet.markercluster 及 PapaParse 採 MIT。</li>
-                        <li>隨附聖經譯本的來源及再散布授權仍待確認；請勿假設其為公有領域或可自由再散布。</li>
-                        <li>本儲存庫目前未提供專案程式碼的整體授權聲明。</li>
-                    </ul>
-                </section>
-                <section class="border-t border-stone-200 pt-4">
-                    <h3 class="mb-2 font-bold text-stone-800">English</h3>
-                    <ul class="list-disc space-y-2 pl-5">
-                        <li><a class="text-blue-700 underline" href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> country-boundary data is public domain.</li>
-                        <li>Ancient boundaries: the <a class="text-blue-700 underline" href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC political-shading data</a> is ODbL 1.0, based on Talbert, ed., <i>Barrington Atlas of the Greek and Roman World</i> (2000), with AWMC modifications.</li>
-                        <li><a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a> data is CC0 by default; feature-level license tags take precedence. Used Phoenicia <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a> (Woolmer and Markoe, 2017), Neo-Assyria <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a> and <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a> (van de Mieroop, 2005; the latter also cites Karen Radner, UCL, 2012), and Arzawa <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a> (van de Mieroop, 2004).</li>
-                        <li>The Syria and Egypt province features are OHM relations <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a> and <a class="text-blue-700 underline" href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>; neither includes a historical bibliography, so both are marked lower-confidence. See <code>docs/geo.md</code> for the full source review and rejected candidates.</li>
-                        <li><a class="text-blue-700 underline" href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>; this project uses Wikidata-sourced coordinates. The dataset is licensed CC BY 4.0.</li>
-                        <li>Online map tiles © <a class="text-blue-700 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>, available under ODbL 1.0; tile usage follows the <a class="text-blue-700 underline" href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">service policy</a>.</li>
-                        <li><a class="text-blue-700 underline" href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> is BSD-2-Clause; Leaflet.markercluster and PapaParse are MIT.</li>
-                        <li>Sources and redistribution terms for bundled Bible translations remain to be confirmed. Do not assume they are public domain or freely redistributable.</li>
-                        <li>This repository does not currently declare an overall license for its own source code.</li>
-                    </ul>
-                </section>
-            </div>
-        </section>
     </div>
 
     <div id="searchContainer" class="fixed top-4 left-[80px] md:left-[100px] z-[3000] w-[calc(90%-80px)] max-w-sm">
@@ -291,6 +243,8 @@
             <select id="bioPersonSelect" aria-label="選擇人物"></select>
         </label>
     </header>
+    <button id="bioPersonPrevious" class="bio-person-nav bio-person-nav-previous" type="button" aria-label="上一位人物">‹</button>
+    <button id="bioPersonNext" class="bio-person-nav bio-person-nav-next" type="button" aria-label="下一位人物">›</button>
     <div id="bioModeContent">
         <section id="bioPersonDetails" aria-live="polite">
             <p class="bio-empty-state">選擇人物以查看生平資料。</p>
@@ -423,15 +377,30 @@
             <span id="progressChapterCount" class="zion-hud-chapters">已完成 0 / 1,189 章</span>
         </div>
 
-        <div class="zion-resource-bar" aria-label="聖城資源">
-            <span class="zion-res-chip" title="食物（嗎哪）"><span>🥜</span><strong id="progressTokens">0</strong></span>
-            <span class="zion-res-chip" title="活水"><span>💧</span><strong id="progressSeeds">0</strong><small>活水</small></span>
-            <span class="zion-res-chip" title="木材（香柏木）"><span>🪵</span><strong id="progressWood">0</strong></span>
-            <span class="zion-res-chip" title="石材"><span>🪨</span><strong id="progressStone">0</strong></span>
-            <span class="zion-res-chip" title="銀幣（他連得）"><span>🥈</span><strong id="progressSilver">0</strong></span>
-            <span class="zion-res-chip" title="金幣"><span>🥇</span><strong id="progressGold">0</strong></span>
-            <span id="progressVillagerCount" class="zion-villager-count">村民 1 / 8</span>
+        <div id="zionResourceBar" class="zion-resource-bar" aria-label="聖城資源">
+            <button type="button" class="zion-res-chip" data-resource-rate="food" title="食物" aria-label="食物產量"><span>🥜</span><strong id="progressTokens">0</strong></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="water" title="活水" aria-label="活水產量"><span>💧</span><strong id="progressSeeds">0</strong><small>活水</small></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="wood" title="木材（香柏木）" aria-label="木材產量"><span>🪵</span><strong id="progressWood">0</strong></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="silver" title="銀幣（他連得）" aria-label="銀幣產量"><span>🥈</span><strong id="progressSilver">0</strong></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="stone" title="石材" aria-label="石材產量"><span>🪨</span><strong id="progressStone">0</strong></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="gold" title="金幣" aria-label="金幣產量"><span>🥇</span><strong id="progressGold">0</strong></button>
+            <span id="progressVillagerCount" class="zion-villager-count">
+                <span>村民</span>
+                <strong id="progressVillagerValue">1 / 8</strong>
+            </span>
+            <span id="zionResourceRateNotice" class="zion-resource-rate-notice" role="status" aria-live="polite" hidden></span>
         </div>
+
+        <button id="zionCompass" class="zion-compass" type="button" aria-label="點擊重置 3D 視角" title="正北方向 · 點擊重置視角">
+            <span id="zionCompassRose" class="zion-compass-rose" aria-hidden="true">
+                <span class="zion-compass-label">N</span>
+                <span id="zionCompassNeedle" class="zion-compass-needle">
+                    <span class="zion-compass-needle-north"></span>
+                    <span class="zion-compass-needle-south"></span>
+                    <span class="zion-compass-needle-pivot"></span>
+                </span>
+            </span>
+        </button>
 
         <div class="zion-hud-actions">
             <button id="zionContinueReadingBtn" type="button" class="progress-read-button" data-i18n="hud.continueReading" onclick="window.continueBibleReadingFromProgress ? window.continueBibleReadingFromProgress() : changeMode('bible')">📖 繼續讀經</button>
@@ -441,28 +410,18 @@
                     <path d="M12 19v-7m0 0-2.5 2.5M12 12l2.5 2.5" />
                 </svg>
             </button>
-            <button id="zionAtmosphereToggle" class="zion-reset-camera" type="button" title="切換日夜與天氣（正午／自動循環／黎明／黃昏／夜晚／細雨）">☀️ 正午</button>
-            <button id="zionCompass" class="zion-compass" type="button" aria-label="點擊重置 3D 視角" title="正北方向 · 點擊重置視角">
-                <span id="zionCompassRose" class="zion-compass-rose" aria-hidden="true">
-                    <span class="zion-compass-label">N</span>
-                    <span id="zionCompassNeedle" class="zion-compass-needle">
-                        <span class="zion-compass-needle-north"></span>
-                        <span class="zion-compass-needle-south"></span>
-                        <span class="zion-compass-needle-pivot"></span>
-                    </span>
-                </span>
-            </button>
+            <button id="zionAtmosphereToggle" class="zion-reset-camera" type="button" title="切換日夜與天氣（自動天氣／正午／黎明／黃昏／夜晚／細雨）">🌤️ 自動天氣</button>
         </div>
     </header>
 
     <nav class="zion-side-dock" aria-label="聖城功能列">
-        <button type="button" class="zion-dock-btn" data-zion-panel="minigames" aria-expanded="false" aria-controls="zionPanelMinigames">
-            <span aria-hidden="true">🎮</span>
-            <span data-i18n="dock.minigames">小遊戲</span>
-        </button>
         <button type="button" class="zion-dock-btn" data-zion-panel="figures" aria-expanded="false" aria-controls="zionPanelFigures">
             <span aria-hidden="true">👑</span>
             <span data-i18n="dock.figures">人物</span>
+        </button>
+        <button type="button" class="zion-dock-btn" data-zion-panel="minigames" aria-expanded="false" aria-controls="zionPanelMinigames">
+            <span aria-hidden="true">🎮</span>
+            <span data-i18n="dock.minigames">小遊戲</span>
         </button>
         <button type="button" class="zion-dock-btn" data-zion-panel="achievements" aria-expanded="false" aria-controls="zionPanelAchievements">
             <span aria-hidden="true">🏆</span>
@@ -497,15 +456,37 @@
                         <span id="progressUpgradeLabel" class="progress-action-label">升級房屋</span>
                         <span id="progressUpgradeRequirements" class="progress-button-requirements"></span>
                     </button>
-                    <button id="progressRecruitVillager" type="button">
-                        <span id="progressRecruitLabel" class="progress-action-label">招募村民</span>
-                        <span id="progressRecruitRequirements" class="progress-button-requirements"></span>
-                    </button>
                 </div>
                 <p id="progressHouseStatus" class="progress-house-status" role="status"></p>
             </div>
         </div>
     </aside>
+
+    <dialog id="zionRecruitDialog" class="zion-landmark-dialog" aria-labelledby="zionRecruitTitle">
+        <div class="zion-landmark-dialog-card">
+            <button id="zionRecruitDialogClose" type="button" class="zion-landmark-dialog-close" aria-label="關閉">✕</button>
+            <div class="zion-sanctuary-box">
+                <h3 id="zionRecruitTitle" style="margin:0 0 0.5rem;font-size:1rem;font-weight:800;">🏘️ 招募村民</h3>
+                <div class="progress-house-actions">
+                    <button id="progressRecruitVillager" type="button">
+                        <span id="progressRecruitLabel" class="progress-action-label">招募村民</span>
+                        <span id="progressRecruitRequirements" class="progress-button-requirements"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="zionGateDialog" class="zion-landmark-dialog" aria-labelledby="zionGateTitle">
+        <div class="zion-landmark-dialog-card">
+            <button id="zionGateDialogClose" type="button" class="zion-landmark-dialog-close" aria-label="關閉">✕</button>
+            <div class="zion-sanctuary-box">
+                <h3 id="zionGateTitle" style="margin:0 0 0.35rem;font-size:1rem;font-weight:800;"></h3>
+                <p id="zionGateMeta" style="margin:0 0 0.45rem;font-size:0.78rem;font-weight:700;color:#537b58;"></p>
+                <p id="zionGateDesc" style="margin:0;font-size:0.84rem;line-height:1.5;color:#4c5d4e;"></p>
+            </div>
+        </div>
+    </dialog>
 
     <dialog id="zionLandmarkDialog" class="zion-landmark-dialog" aria-labelledby="progressLandmarksTitle">
         <header class="zion-panel-header">
@@ -529,9 +510,9 @@
                 <span id="miniGameStreak" class="progress-minigame-badge is-streak">🔥 0 天連勝</span>
             </div>
             <div class="progress-minigame-tabs" role="tablist" aria-label="小遊戲模式">
-                <button type="button" class="progress-minigame-tab is-active" data-game-mode="scripture" role="tab" aria-selected="true">📖 經文脈絡</button>
-                <button type="button" class="progress-minigame-tab" data-game-mode="geo" role="tab" aria-selected="false">🗺️ 地理尋蹤</button>
-                <button type="button" class="progress-minigame-tab" data-game-mode="figure" role="tab" aria-selected="false">👤 人物猜謎</button>
+                <button type="button" class="progress-minigame-tab is-active" data-game-mode="scripture" role="tab" aria-selected="true">📖 經文</button>
+                <button type="button" class="progress-minigame-tab" data-game-mode="geo" role="tab" aria-selected="false">🗺️ 地理</button>
+                <button type="button" class="progress-minigame-tab" data-game-mode="figure" role="tab" aria-selected="false">👤 人物</button>
             </div>
             <p id="miniGamePrompt" class="progress-minigame-prompt">載入題目中…</p>
             <div id="miniGameOptions" class="progress-minigame-options"></div>
@@ -556,30 +537,34 @@
 
     <section id="zionPanelAchievements" class="zion-modal-panel" role="dialog" aria-labelledby="progressAchievementsTitle" hidden>
         <header class="zion-panel-header">
-            <h2 id="progressAchievementsTitle">🏆 讀經進度與經文成就</h2>
+            <h2 id="progressAchievementsTitle">🏆 讀經進度與成就</h2>
             <span id="progressAchievementCount" class="progress-achievement-count">載入中…</span>
             <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
         </header>
         <div class="zion-panel-body">
-            <div class="zion-subcard">
+            <div class="zion-subcard progress-overview-card">
+                <div class="progress-overview-heading">
+                    <h3>讀經完成進度</h3>
+                    <strong id="progressSummaryPercent" class="progress-overview-percent">0%</strong>
+                </div>
                 <div class="progress-bar-track" role="progressbar" aria-label="聖經閱讀進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                     <div id="progressBar" class="progress-bar-fill"></div>
                 </div>
-                <p class="zion-active-time-row">陪伴時間：<strong id="progressActiveTime">0 分鐘</strong></p>
-                <p id="progressProductionSummary" class="progress-production-summary"></p>
+                <div class="progress-overview-details">
+                    <p class="zion-active-time-row">陪伴時間：<strong id="progressActiveTime">0 分鐘</strong></p>
+                    <p class="progress-recent-book-row">最近完成書卷：<strong id="progressRecentBook">尚未開始</strong></p>
+                </div>
                 <p id="progressOfflineBanner" class="progress-offline-banner" role="status" hidden></p>
                 <p id="progressStorageStatus" class="progress-storage-status" role="status" hidden></p>
-                <div class="progress-sync-controls">
-                    <p id="progressCloudStatus" role="status" aria-live="polite">訪客模式：進度、資源與村莊只儲存在這部裝置中。</p>
+                <div id="progressSyncControls" class="progress-sync-controls" hidden>
+                    <p id="progressCloudStatus" role="status" aria-live="polite"></p>
                     <div class="progress-sync-buttons">
                         <button id="progressGoogleSignOut" type="button" hidden>登出 Google</button>
                     </div>
                 </div>
-            </div>
 
-            <div class="zion-subcard">
                 <div class="progress-card-heading">
-                    <h3>最近完成</h3>
+                    <h3>最近完成章節</h3>
                     <div class="progress-recent-actions">
                         <button id="openProgressChecklist" type="button">修改進度</button>
                         <span class="progress-chapter-reward">每章獎勵只領取一次</span>
@@ -621,7 +606,7 @@
         <div class="bible-chat-suggestions" aria-label="建議問題">
             <button type="button" data-chat-suggestion="每日靈修">每日靈修</button>
             <button type="button" data-chat-suggestion="繼續讀經">繼續讀經</button>
-            <button type="button" data-chat-suggestion="隨機地點">隨機地點</button>
+            <button type="button" data-chat-suggestion="我又要飛啦~">我又要飛啦~</button>
         </div>
         <form id="bibleChatForm" class="bible-chat-form">
             <label class="sr-only" for="bibleChatInput">輸入聖經問題或介面指令</label>
@@ -664,69 +649,139 @@
 </dialog>
 
 <dialog id="appSettingsDialog" class="progress-sync-dialog app-settings-dialog" aria-labelledby="appSettingsTitle">
-    <h2 id="appSettingsTitle" data-i18n="settings.title">⚙️ 系統設定</h2>
+    <div class="app-settings-header">
+        <h2 id="appSettingsTitle" data-i18n="settings.title">⚙️ 系統</h2>
+        <div class="app-settings-tabs" role="tablist">
+            <button type="button" class="app-settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="general" data-i18n="settings.generalTab">設定</button>
+            <button type="button" class="app-settings-tab" role="tab" aria-selected="false" data-settings-tab="interface" data-i18n="settings.interfaceTab">介面與畫質</button>
+            <button type="button" class="app-settings-tab" role="tab" aria-selected="false" data-settings-tab="acknowledgements" data-i18n="settings.acknowledgementsTab">鳴謝</button>
+        </div>
+        <button id="settingsHeaderCloseBtn" class="app-settings-header-close" type="button" data-i18n-aria-label="settings.closeLabel" aria-label="關閉系統設定">×</button>
+    </div>
 
-    <div class="app-settings-group">
-        <h3 data-i18n="settings.cloudTitle">Google 雲端同步</h3>
-        <p id="settingsCloudStatus" class="app-settings-status">訪客模式：目前僅儲存在此裝置</p>
-        <div class="app-settings-row-actions">
-            <button id="settingsGoogleSignIn" type="button" data-i18n="settings.signIn">使用 Google 登入</button>
-            <button id="settingsGoogleSignOut" type="button" class="is-secondary" data-i18n="settings.signOut" hidden>登出 Google</button>
+    <div class="app-settings-tab-panel" data-settings-panel="general">
+
+    <div class="app-settings-group app-settings-cloud-group">
+        <div class="app-settings-cloud-header">
+            <div class="app-settings-cloud-copy">
+                <h3 data-i18n="settings.cloudTitle">Google 雲端同步</h3>
+                <p id="settingsCloudStatus" class="app-settings-status">訪客模式：目前僅儲存在此裝置</p>
+            </div>
+            <div class="app-settings-row-actions">
+                <button id="settingsGoogleSignIn" type="button" data-i18n="settings.signIn">使用 Google 登入</button>
+                <button id="settingsGoogleSignOut" type="button" class="is-secondary" data-i18n="settings.signOut" hidden>登出 Google</button>
+            </div>
         </div>
     </div>
 
     <div class="app-settings-group">
         <h3 data-i18n="settings.audioTitle">音效與背景音樂</h3>
-        <label class="app-settings-toggle">
-            <input id="settingSfxEnabled" type="checkbox" checked>
-            <span data-i18n="settings.sfxToggle">互動音效（點擊、讀經、升級、答題）</span>
-        </label>
-        <label class="app-settings-slider">
-            <span data-i18n="settings.sfxVolume">音效音量</span>
-            <input id="settingSfxVolume" type="range" min="0" max="100" value="70">
-            <button id="settingSfxTestBtn" type="button" class="app-settings-mini-btn" data-i18n="settings.sfxTest">試聽音效</button>
-        </label>
-
-        <label class="app-settings-toggle">
-            <input id="settingBgmEnabled" type="checkbox">
-            <span data-i18n="settings.bgmToggle">背景音樂（柔和琴聲循環）</span>
-        </label>
-        <label class="app-settings-slider">
-            <span data-i18n="settings.bgmVolume">背景音樂音量</span>
-            <input id="settingBgmVolume" type="range" min="0" max="100" value="35">
-        </label>
+        <div class="app-settings-audio-controls">
+            <div class="app-settings-audio-control">
+                <label class="app-settings-toggle">
+                    <input id="settingSfxEnabled" type="checkbox" checked>
+                    <span data-i18n="settings.sfxToggle">互動音效（點擊、讀經、升級、答題）</span>
+                </label>
+                <label class="app-settings-slider">
+                    <span class="app-settings-sr-only" data-i18n="settings.sfxVolume">音效音量</span>
+                    <input id="settingSfxVolume" type="range" min="0" max="100" value="70">
+                    <button id="settingSfxTestBtn" type="button" class="app-settings-mini-btn" data-i18n="settings.sfxTest">試聽音效</button>
+                </label>
+            </div>
+            <div class="app-settings-audio-control">
+                <label class="app-settings-toggle">
+                    <input id="settingBgmEnabled" type="checkbox">
+                    <span data-i18n="settings.bgmToggle">背景音樂（柔和琴聲循環）</span>
+                </label>
+                <label class="app-settings-slider">
+                    <span class="app-settings-sr-only" data-i18n="settings.bgmVolume">背景音樂音量</span>
+                    <input id="settingBgmVolume" type="range" min="0" max="100" value="35">
+                </label>
+            </div>
+        </div>
     </div>
 
     <div class="app-settings-group">
-        <h3 data-i18n="settings.prefsTitle">介面與預設頁面</h3>
-        <label class="app-settings-field">
-            <span data-i18n="settings.language">預設語言</span>
-            <select id="settingLanguage">
-                <option value="zh-TW">繁體中文（預設）</option>
-                <option value="en">English</option>
-            </select>
+        <label for="offlineAccessCheckbox" class="app-settings-toggle app-settings-offline-row">
+            <span class="app-settings-offline-text">
+                <span data-i18n="menu.offline">離線存取</span>
+                <span id="offlineAccessStatus" class="app-settings-status" aria-live="polite">已啟用</span>
+            </span>
+            <input id="offlineAccessCheckbox" type="checkbox" checked>
         </label>
-        <label class="app-settings-field">
-            <span data-i18n="settings.landing">開啟應用程式時的預設頁面</span>
-            <select id="settingLandingMode">
-                <option value="progress">🏰 磐石聖城 3D（預設）</option>
-                <option value="default">🌍 全地圖模式</option>
-                <option value="bible">📖 聖經研讀</option>
-                <option value="journey">🚶 旅程模式</option>
-                <option value="geo">🛡️ 勢力模式</option>
-                <option value="family">📜 族譜模式</option>
-                <option value="bio">👤 生平模式</option>
-            </select>
-        </label>
-        <label class="app-settings-field">
-            <span data-i18n="settings.graphicsQuality">3D 聖城畫質設定</span>
-            <select id="settingGraphicsQuality">
-                <option value="auto">自動偵測（依裝置調整）</option>
-                <option value="high">高畫質（PBR 材質・光暈・柔和陰影・天氣）</option>
-                <option value="medium">中畫質（PBR 貼圖・平衡效能）</option>
-                <option value="low">省電／流暢模式（手機推薦）</option>
-            </select>
-        </label>
+    </div>
+    </div>
+
+    <div class="app-settings-tab-panel" data-settings-panel="interface" hidden>
+        <div class="app-settings-group">
+            <h3 data-i18n="settings.interfaceTitle">介面與畫質</h3>
+            <label class="app-settings-field">
+                <span data-i18n="settings.language">預設語言</span>
+                <select id="settingLanguage">
+                    <option value="zh-TW">繁體中文（預設）</option>
+                    <option value="en">English</option>
+                </select>
+            </label>
+            <label class="app-settings-field">
+                <span data-i18n="settings.landing">開啟應用程式時的預設頁面</span>
+                <select id="settingLandingMode">
+                    <option value="progress">🏰 磐石聖城 3D（預設）</option>
+                    <option value="default">🌍 全地圖模式</option>
+                    <option value="bible">📖 聖經研讀</option>
+                    <option value="journey">🚶 旅程模式</option>
+                    <option value="geo">🛡️ 勢力模式</option>
+                    <option value="family">📜 族譜模式</option>
+                    <option value="bio">👤 生平模式</option>
+                </select>
+            </label>
+            <label class="app-settings-field">
+                <span data-i18n="settings.graphicsQuality">3D 聖城畫質設定</span>
+                <select id="settingGraphicsQuality">
+                    <option value="auto">自動偵測（依裝置調整）</option>
+                    <option value="high">高畫質（PBR 材質・柔和陰影・天氣）</option>
+                    <option value="medium">中畫質（PBR 貼圖・平衡效能）</option>
+                    <option value="low">省電／流暢模式（手機推薦）</option>
+                </select>
+            </label>
+            <label class="app-settings-field">
+                <span data-i18n="settings.graphicsFps">3D 聖城 FPS 上限</span>
+                <select id="settingGraphicsFps">
+                    <option value="30">30 FPS（省電）</option>
+                    <option value="60">60 FPS（流暢）</option>
+                </select>
+            </label>
+        </div>
+    </div>
+
+    <div class="app-settings-tab-panel app-settings-ack" data-settings-panel="acknowledgements" hidden>
+        <section>
+            <h3>繁體中文</h3>
+            <ul>
+                <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> 國界資料屬公有領域。</li>
+                <li>古代歷史疆界：<a href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC 政治疆界資料</a>採 ODbL 1.0，依 Talbert 編《Barrington Atlas of the Greek and Roman World》(2000) 並經 AWMC 修訂。</li>
+                <li><a href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a>資料預設為 CC0，個別圖徵的 license 標籤優先。使用腓尼基 <a href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a>（Woolmer 與 Markoe，2017）、新亞述 <a href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a>、<a href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a>（van de Mieroop，2005；後者另參 Karen Radner，UCL，2012），以及阿爾扎瓦 <a href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a>（van de Mieroop，2004）。</li>
+                <li>敘利亞與埃及行省圖徵分別見 OHM <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a>、<a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>；兩者未附歷史文獻來源，地圖中標示為較低可信度。完整來源審查與未採用候選資料見 <code>docs/geo.md</code>。</li>
+                <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>；本專案採用 Wikidata 來源的座標，資料集採 CC BY 4.0。</li>
+                <li>線上地圖圖磚：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 貢獻者</a>，依 ODbL 1.0 提供；圖磚使用遵循<a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">服務政策</a>。</li>
+                <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> 採 BSD-2-Clause；Leaflet.markercluster 及 PapaParse 採 MIT。</li>
+                <li>隨附聖經譯本的來源及再散布授權仍待確認；請勿假設其為公有領域或可自由再散布。</li>
+                <li>本儲存庫目前未提供專案程式碼的整體授權聲明。</li>
+            </ul>
+        </section>
+        <section>
+            <h3>English</h3>
+            <ul>
+                <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> country-boundary data is public domain.</li>
+                <li>Ancient boundaries: the <a href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC political-shading data</a> is ODbL 1.0, based on Talbert, ed., <i>Barrington Atlas of the Greek and Roman World</i> (2000), with AWMC modifications.</li>
+                <li><a href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a> data is CC0 by default; feature-level license tags take precedence. Used Phoenicia <a href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a> (Woolmer and Markoe, 2017), Neo-Assyria <a href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a> and <a href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a> (van de Mieroop, 2005; the latter also cites Karen Radner, UCL, 2012), and Arzawa <a href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a> (van de Mieroop, 2004).</li>
+                <li>The Syria and Egypt province features are OHM relations <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a> and <a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>; neither includes a historical bibliography, so both are marked lower-confidence. See <code>docs/geo.md</code> for the full source review and rejected candidates.</li>
+                <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>; this project uses Wikidata-sourced coordinates. The dataset is licensed CC BY 4.0.</li>
+                <li>Online map tiles © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>, available under ODbL 1.0; tile usage follows the <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">service policy</a>.</li>
+                <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> is BSD-2-Clause; Leaflet.markercluster and PapaParse are MIT.</li>
+                <li>Sources and redistribution terms for bundled Bible translations remain to be confirmed. Do not assume they are public domain or freely redistributable.</li>
+                <li>This repository does not currently declare an overall license for its own source code.</li>
+            </ul>
+        </section>
     </div>
 
     <div class="progress-sync-dialog-actions">

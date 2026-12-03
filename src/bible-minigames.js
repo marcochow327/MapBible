@@ -269,7 +269,7 @@ function handleAnswer(selectedOption, clickedButton) {
         if (selectedOption.isCorrect) {
             const awarded = rewardResult?.awarded || {};
             const rewardParts = [
-                awarded.tokens ? `嗎哪 +${awarded.tokens}` : '',
+                awarded.tokens ? `食物 +${awarded.tokens}` : '',
                 awarded.seeds ? `活水 +${awarded.seeds}` : '',
                 awarded.wood ? `木材 +${awarded.wood}` : '',
                 awarded.stone ? `石材 +${awarded.stone}` : ''

@@ -1,4 +1,5 @@
 const CHAT_TOGGLE_POSITION_KEY = 'mapbible-chat-toggle-position';
+const CHAT_KEYBOARD_INSET_THRESHOLD = 80;
 let chatToggleDrag = null;
 let suppressNextChatToggleClick = false;
 
@@ -499,7 +500,7 @@ async function openChatBibleReference(reference, announce = true) {
         const chapter = book?.chapters[reference.chapter - 1];
         if (!chapter || (reference.verse && !chapter[reference.verse - 1])) {
             appendChatMessage('assistant', '找不到這個書卷、章或節，請檢查經文格式再試。');
-            return;
+            return false;
         }
 
         window.jumpToBible(reference.book, reference.chapter, reference.verse || 1);
@@ -507,9 +508,11 @@ async function openChatBibleReference(reference, announce = true) {
             const verseLabel = reference.verse ? `第 ${reference.verse} 節` : '';
             appendChatMessage('assistant', `已開啟 ${reference.book} 第 ${reference.chapter} 章${verseLabel}。`);
         }
+        return true;
     } catch (error) {
         console.error('聊天小幫手無法開啟經文：', error);
         appendChatMessage('assistant', '目前無法載入經文資料，請確認資料已載入後再試。');
+        return false;
     }
 }
 
@@ -585,12 +588,14 @@ function openRandomBibleLocationFromChat() {
         throw new Error('Random location navigation is unavailable.');
     }
     const locationName = window.openRandomBibleLocation();
-    appendChatMessage(
-        'assistant',
-        locationName
-            ? `已隨機選擇「${locationName}」，正在地圖上聚焦並開啟地點資訊。`
-            : '目前沒有可顯示的地點，請確認地點資料已載入後再試。'
-    );
+    if (!locationName) {
+        appendChatMessage('assistant', '目前沒有可顯示的地點，請確認地點資料已載入後再試。');
+        return false;
+    }
+
+    appendChatMessage('assistant', `已隨機選擇「${locationName}」，正在地圖上聚焦並開啟地點資訊。`);
+    setChatPanelOpen(false);
+    return true;
 }
 
 function appendBibleSummaryResults(results) {
@@ -758,7 +763,9 @@ function appendChatTextWithVerseLink(parent, text, segmentStart, reference) {
     link.textContent = reference.raw;
     link.addEventListener('click', async event => {
         event.preventDefault();
-        await openChatBibleReference(reference, false);
+        if (await openChatBibleReference(reference, false)) {
+            setChatPanelOpen(false);
+        }
     });
     parent.appendChild(link);
 
@@ -882,6 +889,15 @@ function pickRandomDailyDevotionChapter() {
     return fallbackChapters[Math.floor(Math.random() * fallbackChapters.length)];
 }
 
+function getAiFailureNotice(error) {
+    const message = String(error?.message || error || '');
+    if (/app\s*check/i.test(message) &&
+        /(401|invalid|unauthorized|not configured|requires|VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY)/i.test(message)) {
+        return 'Firebase App Check 驗證失敗。若在本機測試，請在開發者工具 Console 複製「AppCheck debug token」，並到 Firebase Console → App Check → Apps → 對應 Web app → Manage debug tokens 登記。正式網站請確認 reCAPTCHA Enterprise site key 與該 Web app 相符。';
+    }
+    return 'AI 暫時無法使用，以下改為本機摘要搜尋結果。';
+}
+
 async function respondToChatQuestion(input) {
     const quickAction = input.trim().toLowerCase();
     if (quickAction === '每日靈修' || quickAction === 'daily devotion') {
@@ -895,7 +911,10 @@ async function respondToChatQuestion(input) {
         continueBibleReading();
         return;
     }
-    if (quickAction === '隨機地點' || quickAction === '隨機' || quickAction === 'random location') {
+    if (quickAction === '我又要飛啦~' ||
+        quickAction === '隨機地點' ||
+        quickAction === '隨機' ||
+        quickAction === 'random location') {
         openRandomBibleLocationFromChat();
         return;
     }
@@ -919,7 +938,7 @@ async function respondToChatQuestion(input) {
         return;
     } catch (error) {
         console.error('Gemini 聖經問答失敗：', error);
-        appendChatMessage('assistant', 'AI 暫時無法使用，以下改為本機摘要搜尋結果。');
+        appendChatMessage('assistant', getAiFailureNotice(error));
     }
 
     if (summaryResults.length > 0) {
@@ -998,6 +1017,13 @@ function restoreChatTogglePosition(widget, toggle) {
 }
 
 function positionChatPanel(widget, toggle, panel) {
+    if (window.matchMedia('(max-width: 760px)').matches) {
+        widget.classList.remove('is-panel-left');
+        panel.style.removeProperty('top');
+        panel.style.removeProperty('bottom');
+        return;
+    }
+
     const rect = toggle.getBoundingClientRect();
     const margin = 8;
     const panelHeight = panel.getBoundingClientRect().height;
@@ -1012,12 +1038,42 @@ function positionChatPanel(widget, toggle, panel) {
     panel.style.bottom = 'auto';
 }
 
+function updateChatPanelKeyboardInset(panel, input) {
+    const visualViewport = window.visualViewport;
+    if (!visualViewport ||
+        !window.matchMedia('(max-width: 760px)').matches ||
+        document.activeElement !== input) {
+        panel.style.removeProperty('--chat-keyboard-inset');
+        return;
+    }
+
+    const keyboardInset = Math.max(
+        0,
+        window.innerHeight - visualViewport.offsetTop - visualViewport.height
+    );
+    if (keyboardInset <= CHAT_KEYBOARD_INSET_THRESHOLD) {
+        panel.style.removeProperty('--chat-keyboard-inset');
+        return;
+    }
+
+    panel.style.setProperty('--chat-keyboard-inset', `${keyboardInset}px`);
+}
+
 function initializeBibleChatbot() {
     const form = document.getElementById('bibleChatForm');
     const input = document.getElementById('bibleChatInput');
     const panel = document.getElementById('bibleChatPanel');
     const widget = document.getElementById('bibleChatWidget');
     const toggle = document.getElementById('bibleChatToggle');
+
+    const updateKeyboardInset = () => updateChatPanelKeyboardInset(panel, input);
+    input.addEventListener('focus', updateKeyboardInset);
+    input.addEventListener('blur', updateKeyboardInset);
+    window.addEventListener('resize', updateKeyboardInset);
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', updateKeyboardInset);
+        window.visualViewport.addEventListener('scroll', updateKeyboardInset);
+    }
 
     restoreChatTogglePosition(widget, toggle);
     toggle.addEventListener('pointerdown', event => {

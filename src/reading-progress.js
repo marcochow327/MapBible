@@ -43,10 +43,10 @@ const CITY_LANDMARKS = [
         id: 'grove',
         icon: '🫒',
         resourceKey: 'tokens',
-        resourceBadge: '🥜 嗎哪設施',
+        resourceBadge: '🥜 食物設施',
         name: '橄欖園與磨坊梯田',
         levels: ['荒坡', '橄欖幼林', '豐收麥田磨坊', '流奶與蜜梯田'],
-        bonusLabel: '每級 +20% 食物（嗎哪）產量',
+        bonusLabel: '每級 +20% 食物產量',
         costs: [
             { wood: 25, tokens: 20, seeds: 6 },
             { wood: 65, stone: 35, tokens: 50, seeds: 15 },
@@ -612,7 +612,7 @@ const RESOURCE_LABELS = {
     stone: '石材',
     silver: '銀幣（他連得）',
     gold: '金幣',
-    tokens: '食物（嗎哪）',
+    tokens: '食物',
     seeds: '活水'
 };
 
@@ -681,6 +681,7 @@ let achievementDefinitionsLoaded = false;
 let pendingAchievementRewardKeys = new Set();
 let achievementToastTimer = null;
 let achievementToastTransitionTimer = null;
+let resourceRateNoticeFadeTimer = null;
 let achievementToastQueue = [];
 let achievementToastVisible = false;
 let progressChecklistDraft = null;
@@ -747,6 +748,66 @@ function getProductionRates(progress = readingProgress) {
         foodPerHour: Math.round(foodRatePerSecond * 3600),
         waterPerHour: Math.round(waterRatePerSecond * 3600)
     };
+}
+
+function showResourceHourlyRate(resourceKey) {
+    const resourceNames = {
+        food: '食物',
+        water: '活水',
+        wood: '木材',
+        stone: '石材',
+        silver: '銀幣',
+        gold: '金幣'
+    };
+    const resourceName = resourceNames[resourceKey];
+    if (!resourceName) return;
+
+    const productionRates = getProductionRates();
+    const hourlyRates = {
+        food: productionRates.foodPerHour,
+        water: productionRates.waterPerHour,
+        wood: 0,
+        stone: 0,
+        silver: 0,
+        gold: 0
+    };
+    const notice = document.getElementById('zionResourceRateNotice');
+    if (!notice) return;
+    if (resourceRateNoticeFadeTimer !== null) {
+        window.clearTimeout(resourceRateNoticeFadeTimer);
+        resourceRateNoticeFadeTimer = null;
+    }
+    notice.classList.remove('is-fading');
+    notice.textContent = `${resourceName} +${hourlyRates[resourceKey]}/小時`;
+    notice.hidden = false;
+
+    const resourceBar = notice.parentElement;
+    const resourceChip = resourceBar?.querySelector(`[data-resource-rate="${resourceKey}"]`);
+    if (
+        resourceChip &&
+        typeof window.getComputedStyle === 'function' &&
+        typeof notice.style.setProperty === 'function'
+    ) {
+        const chipRect = resourceChip.getBoundingClientRect();
+        notice.style.setProperty('--resource-rate-notice-offset', '0px');
+        const noticeRect = notice.getBoundingClientRect();
+        const offset = chipRect.left + chipRect.width / 2 - noticeRect.width / 2 - noticeRect.left;
+        notice.style.setProperty('--resource-rate-notice-offset', `${offset}px`);
+    }
+}
+
+function dismissResourceHourlyRate(event) {
+    const notice = document.getElementById('zionResourceRateNotice');
+    if (!notice || notice.hidden || event?.target?.closest?.('[data-resource-rate]')) return;
+
+    notice.classList.add('is-fading');
+    if (resourceRateNoticeFadeTimer !== null) window.clearTimeout(resourceRateNoticeFadeTimer);
+    resourceRateNoticeFadeTimer = window.setTimeout(() => {
+        notice.hidden = true;
+        notice.classList.remove('is-fading');
+        notice.style.removeProperty('--resource-rate-notice-offset');
+        resourceRateNoticeFadeTimer = null;
+    }, 180);
 }
 
 function getFigureBookChapterCount(figure, completedSet) {
@@ -900,7 +961,7 @@ function loadReadingProgress() {
                     const hours = Math.floor(cappedSeconds / 3600);
                     const mins = Math.floor((cappedSeconds % 3600) / 60);
                     const durationText = hours > 0 ? `${hours} 小時 ${mins} 分鐘` : `${mins} 分鐘`;
-                    pendingOfflineSummary = `聖城居民在過去 ${durationText} 辛勤耕作，為你收成了食物（嗎哪）+${offlineFood}、活水 +${offlineWater}。`;
+                    pendingOfflineSummary = `聖城居民在過去 ${durationText} 辛勤耕作，為你收成了食物 +${offlineFood}、活水 +${offlineWater}。`;
                 }
             }
         }
@@ -1161,7 +1222,7 @@ function renderHouse() {
     const villagerButton = document.getElementById('progressRecruitVillager');
     const villagerLabel = document.getElementById('progressRecruitLabel');
     const villagerRequirements = document.getElementById('progressRecruitRequirements');
-    const villagerCount = document.getElementById('progressVillagerCount');
+    const villagerValue = document.getElementById('progressVillagerValue');
     const walkers = document.getElementById('progressVillagerWalkers');
     const maxVillagers = getMaxVillagers();
     const completedCount = readingProgress.completed.length;
@@ -1216,7 +1277,7 @@ function renderHouse() {
         villagerLabel.textContent = villagerLimitReached ? '🏡 聖城人口已滿' : '🧑‍🌾 招募村民';
     }
     renderResourceRequirements(villagerRequirements, villagerLimitReached ? {} : nextVillagerCost);
-    if (villagerCount) villagerCount.textContent = `村民 ${readingProgress.villagers} / ${maxVillagers}`;
+    if (villagerValue) villagerValue.textContent = `${readingProgress.villagers} / ${maxVillagers}`;
 
     if (walkers) {
         walkers.replaceChildren();
@@ -1443,6 +1504,25 @@ function renderFigures() {
         role.textContent = figure.unlocked ? `已進駐聖城（${figure.mapPlace}）` : figure.requirementLabel;
         meta.append(name, role);
         header.append(avatar, meta);
+        if (figure.unlocked && typeof card.addEventListener === 'function') {
+            const focusFigureInTown = () => {
+                window.mapBibleSettings?.closeZionPanels?.();
+                window.mapBibleZion3D?.inspectFigure?.(figure.id);
+            };
+            header.classList.add('is-clickable');
+            header.tabIndex = 0;
+            header.setAttribute('role', 'button');
+            header.setAttribute('aria-label', `前往聖城查看${figure.name}`);
+            header.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                focusFigureInTown();
+            });
+            card.addEventListener('click', event => {
+                if (event.target.closest?.('.progress-figure-actions')) return;
+                focusFigureInTown();
+            });
+        }
 
         const quote = document.createElement('p');
         quote.className = 'progress-figure-quote';
@@ -1532,13 +1612,7 @@ function renderFigures() {
     });
 }
 
-function renderProductionAndOfflineBanner() {
-    const summaryEl = document.getElementById('progressProductionSummary');
-    if (summaryEl) {
-        const rates = getProductionRates();
-        summaryEl.textContent =
-            `目前聖城產量：食物（嗎哪）+${rates.foodPerHour}/小時 · 活水 +${rates.waterPerHour}/小時（離線以 50% 計算，最多累積 8 小時）`;
-    }
+function renderOfflineBanner() {
     const bannerEl = document.getElementById('progressOfflineBanner');
     if (bannerEl) {
         bannerEl.textContent = pendingOfflineSummary;
@@ -1650,10 +1724,8 @@ function getAchievementChitChat(book, description, sectionIndex, chapterCount) {
         '留心人物同轉折位，唔好急住滑去下一張卡呀。'
     ];
     const remark = lines[(sectionIndex + book.length) % lines.length];
-    const readingNudge = chapterCount > 1
-        ? `呢段跨 ${chapterCount} 章，逐章跟住讀，唔好跳讀呃自己。`
-        : '一章都要睇入腦先好撳完成呀。';
-    return `${remark} ${readingNudge}`;
+    if (chapterCount <= 10) return remark;
+    return `${remark} 呢段跨 ${chapterCount} 章，逐章跟住讀，唔好跳讀呃自己。`;
 }
 
 function parseBibleOutline(book, outline) {
@@ -1938,11 +2010,18 @@ function renderReadingProgress() {
     const status = document.getElementById('progressStorageStatus');
 
     document.getElementById('progressPercent').textContent = `${percent}%`;
+    const summaryPercent = document.getElementById('progressSummaryPercent');
+    if (summaryPercent) summaryPercent.textContent = `${percent}%`;
     document.getElementById('progressChapterCount').textContent =
         `已完成 ${completedCount.toLocaleString()} / ${TOTAL_BIBLE_CHAPTERS.toLocaleString()} 章`;
     document.getElementById('progressTokens').textContent = readingProgress.tokens.toLocaleString();
     document.getElementById('progressSeeds').textContent = readingProgress.seeds.toLocaleString();
     document.getElementById('progressActiveTime').textContent = formatActiveTime(readingProgress.activeSeconds);
+    const recentBook = document.getElementById('progressRecentBook');
+    if (recentBook) {
+        const latestChapter = readingProgress.completed[readingProgress.completed.length - 1];
+        recentBook.textContent = latestChapter ? latestChapter.replace(/:\d+$/, '') : '尚未開始';
+    }
     document.getElementById('progressWood').textContent = readingProgress.wood.toLocaleString();
     document.getElementById('progressStone').textContent = readingProgress.stone.toLocaleString();
     document.getElementById('progressSilver').textContent = readingProgress.silver.toLocaleString();
@@ -1958,7 +2037,7 @@ function renderReadingProgress() {
     renderHouse();
     renderLandmarks();
     renderFigures();
-    renderProductionAndOfflineBanner();
+    renderOfflineBanner();
     renderAchievements();
 
     if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
@@ -2383,6 +2462,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('progressUpgradeHouse').addEventListener('click', upgradeHouse);
     document.getElementById('progressRecruitVillager').addEventListener('click', recruitVillager);
     document.getElementById('achievementToastClose').addEventListener('click', dismissAchievementToast);
+    document.querySelectorAll('[data-resource-rate]').forEach(button => {
+        button.addEventListener('click', () => showResourceHourlyRate(button.dataset.resourceRate));
+    });
+    document.addEventListener('pointerdown', dismissResourceHourlyRate);
 
     window.setInterval(collectActiveTime, 1000);
     document.addEventListener('visibilitychange', () => {

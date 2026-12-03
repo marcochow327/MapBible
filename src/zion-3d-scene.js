@@ -35,8 +35,8 @@ const TERRAIN_PALETTE = {
     slope: new THREE.Color(0xa6b67d),
     hillRock: new THREE.Color(0xd5c29e)
 };
-const LOCKED_FACILITY_MATERIAL = new THREE.MeshBasicMaterial({ color: 0x08090a });
-const LOCKED_FACILITY_POINTS_MATERIAL = new THREE.PointsMaterial({ color: 0x08090a, size: 0.16 });
+const LOCKED_FACILITY_MATERIAL = new THREE.MeshStandardMaterial({ color: 0x7a7568, roughness: 0.92, metalness: 0.02 });
+const LOCKED_FACILITY_POINTS_MATERIAL = new THREE.PointsMaterial({ color: 0x7a7568, size: 0.16 });
 const UPGRADE_MARKER_STEM_GEOMETRY = new THREE.BoxGeometry(0.24, 0.9, 0.24);
 const UPGRADE_MARKER_DOT_GEOMETRY = new THREE.SphereGeometry(0.2, 12, 10);
 const UPGRADE_MARKER_MATERIAL = new THREE.MeshStandardMaterial({
@@ -49,9 +49,35 @@ const UPGRADE_MARKER_MATERIAL = new THREE.MeshStandardMaterial({
 });
 let facilityGlowTexture = null;
 
-const DEFAULT_CAMERA_POS = new THREE.Vector3(4, 46, 56);
-const DEFAULT_TARGET = new THREE.Vector3(4, 7, -4);
+const DEFAULT_CAMERA_POS = new THREE.Vector3(4, 66, 86);
+const DEFAULT_TARGET = new THREE.Vector3(4, 6, -6);
+const DESKTOP_DEFAULT_CAMERA_POS = new THREE.Vector3(18, 82, 82);
+const DESKTOP_DEFAULT_TARGET = new THREE.Vector3(18, 6, -6);
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+export function getDefaultZionView(isDesktop = typeof window !== 'undefined' && window.innerWidth > 760) {
+    const cameraPosition = isDesktop ? DESKTOP_DEFAULT_CAMERA_POS : DEFAULT_CAMERA_POS;
+    const target = isDesktop ? DESKTOP_DEFAULT_TARGET : DEFAULT_TARGET;
+    return {
+        cameraPosition: cameraPosition.clone(),
+        target: target.clone()
+    };
+}
+
+export function getNextMurmurDelay(random = Math.random) {
+    return 5 + random() * 2;
+}
+
+export function selectMurmurSpeakers(actors, random = Math.random) {
+    const candidates = actors.filter(actor =>
+        actor.bubbleEl && Array.isArray(actor.murmurs) && actor.murmurs.length > 0
+    );
+    for (let index = candidates.length - 1; index > 0; index -= 1) {
+        const swapIndex = Math.floor(random() * (index + 1));
+        [candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]];
+    }
+    return candidates.slice(0, 2);
+}
 
 const TEXTURE_PATHS = {
     limestone: {
@@ -113,13 +139,34 @@ const FIGURE_MODEL_MAP = {
 };
 
 const ATMOSPHERE_MODES = [
+    { id: 'auto', label: '🌤️ 自動天氣' },
     { id: 'noon', label: '☀️ 正午' },
-    { id: 'auto', label: '☀️ 自動日夜' },
     { id: 'dawn', label: '🌅 黎明' },
     { id: 'sunset', label: '🌇 黃昏' },
     { id: 'night', label: '🌙 夜晚' },
     { id: 'rain', label: '🌧️ 細雨' }
 ];
+
+const AUTO_WEATHER_INTERVAL_SECONDS = 30;
+const AUTO_DAY_CYCLE_SECONDS = 160;
+const AUTO_DAY_PHASE_SECONDS = AUTO_DAY_CYCLE_SECONDS / 4;
+const AUTO_DAY_CYCLE_POINTS = [0.24, 0.48, 0.76, 0.96, 1.24];
+
+export function getAutoRainSchedule(random = Math.random) {
+    return {
+        duration: 18 + random() * 12,
+        interval: AUTO_WEATHER_INTERVAL_SECONDS
+    };
+}
+
+export function getAutoDayCycleTime(elapsedSeconds) {
+    const elapsed = ((elapsedSeconds % AUTO_DAY_CYCLE_SECONDS) + AUTO_DAY_CYCLE_SECONDS) % AUTO_DAY_CYCLE_SECONDS;
+    const phaseIndex = Math.floor(elapsed / AUTO_DAY_PHASE_SECONDS);
+    const phaseProgress = (elapsed - phaseIndex * AUTO_DAY_PHASE_SECONDS) / AUTO_DAY_PHASE_SECONDS;
+    const start = AUTO_DAY_CYCLE_POINTS[phaseIndex];
+    const end = AUTO_DAY_CYCLE_POINTS[phaseIndex + 1];
+    return (start + (end - start) * phaseProgress) % 1;
+}
 
 export function latLngToZionXZ(lat, lng) {
     return {
@@ -129,54 +176,96 @@ export function latLngToZionXZ(lat, lng) {
 }
 
 const FACILITY_LATLNG = {
-    sanctuary: [31.7781, 35.2354],
-    treasury: [31.7788, 35.2369],
+    sanctuary: [31.7775, 35.2354],
+    treasury: [31.7790, 35.2354],
     garden: [31.7731, 35.2364],
     grove: [31.7784, 35.2425],
     plaza: [31.7726, 35.2292],
-    lumberyard: [31.7772, 35.2278],
-    walls: [31.7819, 35.2314]
+    lumberyard: [31.7882, 35.2258],
+    walls: [31.7809, 35.2214],
+    village: [31.7789, 35.2298]
 };
 
 export const FACILITY_COORDS = Object.fromEntries(
     Object.entries(FACILITY_LATLNG).map(([id, [lat, lng]]) => [id, latLngToZionXZ(lat, lng)])
 );
 
-const OLD_CITY_WALL_LATLNG = [
-    [31.7816, 35.2304],
-    [31.7825, 35.2349],
-    [31.7824, 35.2392],
-    [31.7808, 35.2390],
-    [31.7789, 35.2371],
-    [31.7760, 35.2367],
-    [31.7746, 35.2348],
-    [31.7729, 35.2295],
+const WHOLE_CITY_WALL_XZ = [
+    [31.7858616, 35.2243755],
+    [31.7873562, 35.2357678],
+    [31.7864532, 35.2375994],
+    [31.7824, 35.2371],
+    [31.7796, 35.2371],
+    [31.776, 35.2367],
+    [31.7742817, 35.2355684],
+    [31.7726539, 35.2350578],
+    [31.7708742, 35.2347004],
+    [31.7695719, 35.2345217],
+    [31.7693961, 35.2320441],
+    [31.7693106, 35.2289615],
+    [31.770678, 35.2271856],
     [31.7732, 35.2273],
-    [31.7765, 35.2275],
-    [31.7804, 35.2266]
-];
+    [31.7763465, 35.2273196],
+    [31.7785374, 35.2258336],
+    [31.7804598, 35.2246473],
+    [31.7811597, 35.2236428],
+    [31.7844915, 35.2226904],
+    [31.7847406, 35.2238626]
+].map(([lat, lng]) => latLngToZionXZ(lat, lng));
 
-const TEMPLE_MOUNT_CORNERS_LATLNG = [
+const TEMPLE_MOUNT_XZ = [
     [31.7796, 35.2340],
     [31.7796, 35.2371],
     [31.7760, 35.2367],
     [31.7762, 35.2342]
-];
+].map(([lat, lng]) => latLngToZionXZ(lat, lng));
 
-const OLD_CITY_WALL_XZ = OLD_CITY_WALL_LATLNG.map(([lat, lng]) => latLngToZionXZ(lat, lng));
-const TEMPLE_MOUNT_XZ = TEMPLE_MOUNT_CORNERS_LATLNG.map(([lat, lng]) => latLngToZionXZ(lat, lng));
+const DAVID_CITY_WALL_XZ = [
+    [31.776, 35.2367],
+    [31.7742295, 35.2355571],
+    [31.7726997, 35.2350659],
+    [31.7709393, 35.2347515],
+    [31.7710044, 35.2340367],
+    [31.771986, 35.2338417],
+    [31.7735347, 35.234194],
+    [31.7747528, 35.23461]
+].map(([lat, lng]) => latLngToZionXZ(lat, lng));
+
+const OLD_CITY_WALL_XZ = [
+    [31.7822947, 35.2268843],
+    [31.7825996, 35.2319351],
+    [31.7823619, 35.2370775],
+    [31.776, 35.2367],
+    [31.7761485, 35.2349441],
+    [31.7750764, 35.2343056],
+    [31.7750092, 35.2325672],
+    [31.7744383, 35.2314215],
+    [31.773968, 35.2300387],
+    [31.7740997, 35.2273189],
+    [31.7762829, 35.2273189],
+    [31.7804475, 35.2245928],
+    [31.7809849, 35.2262917]
+].map(([lat, lng]) => latLngToZionXZ(lat, lng));
+
+
+export const CITY_SECTION_POLYGONS_XZ = {
+    wholeCity: WHOLE_CITY_WALL_XZ,
+    davidCity: DAVID_CITY_WALL_XZ,
+    oldCity: OLD_CITY_WALL_XZ,
+    templeMount: TEMPLE_MOUNT_XZ
+};
 
 const JERUSALEM_GATES = [
-    { id: 'damascus', name: '大馬士革門', latLng: [31.7816, 35.2304], rotY: 0, open: true, isAncient: false },
-    { id: 'herod', name: '希律門', latLng: [31.7825, 35.2349], rotY: 0.08, open: true, isAncient: false },
-    { id: 'lions', name: '獅子門（羊門）', latLng: [31.7808, 35.2390], rotY: Math.PI / 2, open: true, isAncient: false },
-    { id: 'golden', name: '金門（美門・古封閉門）', latLng: [31.7789, 35.2371], rotY: Math.PI / 2, open: false, isAncient: true },
-    { id: 'huldah', name: '胡爾達門（古雙門）', latLng: [31.7761, 35.2355], rotY: 0, open: true, isAncient: true },
-    { id: 'water', name: '古水門（基訓泉門）', latLng: [31.7737, 35.2360], rotY: Math.PI / 2.2, open: true, isAncient: true },
-    { id: 'dung', name: '糞廠門', latLng: [31.7746, 35.2348], rotY: 0.35, open: true, isAncient: false },
-    { id: 'zion', name: '錫安門', latLng: [31.7729, 35.2295], rotY: -0.25, open: true, isAncient: false },
-    { id: 'jaffa', name: '雅法門', latLng: [31.7765, 35.2275], rotY: Math.PI / 2, open: true, isAncient: false },
-    { id: 'new', name: '新門', latLng: [31.7804, 35.2266], rotY: -Math.PI / 4, open: true, isAncient: false }
+    { id: 'damascus', name: '大馬士革門', latLng: [31.7816, 35.2304], rotY: 0, open: true, isAncient: false, desc: '位於北城牆的主要城門，通往撒馬利亞與大馬士革大道，是耶路撒冷北面最重要的交通門戶。' },
+    { id: 'herod', name: '希律門', latLng: [31.7825, 35.2349], rotY: 0.08, open: true, isAncient: false, desc: '位於東北城牆（無酵餅區附近），鄰近希律安提帕斯行宮遺址，連接城北新區與聖殿北側。' },
+    { id: 'lions', name: '獅子門（羊門）', latLng: [31.7808, 35.2390], rotY: Math.PI / 2, open: true, isAncient: false, desc: '東面城牆入口，鄰近畢士大池與汲淪溪谷，主耶穌曾由此一帶進入聖殿與客西馬尼園。' },
+    { id: 'golden', name: '金門（美門・古封閉門）', latLng: [31.7789, 35.2371], rotY: Math.PI / 2, open: false, isAncient: true, desc: '東面直通聖殿山的古門，面對橄欖山與汲淪溪；傳統認為彌賽亞將由此門榮耀進入聖城。' },
+    { id: 'huldah', name: '胡爾達門（古雙門）', latLng: [31.7761, 35.2355], rotY: 0, open: true, isAncient: true, desc: '公元前34年希律擴建聖殿山南牆所設的雙拱門與三拱門，朝聖者經潔淨池後由此登階進入聖殿外院。' },
+    { id: 'water', name: '古水門（基訓泉門）', latLng: [31.7737, 35.2360], rotY: Math.PI / 2.2, open: true, isAncient: true, desc: '位於大衛城東坡，通往汲淪溪谷與基訓泉，是住棚節取水儀式與城內供水的重要通道。' },
+    { id: 'dung', name: '糞廠門', latLng: [31.7746, 35.2348], rotY: 0.35, open: true, isAncient: false, desc: '南面城牆入口，靠近西羅亞池與欣嫩子谷，尼希米記曾記載此門的修造。' },
+    { id: 'zion', name: '錫安門', latLng: [31.7729, 35.2295], rotY: -0.25, open: true, isAncient: false, desc: '位於西南錫安山上城區，通往大祭司家宅與馬可樓一帶，俯瞰欣嫩子谷。' },
+    { id: 'jaffa', name: '雅法門', latLng: [31.7765, 35.2275], rotY: Math.PI / 2, open: true, isAncient: false, desc: '西面城牆主門，鄰近希律王宮與三座防衛高塔（希皮庫斯、法賽爾、米利暗塔），通往地中海約帕港。' },
+    { id: 'new', name: '新門', latLng: [31.7804, 35.2266], rotY: -Math.PI / 4, open: true, isAncient: false, desc: '西北角城門，連接上城區與西北高地（各各他及城外山丘方向）。' }
 ].map(gate => ({
     ...gate,
     ...latLngToZionXZ(gate.latLng[0], gate.latLng[1])
@@ -376,6 +465,47 @@ export function getElevationMeters(x, z) {
 
 export function getTerrainHeight(x, z) {
     return (getElevationMeters(x, z) - 700) * 0.08 + 7.5;
+}
+
+const PASTURE_ZONES = [
+    { minX: -136, maxX: -112, minZ: -22, maxZ: 46 },
+    { minX: 72, maxX: 100, minZ: -55, maxZ: 45 },
+    { minX: -54, maxX: 42, minZ: -132, maxZ: -112 },
+    { minX: -42, maxX: 47, minZ: 72, maxZ: 102 }
+];
+
+export function getPastureAnimalPlacements() {
+    const random = seededRandom(8537);
+    const cityWalls = [WHOLE_CITY_WALL_XZ, DAVID_CITY_WALL_XZ, OLD_CITY_WALL_XZ];
+    const facilitySpots = Object.values(FACILITY_COORDS).map(getFacilityPlacementCoord);
+    const placements = [];
+    const animalKinds = Array.from({ length: 16 }, (_, index) => index % 3 === 0 ? 'cow' : 'sheep');
+
+    animalKinds.forEach((kind, index) => {
+        const zone = PASTURE_ZONES[Math.floor(index / 4)];
+        for (let attempt = 0; attempt < 600; attempt += 1) {
+            const x = zone.minX + random() * (zone.maxX - zone.minX);
+            const z = zone.minZ + random() * (zone.maxZ - zone.minZ);
+            if (getElevationMeters(x, z) < 635) continue;
+            if (cityWalls.some(polygon =>
+                pointInPolygonXZ(x, z, polygon) || minDistanceToPolygon(x, z, polygon) < 6
+            )) continue;
+            if (isNearKidronRiver(x, z, 10)) continue;
+            if (facilitySpots.some(spot => Math.hypot(x - spot.x, z - spot.z) < 8)) continue;
+            if (placements.some(animal => Math.hypot(x - animal.x, z - animal.z) < 4.5)) continue;
+
+            placements.push({
+                kind,
+                x,
+                z,
+                heading: random() * Math.PI * 2,
+                phase: random() * Math.PI * 2
+            });
+            break;
+        }
+    });
+
+    return placements;
 }
 
 export function getTerrainSurfaceHeight(x, z) {
@@ -856,22 +986,17 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats =
         });
         group.userData.buildingTopY = buildingBounds.isEmpty() ? 3 : buildingBounds.max.y;
 
-        if (id !== 'sanctuary' && level === 0) {
-            group.traverse(object => {
-                if (object.isMesh) object.material = LOCKED_FACILITY_MATERIAL;
-                else if (object.isPoints) object.material = LOCKED_FACILITY_POINTS_MATERIAL;
-            });
-        }
-
         const glowTexture = facilityGlowTexture || (() => {
             const canvas = document.createElement('canvas');
             canvas.width = 128;
             canvas.height = 128;
             const context = canvas.getContext('2d');
             if (!context) throw new Error('Unable to create the facility glow texture');
-            const gradient = context.createRadialGradient(64, 64, 2, 64, 64, 64);
-            gradient.addColorStop(0, 'rgba(255, 222, 128, 0.5)');
-            gradient.addColorStop(0.35, 'rgba(255, 190, 65, 0.24)');
+            const gradient = context.createRadialGradient(64, 64, 2, 64, 64, 62);
+            gradient.addColorStop(0, 'rgba(255, 222, 128, 0.45)');
+            gradient.addColorStop(0.28, 'rgba(255, 195, 75, 0.24)');
+            gradient.addColorStop(0.58, 'rgba(255, 172, 50, 0.08)');
+            gradient.addColorStop(0.82, 'rgba(255, 160, 40, 0.015)');
             gradient.addColorStop(1, 'rgba(255, 160, 40, 0)');
             context.fillStyle = gradient;
             context.fillRect(0, 0, 128, 128);
@@ -882,14 +1007,16 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats =
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({
             map: glowTexture,
             transparent: true,
-            opacity: 0.82,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthTest: false,
             depthWrite: false,
             toneMapped: false
         }));
         glow.name = 'facility-glow';
         const isSanctuary = id === 'sanctuary';
-        glow.position.y = isSanctuary ? 4.5 : 3.2;
-        glow.scale.setScalar(isSanctuary ? 20 : 15);
+        glow.position.y = isSanctuary ? 4.5 : 3.0;
+        glow.scale.setScalar(isSanctuary ? 32 : 24);
         glow.renderOrder = 2;
         group.add(glow);
 
@@ -991,7 +1118,7 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats =
     }
 
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.5, 0.45, 16), darkStoneMat);
-    pad.position.y = 0.15;
+    pad.position.y = 0.25;
     pad.receiveShadow = true;
     group.add(pad);
 
@@ -1108,6 +1235,24 @@ function buildFacilityMesh(id, level, maxLevel, sanctuaryLevel = 0, sharedMats =
             log.position.set(0.85, 0.35 + (s % 2) * 0.26, -0.5 + Math.floor(s / 2) * 0.35);
             inner.add(log);
         }
+    } else if (id === 'village') {
+        const hall = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 1.8), stoneMat);
+        hall.position.set(-0.35, 1.1, 0);
+        hall.castShadow = true;
+        const hallRoof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.15, 4), roofMat);
+        hallRoof.rotation.y = Math.PI / 4;
+        hallRoof.position.set(-0.35, 2.55, 0);
+        hallRoof.castShadow = true;
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.9, 0.12), woodMat);
+        door.position.set(-0.35, 0.75, 0.92);
+        const cottage = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 1.2), darkStoneMat);
+        cottage.position.set(1.45, 0.8, -0.25);
+        cottage.castShadow = true;
+        const cottageRoof = new THREE.Mesh(new THREE.ConeGeometry(1.05, 0.8, 4), roofMat);
+        cottageRoof.rotation.y = Math.PI / 4;
+        cottageRoof.position.set(1.45, 1.75, -0.25);
+        cottageRoof.castShadow = true;
+        inner.add(hall, hallRoof, door, cottage, cottageRoof);
     } else if (id === 'walls') {
         const leftTower = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.7 + level * 0.35, 0.95), stoneMat);
         leftTower.position.set(-0.95, 1.0 + level * 0.15, 0);
@@ -1153,14 +1298,17 @@ class Zion3DSceneController {
         this.camera = null;
         this.controls = null;
         this.rafId = 0;
+        this.targetFps = window.mapBibleSettings?.getSettings?.().graphicsFps || 30;
 
         this.quality = 'medium';
         this.worldGroup = null;
         this.facilityGroups = new Map();
         this.facilityHitboxes = [];
+        this.redRoofHouses = [];
         this.figureActors = [];
         this.villagerActors = [];
         this.donkeyActors = [];
+        this.pastureAnimals = [];
         this.particleSystems = [];
         this.swayingTrees = [];
         this.birds = [];
@@ -1191,6 +1339,8 @@ class Zion3DSceneController {
         this.riverSurfaceMaterial = null;
         this.pbrTextures = {};
         this.pbrLoaded = false;
+        this.pbrDetailLoaded = false;
+        this.pbrLoadPromise = null;
         this.glbTemplates = {};
         this.glbLoaded = false;
         this.natureTemplates = {};
@@ -1200,9 +1350,10 @@ class Zion3DSceneController {
 
         // Atmosphere & day/night state (cycleTime 0..1: 0.22=dawn, 0.5=noon, 0.78=sunset, 0.95=night)
         this.atmosphereModeIndex = 0;
-        this.cycleTime = 0.44;
+        this.cycleTime = 0.48;
+        this.autoDayElapsed = AUTO_DAY_PHASE_SECONDS;
         this.rainIntensity = 0;
-        this.autoRainTimer = 42;
+        this.autoRainTimer = AUTO_WEATHER_INTERVAL_SECONDS;
         this.autoRainRemaining = 0;
         this.lastEnvUpdateTime = -10;
 
@@ -1212,10 +1363,14 @@ class Zion3DSceneController {
 
         this.selectedFacilityId = null;
         this.murmurLayer = null;
+        this.murmurCooldown = getNextMurmurDelay();
+        this.defaultView = null;
         this.compassNeedle = null;
         this.compassDirection = new THREE.Vector3();
         this.inspectorEl = null;
         this.landmarkDialog = null;
+        this.recruitDialog = null;
+        this.gateDialog = null;
 
         this.lastSignature = '';
         this.lastFrameTime = performance.now();
@@ -1229,6 +1384,7 @@ class Zion3DSceneController {
         this.exitAnimStartTime = 0;
         this.exitStartCamPos = new THREE.Vector3();
         this.exitStartTarget = new THREE.Vector3();
+        this.focusAnim = null;
         this.transitionCooldownUntil = 0;
 
         this.animate = this.animate.bind(this);
@@ -1264,11 +1420,15 @@ class Zion3DSceneController {
         this.scene.environmentIntensity = 0.1;
         this.scene.fog = new THREE.FogExp2(0xd5ecf2, HORIZON_FOG_DENSITY);
 
+        this.defaultView = getDefaultZionView();
         this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, CAMERA_FAR_PLANE);
-        this.camera.position.copy(DEFAULT_CAMERA_POS);
+        this.camera.position.copy(this.defaultView.cameraPosition);
 
         this.controls = new OrbitControls(this.camera, this.canvas);
-        this.controls.target.copy(DEFAULT_TARGET);
+        this.controls.addEventListener('start', () => {
+            this.focusAnim = null;
+        });
+        this.controls.target.copy(this.defaultView.target);
         this.controls.enableDamping = true;
         this.controls.dampingFactor = 0.075;
         this.controls.enablePan = true;
@@ -1276,6 +1436,17 @@ class Zion3DSceneController {
         this.controls.minDistance = 12;
         this.controls.maxDistance = CAMERA_MAX_DISTANCE;
         this.controls.maxPolarAngle = CAMERA_MAX_POLAR_ANGLE;
+        if (this.focusAnim) {
+            const elapsed = performance.now() - this.focusAnim.startTime;
+            const t = clamp(elapsed / this.focusAnim.duration, 0, 1);
+            const ease = 1 - Math.pow(1 - t, 3);
+            this.camera.position.lerpVectors(this.focusAnim.startCamPos, this.focusAnim.endCamPos, ease);
+            this.controls.target.lerpVectors(this.focusAnim.startTarget, this.focusAnim.endTarget, ease);
+            if (t >= 1) {
+                this.focusAnim = null;
+            }
+        }
+
         this.controls.update();
         clampCameraPan(this.camera.position, this.controls.target);
 
@@ -1285,6 +1456,7 @@ class Zion3DSceneController {
         this.scene.add(this.worldGroup);
         this.buildJerusalemTerrain();
         this.buildOldCityArchitecture();
+        this.buildPastureAnimals();
         this.buildAmbientLifeAndWeather();
         this.applyQualityProfile(this.quality);
 
@@ -1292,17 +1464,7 @@ class Zion3DSceneController {
         this.handleResize();
         this.syncFromProgressState(true);
 
-        // Background upgrade to realistic PBR textures + rigged CC0 character & nature models
-        if (this.quality !== 'low') {
-            void this.loadPbrTexturesInBackground();
-            void this.loadCharacterModelsInBackground();
-            void this.loadNatureModelsInBackground();
-        }
-
-        if (!this.rafId) {
-            this.lastFrameTime = performance.now();
-            this.rafId = requestAnimationFrame(this.animate);
-        }
+        this.syncAnimationLoop();
         return true;
     }
 
@@ -1441,12 +1603,28 @@ class Zion3DSceneController {
             });
         }
 
+        this.recruitDialog = document.getElementById('zionRecruitDialog');
+        if (this.recruitDialog && !this.recruitDialog.dataset.zionBound) {
+            this.recruitDialog.dataset.zionBound = '1';
+            document.getElementById('zionRecruitDialogClose')?.addEventListener('click', () => {
+                this.recruitDialog.close();
+            });
+        }
+
+        this.gateDialog = document.getElementById('zionGateDialog');
+        if (this.gateDialog && !this.gateDialog.dataset.zionBound) {
+            this.gateDialog.dataset.zionBound = '1';
+            document.getElementById('zionGateDialogClose')?.addEventListener('click', () => {
+                this.gateDialog.close();
+            });
+        }
+
         const resetBtn = document.getElementById('zionCompass');
         if (resetBtn && !resetBtn.dataset.zionBound) {
             resetBtn.dataset.zionBound = '1';
             resetBtn.addEventListener('click', () => {
                 window.mapBibleAudio?.playSfx?.('click');
-                this.resetCamera();
+                this.resetNorth();
             });
         }
 
@@ -1518,8 +1696,8 @@ class Zion3DSceneController {
         this.sunLight.shadow.camera.right = d;
         this.sunLight.shadow.camera.top = d;
         this.sunLight.shadow.camera.bottom = -d;
-        this.sunLight.shadow.bias = -0.00045;
-        this.sunLight.shadow.normalBias = 0.03;
+        this.sunLight.shadow.bias = -0.0012;
+        this.sunLight.shadow.normalBias = 0.08;
         this.scene.add(this.sunLight);
 
         this.fillLight = new THREE.DirectionalLight(0xb8dcf5, 0.42);
@@ -1586,7 +1764,9 @@ class Zion3DSceneController {
         this.handleResize();
 
         if (tier !== 'low') {
-            if (!this.pbrLoaded) void this.loadPbrTexturesInBackground();
+            if (!this.pbrLoaded || (tier === 'high' && !this.pbrDetailLoaded)) {
+                void this.loadPbrTexturesInBackground();
+            }
             if (!this.glbLoaded) void this.loadCharacterModelsInBackground();
             if (!this.natureLoaded) void this.loadNatureModelsInBackground();
         } else {
@@ -1595,9 +1775,20 @@ class Zion3DSceneController {
     }
 
     async loadPbrTexturesInBackground() {
-        if (this.pbrLoaded) return;
+        const needsDiffuse = !this.pbrLoaded;
+        const needsDetail = this.quality === 'high' && !this.pbrDetailLoaded;
+        if (!needsDiffuse && !needsDetail) return;
+        if (this.pbrLoadPromise) {
+            await this.pbrLoadPromise;
+            if (this.quality === 'high' && !this.pbrDetailLoaded) {
+                await this.loadPbrTexturesInBackground();
+            }
+            return;
+        }
+
         const loader = new THREE.TextureLoader();
         const maxAniso = this.renderer ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy()) : 4;
+        const loadDetails = this.quality === 'high';
 
         const loadOne = (url, isColor, repeatX, repeatY) => new Promise((resolve) => {
             loader.load(
@@ -1622,26 +1813,36 @@ class Zion3DSceneController {
             roof: [2, 2]
         };
 
-        const entries = await Promise.all(
+        const loadPromise = Promise.all(
             Object.entries(TEXTURE_PATHS).map(async ([key, paths]) => {
                 const [rx, ry] = repeats[key];
+                const existing = this.pbrTextures[key] || {};
                 const [diff, nor, rough] = await Promise.all([
-                    loadOne(paths.diff, true, rx, ry),
-                    loadOne(paths.nor, false, rx, ry),
-                    loadOne(paths.rough, false, rx, ry)
+                    existing.diff ? Promise.resolve(existing.diff) : loadOne(paths.diff, true, rx, ry),
+                    loadDetails && !existing.nor ? loadOne(paths.nor, false, rx, ry) : Promise.resolve(existing.nor || null),
+                    loadDetails && !existing.rough ? loadOne(paths.rough, false, rx, ry) : Promise.resolve(existing.rough || null)
                 ]);
                 return [key, { diff, nor, rough }];
             })
         );
+        this.pbrLoadPromise = loadPromise;
+        let entries;
+        try {
+            entries = await loadPromise;
+        } finally {
+            this.pbrLoadPromise = null;
+        }
 
         let anyLoaded = false;
         for (const [key, maps] of entries) {
             if (maps.diff) anyLoaded = true;
             this.pbrTextures[key] = maps;
         }
-        if (anyLoaded) {
-            this.pbrLoaded = true;
-            this.applyPbrTexturesToMaterials();
+        if (anyLoaded) this.pbrLoaded = true;
+        if (loadDetails) this.pbrDetailLoaded = true;
+        this.applyPbrTexturesToMaterials();
+        if (this.quality === 'high' && !loadDetails && !this.pbrDetailLoaded) {
+            await this.loadPbrTexturesInBackground();
         }
     }
 
@@ -1788,7 +1989,9 @@ class Zion3DSceneController {
             const elevM = getElevationMeters(x, z);
             pos.setY(i, (elevM - 700) * 0.08 + 7.5);
 
-            const insideCity = pointInPolygonXZ(x, z, OLD_CITY_WALL_XZ);
+            const insideCity = pointInPolygonXZ(x, z, WHOLE_CITY_WALL_XZ) ||
+                pointInPolygonXZ(x, z, DAVID_CITY_WALL_XZ) ||
+                pointInPolygonXZ(x, z, OLD_CITY_WALL_XZ);
             const insideTM = pointInPolygonXZ(x, z, TEMPLE_MOUNT_XZ);
 
             if (insideTM) {
@@ -1975,41 +2178,51 @@ class Zion3DSceneController {
         const torchGlowTex = createSoftGlowTexture('rgba(255, 225, 140, 0.95)', 'rgba(255, 145, 40, 0.45)');
         const holyGlowTex = createSoftGlowTexture('rgba(255, 245, 190, 0.9)', 'rgba(255, 200, 90, 0.32)');
 
-        // 1. Old City Perimeter Wall with real arched openings at each Jerusalem Gate
-        for (let i = 0; i < OLD_CITY_WALL_XZ.length; i++) {
-            const a = OLD_CITY_WALL_XZ[i];
-            const b = OLD_CITY_WALL_XZ[(i + 1) % OLD_CITY_WALL_XZ.length];
-            const dx = b.x - a.x;
-            const dz = b.z - a.z;
-            const length = Math.hypot(dx, dz);
-            const angle = Math.atan2(dx, dz);
+        // 1. Old City, Lower City & New City (Bezetha) Perimeter Walls
+        const clampWallWestOfRiver = (pt) => {
+            if (pt.z < KIDRON_RIVER_Z_START || pt.z > KIDRON_RIVER_Z_END) return pt;
+            const maxX = getKidronWaterBankBounds(pt.z).left - 2.2;
+            return pt.x > maxX ? { x: maxX, z: pt.z } : pt;
+        };
+        const wallLoops = [WHOLE_CITY_WALL_XZ, DAVID_CITY_WALL_XZ, OLD_CITY_WALL_XZ].map(
+            loop => loop.map(clampWallWestOfRiver)
+        );
+        for (const wallLoop of wallLoops) {
+            for (let i = 0; i < wallLoop.length; i++) {
+                const a = wallLoop[i];
+                const b = wallLoop[(i + 1) % wallLoop.length];
+                const dx = b.x - a.x;
+                const dz = b.z - a.z;
+                const length = Math.hypot(dx, dz);
+                const angle = Math.atan2(dx, dz);
 
-            const segments = Math.max(4, Math.round(length / 3.2));
-            for (let s = 0; s < segments; s++) {
-                const t0 = s / segments;
-                const t1 = (s + 1) / segments;
-                const mx = a.x + dx * ((t0 + t1) * 0.5);
-                const mz = a.z + dz * ((t0 + t1) * 0.5);
-                if (JERUSALEM_GATES.some(g => Math.hypot(mx - g.x, mz - g.z) < 2.6)) continue;
+                const segments = Math.max(4, Math.round(length / 3.2));
+                for (let s = 0; s < segments; s++) {
+                    const t0 = s / segments;
+                    const t1 = (s + 1) / segments;
+                    const mx = a.x + dx * ((t0 + t1) * 0.5);
+                    const mz = a.z + dz * ((t0 + t1) * 0.5);
+                    if (JERUSALEM_GATES.some(g => Math.hypot(mx - g.x, mz - g.z) < 1.8)) continue;
 
-                const segLen = length / segments + 0.3;
-                const baseY = getTerrainHeight(mx, mz);
-                const wallSeg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, segLen), wallMat);
-                wallSeg.position.set(mx, baseY + 1.0, mz);
-                alignToTerrainNormal(wallSeg, mx, mz, angle);
-                wallSeg.castShadow = true;
-                wallSeg.receiveShadow = true;
-                this.worldGroup.add(wallSeg);
-            }
+                    const segLen = length / segments + 0.55;
+                    const baseY = getTerrainHeight(mx, mz);
+                    const wallSeg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, segLen), wallMat);
+                    wallSeg.position.set(mx, baseY + 1.0, mz);
+                    alignToTerrainNormal(wallSeg, mx, mz, angle);
+                    wallSeg.castShadow = true;
+                    wallSeg.receiveShadow = true;
+                    this.worldGroup.add(wallSeg);
+                }
 
-            if (!JERUSALEM_GATES.some(g => Math.hypot(a.x - g.x, a.z - g.z) < 2.5)) {
-                const towerY = getTerrainHeight(a.x, a.z);
-                const tower = new THREE.Mesh(new THREE.BoxGeometry(2.0, 3.2, 2.0), trimMat);
-                tower.position.set(a.x, towerY + 1.45, a.z);
-                alignToTerrainNormal(tower, a.x, a.z);
-                tower.castShadow = true;
-                tower.receiveShadow = true;
-                this.worldGroup.add(tower);
+                if (!JERUSALEM_GATES.some(g => Math.hypot(a.x - g.x, a.z - g.z) < 2.5)) {
+                    const towerY = getTerrainHeight(a.x, a.z);
+                    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.0, 3.2, 2.0), trimMat);
+                    tower.position.set(a.x, towerY + 1.45, a.z);
+                    alignToTerrainNormal(tower, a.x, a.z);
+                    tower.castShadow = true;
+                    tower.receiveShadow = true;
+                    this.worldGroup.add(tower);
+                }
             }
         }
 
@@ -2072,6 +2285,16 @@ class Zion3DSceneController {
             gGroup.position.set(gate.x, gy, gate.z);
             alignToTerrainNormal(gGroup, gate.x, gate.z, gate.rotY);
             this.worldGroup.add(gGroup);
+
+            const gateHitbox = new THREE.Mesh(
+                new THREE.BoxGeometry(4.8, 3.8, 2.6),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            gateHitbox.position.set(gate.x, gy + 1.8, gate.z);
+            gateHitbox.rotation.y = gate.rotY;
+            gateHitbox.userData = { gateInfo: gate, pos: new THREE.Vector3(gate.x, gy + 1.5, gate.z) };
+            this.worldGroup.add(gateHitbox);
+            this.facilityHitboxes.push(gateHitbox);
         }
 
         // 2. Temple Mount Retaining Wall + Holy Light Aura
@@ -2117,15 +2340,19 @@ class Zion3DSceneController {
         let placedHouses = 0;
         let attempts = 0;
 
-        while (placedHouses < 145 && attempts < 1400) {
+        while (placedHouses < 185 && attempts < 1800) {
             attempts++;
             const x = -60 + rand() * 112;
-            const z = -52 + rand() * 98;
-            const insideWall = pointInPolygonXZ(x, z, OLD_CITY_WALL_XZ);
+            const z = -78 + rand() * 135;
+            const insideWall = pointInPolygonXZ(x, z, WHOLE_CITY_WALL_XZ) ||
+                pointInPolygonXZ(x, z, DAVID_CITY_WALL_XZ) ||
+                pointInPolygonXZ(x, z, OLD_CITY_WALL_XZ);
             const isSilwan = x > 14 && x < 46 && z > 8 && z < 48 && getElevationMeters(x, z) > 665;
             if (!insideWall && !isSilwan) continue;
             if (pointInPolygonXZ(x, z, TEMPLE_MOUNT_XZ)) continue;
-            if (minDistanceToPolygon(x, z, OLD_CITY_WALL_XZ) < 2.6) continue;
+            if (minDistanceToPolygon(x, z, WHOLE_CITY_WALL_XZ) < 2.6) continue;
+            if (minDistanceToPolygon(x, z, DAVID_CITY_WALL_XZ) < 2.2) continue;
+            if (minDistanceToPolygon(x, z, OLD_CITY_WALL_XZ) < 2.2) continue;
             if (minDistanceToPolygon(x, z, TEMPLE_MOUNT_XZ) < 2.8) continue;
             if (isNearKidronRiver(x, z, HOUSE_RIVER_CLEARANCE)) continue;
             if (facilitySpots.some(fp => Math.hypot(x - fp.x, z - fp.z) < 6.4)) continue;
@@ -2209,6 +2436,20 @@ class Zion3DSceneController {
                 pitch.position.y = h + 0.44;
                 pitch.castShadow = true;
                 house.add(pitch);
+
+                const hitbox = new THREE.Mesh(
+                    new THREE.CylinderGeometry(2.2, 2.2, 3.2, 8),
+                    new THREE.MeshBasicMaterial({ visible: false })
+                );
+                hitbox.position.set(x, y + 1.4, z);
+                hitbox.userData = { redRoofHouse: true, pos: new THREE.Vector3(x, y + 1.2, z) };
+                this.worldGroup.add(hitbox);
+                this.facilityHitboxes.push(hitbox);
+                this.redRoofHouses.push({
+                    pitch,
+                    hitbox,
+                    distFromCenter: Math.hypot(x - DEFAULT_TARGET.x, z - DEFAULT_TARGET.z)
+                });
             }
 
             house.position.set(x, y - 0.12, z);
@@ -2217,6 +2458,7 @@ class Zion3DSceneController {
             this.worldGroup.add(house);
             placedHouses++;
         }
+        this.redRoofHouses.sort((a, b) => a.distFromCenter - b.distFromCenter);
 
         // 4. Collect Olive, Cypress & Palm Tree placements (upgraded to high-poly GLB trees when loaded)
         this.treeSpecs = [];
@@ -2226,7 +2468,9 @@ class Zion3DSceneController {
             treeAttempts++;
             const x = -80 + rand() * 165;
             const z = -75 + rand() * 150;
-            if (pointInPolygonXZ(x, z, OLD_CITY_WALL_XZ)) continue;
+            if (pointInPolygonXZ(x, z, WHOLE_CITY_WALL_XZ) ||
+                pointInPolygonXZ(x, z, DAVID_CITY_WALL_XZ) ||
+                pointInPolygonXZ(x, z, OLD_CITY_WALL_XZ)) continue;
 
             const elev = getElevationMeters(x, z);
             if (isNearKidronRiver(x, z, TREE_RIVER_CLEARANCE)) continue;
@@ -2307,6 +2551,142 @@ class Zion3DSceneController {
             this.treeGroup.add(tree);
         }
         this.worldGroup.add(this.treeGroup);
+    }
+
+    buildPastureAnimals() {
+        this.pastureAnimals = [];
+        const materials = {
+            cowCoat: new THREE.MeshStandardMaterial({ color: 0xf0eadc, roughness: 0.92 }),
+            cowPatch: new THREE.MeshStandardMaterial({ color: 0x463b32, roughness: 0.95 }),
+            sheepWool: new THREE.MeshStandardMaterial({ color: 0xe7ddc7, roughness: 1 }),
+            sheepFace: new THREE.MeshStandardMaterial({ color: 0x6a5546, roughness: 0.95 }),
+            muzzle: new THREE.MeshStandardMaterial({ color: 0xb99b7d, roughness: 0.95 }),
+            leg: new THREE.MeshStandardMaterial({ color: 0x59483a, roughness: 0.95 }),
+            hoof: new THREE.MeshStandardMaterial({ color: 0x342d28, roughness: 0.96 }),
+            horn: new THREE.MeshStandardMaterial({ color: 0xd8c8a9, roughness: 0.9 }),
+            earInner: new THREE.MeshStandardMaterial({ color: 0xc98d82, roughness: 0.95 })
+        };
+        const sphereGeometry = new THREE.SphereGeometry(1, 10, 8);
+        const legGeometry = new THREE.CylinderGeometry(0.055, 0.075, 0.58, 6);
+        const hoofGeometry = new THREE.CylinderGeometry(0.08, 0.09, 0.12, 6);
+        const hornGeometry = new THREE.ConeGeometry(0.07, 0.24, 6);
+
+        for (const placement of getPastureAnimalPlacements()) {
+            const isCow = placement.kind === 'cow';
+            const root = new THREE.Group();
+            const body = new THREE.Group();
+            root.add(body);
+
+            const torso = new THREE.Mesh(
+                sphereGeometry,
+                isCow ? materials.cowCoat : materials.sheepWool
+            );
+            torso.position.y = 0.94;
+            torso.scale.set(isCow ? 0.66 : 0.68, isCow ? 0.48 : 0.54, isCow ? 0.98 : 0.82);
+            torso.castShadow = true;
+            body.add(torso);
+
+            if (isCow) {
+                for (const [x, y, z, sx, sy, sz] of [
+                    [-0.39, 1.04, 0.25, 0.19, 0.2, 0.27],
+                    [0.39, 0.88, -0.3, 0.18, 0.22, 0.28],
+                    [-0.2, 1.23, -0.45, 0.2, 0.12, 0.18]
+                ]) {
+                    const patch = new THREE.Mesh(sphereGeometry, materials.cowPatch);
+                    patch.position.set(x, y, z);
+                    patch.scale.set(sx, sy, sz);
+                    body.add(patch);
+                }
+            } else {
+                for (const [x, y, z, scale] of [
+                    [-0.38, 0.98, 0.28, 0.29],
+                    [0.38, 0.98, 0.28, 0.29],
+                    [-0.38, 0.96, -0.3, 0.29],
+                    [0.38, 0.96, -0.3, 0.29],
+                    [0, 1.28, 0.05, 0.31],
+                    [0, 1.25, -0.37, 0.3]
+                ]) {
+                    const fleece = new THREE.Mesh(sphereGeometry, materials.sheepWool);
+                    fleece.position.set(x, y, z);
+                    fleece.scale.setScalar(scale);
+                    fleece.castShadow = true;
+                    body.add(fleece);
+                }
+            }
+
+            const legs = [];
+            for (const x of [-0.34, 0.34]) {
+                for (const z of [-0.55, 0.48]) {
+                    const leg = new THREE.Mesh(legGeometry, materials.leg);
+                    leg.position.set(x, 0.3, z);
+                    leg.castShadow = true;
+                    const hoof = new THREE.Mesh(hoofGeometry, materials.hoof);
+                    hoof.position.y = -0.31;
+                    leg.add(hoof);
+                    body.add(leg);
+                    legs.push(leg);
+                }
+            }
+
+            const headPivot = new THREE.Group();
+            headPivot.position.set(0, 0.98, isCow ? 0.75 : 0.68);
+            body.add(headPivot);
+            const head = new THREE.Mesh(
+                sphereGeometry,
+                isCow ? materials.cowCoat : materials.sheepFace
+            );
+            head.position.set(0, 0.03, 0.17);
+            head.scale.set(isCow ? 0.28 : 0.23, 0.29, 0.3);
+            head.castShadow = true;
+            headPivot.add(head);
+
+            const muzzle = new THREE.Mesh(sphereGeometry, materials.muzzle);
+            muzzle.position.set(0, -0.08, 0.39);
+            muzzle.scale.set(isCow ? 0.2 : 0.13, 0.13, 0.16);
+            headPivot.add(muzzle);
+
+            for (const side of [-1, 1]) {
+                const ear = new THREE.Mesh(sphereGeometry, materials.earInner);
+                ear.position.set(side * (isCow ? 0.3 : 0.25), 0.13, 0.08);
+                ear.scale.set(0.14, 0.07, 0.21);
+                ear.rotation.z = side * 0.28;
+                headPivot.add(ear);
+
+                if (isCow) {
+                    const horn = new THREE.Mesh(hornGeometry, materials.horn);
+                    horn.position.set(side * 0.19, 0.31, 0.08);
+                    horn.rotation.z = side * 0.45;
+                    headPivot.add(horn);
+                }
+            }
+
+            const tail = new THREE.Group();
+            tail.position.set(0, 1.02, -0.78);
+            body.add(tail);
+            const tailMesh = new THREE.Mesh(legGeometry, materials.cowPatch);
+            tailMesh.scale.set(0.48, 0.68, 0.48);
+            tailMesh.rotation.x = -Math.PI / 2;
+            tail.position.y -= 0.08;
+            tail.position.z -= 0.1;
+            tail.add(tailMesh);
+
+            root.position.set(
+                placement.x,
+                getTerrainHeight(placement.x, placement.z),
+                placement.z
+            );
+            alignToTerrainNormal(root, placement.x, placement.z, placement.heading);
+            this.worldGroup.add(root);
+            this.pastureAnimals.push({
+                root,
+                headPivot,
+                tail,
+                legs,
+                baseY: root.position.y,
+                phase: placement.phase,
+                kind: placement.kind
+            });
+        }
     }
 
     buildAmbientLifeAndWeather() {
@@ -2395,30 +2775,43 @@ class Zion3DSceneController {
         const mode = ATMOSPHERE_MODES[this.atmosphereModeIndex]?.id || 'auto';
         let targetRain = 0;
 
-        if (mode === 'auto') {
-            this.cycleTime = (this.cycleTime + dt / 160) % 1;
+        if (mode !== 'rain') {
             this.autoRainTimer -= dt;
             if (this.autoRainTimer <= 0 && this.autoRainRemaining <= 0) {
-                this.autoRainRemaining = 14;
-                this.autoRainTimer = 75 + Math.random() * 45;
+                const schedule = getAutoRainSchedule();
+                this.autoRainRemaining = schedule.duration;
+                this.autoRainTimer = schedule.interval;
             }
             if (this.autoRainRemaining > 0) {
                 this.autoRainRemaining -= dt;
                 targetRain = 0.78;
             }
-        } else if (mode === 'dawn') {
-            this.cycleTime = 0.24;
-        } else if (mode === 'noon') {
-            this.cycleTime = 0.48;
-        } else if (mode === 'sunset') {
-            this.cycleTime = 0.76;
-        } else if (mode === 'night') {
-            this.cycleTime = 0.96;
-        } else if (mode === 'rain') {
-            this.cycleTime = 0.42;
-            targetRain = 1.0;
         }
 
+        if (mode === 'auto') {
+            this.autoDayElapsed = (this.autoDayElapsed + dt) % AUTO_DAY_CYCLE_SECONDS;
+            this.cycleTime = getAutoDayCycleTime(this.autoDayElapsed);
+        } else {
+            let targetCycleTime = this.cycleTime;
+            if (mode === 'dawn') {
+                targetCycleTime = 0.24;
+            } else if (mode === 'noon') {
+                targetCycleTime = 0.48;
+            } else if (mode === 'sunset') {
+                targetCycleTime = 0.76;
+            } else if (mode === 'night') {
+                targetCycleTime = 0.96;
+            } else if (mode === 'rain') {
+                targetCycleTime = 0.42;
+                targetRain = 1.0;
+            }
+            let diff = targetCycleTime - this.cycleTime;
+            if (diff > 0.5) diff -= 1;
+            if (diff < -0.5) diff += 1;
+            this.cycleTime = (this.cycleTime + diff * Math.min(1, dt * 2.5) + 1) % 1;
+        }
+
+        if (mode === 'rain') targetRain = 1.0;
         this.rainIntensity += (targetRain - this.rainIntensity) * Math.min(1, dt * 2.2);
 
         // Sun elevation angle (-18 deg at midnight to +74 deg high overhead at noon)
@@ -2628,6 +3021,7 @@ class Zion3DSceneController {
 
         const items = [
             { id: 'sanctuary', level: sanctuaryLevel, maxLevel: 4, sanctuaryLevel },
+            { id: 'village', level: 0, maxLevel: 0, sanctuaryLevel },
             ...landmarks.map(l => ({ id: l.id, level: l.level || 0, maxLevel: l.maxLevel || 3, sanctuaryLevel }))
         ];
 
@@ -2713,13 +3107,17 @@ class Zion3DSceneController {
                 idlePause: 0,
                 murmurs,
                 murmurIndex: 0,
-                murmurTimer: 2.5 + index * 1.3,
-                murmurVisible: index < 4,
+                murmurVisible: false,
                 bubbleEl
             });
         });
 
         const count = Math.min(Math.max(villagerCount || 1, 1), 14);
+        this.redRoofHouses.forEach((item, idx) => {
+            const active = idx < count;
+            item.pitch.visible = active;
+            item.hitbox.visible = active;
+        });
         const totalWalkers = Math.max(count, OPEN_GATES.length);
         for (let i = 0; i < totalWalkers; i++) {
             const gate = OPEN_GATES[i % OPEN_GATES.length];
@@ -2839,7 +3237,12 @@ class Zion3DSceneController {
             if (nextQuality !== this.quality) {
                 this.applyQualityProfile(nextQuality);
             }
+            const nextFps = Number(event.detail?.graphicsFps);
+            if (Number.isFinite(nextFps) && nextFps > 0) this.targetFps = nextFps;
         });
+        window.addEventListener('mapbible:progress-mode-opened', () => this.syncAnimationLoop());
+        window.addEventListener('mapbible:progress-mode-closed', () => this.syncAnimationLoop());
+        document.addEventListener('visibilitychange', () => this.syncAnimationLoop());
 
         this.canvas.addEventListener('pointerdown', (event) => {
             this.pointerDownPos = { x: event.clientX, y: event.clientY };
@@ -2858,23 +3261,114 @@ class Zion3DSceneController {
 
             this.raycaster.setFromCamera(this.pointer, this.camera);
             const hits = this.raycaster.intersectObjects(this.facilityHitboxes, false);
+            if (hits.length > 0 && hits[0].object?.userData?.gateInfo) {
+                window.mapBibleAudio?.playSfx?.('click');
+                const gate = hits[0].object.userData.gateInfo;
+                const gatePos = hits[0].object.userData.pos;
+                if (this.controls && gatePos) {
+                    const endCamPos = this.camera.position.clone();
+                    const endTarget = this.controls.target.clone();
+                    focusCameraOnFacility(endCamPos, endTarget, gatePos, 0.9);
+                    clampCameraPan(endCamPos, endTarget);
+                    this.focusAnim = {
+                        startCamPos: this.camera.position.clone(),
+                        startTarget: this.controls.target.clone(),
+                        endCamPos,
+                        endTarget,
+                        startTime: performance.now(),
+                        duration: 650
+                    };
+                }
+
+                if (this.landmarkDialog?.open) this.landmarkDialog.close();
+                if (this.recruitDialog?.open) this.recruitDialog.close();
+                window.mapBibleSettings?.closeZionPanels?.();
+                if (this.gateDialog) {
+                    const titleEl = document.getElementById('zionGateTitle');
+                    const metaEl = document.getElementById('zionGateMeta');
+                    const descEl = document.getElementById('zionGateDesc');
+                    if (titleEl) titleEl.textContent = `⛩️ ${gate.name}`;
+                    if (metaEl) metaEl.textContent = `${gate.isAncient ? '公元前34年古門' : '耶路撒冷城門'} ・ ${gate.open ? '開放通行' : '古封閉門'}`;
+                    if (descEl) descEl.textContent = gate.desc || '';
+                    window.requestAnimationFrame(() => {
+                        if (!this.gateDialog.open) this.gateDialog.show();
+                    });
+                }
+                return;
+            }
+            if (hits.length > 0 && hits[0].object?.userData?.redRoofHouse) {
+                window.mapBibleAudio?.playSfx?.('click');
+                const housePos = hits[0].object.userData.pos;
+                if (this.controls && housePos) {
+                    const endCamPos = this.camera.position.clone();
+                    const endTarget = this.controls.target.clone();
+                    focusCameraOnFacility(endCamPos, endTarget, housePos, 0.9);
+                    clampCameraPan(endCamPos, endTarget);
+                    this.focusAnim = {
+                        startCamPos: this.camera.position.clone(),
+                        startTarget: this.controls.target.clone(),
+                        endCamPos,
+                        endTarget,
+                        startTime: performance.now(),
+                        duration: 650
+                    };
+                }
+                if (this.landmarkDialog?.open) this.landmarkDialog.close();
+                window.mapBibleSettings?.closeZionPanels?.();
+                if (this.recruitDialog) {
+                    window.requestAnimationFrame(() => {
+                        if (!this.recruitDialog.open) this.recruitDialog.show();
+                    });
+                }
+                return;
+            }
             if (hits.length > 0 && hits[0].object?.userData?.facilityId) {
+                if (this.recruitDialog?.open) this.recruitDialog.close();
+            if (this.gateDialog?.open) this.gateDialog.close();
                 window.mapBibleAudio?.playSfx?.('click');
                 this.inspectFacility(hits[0].object.userData.facilityId);
                 return;
             }
 
+            if (this.recruitDialog?.open) this.recruitDialog.close();
+            if (this.gateDialog?.open) this.gateDialog.close();
+
             if (this.selectedFacilityId) {
-                const selectedGroup = this.facilityGroups.get(this.selectedFacilityId);
-                const selectionRing = selectedGroup?.getObjectByName('facility-selection-ring');
-                if (selectionRing) selectedGroup.remove(selectionRing);
-                this.selectedFacilityId = null;
+                const buildPanel = document.getElementById('zionPanelBuild');
+                if (buildPanel && !buildPanel.hidden) {
+                    window.mapBibleSettings?.closeZionPanels?.();
+                }
+                if (this.landmarkDialog?.open) {
+                    this.landmarkDialog.close();
+                } else {
+                    const selectedGroup = this.facilityGroups.get(this.selectedFacilityId);
+                    const selectionRing = selectedGroup?.getObjectByName('facility-selection-ring');
+                    if (selectionRing) selectedGroup.remove(selectionRing);
+                    this.selectedFacilityId = null;
+                }
             }
         });
 
         window.addEventListener('mapbible:reading-progress-rendered', () => {
             this.syncFromProgressState(false);
         });
+    }
+
+    isSceneVisible() {
+        const container = document.getElementById('readingProgressContainer');
+        return document.visibilityState !== 'hidden' && Boolean(container?.classList.contains('active'));
+    }
+
+    syncAnimationLoop() {
+        if (!this.renderer) return;
+        if (!this.isSceneVisible()) {
+            if (this.rafId) cancelAnimationFrame(this.rafId);
+            this.rafId = 0;
+            return;
+        }
+        if (this.rafId) return;
+        this.lastFrameTime = performance.now();
+        this.rafId = requestAnimationFrame(this.animate);
     }
 
     handleResize() {
@@ -2889,13 +3383,36 @@ class Zion3DSceneController {
         }
     }
 
+    resetNorth() {
+        if (!this.camera || !this.controls) return;
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        const horizDist = Math.hypot(offset.x, offset.z);
+        const endTarget = this.controls.target.clone();
+        const endCamPos = new THREE.Vector3(
+            endTarget.x,
+            this.camera.position.y,
+            endTarget.z + horizDist
+        );
+        clampCameraPan(endCamPos, endTarget);
+        this.focusAnim = {
+            startCamPos: this.camera.position.clone(),
+            startTarget: this.controls.target.clone(),
+            endCamPos,
+            endTarget,
+            startTime: performance.now(),
+            duration: 450
+        };
+    }
+
     resetCamera() {
         if (!this.camera || !this.controls) return;
+        this.defaultView = getDefaultZionView();
+        this.focusAnim = null;
         const dampingEnabled = this.controls.enableDamping;
         this.controls.enableDamping = false;
         this.controls.update();
-        this.camera.position.copy(DEFAULT_CAMERA_POS);
-        this.controls.target.copy(DEFAULT_TARGET);
+        this.camera.position.copy(this.defaultView.cameraPosition);
+        this.controls.target.copy(this.defaultView.target);
         this.controls.update();
         this.controls.enableDamping = dampingEnabled;
         clampCameraPan(this.camera.position, this.controls.target);
@@ -2928,20 +3445,32 @@ class Zion3DSceneController {
         }
         const pos = resolveFacilityWorldPos(facilityId);
         if (this.controls) {
+            const endCamPos = this.camera.position.clone();
+            const endTarget = this.controls.target.clone();
             focusCameraOnFacility(
-                this.camera.position,
-                this.controls.target,
+                endCamPos,
+                endTarget,
                 new THREE.Vector3(pos.x, pos.y + 2.2, pos.z),
                 zoomFactor
             );
-            clampCameraPan(this.camera.position, this.controls.target);
-            this.controls.update();
+            clampCameraPan(endCamPos, endTarget);
+            this.focusAnim = {
+                startCamPos: this.camera.position.clone(),
+                startTarget: this.controls.target.clone(),
+                endCamPos,
+                endTarget,
+                startTime: performance.now(),
+                duration: 650
+            };
         }
 
         document.querySelectorAll('.is-selected-facility').forEach(element => {
             element.classList.remove('is-selected-facility');
         });
         const landmarksGrid = document.getElementById('progressLandmarksGrid');
+        if (facilityId !== 'sanctuary') {
+            window.mapBibleSettings?.closeZionPanels?.();
+        }
         if (facilityId === 'sanctuary') {
             if (this.landmarkDialog?.open) this.landmarkDialog.close();
             if (landmarksGrid) landmarksGrid.dataset.focusFacilityId = '';
@@ -2966,6 +3495,16 @@ class Zion3DSceneController {
             return;
         }
 
+        if (facilityId === 'village') {
+            if (this.landmarkDialog?.open) this.landmarkDialog.close();
+            if (this.recruitDialog) {
+                window.requestAnimationFrame(() => {
+                    if (!this.recruitDialog.open) this.recruitDialog.show();
+                });
+            }
+            return;
+        }
+
         if (!landmarksGrid || !this.landmarkDialog) return;
         landmarksGrid.dataset.focusFacilityId = facilityId;
         let selectedCard = null;
@@ -2976,12 +3515,10 @@ class Zion3DSceneController {
             if (selected) selectedCard = card;
         });
         if (!selectedCard) return;
-        if (!this.landmarkDialog.open) this.landmarkDialog.showModal();
-        if (selectedCard) {
-            window.requestAnimationFrame(() => {
-                selectedCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-            });
-        }
+        window.requestAnimationFrame(() => {
+            if (!this.landmarkDialog.open) this.landmarkDialog.show();
+            selectedCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        });
     }
 
     inspectFigure(figureId) {
@@ -2991,11 +3528,19 @@ class Zion3DSceneController {
         if (!figure || !this.inspectorEl) return;
 
         const actor = this.figureActors.find(a => a.figure.id === figureId);
-        if (actor && this.controls) {
+        if (actor && this.controls && this.camera) {
             const p = actor.rig.root.position;
-            this.controls.target.set(p.x, p.y + 1.5, p.z);
-            this.camera.position.set(p.x - 8, p.y + 12, p.z + 18);
-            this.controls.update();
+            const endTarget = new THREE.Vector3(p.x, p.y + 1.5, p.z);
+            const endCamPos = new THREE.Vector3(p.x - 8, p.y + 12, p.z + 18);
+            clampCameraPan(endCamPos, endTarget);
+            this.focusAnim = {
+                startCamPos: this.camera.position.clone(),
+                startTarget: this.controls.target.clone(),
+                endCamPos,
+                endTarget,
+                startTime: performance.now(),
+                duration: 1100
+            };
         }
 
         const murmurList = Array.isArray(figure.murmurs) ? figure.murmurs : [];
@@ -3200,14 +3745,19 @@ class Zion3DSceneController {
 
     animateEnterFromTop() {
         if (!this.camera || !this.controls) return;
+        this.defaultView = getDefaultZionView();
         this.isTransitioning = false;
         this.exitAnimActive = false;
         this.transitionCooldownUntil = Date.now() + 2000;
         this.enteringFromTop = true;
         this.enterStartTime = performance.now();
 
-        this.camera.position.set(DEFAULT_TARGET.x, 138, DEFAULT_TARGET.z + 28);
-        this.controls.target.copy(DEFAULT_TARGET);
+        this.camera.position.set(
+            this.defaultView.target.x,
+            138,
+            this.defaultView.target.z + 28
+        );
+        this.controls.target.copy(this.defaultView.target);
         this.controls.update();
     }
 
@@ -3223,16 +3773,21 @@ class Zion3DSceneController {
         const h = this.sceneEl.clientHeight || window.innerHeight;
         const tmpVec = new THREE.Vector3();
 
-        this.figureActors.forEach((actor) => {
-            actor.murmurTimer -= dt;
-            if (actor.murmurTimer <= 0) {
+        this.murmurCooldown -= dt;
+        if (this.murmurCooldown <= 0) {
+            this.figureActors.forEach(actor => {
+                actor.murmurVisible = false;
+            });
+            selectMurmurSpeakers(this.figureActors).forEach(actor => {
                 actor.murmurIndex = (actor.murmurIndex + 1) % actor.murmurs.length;
-                actor.murmurTimer = 6.5 + Math.random() * 4;
-                actor.murmurVisible = !actor.murmurVisible || this.figureActors.length <= 4;
-                const span = actor.bubbleEl?.querySelector('span');
+                actor.murmurVisible = true;
+                const span = actor.bubbleEl.querySelector('span');
                 if (span) span.textContent = actor.murmurs[actor.murmurIndex];
-            }
+            });
+            this.murmurCooldown = getNextMurmurDelay();
+        }
 
+        this.figureActors.forEach((actor) => {
             if (!actor.bubbleEl) return;
             tmpVec.copy(actor.rig.root.position);
             tmpVec.y += 4.4;
@@ -3253,64 +3808,80 @@ class Zion3DSceneController {
         });
     }
 
+    updateWalkingActor(actor, dt) {
+        let nx;
+        let nz;
+        if (actor.routeMode === 'gate') {
+            actor.routeT += dt * actor.speed * actor.routeDir;
+            if (actor.routeT >= 1) {
+                actor.routeT = 1;
+                actor.routeDir = -1;
+            } else if (actor.routeT <= 0) {
+                actor.routeT = 0;
+                actor.routeDir = 1;
+            }
+            actor.walkPhase += dt * 6.5;
+            nx = actor.startPoint.x + (actor.endPoint.x - actor.startPoint.x) * actor.routeT;
+            nz = actor.startPoint.z + (actor.endPoint.z - actor.startPoint.z) * actor.routeT;
+        } else {
+            actor.angle += dt * actor.speed;
+            actor.walkPhase += dt * (actor.speed * 22);
+            nx = actor.home.x + Math.cos(actor.angle) * actor.patrolRadius;
+            nz = actor.home.z + Math.sin(actor.angle) * actor.patrolRadius;
+        }
+
+        const dx = nx - actor.rig.root.position.x;
+        const dz = nz - actor.rig.root.position.z;
+        actor.rig.root.position.set(nx, getTerrainHeight(nx, nz), nz);
+        if (Math.hypot(dx, dz) > 0.0001) {
+            actor.rig.root.rotation.y = Math.atan2(dx, dz);
+        }
+        this.animateCharacterRig(actor.rig, actor.walkPhase, true);
+    }
+
     animate() {
-        this.rafId = requestAnimationFrame(this.animate);
+        this.rafId = 0;
+        if (!this.isSceneVisible()) return;
+
         const now = performance.now();
-        const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+        const elapsed = now - this.lastFrameTime;
+        if (elapsed < 1000 / this.targetFps) {
+            this.rafId = requestAnimationFrame(this.animate);
+            return;
+        }
+        this.rafId = requestAnimationFrame(this.animate);
+        const dt = Math.min(elapsed / 1000, 0.05);
         this.lastFrameTime = now;
         this.clockTime += dt;
 
         if (this.enteringFromTop) {
             const t = clamp((now - this.enterStartTime) / 850, 0, 1);
             const eased = 1 - Math.pow(1 - t, 3);
-            const highPos = new THREE.Vector3(DEFAULT_TARGET.x, 138, DEFAULT_TARGET.z + 28);
-            this.camera.position.lerpVectors(highPos, DEFAULT_CAMERA_POS, eased);
-            this.controls.target.copy(DEFAULT_TARGET);
+            const highPos = new THREE.Vector3(
+                this.defaultView.target.x,
+                138,
+                this.defaultView.target.z + 28
+            );
+            this.camera.position.lerpVectors(highPos, this.defaultView.cameraPosition, eased);
+            this.controls.target.copy(this.defaultView.target);
             if (t >= 1) this.enteringFromTop = false;
         } else if (this.exitAnimActive) {
             const t = clamp((now - this.exitAnimStartTime) / 420, 0, 1);
             const eased = t * t;
-            const targetPos = new THREE.Vector3(DEFAULT_TARGET.x, 148, DEFAULT_TARGET.z + 20);
+            const targetPos = new THREE.Vector3(
+                this.defaultView.target.x,
+                148,
+                this.defaultView.target.z + 20
+            );
             this.camera.position.lerpVectors(this.exitStartCamPos, targetPos, eased);
-            this.controls.target.lerpVectors(this.exitStartTarget, DEFAULT_TARGET, eased);
+            this.controls.target.lerpVectors(this.exitStartTarget, this.defaultView.target, eased);
         }
-
-        const container = document.getElementById('readingProgressContainer');
-        if (container && container.style.display === 'none') return;
 
         this.updateAtmosphere(dt);
 
         // Animate biblical figures & gate-crossing villagers
-        for (const actor of [...this.figureActors, ...this.villagerActors]) {
-            let nx;
-            let nz;
-            if (actor.routeMode === 'gate') {
-                actor.routeT += dt * actor.speed * actor.routeDir;
-                if (actor.routeT >= 1) {
-                    actor.routeT = 1;
-                    actor.routeDir = -1;
-                } else if (actor.routeT <= 0) {
-                    actor.routeT = 0;
-                    actor.routeDir = 1;
-                }
-                actor.walkPhase += dt * 6.5;
-                nx = actor.startPoint.x + (actor.endPoint.x - actor.startPoint.x) * actor.routeT;
-                nz = actor.startPoint.z + (actor.endPoint.z - actor.startPoint.z) * actor.routeT;
-            } else {
-                actor.angle += dt * actor.speed;
-                actor.walkPhase += dt * (actor.speed * 22);
-                nx = actor.home.x + Math.cos(actor.angle) * actor.patrolRadius;
-                nz = actor.home.z + Math.sin(actor.angle) * actor.patrolRadius;
-            }
-
-            const dx = nx - actor.rig.root.position.x;
-            const dz = nz - actor.rig.root.position.z;
-            actor.rig.root.position.set(nx, getTerrainHeight(nx, nz), nz);
-            if (Math.hypot(dx, dz) > 0.0001) {
-                actor.rig.root.rotation.y = Math.atan2(dx, dz);
-            }
-            this.animateCharacterRig(actor.rig, actor.walkPhase, true);
-        }
+        for (const actor of this.figureActors) this.updateWalkingActor(actor, dt);
+        for (const actor of this.villagerActors) this.updateWalkingActor(actor, dt);
 
         // Animate donkeys walking through gates
         for (const d of this.donkeyActors) {
@@ -3331,6 +3902,16 @@ class Zion3DSceneController {
             if (Math.hypot(dx, dz) > 0.0001) {
                 d.root.rotation.y = Math.atan2(dx, dz);
             }
+        }
+
+        for (const animal of this.pastureAnimals) {
+            const grazingPhase = this.clockTime * 0.7 + animal.phase;
+            animal.root.position.y = animal.baseY + Math.sin(grazingPhase * 0.8) * 0.025;
+            animal.headPivot.rotation.x = 0.08 + Math.sin(grazingPhase) * 0.12;
+            animal.tail.rotation.x = Math.sin(grazingPhase * 1.4) * 0.18;
+            animal.legs.forEach((leg, index) => {
+                leg.rotation.x = Math.sin(grazingPhase + index * 1.7) * 0.025;
+            });
         }
 
         // Swaying trees in breeze
@@ -3450,6 +4031,17 @@ class Zion3DSceneController {
             }
         }
 
+        if (this.focusAnim) {
+            const elapsed = performance.now() - this.focusAnim.startTime;
+            const t = clamp(elapsed / this.focusAnim.duration, 0, 1);
+            const ease = 1 - Math.pow(1 - t, 3);
+            this.camera.position.lerpVectors(this.focusAnim.startCamPos, this.focusAnim.endCamPos, ease);
+            this.controls.target.lerpVectors(this.focusAnim.startTarget, this.focusAnim.endTarget, ease);
+            if (t >= 1) {
+                this.focusAnim = null;
+            }
+        }
+
         this.controls.update();
         clampCameraPan(this.camera.position, this.controls.target);
         this.updateMurmursAndCompass(dt);
@@ -3468,8 +4060,11 @@ class Zion3DSceneController {
             cameraFarPlane: CAMERA_FAR_PLANE,
             cameraMaxDistance: CAMERA_MAX_DISTANCE,
             cameraMaxPolarAngle: CAMERA_MAX_POLAR_ANGLE,
-            cameraDefaultElevation: DEFAULT_CAMERA_POS.y - DEFAULT_TARGET.y,
+            cameraDefaultElevation: this.defaultView
+                ? this.defaultView.cameraPosition.y - this.defaultView.target.y
+                : DEFAULT_CAMERA_POS.y - DEFAULT_TARGET.y,
             cameraPanTargetLimit: CAMERA_PAN_TARGET_LIMIT,
+            targetFps: this.targetFps,
             fogDensity: this.scene?.fog?.density ?? HORIZON_FOG_DENSITY,
             quality: this.quality,
             pbrLoaded: this.pbrLoaded,
@@ -3483,6 +4078,9 @@ class Zion3DSceneController {
             figureCount: this.figureActors.length,
             villagerCount: this.villagerActors.length,
             donkeyCount: this.donkeyActors.length,
+            pastureAnimalCount: this.pastureAnimals.length,
+            pastureCowCount: this.pastureAnimals.filter(animal => animal.kind === 'cow').length,
+            pastureSheepCount: this.pastureAnimals.filter(animal => animal.kind === 'sheep').length,
             birdCount: this.birds.length,
             cameraDistance: this.controls ? this.controls.getDistance() : 0,
             cameraPos: this.camera ? this.camera.position.toArray() : [],

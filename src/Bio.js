@@ -156,6 +156,20 @@ function selectBioPerson(personID) {
     selectedBioPersonID = personID;
     renderBioPersonSelect();
     renderBioPersonDetails(person);
+    updateBioPersonNavigation();
+}
+
+function updateBioPersonNavigation() {
+    const currentIndex = bioPeople.findIndex(person => person.PersonID === selectedBioPersonID);
+    const previousButton = document.getElementById('bioPersonPrevious');
+    const nextButton = document.getElementById('bioPersonNext');
+    if (previousButton) previousButton.disabled = currentIndex <= 0;
+    if (nextButton) nextButton.disabled = currentIndex < 0 || currentIndex >= bioPeople.length - 1;
+}
+
+function navigateBioPerson(offset) {
+    const nextPerson = getBioPersonAtOffset(bioPeople, selectedBioPersonID, offset);
+    if (nextPerson) selectBioPerson(nextPerson.PersonID);
 }
 
 function initBioMode(people = window.familyDataRows || []) {
@@ -169,6 +183,16 @@ function initBioMode(people = window.familyDataRows || []) {
     const content = document.getElementById('bioModeContent');
     if (!select || !details || !content) return;
 
+    const previousButton = document.getElementById('bioPersonPrevious');
+    const nextButton = document.getElementById('bioPersonNext');
+    if (previousButton) {
+        previousButton.onclick = () => navigateBioPerson(-1);
+        previousButton.setAttribute('aria-label', '上一位人物');
+    }
+    if (nextButton) {
+        nextButton.onclick = () => navigateBioPerson(1);
+        nextButton.setAttribute('aria-label', '下一位人物');
+    }
     select.onchange = () => selectBioPerson(select.value);
     details.onclick = event => {
         const verseButton = event.target.closest('[data-bio-reference]');
@@ -202,6 +226,7 @@ function initBioMode(people = window.familyDataRows || []) {
 
     renderBioPersonSelect();
     renderBioPersonDetails(bioPeople.find(person => person.PersonID === selectedBioPersonID));
+    updateBioPersonNavigation();
 }
 
 window.filterBioPeople = filterBioPeople;
