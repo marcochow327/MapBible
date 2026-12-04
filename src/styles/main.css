@@ -1336,7 +1336,7 @@ body.geo-active #historyTimeline,
 
 .zion-side-dock {
     position: absolute;
-    right: 0.85rem;
+    left: 0.85rem;
     top: 50%;
     transform: translateY(-50%);
     z-index: 22;
@@ -3358,6 +3358,65 @@ ol.bible-chat-list {
     cursor: pointer;
 }
 
+.bible-chat-segment-enter {
+    animation: bible-chat-segment-fade 0.22s ease-out;
+}
+
+@keyframes bible-chat-segment-fade {
+    from {
+        opacity: 0.25;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.bible-chat-chip-group {
+    margin-top: 0.65rem;
+    padding-top: 0.55rem;
+    border-top: 1px dashed rgba(91, 124, 96, 0.24);
+    display: flex;
+    flex-direction: column;
+    gap: 0.38rem;
+}
+
+.bible-chat-chip-group[hidden],
+.bible-chat-reference[hidden] {
+    display: none;
+}
+
+.bible-chat-chip-label {
+    color: #5d735e;
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+
+.bible-chat-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.36rem;
+}
+
+.bible-chat-chip {
+    padding: 0.3rem 0.58rem;
+    border: 1px solid #cddac3;
+    border-radius: 99px;
+    background: #fbfcf8;
+    color: #456348;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.bible-chat-chip:hover {
+    background: #e7efe1;
+    border-color: #aebfa2;
+}
+
 .bible-chat-suggestions {
     display: flex;
     flex-shrink: 0;
@@ -3379,6 +3438,19 @@ ol.bible-chat-list {
 
 .bible-chat-suggestions button:hover {
     background: #eaf0e4;
+}
+
+.bible-chat-sharing {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.4rem 0.75rem;
+    color: #4e3b2c;
+    font-size: 0.75rem;
+}
+
+.bible-chat-sharing input {
+    flex-shrink: 0;
 }
 
 .bible-chat-form {
@@ -3754,11 +3826,13 @@ ol.bible-chat-list {
         transition-duration: 0.01ms;
     }
 
-    .bible-chat-toggle {
+    .bible-chat-toggle,
+    .bible-chat-chip {
         transition: none;
     }
 
-    .bible-chat-typing-dot {
+    .bible-chat-typing-dot,
+    .bible-chat-segment-enter {
         animation: none;
     }
 }

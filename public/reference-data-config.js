@@ -1,4 +1,10 @@
 window.MAPBIBLE_REFERENCE_FEEDS = Object.freeze({
+    faq: Object.freeze({
+        url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=357936782&single=true&output=csv',
+        snapshotPath: '/data/faq.csv',
+        requiredHeaders: ['created_at', 'question', 'keywords', 'answer', 'model'],
+        allowEmpty: true
+    }),
     locations: Object.freeze({
         url: 'https://docs.google.com/spreadsheets/d/1XyB4R7emKGLbF3Bu6Jp8gBNsn9fA7Lco12cG01RP98w/gviz/tq?tqx=out:csv&gid=1825372662',
         syncUrl: 'https://docs.google.com/spreadsheets/d/1XyB4R7emKGLbF3Bu6Jp8gBNsn9fA7Lco12cG01RP98w/gviz/tq?tqx=out:json&gid=1825372662',

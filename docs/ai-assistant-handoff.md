@@ -40,9 +40,10 @@ MapBible 是以 Vite 建置的聖經地理與讀經網頁應用程式，包含�
 - AI 問答使用 Firebase AI Logic；本機 AI 呼叫 App Check 會延遲至第一次送出 AI 問題時初始化。於 `localhost`／`127.0.0.1`，Firebase SDK 會在瀏覽器開發者工具 Console 印出 debug token。
 - 本機 debug token 必須由使用者到 Firebase Console **Security → App Check → Apps → 對應 Web app → Manage debug tokens** 登記。Web app 必須與前端的 `VITE_FIREBASE_PROJECT_ID`、`VITE_FIREBASE_APP_ID` 相符；登記後重新載入。換瀏覽器設定檔可能產生新 token。
 - Debug token 能繞過裝置驗證，應視同敏感憑證：不可提交 Git、寫入文件或公開分享。不要讀取或輸出 `.env`、`.env.local` 內容；它們應維持在 Git 忽略範圍內。
-- 正式網站不可使用 debug token。Netlify 應設定該 Web app 的 reCAPTCHA Enterprise site key：`VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY`，更新環境變數後重新部署。正式環境缺少 key 或回報 `401` 時，應提供明確錯誤及設定指引，不要將錯誤偽裝成成功。
+- 正式網站不可使用 debug token。Netlify 應設定該 Web app 的 reCAPTCHA Enterprise site key：`VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY`，更新環境變數後重新部署。聊天介面的失敗提示統一為「系統線路暫時繁忙」，詳細錯誤記錄在瀏覽器 Console；維護者可參考 Firebase 設定指南排查。
 - Firebase Console 的註冊、專案設定和 Netlify 環境變數需由有權限的使用者操作；程式碼變更無法代替這些外部設定。
 - AI 請求會將使用者問題、近期對話及相關摘要送至 AI 服務；離線或服務不可用時使用本機摘要搜尋。涉及資料流或隱私的行為改動應同步更新說明文件。
+- 聖經小幫手在排除介面指令與直接經文參照後，使用 `Xenova/paraphrase-multilingual-MiniLM-L12-v2`（[`src/bible-chat-model.js`](../src/bible-chat-model.js)）搭配關鍵詞 IDF 檢索 `FAQ.csv` 與 `Bible.csv`；語氣開場、段落轉折、依複雜度調整篇幅、熱門問題與 2 個精簡追問按鈕、分段打字機呈現皆不得竄改或腦補核心經文與教義重點。詳見 [FAQ 指南](FAQ.md)。
 
 ## 修改與驗證慣例
 
@@ -58,7 +59,7 @@ MapBible 是以 Vite 建置的聖經地理與讀經網頁應用程式，包含�
 
 - 已完成系統設定的「介面與畫質」分頁、標題列關閉按鈕、鳴謝區域伸展與內部捲動，以及聖城／非聖城模式下的手機視窗定位。
 - 已完成手機聖城面板共用視窗界線、底部 dock 切換行為，以及 AI 助手預設位置調整；系統設定仍是會阻擋 dock 的原生 modal。
-- 已為 App Check 無效 token 與正式環境缺少 reCAPTCHA key 加入較明確的 AI 錯誤提示，並補上中英文 README／Firebase 設定文件及針對性測試。
+- App Check 與其他聊天錯誤的細節記錄於 Console，介面顯示統一的繁忙提示；設定與排查步驟見 Firebase 設定文件。
 - 最近一次驗證：`npm test` 91 項通過；`npm run build` 成功，Vite 顯示 bundle chunk 超過 500 kB 的警告。
 - **尚需外部確認：** 若目前網站仍回報 App Check 401，請確認目前瀏覽器 Console 的 debug token 已註冊至正確 Firebase 專案及 Web app，或確認正式站的 site key 已設定並重新部署。不要只根據程式建置成功就宣稱 Firebase Console 端問題已解決。
 

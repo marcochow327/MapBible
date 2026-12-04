@@ -1,0 +1,80 @@
+import Papa from 'papaparse';
+
+const MAX_BODY_BYTES = 40_000;
+const FAQ_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=357936782&single=true&output=csv';
+const FAQ_HEADERS = ['created_at', 'question', 'keywords', 'answer', 'model'];
+
+function jsonResponse(status, body) {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+}
+
+function sheetText(value) {
+    return /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value;
+}
+
+export default async function handler(request) {
+    if (request.method !== 'POST') return jsonResponse(405, { error: 'Method not allowed' });
+    const body = await request.text();
+    if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
+        return jsonResponse(413, { error: 'Request too large' });
+    }
+    let payload;
+    try {
+        payload = JSON.parse(body);
+    } catch {
+        return jsonResponse(400, { error: 'Invalid JSON' });
+    }
+    if (!payload || typeof payload !== 'object' ||
+        typeof payload.question !== 'string' || !payload.question.trim() || payload.question.length > 2000 ||
+        typeof payload.answer !== 'string' || !payload.answer.trim() || payload.answer.length > 8000 ||
+        typeof payload.keywords !== 'string' || payload.keywords.length > 1000 ||
+        typeof payload.model !== 'string' || !/^gemini-[a-z0-9.-]{1,100}$/i.test(payload.model)) {
+        return jsonResponse(400, { error: 'Invalid FAQ entry' });
+    }
+
+    const endpoint = process.env.MAPBIBLE_SHEETS_SCRIPT_URL;
+    const token = process.env.MAPBIBLE_SHEETS_TOKEN;
+    if (!endpoint || !token) return jsonResponse(503, { error: 'FAQ publishing is not configured' });
+    let url;
+    try {
+        url = new URL(endpoint);
+    } catch {
+        return jsonResponse(503, { error: 'FAQ publishing is not configured' });
+    }
+    if (url.protocol !== 'https:' || url.hostname !== 'script.google.com' ||
+        !/^\/macros\/s\/[^/]+\/exec$/.test(url.pathname) || url.search || url.hash) {
+        return jsonResponse(503, { error: 'FAQ publishing is not configured' });
+    }
+
+    const row = [
+        new Date().toISOString(),
+        payload.question.trim(),
+        payload.keywords.trim(),
+        payload.answer.trim(),
+        payload.model
+    ].map(sheetText);
+    try {
+        const csvResponse = await fetch(FAQ_CSV_URL, { signal: AbortSignal.timeout(15000) });
+        if (!csvResponse.ok) throw new Error('Unable to verify FAQ headers');
+        const parsed = Papa.parse(await csvResponse.text(), { preview: 1 });
+        if (parsed.errors.length || JSON.stringify(parsed.data[0]) !== JSON.stringify(FAQ_HEADERS)) {
+            return jsonResponse(503, { error: 'FAQ sheet headers are not configured' });
+        }
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, sheetName: 'FAQ', mode: 'append', rows: [row] }),
+            signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) throw new Error(`Apps Script returned HTTP ${response.status}`);
+        const result = await response.json();
+        if (result?.ok !== true) throw new Error('Apps Script rejected the FAQ entry');
+        return jsonResponse(200, { ok: true });
+    } catch (error) {
+        console.error('FAQ publishing failed:', error instanceof Error ? error.message : 'Unknown error');
+        return jsonResponse(502, { error: 'FAQ publishing failed' });
+    }
+}

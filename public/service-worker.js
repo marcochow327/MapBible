@@ -14,6 +14,7 @@ const PRE_CACHED_REFERENCE_DATA = [
   '/data/family.csv',
   '/data/geo.csv',
   '/data/bible.csv',
+  '/data/faq.csv',
 ];
 const PRE_CACHED_MAP_DATA = [
   '/data/natural-earth-50m-countries.geojson',

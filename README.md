@@ -52,7 +52,7 @@ GitHub 原始碼、譯本與參照資料
 
 `netlify.toml` 已設定建置指令 `npm run build` 及發布目錄 `dist`。Netlify 帳戶是否已連結 GitHub，以及推送是否實際觸發部署，需在 Netlify 專案中確認。
 
-AI 問答由前端透過 Firebase AI Logic（`firebase/ai`，預設模型 `gemini-3.5-flash-lite`）直接呼叫 Google AI，並搭配 Firebase App Check（本機開發使用 debug token，正式環境使用 reCAPTCHA Enterprise）進行驗證。設定方式請在 `.env` 填入 `VITE_FIREBASE_*` 與 `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY`（詳見 [Google 登入與進度同步](docs/firebase-setup.md)）。若 AI 暫時不可用或離線，聊天會自動回退到本機摘要搜尋。
+聊天問答目前不呼叫 Gemini：排除介面指令與直接經文參照後，會透過多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 對 Google Sheets 的 `FAQ` CSV 進行混合檢索（無符合條目時回退至本機聖經摘要），依問題情緒切換親切關懷或沉穩語氣、按問題複雜度調整篇幅，並提供熱門問題 chips、2 個動態精簡追問按鈕與分段打字機呈現；核心經文與教義內容嚴格忠於資料來源、不擅自腦補。詳見 [FAQ 欄位參考](docs/FAQ.md)。Firebase AI Logic/App Check 設定仍適用於其他已啟用該服務的功能。
 
 ### 主要目錄
 
@@ -153,7 +153,7 @@ GitHub source, translations, and reference data
 
 `netlify.toml` sets the build command to `npm run build` and the publish directory to `dist`. Whether the Netlify account is linked to GitHub and whether pushes trigger deployments must be verified in the Netlify project.
 
-AI answers call Google AI directly from the frontend via Firebase AI Logic (`firebase/ai`, default model `gemini-3.5-flash-lite`), protected by Firebase App Check (debug token for local development, reCAPTCHA Enterprise in production). Configure `VITE_FIREBASE_*` and `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` in `.env` (see [Google sign-in and progress sync](docs/firebase-setup.md)). When AI is unavailable or offline, chat automatically falls back to local summary search.
+Chat questions do not currently call Gemini: after filtering UI commands and direct Bible references, the chatbot ranks the Google Sheets `FAQ` CSV using `Xenova/paraphrase-multilingual-MiniLM-L12-v2` multilingual embeddings + IDF lexical scoring (falling back to local Bible summaries when no FAQ matches). It adapts answer length to question complexity, frames strictly grounded Scripture/doctrinal points with caring or steady openings and an interactive follow-up prompt, updates the recommendation bar to 2 short follow-up questions, and streams answers segment-by-segment. See the [FAQ field reference](docs/FAQ.md) for details. Firebase AI Logic/App Check configuration remains relevant to other features that use that service.
 
 ### Key Directories
 

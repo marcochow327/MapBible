@@ -5,6 +5,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import Papa from 'papaparse';
+import faqSubmit from '../netlify/functions/faq-submit.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -279,7 +280,8 @@ test('the production service worker keeps offline downloads optional and precach
         '/data/journeys.csv',
         '/data/family.csv',
         '/data/geo.csv',
-        '/data/bible.csv'
+        '/data/bible.csv',
+        '/data/faq.csv'
     ]);
     assert.deepEqual(preCachedMapData, [
         '/data/natural-earth-50m-countries.geojson',
@@ -789,6 +791,36 @@ test('AI chat random-location suggestion uses the playful label and command', ()
     assert.match(chatbot, /quickAction === '我又要飛啦~'\s*\|\|\s*quickAction === '隨機地點'/);
 });
 
+test('Chat dispatches explicit commands first and treats other inputs as questions', async () => {
+    const actions = [];
+    const faqQueries = [];
+    const sandbox = { window: {}, document: { addEventListener() {} } };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testRespondToChatQuestion = respondToChatQuestion;`,
+        sandbox
+    );
+    sandbox.executeChatCommand = command => actions.push(command.mode);
+    sandbox.continueBibleReading = () => actions.push('continue');
+    sandbox.openRandomBibleLocationFromChat = () => actions.push('random');
+    sandbox.openChatBibleReference = async reference => actions.push(`${reference.book}:${reference.chapter}`);
+    sandbox.searchBibleSummaries = async () => [];
+    sandbox.requestBibleChatAnswer = async () => assert.fail('Gemini should not be called in FAQ-only mode');
+    sandbox.showLocalFaqAnswer = async question => { faqQueries.push(question); };
+
+    for (const input of ['地圖', '請打開地圖', '繼續讀經', '我又要飛啦~', 'John 3:16']) {
+        await sandbox.testRespondToChatQuestion(input);
+    }
+    assert.deepEqual(actions, ['default', 'default', 'continue', 'random', '約翰福音:3']);
+    assert.deepEqual(faqQueries, []);
+
+    for (const input of ['打開地圖後怎樣了解背景？', 'What does John 3:16 mean?', '禱告']) {
+        await sandbox.testRespondToChatQuestion(input);
+    }
+    assert.deepEqual(faqQueries, ['打開地圖後怎樣了解背景？', 'What does John 3:16 mean?', '禱告']);
+});
+
 test('Random location chat action confirms the map focus action', () => {
     const messages = [];
     let panelOpen = true;
@@ -816,9 +848,9 @@ test('Random location chat action confirms the map focus action', () => {
     assert.equal(panelOpen, true);
 });
 
-test('Daily devotion asks for one chapter, one topic, personal reflection, and a concrete action', async () => {
-    let request;
-    let recordedQuestion;
+test('Daily devotion selects a chapter and answers locally from FAQ and Bible summaries', async () => {
+    const messages = [];
+    const faqQueries = [];
     const sandbox = {
         window: {},
         document: { addEventListener() {} }
@@ -829,61 +861,386 @@ test('Daily devotion asks for one chapter, one topic, personal reflection, and a
         globalThis.testRespondToChatQuestion = respondToChatQuestion;`,
         sandbox
     );
-    sandbox.requestBibleChatAnswer = async prompt => {
-        request = prompt;
-        return { answer: 'Devotion.' };
-    };
-    sandbox.appendAiBibleChatAnswer = (_result, question) => { recordedQuestion = question; };
+    sandbox.requestBibleChatAnswer = async () => assert.fail('Gemini should not be called for local daily devotion');
+    sandbox.searchBibleSummaries = async () => [
+        { title: '創世記 第 1 章', excerpt: '上帝創造天地。', book: '創世記', chapter: 1 }
+    ];
+    sandbox.appendChatMessage = (_role, text) => messages.push(text);
+    sandbox.showLocalFaqAnswer = async query => { faqQueries.push(query); };
 
     await sandbox.testRespondToChatQuestion('每日靈修');
 
-    assert.match(request, /只聚焦一個聖經章節和一個核心主題/);
-    assert.match(request, /兩個連結個人生活的反思問題/);
-    assert.match(request, /一項今天可以實踐的具體行動/);
-    assert.equal(recordedQuestion, '每日靈修');
+    assert.match(messages[0], /^今日靈修經文：/);
+    assert.equal(faqQueries.length, 1);
 });
 
-test('Firebase App Check failures explain how to register a local debug token', () => {
-    const chatbot = readProjectFile('src/bible-chatbot.js');
-    const functionStart = chatbot.indexOf('function getAiFailureNotice(');
-    const functionEnd = chatbot.indexOf('\nasync function respondToChatQuestion', functionStart);
-    assert.ok(functionStart >= 0 && functionEnd > functionStart);
-
-    const sandbox = {};
+test('FAQ search ranks by question and keywords, handles short Chinese keywords, and ignores answer text', async () => {
+    const sandbox = { window: {}, document: { addEventListener() {} } };
     vm.createContext(sandbox);
     vm.runInContext(
-        `${chatbot.slice(functionStart, functionEnd)}
-        globalThis.testGetAiFailureNotice = getAiFailureNotice;
-        globalThis.testGetChatProcessingFailureNotice = getChatProcessingFailureNotice;`,
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testSearchBibleChatFaq = searchBibleChatFaq;`,
+        sandbox
+    );
+    sandbox.loadBibleChatFaq = async () => [
+        { question: 'What is forgiveness?', keywords: 'forgiveness', answer: 'A prior answer' },
+        { question: 'What is prayer?', keywords: 'prayer', answer: 'forgiveness and mercy' },
+        { question: '為什麼摩西不能進入迦南地？', keywords: '摩西,迦南地,擊打磐石', answer: '因擊打磐石。' },
+        { question: '約瑟為什麼被兄弟賣到埃及？', keywords: '約瑟,埃及,創世記', answer: '兄長嫉妒。' }
+    ];
+
+    const forgivenessResults = await sandbox.testSearchBibleChatFaq('What is forgiveness?');
+    assert.equal(forgivenessResults.length, 1);
+    assert.equal(forgivenessResults[0].question, 'What is forgiveness?');
+
+    const mosesResults = await sandbox.testSearchBibleChatFaq('摩西為何不能進迦南');
+    assert.equal(mosesResults[0].question, '為什麼摩西不能進入迦南地？');
+});
+
+test('Question answer rendering combines content into one natural human-tone answer message', () => {
+    const messages = [];
+    const sandbox = { window: {}, document: { addEventListener() {} } };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testAppendFaqAnswerMessage = appendFaqAnswerMessage;
+        globalThis.testAppendBibleSummaryResults = appendBibleSummaryResults;`,
+        sandbox
+    );
+    sandbox.appendFormattedAiChatMessage = text => messages.push(text);
+    sandbox.appendChatMessage = (_role, text, reference) => messages.push({ text, reference });
+
+    sandbox.testAppendFaqAnswerMessage([
+        { question: 'Best match?', answer: 'First answer.', score: 100 },
+        { question: 'Related match?', answer: 'Second answer.', score: 80 },
+        { question: 'Weak match?', answer: 'Third answer.', score: 20 }
+    ], [], { question: 'Best match?' });
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /First answer\./);
+    assert.doesNotMatch(messages[0], /Second answer\./);
+    assert.doesNotMatch(messages[0], /最相關 FAQ：|相關 FAQ：/);
+    assert.match(messages[0], /\?\s*$/);
+
+    messages.length = 0;
+    sandbox.testAppendFaqAnswerMessage([], [
+        { title: 'Chapter 1', excerpt: 'First summary', book: '創世記', chapter: 1 },
+        { title: 'Chapter 2', excerpt: 'Second summary', book: '創世記', chapter: 2 },
+        { title: 'Chapter 3', excerpt: 'Third summary', book: '創世記', chapter: 3 }
+    ]);
+    assert.equal(messages.length, 1);
+    assert.match(messages[0].text, /Chapter 1/);
+    assert.match(messages[0].text, /Chapter 2/);
+    assert.equal(messages[0].reference.book, '創世記');
+    assert.equal(messages[0].reference.chapter, 1);
+});
+
+test('Xenova/paraphrase-multilingual-MiniLM-L12-v2 semantic model re-ranks paraphrases, adapts length by complexity, and updates suggestions to 2 short follow-up questions', async () => {
+    const modelSource = readProjectFile('src/bible-chat-model.js');
+    assert.match(modelSource, /Xenova\/paraphrase-multilingual-MiniLM-L12-v2/);
+
+    const suggestionContainer = {
+        children: [{ textContent: '每日靈修' }, { textContent: '繼續讀經' }, { textContent: '我又要飛啦~' }],
+        get firstChild() {
+            return this.children[0] || null;
+        },
+        removeChild(node) {
+            const idx = this.children.indexOf(node);
+            if (idx >= 0) this.children.splice(idx, 1);
+        },
+        appendChild(node) {
+            this.children.push(node);
+        }
+    };
+
+    const messagesContainer = {
+        children: [],
+        scrollTop: 0,
+        scrollHeight: 100,
+        appendChild(node) {
+            node.parent = this;
+            this.children.push(node);
+        },
+        removeChild(node) {
+            const idx = this.children.indexOf(node);
+            if (idx >= 0) this.children.splice(idx, 1);
+        }
+    };
+
+    class FakeElement {
+        constructor(tagName) {
+            this.tagName = tagName;
+            this.children = [];
+            this.attributes = {};
+            this.dataset = {};
+            this.textContent = '';
+        }
+        appendChild(child) {
+            child.parent = this;
+            this.children.push(child);
+        }
+        setAttribute(name, value) {
+            this.attributes[name] = value;
+        }
+        remove() {
+            if (this.parent) this.parent.removeChild(this);
+        }
+    }
+
+    const formattedCalls = [];
+    const sandbox = {
+        window: {},
+        document: {
+            addEventListener() {},
+            createElement: tagName => new FakeElement(tagName),
+            getElementById: id => (id === 'bibleChatMessages' ? messagesContainer : null),
+            querySelector: sel => (sel === '.bible-chat-suggestions' ? suggestionContainer : null)
+        },
+        console: { error() {}, warn() {} },
+        __MAPBIBLE_CHAT_SEMANTIC__: {
+            modelId: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2',
+            embedTexts: async texts => texts.map(text => {
+                if (/心裡很慌|馬太福音如何描述禱告/.test(text)) return Float32Array.from([0.96, 0.28]);
+                if (/大衛/.test(text)) return Float32Array.from([0.1, 0.99]);
+                return Float32Array.from([0.5, 0.5]);
+            }),
+            cosineSimilarity: (a, b) => a[0] * b[0] + a[1] * b[1],
+            classifyTone: async () => ({ tone: 'comfort', score: 0.82 })
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testSearchBibleChatFaq = searchBibleChatFaq;
+        globalThis.testShowLocalFaqAnswer = showLocalFaqAnswer;
+        globalThis.testAnalyzeComplexity = analyzeChatQuestionComplexity;
+        globalThis.testComposeGrounded = composeGroundedHumanAnswer;`,
         sandbox
     );
 
-    const localNotice = sandbox.testGetAiFailureNotice({
-        message: 'Firebase App Check token is invalid. (AI/fetch-error)'
-    });
-    assert.match(localNotice, /AppCheck debug token/);
-    assert.match(localNotice, /Manage debug tokens/);
-    const hostedNotice = sandbox.testGetAiFailureNotice({
-        message: 'Firebase App Check requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost.'
-    });
-    assert.match(hostedNotice, /debug token 不會生效/);
-    assert.match(hostedNotice, /VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY/);
-    assert.equal(
-        sandbox.testGetChatProcessingFailureNotice({
-            message: 'Firebase App Check requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost.'
-        }),
-        hostedNotice
-    );
-    assert.equal(
-        sandbox.testGetAiFailureNotice(new Error('network unavailable')),
-        'AI 暫時無法使用，以下改為本機摘要搜尋結果。'
-    );
-    assert.equal(
-        sandbox.testGetChatProcessingFailureNotice(new Error('summary index unavailable')),
-        '目前無法載入本機聖經摘要，請稍後再試。'
-    );
-    assert.match(chatbot, /appendChatMessage\('assistant', getChatProcessingFailureNotice\(error\)\)/);
+    sandbox.loadBibleChatFaq = async () => [
+        {
+            question: '馬太福音如何描述禱告？',
+            keywords: '馬太福音,禱告,主禱文',
+            answer: '根據馬太福音的記載，耶穌對禱告的教導主要集中在幾個方面：\n- 耶穌在馬太福音 6:6 提醒門徒在內室向暗中察看的天父禱告。\n- 禱告不需堆砌空洞字句，因為天父早已知道所需。\n- 主禱文教導門徒先求神的國與神的義。\n- 禱告也連結於饒恕他人的過犯。'
+        },
+        {
+            question: '大衛為什麼被稱為合神心意的人？',
+            keywords: '大衛,合神心意,悔改',
+            answer: '大衛在撒母耳記展現真誠悔改。'
+        },
+        {
+            question: '當《腓立比書》4章6至7節說「應當一無掛慮，只要凡事藉著禱告、祈求和感謝，將你們所要的告訴神」時，基督徒該如何面對焦慮？',
+            keywords: '腓立比書,禱告,一無掛慮',
+            answer: '腓立比書提醒以禱告交託。'
+        }
+    ];
+    sandbox.appendFormattedAiChatMessage = (text, opts) => {
+        formattedCalls.push({ text, opts });
+    };
 
+    const semanticMatches = await sandbox.testSearchBibleChatFaq('最近心裡很慌睡不著');
+    assert.equal(semanticMatches[0].question, '馬太福音如何描述禱告？');
+
+    const conciseComplexity = sandbox.testAnalyzeComplexity('大衛犯了甚麼罪？');
+    const detailedComplexity = sandbox.testAnalyzeComplexity('請全面比較並詳細說明馬太福音與路加福音中主禱文的歷史脈絡與神學意義？');
+    assert.equal(conciseComplexity.tier, 'concise');
+    assert.equal(detailedComplexity.tier, 'detailed');
+
+    const multiBulletAnswer = [
+        '根據聖經記載，重點集中在幾個方面：',
+        '- 第一點：撒母耳記下 11:4 記載大衛與拔示巴的事件及烏利亞之死。',
+        '- 第二點：先知拿單奉神差遣指責這違背摩西律法的罪。',
+        '- 第三點：大衛在詩篇 51:4 真誠痛悔認罪。',
+        '- 第四點：後續王朝因此經歷家庭動盪與管教。'
+    ].join('\n');
+    const conciseComposed = sandbox.testComposeGrounded(multiBulletAnswer, { question: '大衛犯了甚麼罪？' });
+    const detailedComposed = sandbox.testComposeGrounded(multiBulletAnswer, {
+        question: '請全面詳細說明大衛犯罪事件的歷史脈絡與神學意義有哪些？'
+    });
+    assert.ok(conciseComposed.length < detailedComposed.length);
+    assert.match(conciseComposed, /撒母耳記下 11:4/);
+    assert.match(conciseComposed, /[？?]\s*$/);
+
+    await sandbox.testShowLocalFaqAnswer('最近心裡很慌睡不著', []);
+    assert.equal(formattedCalls.length, 1);
+    assert.equal(suggestionContainer.children.length, 3);
+    assert.equal(formattedCalls[0].opts.followUps.length, 2);
+    assert.ok(formattedCalls[0].opts.followUps.every(item => item.label.length <= 26));
+});
+
+test('Segmented typewriter reveals paragraphs progressively and finishes cleanly', async () => {
+    const timers = [];
+    const messages = {
+        children: [],
+        scrollTop: 0,
+        scrollHeight: 80,
+        appendChild(el) {
+            this.children.push(el);
+        }
+    };
+    class FakeNode {
+        constructor(tagName) {
+            this.tagName = tagName;
+            this.children = [];
+            this.hidden = false;
+            this.classList = { add() {} };
+            this.attributes = {};
+            this.dataset = {};
+        }
+        appendChild(child) {
+            this.children.push(child);
+        }
+        setAttribute(k, v) {
+            this.attributes[k] = v;
+        }
+    }
+    const sandbox = {
+        window: {
+            requestAnimationFrame: cb => cb(),
+            setTimeout: fn => {
+                timers.push(fn);
+                return timers.length;
+            },
+            clearTimeout() {},
+            matchMedia: () => ({ matches: false })
+        },
+        document: {
+            addEventListener() {},
+            createElement: tag => new FakeNode(tag),
+            createTextNode: text => ({ tagName: '#text', nodeType: 3, textContent: text }),
+            getElementById: () => messages
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testAppendFormatted = appendFormattedAiChatMessage;`,
+        sandbox
+    );
+
+    const streamPromise = sandbox.testAppendFormatted('第一段內容\n\n第二段內容', {
+        stream: true,
+        followUps: [{ label: '延伸問題一？', query: '延伸問題一？' }]
+    });
+    const messageEl = messages.children[0];
+    assert.equal(messageEl.children[1].hidden, true);
+    assert.equal(messageEl.children[2].hidden, true);
+
+    let guard = 0;
+    while (timers.length > 0 && guard < 100) {
+        const next = timers.shift();
+        next();
+        guard += 1;
+    }
+    await streamPromise;
+    assert.equal(messageEl.children[0].children[0].textContent, '第一段內容');
+    assert.equal(messageEl.children[1].children[0].textContent, '第二段內容');
+    assert.equal(messageEl.children[1].hidden, false);
+    assert.equal(messageEl.children[2].hidden, false);
+});
+
+test('Questions use Google FAQ.csv first and fall back to Bible summaries without calling Gemini', async () => {
+    const messages = [];
+    const formattedAnswers = [];
+    const feed = {
+        url: 'https://example.test/faq.csv',
+        snapshotPath: '/data/faq.csv',
+        requiredHeaders: ['created_at', 'question', 'keywords', 'answer', 'model']
+    };
+    const sandbox = {
+        window: { MAPBIBLE_REFERENCE_FEEDS: { faq: feed } },
+        document: { addEventListener() {} },
+        console: { error() {} },
+        Papa,
+        loadReferenceCsvText: async () => Papa.unparse([
+            feed.requiredHeaders,
+            ['2026-01-01', '為什麼摩西不能進入迦南地？', '摩西,迦南地,擊打磐石', '摩西在加低斯擊打磐石。', 'gemini-2.5-flash']
+        ])
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testRespondToChatQuestion = respondToChatQuestion;`,
+        sandbox
+    );
+    sandbox.searchBibleSummaries = async () => [
+        { title: '馬太福音 第 6 章', excerpt: '饒恕與禱告', book: '馬太福音', chapter: 6 }
+    ];
+    sandbox.requestBibleChatAnswer = async () => assert.fail('Gemini should not be called');
+    sandbox.appendChatMessage = (_role, text) => messages.push(text);
+    sandbox.appendFormattedAiChatMessage = text => formattedAnswers.push(text);
+
+    await sandbox.testRespondToChatQuestion('摩西不能進入迦南地的原因');
+    assert.equal(formattedAnswers.length, 1);
+    assert.match(formattedAnswers[0], /摩西在加低斯擊打磐石。/);
+    assert.doesNotMatch(formattedAnswers[0], /最相關 FAQ：|相關 FAQ：/);
+
+    await sandbox.testRespondToChatQuestion('馬太福音禱告');
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /馬太福音 第 6 章/);
+});
+
+test('FAQ submit validates headers and appends only safe FAQ rows', async t => {
+    const oldUrl = process.env.MAPBIBLE_SHEETS_SCRIPT_URL;
+    const oldToken = process.env.MAPBIBLE_SHEETS_TOKEN;
+    process.env.MAPBIBLE_SHEETS_SCRIPT_URL = 'https://script.google.com/macros/s/test/exec';
+    process.env.MAPBIBLE_SHEETS_TOKEN = 'test-token';
+    t.after(() => {
+        if (oldUrl === undefined) delete process.env.MAPBIBLE_SHEETS_SCRIPT_URL;
+        else process.env.MAPBIBLE_SHEETS_SCRIPT_URL = oldUrl;
+        if (oldToken === undefined) delete process.env.MAPBIBLE_SHEETS_TOKEN;
+        else process.env.MAPBIBLE_SHEETS_TOKEN = oldToken;
+    });
+    let headers = 'created_at,question,keywords,answer,model\n';
+    let forwarded;
+    t.mock.method(globalThis, 'fetch', async (_url, options) => {
+        if (!options.method) return new Response(headers);
+        forwarded = JSON.parse(options.body);
+        return Response.json({ ok: true });
+    });
+    const makeRequest = () => new Request('https://example.test/faq', {
+        method: 'POST',
+        body: JSON.stringify({ question: '=malicious', keywords: 'test', answer: 'Answer', model: 'gemini-test' })
+    });
+    assert.equal((await faqSubmit(makeRequest())).status, 200);
+    assert.equal(forwarded.sheetName, 'FAQ');
+    assert.equal(forwarded.mode, 'append');
+    assert.equal(forwarded.rows[0][1], "'=malicious");
+    headers = '';
+    forwarded = undefined;
+    assert.equal((await faqSubmit(makeRequest())).status, 503);
+    assert.equal(forwarded, undefined);
+});
+
+test('FAQ failures show a generic message and log the underlying errors', async () => {
+    const messages = [];
+    const errors = [];
+    const sandbox = {
+        window: {},
+        document: { addEventListener() {} },
+        console: { error: (...args) => errors.push(args) }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testShowLocalFaqAnswer = showLocalFaqAnswer;
+        globalThis.testMaybePublishBibleChatFaq = maybePublishBibleChatFaq;`,
+        sandbox
+    );
+    sandbox.appendChatMessage = (_role, text) => messages.push(text);
+    sandbox.searchBibleChatFaq = async () => { throw new Error('FAQ fetch failed'); };
+    sandbox.publishBibleChatFaq = async () => { throw new Error('FAQ write failed'); };
+    await sandbox.testShowLocalFaqAnswer('question', [], false);
+    await sandbox.testMaybePublishBibleChatFaq(true, 'question', { answer: 'answer' });
+    assert.deepEqual(messages, ['系統線路暫時繁忙', '系統線路暫時繁忙']);
+    assert.deepEqual(errors.map(args => args[1].message), [
+        'FAQ fetch failed',
+        'FAQ and Bible summary search are unavailable.',
+        'FAQ write failed'
+    ]);
+});
+
+test('Firebase App Check initializes after the local debug flag', () => {
     const firebaseSync = readProjectFile('src/firebase-progress-sync.js');
     const debugFlagIndex = firebaseSync.indexOf('globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = true;');
     const appCheckImportIndex = firebaseSync.indexOf("await import('firebase/app-check')");

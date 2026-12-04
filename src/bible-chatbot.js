@@ -1,75 +1,124 @@
 const CHAT_TOGGLE_POSITION_KEY_PREFIX = 'mapbible-chat-toggle-position';
 const CHAT_KEYBOARD_INSET_THRESHOLD = 80;
+const CHAT_SEMANTIC_MODEL_ID = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
+const CHAT_THINKING_MIN_DELAY_MS = 420;
+const CHAT_TYPEWRITER_CHARS_PER_STEP = 3;
+const CHAT_TYPEWRITER_STEP_MS = 18;
+const CHAT_TYPEWRITER_SEGMENT_PAUSE_MS = 85;
 let chatToggleDrag = null;
 let suppressNextChatToggleClick = false;
+let activeChatTypewriter = null;
+
+const CHAT_POPULAR_QUESTIONS = [
+    { label: '摩西為何不能進迦南？', query: '為什麼摩西不能進入迦南地？' },
+    { label: '大衛為何合神心意？', query: '大衛為什麼被稱為合神心意的人？' },
+    { label: '馬太福音談禱告？', query: '馬太福音如何描述禱告？' },
+    { label: '好撒瑪利亞人的含義？', query: '好撒瑪利亞人的比喻有什麼含義？' }
+];
+
+const CHAT_TONE_TEMPLATES = {
+    zh: {
+        comfort: {
+            openings: [
+                '面對這樣的掙扎與重擔，心裡確實不容易。我們一起從經文的脈絡慢慢來看：',
+                '謝謝你願意提出這份疑問，在低谷或不安的時刻，聖經留下了很真實的安慰與提醒：',
+                '人在脆弱或困惑時特別需要亮光，不妨一起看看聖經怎麼回應這份心境：'
+            ],
+            transitions: ['同時，經文也溫柔地提醒我們：', '進一步來看，'],
+            closings: [
+                '讀到這裡，哪一個提醒最貼近你現在的心境？如果想翻閱相關經文，也可以隨時告訴我。',
+                '希望這段整理能帶給你一點平靜；你想接著讀讀這章經文，還是聊聊別的問題呢？'
+            ]
+        },
+        grace: {
+            openings: [
+                '聖經很誠實地面對人性的軟弱與跌倒，也同時顯明公義與悔改的出路：',
+                '這是一個很真實也發人深省的問題，經文沒有掩飾人的過犯，而是這樣記載：',
+                '談到過犯、饒恕與挽回，聖經給了我們既嚴肅又充滿憐憫的視角：'
+            ],
+            transitions: ['同時，經文也指出：', '進一步來看，'],
+            closings: [
+                '從這段記載中，你會想進一步了解後續悔改與挽回的過程嗎？',
+                '這段關於公義與憐憫的記載很值得細想，你想接著看看相關經文嗎？'
+            ]
+        },
+        warm: {
+            openings: [
+                '這是一個很貼近生命與日常實踐的問題，我們一起來看看聖經怎麼說：',
+                '很高興和你一起思想這個主題，經文在這方面留下了很實際的指引：',
+                '在信仰與生活的步伐裡，這確實是很值得細細體會的一環：'
+            ],
+            transitions: ['進一步來看，', '同時，經文也提醒：'],
+            closings: [
+                '如果把這份提醒放進日常裡，你會想先從哪個角度多認識一點呢？',
+                '你想接著翻閱這段經文，還是點選下方問題繼續探索呢？'
+            ]
+        },
+        steady: {
+            openings: [
+                '若把這個問題放回當時的聖經歷史與經文脈絡中，重點會清晰許多：',
+                '這正好觸及聖經敘事中很關鍵的一段脈絡，以下為你梳理核心重點：',
+                '我們可以順著經文的記載與背景，一步步看清當中的來龍去脈：'
+            ],
+            transitions: ['進一步來看，', '此外，在經文脈絡中：'],
+            closings: [
+                '順著這條脈絡，你會想接著了解相關背景，還是開啟經文對照看看？',
+                '對這段記載有沒有哪個細節特別引起你的好奇？可以點選下方問題繼續追問。'
+            ]
+        }
+    },
+    en: {
+        comfort: {
+            openings: [
+                'Walking through seasons of heaviness or uncertainty is never easy. Let us look gently at what Scripture shares:',
+                'Thank you for asking such a heartfelt question—Scripture speaks to moments of struggle with honesty and care:'
+            ],
+            transitions: ['At the same time,', 'Looking a step further,'],
+            closings: [
+                'Which part of this passage speaks most to what you are carrying today?',
+                'Would you like to open the chapter together or explore a related question below?'
+            ]
+        },
+        grace: {
+            openings: [
+                'Scripture speaks very honestly about human failure while also pointing toward justice, mercy, and restoration:',
+                'This touches on an important tension between accountability and grace in the biblical narrative:'
+            ],
+            transitions: ['At the same time,', 'Furthermore,'],
+            closings: [
+                'Would you like to explore how repentance and restoration unfold from here?',
+                'Shall we open the passage in the reader or look into a related question?'
+            ]
+        },
+        warm: {
+            openings: [
+                'That is a wonderful question for everyday faith and reflection—here is how Scripture guides us:',
+                'Glad to reflect on this theme together. Here are the key biblical insights:'
+            ],
+            transitions: ['Looking further,', 'Alongside this,'],
+            closings: [
+                'How does this perspective connect with what you are exploring right now?',
+                'Would you like to read the chapter directly or continue with a follow-up question?'
+            ]
+        },
+        steady: {
+            openings: [
+                'Placing this question in its biblical and historical context helps make the main points clear:',
+                'Here is a concise look at the core scriptural context behind your question:'
+            ],
+            transitions: ['In addition,', 'Looking further into the context,'],
+            closings: [
+                'Would you like to dig deeper into the historical background or open the passage to read along?',
+                'Curious about a connected detail? Feel free to tap one of the follow-up questions below.'
+            ]
+        }
+    }
+};
 
 function getChatTogglePositionKey() {
     const viewport = window.matchMedia('(max-width: 760px)').matches ? 'mobile' : 'desktop';
     return `${CHAT_TOGGLE_POSITION_KEY_PREFIX}-${viewport}`;
 }
-
-const CHAT_TOPIC_GUIDES = [
-    {
-        keywords: ['創造', '天地', '受造', 'creation', 'created the world', 'who created'],
-        answer: '創世記開篇描述神創造天地、光與生命。想讀完整敘事，可從創世記第 1 章開始。',
-        reference: { book: '創世記', chapter: 1, verse: 1 }
-    },
-    {
-        keywords: ['禱告', '祈禱', '主禱文', 'prayer', 'pray'],
-        answer: '耶穌在登山寶訓教導門徒禱告，主禱文是很好的起點。',
-        reference: { book: '馬太福音', chapter: 6, verse: 9 }
-    },
-    {
-        keywords: ['擔心', '憂慮', '焦慮', 'worry', 'anxious', 'anxiety'],
-        answer: '耶穌談到憂慮時，提醒聽眾留意天父的看顧；腓立比書也談到以禱告面對憂慮。',
-        reference: { book: '馬太福音', chapter: 6, verse: 25 }
-    },
-    {
-        keywords: ['愛', 'love', 'loving'],
-        answer: '哥林多前書第 13 章以忍耐、恩慈和不求自己的益處，說明愛如何實踐。',
-        reference: { book: '哥林多前書', chapter: 13, verse: 4 }
-    },
-    {
-        keywords: ['饒恕', '赦免', '原諒', 'forgive', 'forgiveness'],
-        answer: '耶穌教導門徒彼此饒恕；馬太福音第 18 章也記載了關於饒恕的比喻。',
-        reference: { book: '馬太福音', chapter: 6, verse: 14 }
-    },
-    {
-        keywords: ['救恩', '得救', 'salvation', 'saved'],
-        answer: '約翰福音第 3 章談到神的愛與永生；羅馬書則說明信仰告白與得救。',
-        reference: { book: '約翰福音', chapter: 3, verse: 16 }
-    },
-    {
-        keywords: ['信心', '相信', 'faith', 'believe'],
-        answer: '希伯來書第 11 章回顧信心人物，並說明信心如何影響他們的生活。',
-        reference: { book: '希伯來書', chapter: 11, verse: 1 }
-    },
-    {
-        keywords: ['盼望', '希望', 'hope'],
-        answer: '羅馬書第 15 章把盼望與信靠、喜樂和平安連在一起。',
-        reference: { book: '羅馬書', chapter: 15, verse: 13 }
-    },
-    {
-        keywords: ['智慧', 'wisdom'],
-        answer: '雅各書鼓勵缺少智慧的人向神祈求；箴言也提供許多生活智慧。',
-        reference: { book: '雅各書', chapter: 1, verse: 5 }
-    },
-    {
-        keywords: ['苦難', '受苦', '痛苦', 'suffering', 'grief'],
-        answer: '詩篇常以禱告表達人在困苦中的感受，也描寫神靠近傷心的人。',
-        reference: { book: '詩篇', chapter: 34, verse: 18 }
-    },
-    {
-        keywords: ['平安', 'peace'],
-        answer: '約翰福音第 14 章記載耶穌對門徒談平安，也可參考腓立比書第 4 章。',
-        reference: { book: '約翰福音', chapter: 14, verse: 27 }
-    },
-    {
-        keywords: ['聖經是什麼', '聖經內容', 'what is the bible', 'about the bible'],
-        answer: '聖經由舊約與新約組成，包含信仰、歷史、詩歌、智慧文學與耶穌的生平教導。',
-        reference: { book: '路加福音', chapter: 24, verse: 27 }
-    }
-];
 
 const CHAT_MODE_COMMANDS = [
     { mode: 'progress', journey: false, names: ['我的進度', '讀經進度', '閱讀進度', 'progress', 'reading progress'] },
@@ -122,29 +171,54 @@ const CHAT_SUMMARY_STOP_WORDS = new Set([
 ]);
 const CHAT_SUMMARY_TERM_ALIASES = {
     abraham: ['亞伯拉罕'],
+    anxious: ['憂慮', '焦慮'],
+    anxiety: ['憂慮', '焦慮'],
+    baptism: ['受洗', '洗禮'],
+    canaan: ['迦南'],
+    church: ['教會'],
     creation: ['創造', '受造'],
     covenant: ['立約', '盟約'],
+    daniel: ['但以理'],
     david: ['大衛'],
     egypt: ['埃及'],
+    esther: ['以斯帖'],
     faith: ['信心', '信靠'],
+    fear: ['害怕', '恐懼', '懼怕'],
     forgiveness: ['饒恕', '赦免'],
     forgive: ['饒恕', '赦免'],
+    grace: ['恩典'],
+    grief: ['悲傷', '哀傷', '苦難'],
     hope: ['盼望'],
     israel: ['以色列'],
+    jerusalem: ['耶路撒冷'],
     jesus: ['耶穌'],
+    jonah: ['約拿'],
     joseph: ['約瑟'],
+    law: ['律法'],
+    lonely: ['孤單', '孤獨'],
     love: ['愛', '慈愛'],
+    mercy: ['憐憫', '慈悲'],
     moses: ['摩西'],
+    parable: ['比喻'],
+    paul: ['保羅'],
     peace: ['平安'],
+    peter: ['彼得'],
     prayer: ['禱告', '祈禱'],
     pray: ['禱告', '祈禱'],
+    prophecy: ['預言', '先知'],
+    repent: ['悔改'],
+    repentance: ['悔改'],
     resurrection: ['復活'],
+    ruth: ['路得'],
     salvation: ['救恩', '得救'],
-    sin: ['罪'],
+    sin: ['罪', '犯罪'],
+    solomon: ['所羅門'],
     suffering: ['苦難', '受苦'],
-    wisdom: ['智慧']
+    wisdom: ['智慧'],
+    worry: ['憂慮', '擔心']
 };
 let bibleChatSummaryIndexPromise = null;
+let bibleChatFaqPromise = null;
 let bibleChatConversation = [];
 let bibleChatRequestPending = false;
 
@@ -317,6 +391,803 @@ async function searchBibleSummaries(input) {
     return matches;
 }
 
+function getChatKeywords(input) {
+    const terms = getChatSummarySearchTerms(input);
+    return terms.groups.map(group =>
+        [...group.entries()].sort((left, right) => right[1] - left[1] || right[0].length - left[0].length)[0]?.[0]
+    ).filter(Boolean).slice(0, 8);
+}
+
+function normalizeChatFaqText(text) {
+    return String(text || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s，。！？、；：「」『』（）()《》〈〉,.!?;:"'？?]/g, '');
+}
+
+function parseChatFaqKeywords(rawKeywords) {
+    return String(rawKeywords || '')
+        .split(/[,，、;；\n]+/)
+        .map(keyword => keyword.trim().toLowerCase())
+        .filter(Boolean);
+}
+
+function buildBibleChatFaqIndex(rows) {
+    const entries = [];
+    const termDocumentFrequency = new Map();
+
+    for (const row of rows) {
+        const question = row.question?.trim();
+        const answer = row.answer?.trim();
+        if (!question || !answer) continue;
+
+        const keywords = parseChatFaqKeywords(row.keywords);
+        const normalizedQuestion = normalizeChatFaqText(question);
+        const questionLower = question.toLowerCase();
+        const searchText = `${questionLower}\n${keywords.join(' ')}`;
+        const entryTerms = getChatSummarySearchTerms(searchText);
+        const uniqueTerms = new Set([...entryTerms.keys(), ...keywords]);
+
+        for (const term of uniqueTerms) {
+            termDocumentFrequency.set(term, (termDocumentFrequency.get(term) || 0) + 1);
+        }
+
+        entries.push({
+            question,
+            answer,
+            keywords,
+            rawKeywords: row.keywords || '',
+            model: row.model || '',
+            created_at: row.created_at || '',
+            normalizedQuestion,
+            questionLower,
+            searchText
+        });
+    }
+
+    return { entries, termDocumentFrequency };
+}
+
+async function loadBibleChatFaq() {
+    if (!bibleChatFaqPromise) {
+        bibleChatFaqPromise = (async () => {
+            const feed = window.MAPBIBLE_REFERENCE_FEEDS.faq;
+            let csv = await loadReferenceCsvText(feed.url);
+            if (!csv.trim()) {
+                const snapshot = await fetch(feed.snapshotPath);
+                if (!snapshot.ok) throw new Error(`FAQ snapshot returned HTTP ${snapshot.status}`);
+                csv = await snapshot.text();
+            }
+            const parsed = Papa.parse(csv, { header: true, skipEmptyLines: 'greedy' });
+            if (parsed.errors.length || feed.requiredHeaders.some(header => !parsed.meta.fields?.includes(header))) {
+                throw new Error('FAQ CSV has invalid headers or rows.');
+            }
+            return buildBibleChatFaqIndex(parsed.data);
+        })().catch(error => {
+            bibleChatFaqPromise = null;
+            throw error;
+        });
+    }
+    return bibleChatFaqPromise;
+}
+
+function getFaqIndexFromLoaded(loaded) {
+    if (Array.isArray(loaded)) {
+        return buildBibleChatFaqIndex(loaded);
+    }
+    if (loaded && Array.isArray(loaded.entries)) {
+        return loaded;
+    }
+    return { entries: [], termDocumentFrequency: new Map() };
+}
+
+async function searchBibleChatFaq(input, limit = 4) {
+    const terms = getChatSummarySearchTerms(input);
+    const normalized = normalizeChatFaqText(input);
+    const inputLower = String(input || '').trim().toLowerCase();
+    if (!normalized) return [];
+
+    const { entries, termDocumentFrequency } = getFaqIndexFromLoaded(await loadBibleChatFaq());
+    if (!entries.length) return [];
+
+    const totalDocs = entries.length;
+    const idf = term => Math.log((totalDocs + 1) / ((termDocumentFrequency.get(term) || 0) + 1)) + 1;
+
+    const lexicalCandidates = entries.map(entry => {
+        const exact = entry.normalizedQuestion === normalized;
+        let score = exact ? 1000 : 0;
+
+        const matchedKeywords = entry.keywords.filter(keyword => {
+            if (keyword.length < 2) {
+                return normalized === keyword || inputLower.split(/\s+/).includes(keyword);
+            }
+            if (/^[a-z0-9]+$/.test(keyword)) {
+                return new RegExp(`\\b${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(inputLower);
+            }
+            return normalized.includes(normalizeChatFaqText(keyword));
+        });
+
+        for (const keyword of matchedKeywords) {
+            score += (keyword.length >= 3 ? 8 : 5) * idf(keyword);
+        }
+
+        const matchedTerms = [...terms.keys()].filter(term => entry.searchText.includes(term));
+        for (const term of matchedTerms) {
+            const termWeight = terms.get(term) * idf(term);
+            score += entry.questionLower.includes(term) ? termWeight * 1.35 : termWeight;
+        }
+
+        const matchedGroups = terms.groups.filter(group =>
+            [...group.keys()].some(term => entry.searchText.includes(term))
+        ).length;
+        const groupCoverage = terms.groups.length > 0 ? matchedGroups / terms.groups.length : 0;
+        if (groupCoverage > 0) {
+            score *= 0.7 + 0.6 * groupCoverage;
+        }
+
+        if (!exact && score > 0) {
+            const lengthNorm = Math.pow(Math.max(14, entry.normalizedQuestion.length) / 14, 0.45);
+            score /= lengthNorm;
+        }
+
+        return {
+            entry,
+            exact,
+            matchedKeywords,
+            matchedTerms,
+            matchedGroups,
+            lexicalScore: score,
+            semanticSim: null,
+            score
+        };
+    });
+
+    const semantic = globalThis.__MAPBIBLE_CHAT_SEMANTIC__;
+    if (semantic && typeof semantic.embedTexts === 'function' && typeof semantic.cosineSimilarity === 'function') {
+        const recallPool = lexicalCandidates
+            .filter(item => item.exact || item.lexicalScore > 0)
+            .sort((left, right) => right.lexicalScore - left.lexicalScore)
+            .slice(0, 18);
+
+        if (recallPool.length < 8 && entries.length <= 40) {
+            const seen = new Set(recallPool.map(item => item.entry));
+            for (const item of lexicalCandidates) {
+                if (!seen.has(item.entry)) {
+                    recallPool.push(item);
+                    if (recallPool.length >= 24) break;
+                }
+            }
+        }
+
+        if (recallPool.length > 0) {
+            try {
+                const textsToEmbed = [
+                    input,
+                    ...recallPool.map(item => `${item.entry.question} ${item.entry.rawKeywords}`.trim())
+                ];
+                const vectors = await semantic.embedTexts(textsToEmbed, { timeoutMs: 2800 });
+                const queryVec = vectors?.[0];
+                if (queryVec) {
+                    recallPool.forEach((item, idx) => {
+                        const candidateVec = vectors[idx + 1];
+                        if (!candidateVec) return;
+                        const sim = semantic.cosineSimilarity(queryVec, candidateVec);
+                        item.semanticSim = sim;
+                        if (!item.exact) {
+                            item.score = item.lexicalScore + Math.max(0, sim) * 52;
+                            if (sim < 0.24) {
+                                item.score *= 0.45;
+                            }
+                        }
+                    });
+                }
+            } catch (error) {
+                console.warn('語意模型重排略過，改用關鍵詞排序：', error);
+            }
+        }
+    }
+
+    const scored = lexicalCandidates.filter(match => {
+        if (match.exact) return true;
+        if (typeof match.semanticSim === 'number' && match.semanticSim >= 0.56) return true;
+        if (typeof match.semanticSim === 'number' && match.semanticSim < 0.22 && match.matchedKeywords.length < 2) {
+            return false;
+        }
+        if (match.matchedKeywords.length >= 2) return true;
+        if (match.matchedKeywords.length >= 1 && (match.matchedGroups >= Math.min(2, terms.groups.length) || match.lexicalScore >= 6)) {
+            return true;
+        }
+        return match.matchedTerms.length >= 1 &&
+            match.matchedGroups >= Math.min(2, terms.groups.length) &&
+            match.lexicalScore >= 4;
+    }).sort((left, right) =>
+        Number(right.exact) - Number(left.exact)
+        || right.score - left.score
+        || left.entry.question.length - right.entry.question.length
+    );
+
+    return scored.slice(0, limit).map(match => ({
+        question: match.entry.question,
+        keywords: match.entry.rawKeywords,
+        answer: match.entry.answer,
+        model: match.entry.model,
+        exact: match.exact,
+        score: match.score,
+        semanticSim: match.semanticSim
+    }));
+}
+
+function hashChatTextSeed(text) {
+    const source = String(text || '');
+    let hash = 0;
+    for (let index = 0; index < source.length; index++) {
+        hash = ((hash << 5) - hash + source.charCodeAt(index)) | 0;
+    }
+    return Math.abs(hash);
+}
+
+function pickChatVariant(items, seedText) {
+    if (!Array.isArray(items) || items.length === 0) return '';
+    return items[hashChatTextSeed(seedText) % items.length];
+}
+
+function isPrimarilyEnglishText(text) {
+    const value = String(text || '');
+    return !/[\u3400-\u9fff]/.test(value) && /[a-z]/i.test(value);
+}
+
+function analyzeChatQuestionComplexity(question) {
+    const raw = String(question || '').trim();
+    const cleaned = normalizeChatFaqText(raw);
+    const cjkCount = (raw.match(/[\u3400-\u9fff]/g) || []).length;
+    const englishWordCount = (raw.match(/[a-z0-9]+/gi) || []).length;
+    const questionMarkCount = (raw.match(/[？?]/g) || []).length;
+
+    const broadPattern = /(?:全書|整本|整卷|綜覽|總覽|比較|對照|異同|演變|歷史脈絡|寫作背景|神學意義|全面|詳細|深入|有哪些|各章|貫穿|如何不矛盾|overview|compare|difference|throughout|in detail|comprehensive|theological|historical context)/i;
+    const moderatePattern = /(?:為什麼|為何|為甚麼|如何|怎麼|怎樣|含義|意義|原因|背景|教導|啟示|關係|why|how|meaning|explain|purpose|significance)/i;
+
+    if (broadPattern.test(raw) || questionMarkCount >= 2 || cjkCount >= 36 || englishWordCount >= 16) {
+        return { tier: 'detailed', maxPoints: 4, maxChars: 460 };
+    }
+    if (moderatePattern.test(raw) || cjkCount >= 16 || englishWordCount >= 8 || cleaned.length >= 22) {
+        return { tier: 'balanced', maxPoints: 2, maxChars: 240 };
+    }
+    return { tier: 'concise', maxPoints: 2, maxChars: 168 };
+}
+
+function detectChatQuestionTone(question, semanticToneResult = null) {
+    const raw = String(question || '');
+    const comfortPattern = /(?:憂慮|焦慮|擔心|害怕|恐懼|苦難|痛苦|受苦|傷心|難過|孤單|寂寞|無助|疲乏|絕望|低谷|壓力|失眠|失去|哀傷|撐不住|anxious|anxiety|worry|afraid|fear|suffering|grief|sad|lonely|depressed|hopeless)/i;
+    const gracePattern = /(?:犯罪|犯了|罪行|罪惡|罪疚|過犯|悔改|認罪|赦免|饒恕|原諒|跌倒|試探|背叛|軟弱|sin|sinned|forgive|forgiveness|repent|guilt|mercy|temptation)/i;
+    const warmPattern = /(?:禱告|祈禱|主禱文|信心|信靠|盼望|希望|愛人|彼此相愛|智慧|平安|喜樂|服事|生活|日常|人際|家庭|門徒|跟隨|靈修|pray|prayer|faith|trust|hope|love|peace|wisdom|joy|daily)/i;
+    const steadyPattern = /(?:歷史|考古|地理|地圖|年代|王朝|帝國|先知|律法|獻祭|盟約|支派|族譜|結構|作者|預表|末世|戰役|被擄|history|geography|map|king|empire|law|covenant|prophecy|author)/i;
+
+    if (comfortPattern.test(raw)) return 'comfort';
+    if (gracePattern.test(raw)) return 'grace';
+    if (semanticToneResult?.tone && typeof semanticToneResult.score === 'number' && semanticToneResult.score >= 0.3) {
+        return semanticToneResult.tone;
+    }
+    if (warmPattern.test(raw)) return 'warm';
+    if (steadyPattern.test(raw)) return 'steady';
+    return 'steady';
+}
+
+function parseAnswerBlocks(rawAnswer) {
+    const lines = String(rawAnswer || '').split(/\r?\n/);
+    const blocks = [];
+    for (const rawLine of lines) {
+        const trimmed = rawLine.trim();
+        if (!trimmed) continue;
+        const bulletMatch = trimmed.match(/^(?:[*•-]|\d+\.)\s+(.*)$/);
+        if (bulletMatch) {
+            blocks.push({ kind: 'bullet', prefix: trimmed.slice(0, trimmed.length - bulletMatch[1].length), content: bulletMatch[1].trim() });
+        } else {
+            blocks.push({ kind: 'paragraph', prefix: '', content: trimmed });
+        }
+    }
+    return blocks;
+}
+
+function stripRoboticMetaPreface(text) {
+    return String(text || '')
+        .replace(/^提供的聖經摘要資料並未直接說明[^，。]*[，,]\s*但(?:從)?/, '從')
+        .replace(/^根據提供的聖經摘要資料[，,]\s*/, '')
+        .trim();
+}
+
+function isPureMetaIntroParagraph(text, hasSubsequentBlocks) {
+    if (!hasSubsequentBlocks) return false;
+    const trimmed = String(text || '').trim();
+    if (!/[：:]$/.test(trimmed)) return false;
+    return /(?:主要原因|原因與背景|主要可以從|集中在幾個方面|主要有以下|主要傳達了以下|以下幾個重點|探討[：:]$|理解[：:]$|方面[：:]$|目的[：:]$|含義[：:]$|特質與對上帝的態度[：:]$)/.test(trimmed) ||
+        trimmed.length <= 56;
+}
+
+function trimSentenceBoundary(text, maxChars) {
+    const cleaned = String(text || '').trim();
+    if (cleaned.length <= maxChars) return cleaned;
+    const sentences = cleaned.match(/[^。！？!?]+[。！？!?]?/g) || [cleaned];
+    if (sentences.length <= 1) return cleaned;
+
+    let result = '';
+    for (const sentence of sentences) {
+        const candidate = `${result}${sentence.trim()}`;
+        if (!result) {
+            result = sentence.trim();
+            continue;
+        }
+        if (candidate.length <= maxChars || (!findFirstChatVerseReference(result) && findFirstChatVerseReference(sentence) && candidate.length <= maxChars + 55)) {
+            result = candidate;
+        } else {
+            break;
+        }
+    }
+    return result || cleaned;
+}
+
+function composeGroundedHumanAnswer(rawAnswer, options = {}) {
+    const question = String(options.question || '').trim();
+    const cleanedRaw = String(rawAnswer || '').trim();
+    if (!cleanedRaw) return '';
+
+    const language = isPrimarilyEnglishText(cleanedRaw) ? 'en' : 'zh';
+    const complexity = options.complexity || analyzeChatQuestionComplexity(question || cleanedRaw);
+    const tone = options.tone || detectChatQuestionTone(question, options.semanticTone);
+    const templates = CHAT_TONE_TEMPLATES[language][tone] || CHAT_TONE_TEMPLATES[language].steady;
+    const seed = `${question}|${cleanedRaw.slice(0, 48)}`;
+
+    const rawBlocks = parseAnswerBlocks(cleanedRaw);
+    const filteredBlocks = rawBlocks
+        .filter((block, index) => !(index === 0 && block.kind === 'paragraph' && isPureMetaIntroParagraph(block.content, rawBlocks.length > 1)))
+        .map(block => ({
+            ...block,
+            content: stripRoboticMetaPreface(block.content)
+        }))
+        .filter(block => block.content.length > 0);
+
+    const workingBlocks = filteredBlocks.length > 0 ? filteredBlocks : [{ kind: 'paragraph', prefix: '', content: cleanedRaw }];
+    const terms = getChatSummarySearchTerms(question);
+
+    const scoredBlocks = workingBlocks.map((block, index) => {
+        let relevance = index === 0 ? 2.4 : 0;
+        const lower = block.content.toLowerCase();
+        for (const [term, weight] of terms.entries()) {
+            if (lower.includes(term)) relevance += weight;
+        }
+        if (findFirstChatVerseReference(block.content) || /《[^》]+》/.test(block.content)) {
+            relevance += 3.2;
+        }
+        if (Array.isArray(options.segmentScores) && typeof options.segmentScores[index] === 'number') {
+            relevance += Math.max(0, options.segmentScores[index]) * 12;
+        }
+        return { block, index, relevance };
+    });
+
+    const selectedIndices = scoredBlocks
+        .slice()
+        .sort((left, right) => right.relevance - left.relevance || left.index - right.index)
+        .slice(0, complexity.maxPoints)
+        .map(item => item.index)
+        .sort((a, b) => a - b);
+
+    const perBlockCharCap = complexity.tier === 'concise'
+        ? Math.max(85, Math.floor(complexity.maxChars * 0.72))
+        : complexity.tier === 'balanced'
+            ? Math.max(115, Math.floor(complexity.maxChars * 0.78))
+            : complexity.maxChars;
+
+    const chosenBlocks = [];
+    let accumulatedChars = 0;
+    for (const blockIndex of selectedIndices) {
+        const item = workingBlocks[blockIndex];
+        const trimmedContent = complexity.tier === 'detailed'
+            ? item.content
+            : trimSentenceBoundary(item.content, perBlockCharCap);
+        if (chosenBlocks.length > 0 && accumulatedChars + trimmedContent.length > complexity.maxChars + 55) {
+            break;
+        }
+        chosenBlocks.push({ ...item, content: trimmedContent });
+        accumulatedChars += trimmedContent.length;
+    }
+
+    const extractLooseBookChapterRef = (text) => {
+        const strict = findFirstChatVerseReference(text);
+        if (strict) return strict;
+        for (const [candidate, canonicalBook] of getChatBibleBookCandidates()) {
+            const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const m = new RegExp(`《?${escaped}》?\\s*第?\\s*(\\d{1,3})\\s*章(?:\\s*第?\\s*(\\d{1,3})\\s*節)?`, 'i').exec(String(text || ''));
+            if (m) {
+                const ch = Number(m[1]);
+                const vs = m[2] ? `第${Number(m[2])}節` : '';
+                return { book: canonicalBook, chapter: ch, verse: Number(m[2] || 1), raw: `${canonicalBook}第${ch}章${vs}` };
+            }
+        }
+        return null;
+    };
+
+    const pickBlockReference = (blockText) => {
+        if (findFirstChatVerseReference(blockText)) return null;
+        const loose = extractLooseBookChapterRef(blockText);
+        if (loose) return loose;
+        if (Array.isArray(options.summaryResults) && options.summaryResults.length > 0) {
+            const blockTerms = getChatSummarySearchTerms(blockText);
+            let best = null;
+            let bestScore = 0;
+            for (const s of options.summaryResults) {
+                const sText = `${s.book || ''} ${s.summary || ''} ${s.title || ''}`.toLowerCase();
+                let sc = 0;
+                for (const [term, weight] of blockTerms.entries()) {
+                    if (sText.includes(term)) sc += weight;
+                }
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    best = s;
+                }
+            }
+            if (best?.book && best?.chapter) {
+                return extractLooseBookChapterRef(`${best.book}第${best.chapter}章`);
+            }
+        }
+        return extractLooseBookChapterRef(cleanedRaw) || (options.fallbackReference ? extractLooseBookChapterRef(options.fallbackReference) : null);
+    };
+
+    const formattedBlocks = chosenBlocks.map((item, idx) => {
+        let text = item.content;
+        const blockRef = pickBlockReference(text);
+        if (blockRef) {
+            text = language === 'en'
+                ? `${text} (Reference: ${blockRef.raw})`
+                : `${text}（參考經文：${blockRef.raw}）`;
+        }
+        if (item.kind === 'bullet') {
+            return `- ${text}`;
+        }
+        if (idx > 0 && chosenBlocks[idx - 1].kind === 'paragraph' &&
+            !/^(?:首先|第一|第二|同時|此外|另外|因此|其次|再者|然而|最後|總括|furthermore|first|second|in addition|at the same time|moreover|therefore)/i.test(text)) {
+            const transition = pickChatVariant(templates.transitions, `${seed}:${idx}`);
+            const joiner = language === 'en' ? `${transition} ` : transition;
+            return `${joiner}${text}`;
+        }
+        return text;
+    });
+
+    const coreBody = formattedBlocks.join(chosenBlocks.every(item => item.kind === 'bullet') ? '\n' : '\n\n');
+    const opening = pickChatVariant(templates.openings, seed);
+    const closing = pickChatVariant(templates.closings, `${seed}:close`);
+    const endsWithQuestion = /[？?]\s*$/.test(coreBody);
+
+    return endsWithQuestion
+        ? `${opening}\n\n${coreBody}`
+        : `${opening}\n\n${coreBody}\n\n${closing}`;
+}
+
+function shortenFollowUpLabel(question, rawKeywords = '') {
+    const trimmed = String(question || '').trim();
+    const isEn = isPrimarilyEnglishText(trimmed);
+    const maxLen = isEn ? 42 : 26;
+    if (trimmed.length <= maxLen) return trimmed;
+
+    const clauses = trimmed.split(/[—─；;，,：:]/).map(part => part.trim()).filter(Boolean);
+    const lastClause = clauses[clauses.length - 1] || '';
+    const hasDanglingPronoun = /^(?:那麼|那|這|他|她|他們|因此|所以|但|然而|難道)/.test(lastClause);
+    if (!hasDanglingPronoun && lastClause.length >= 6 && lastClause.length <= maxLen && /[？?]$/.test(lastClause)) {
+        return lastClause;
+    }
+
+    const keywords = parseChatFaqKeywords(rawKeywords);
+    const primaryKeyword = keywords.find(kw => kw.length >= 2 && kw.length <= 12);
+    if (primaryKeyword && !isEn) {
+        return `「${primaryKeyword}」有什麼背景？`;
+    }
+
+    return `${trimmed.slice(0, maxLen - 1).trim()}…`;
+}
+
+async function pickShortFollowUpQuestions(input, faqResults = [], summaryResults = []) {
+    const currentNorm = normalizeChatFaqText(input);
+    const primaryNorm = faqResults[0] ? normalizeChatFaqText(faqResults[0].question) : '';
+    const seen = new Set([currentNorm, primaryNorm].filter(Boolean));
+    const seenLabels = new Set();
+    const suggestions = [];
+
+    const addCandidate = (query, keywords = '', customLabel = '') => {
+        const cleanQuery = String(query || '').trim();
+        const norm = normalizeChatFaqText(cleanQuery);
+        if (!cleanQuery || !norm || seen.has(norm)) return;
+        const label = customLabel || shortenFollowUpLabel(cleanQuery, keywords);
+        const labelNorm = normalizeChatFaqText(label);
+        if (!labelNorm || seenLabels.has(labelNorm)) return;
+        seen.add(norm);
+        seenLabels.add(labelNorm);
+        suggestions.push({
+            label,
+            query: cleanQuery
+        });
+    };
+
+    const contextText = `${input} ${faqResults[0]?.question || ''} ${faqResults[0]?.answer || ''}`;
+    const contextTerms = getChatSummarySearchTerms(contextText);
+    const scoreFollowUpRelevance = (text, keywords = '') => {
+        const lower = `${text} ${keywords}`.toLowerCase();
+        let relevance = 0;
+        for (const [term, weight] of contextTerms.entries()) {
+            if (lower.includes(term)) relevance += weight;
+        }
+        return relevance;
+    };
+
+    const secondaryFaqs = faqResults.slice(1).sort((left, right) => {
+        const rightRel = scoreFollowUpRelevance(right.question, right.keywords) + right.score;
+        const leftRel = scoreFollowUpRelevance(left.question, left.keywords) + left.score;
+        return rightRel - leftRel;
+    });
+    for (const item of secondaryFaqs) {
+        addCandidate(item.question, item.keywords);
+        if (suggestions.length >= 2) return suggestions.slice(0, 2);
+    }
+
+    if (bibleChatFaqPromise && faqResults[0]) {
+        try {
+            const { entries } = getFaqIndexFromLoaded(await bibleChatFaqPromise);
+            const anchorKeywords = new Set(parseChatFaqKeywords(faqResults[0].keywords));
+            const relatedEntries = entries
+                .filter(entry =>
+                    !seen.has(entry.normalizedQuestion) &&
+                    entry.keywords.some(kw => anchorKeywords.has(kw))
+                )
+                .map(entry => ({
+                    entry,
+                    rel: scoreFollowUpRelevance(entry.question, entry.rawKeywords)
+                }))
+                .sort((left, right) => right.rel - left.rel || left.entry.question.length - right.entry.question.length)
+                .map(item => item.entry);
+            for (const entry of relatedEntries) {
+                addCandidate(entry.question, entry.rawKeywords);
+                if (suggestions.length >= 2) return suggestions.slice(0, 2);
+            }
+        } catch {
+            // Ignore index lookup errors when building optional follow-ups
+        }
+    }
+
+    for (const summary of summaryResults) {
+        if (summary?.book) {
+            addCandidate(
+                `《${summary.book}》的核心主題是什麼？`,
+                summary.book,
+                `${summary.book}的核心主題？`
+            );
+            if (suggestions.length >= 2) return suggestions.slice(0, 2);
+        }
+    }
+
+    for (const popular of CHAT_POPULAR_QUESTIONS) {
+        addCandidate(popular.query, '', popular.label);
+        if (suggestions.length >= 2) break;
+    }
+
+    return suggestions.slice(0, 2);
+}
+
+function updateChatSuggestionBar(followUps) {
+    if (!Array.isArray(followUps) || followUps.length === 0) return;
+    if (typeof document.querySelector !== 'function' || typeof document.createElement !== 'function') return;
+    const container = document.querySelector('.bible-chat-suggestions');
+    if (!container) return;
+
+    while (container.firstChild) {
+        container.removeChild(container.firstChild);
+    }
+    if (Array.isArray(container.children)) {
+        container.children.length = 0;
+    }
+
+    for (const item of followUps.slice(0, 2)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset = button.dataset || {};
+        button.dataset.chatSuggestion = item.query;
+        if (typeof button.setAttribute === 'function') {
+            button.setAttribute('data-chat-suggestion', item.query);
+        }
+        button.textContent = item.label;
+        container.appendChild(button);
+    }
+}
+
+function createChatChipGroupElement(labelText, items, extraClass = '') {
+    if (!Array.isArray(items) || items.length === 0 || typeof document.createElement !== 'function') {
+        return null;
+    }
+    const group = document.createElement('div');
+    group.className = `bible-chat-chip-group${extraClass ? ` ${extraClass}` : ''}`;
+
+    const label = document.createElement('span');
+    label.className = 'bible-chat-chip-label';
+    label.textContent = labelText;
+    group.appendChild(label);
+
+    const list = document.createElement('div');
+    list.className = 'bible-chat-chip-list';
+    for (const item of items) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bible-chat-chip';
+        btn.dataset = btn.dataset || {};
+        btn.dataset.chatSuggestion = item.query;
+        if (typeof btn.setAttribute === 'function') {
+            btn.setAttribute('data-chat-suggestion', item.query);
+        }
+        btn.textContent = item.label;
+        list.appendChild(btn);
+    }
+    group.appendChild(list);
+    return group;
+}
+
+async function publishBibleChatFaq(question, result) {
+    const response = await fetch('/.netlify/functions/faq-submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            question,
+            keywords: getChatKeywords(question).join(', '),
+            answer: result.answer,
+            model: result.model
+        })
+    });
+    if (!response.ok) throw new Error(`FAQ publishing failed (HTTP ${response.status}).`);
+    const body = await response.json();
+    if (body.ok !== true) throw new Error('FAQ publishing was not confirmed.');
+    bibleChatFaqPromise = null;
+}
+
+function appendFaqAnswerMessage(faqResults, summaryResults, options = {}) {
+    if (faqResults.length > 0) {
+        const composed = composeGroundedHumanAnswer(faqResults[0].answer, options);
+        return appendFormattedAiChatMessage(composed, {
+            stream: Boolean(options.stream),
+            followUps: options.followUps || []
+        });
+    }
+
+    if (summaryResults.length > 0) {
+        return appendBibleSummaryResults(summaryResults, options);
+    }
+
+    const noMatchFollowUps = Array.isArray(options.followUps) && options.followUps.length > 0
+        ? options.followUps
+        : CHAT_POPULAR_QUESTIONS.slice(0, 2);
+    return appendChatMessage(
+        'assistant',
+        '謝謝你的提問！目前在 FAQ 與本機聖經摘要中還沒有找到完全對應的內容。你可以換個關鍵詞、加上書卷或人物名稱，或點選下方問題一起探索：',
+        null,
+        { followUps: noMatchFollowUps }
+    );
+}
+
+function prefersReducedChatMotion() {
+    return typeof window === 'undefined' ||
+        typeof window.requestAnimationFrame !== 'function' ||
+        typeof window.setTimeout !== 'function' ||
+        window.__MAPBIBLE_CHAT_FAST_MODE__ === true ||
+        Boolean(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+async function waitForChatThinkingDelay(startedAt) {
+    if (prefersReducedChatMotion()) return;
+    const elapsed = Date.now() - startedAt;
+    const remaining = CHAT_THINKING_MIN_DELAY_MS - elapsed;
+    if (remaining > 0) {
+        await new Promise(resolve => window.setTimeout(resolve, remaining));
+    }
+}
+
+async function computeSemanticSegmentScores(question, primaryFaq) {
+    const semantic = globalThis.__MAPBIBLE_CHAT_SEMANTIC__;
+    if (!question || !primaryFaq?.answer || !semantic || typeof semantic.embedTexts !== 'function') {
+        return null;
+    }
+    const rawBlocks = parseAnswerBlocks(primaryFaq.answer);
+    const candidateBlocks = rawBlocks
+        .filter((block, index) => !(index === 0 && block.kind === 'paragraph' && isPureMetaIntroParagraph(block.content, rawBlocks.length > 1)))
+        .map(block => stripRoboticMetaPreface(block.content))
+        .filter(Boolean);
+    if (candidateBlocks.length <= 2) return null;
+
+    try {
+        const vectors = await semantic.embedTexts([question, ...candidateBlocks], { timeoutMs: 1800 });
+        const queryVec = vectors?.[0];
+        if (!queryVec) return null;
+        return candidateBlocks.map((_, idx) => {
+            const vec = vectors[idx + 1];
+            return vec ? semantic.cosineSimilarity(queryVec, vec) : 0;
+        });
+    } catch {
+        return null;
+    }
+}
+
+async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true) {
+    const startedAt = Date.now();
+    const canShowTyping = typeof document.createElement === 'function' && typeof document.getElementById === 'function' && Boolean(document.getElementById('bibleChatMessages'));
+    const removeTyping = canShowTyping ? appendChatTypingIndicator() : () => {};
+
+    let faqResults = [];
+    let faqAvailable = true;
+    let semanticTone = null;
+    let segmentScores = null;
+
+    try {
+        const semantic = globalThis.__MAPBIBLE_CHAT_SEMANTIC__;
+        const [searchedFaqs, toneClassification] = await Promise.all([
+            searchBibleChatFaq(input).catch(error => {
+                faqAvailable = false;
+                console.error('無法載入 FAQ：', error);
+                return [];
+            }),
+            semantic && typeof semantic.classifyTone === 'function'
+                ? semantic.classifyTone(input, { timeoutMs: 1800 }).catch(() => null)
+                : Promise.resolve(null)
+        ]);
+        faqResults = searchedFaqs;
+        semanticTone = toneClassification;
+
+        if (faqResults[0]) {
+            segmentScores = await computeSemanticSegmentScores(input, faqResults[0]);
+        }
+
+        const followUps = await pickShortFollowUpQuestions(input, faqResults, summaryResults);
+        await waitForChatThinkingDelay(startedAt);
+        removeTyping();
+
+        if (faqResults.length || summaryResults.length || (faqAvailable && summaryAvailable)) {
+            let bestSummary = summaryResults[0] || null;
+            if (faqResults[0]?.answer && summaryResults.length > 1) {
+                const answerTerms = getChatSummarySearchTerms(`${input} ${faqResults[0].question || ''} ${faqResults[0].answer}`);
+                bestSummary = summaryResults
+                    .slice()
+                    .sort((a, b) => {
+                        const scoreOf = (s) => {
+                            const text = `${s.book || ''} ${s.summary || ''} ${s.title || ''}`.toLowerCase();
+                            let total = 0;
+                            for (const [term, weight] of answerTerms.entries()) {
+                                if (text.includes(term)) total += weight;
+                            }
+                            return total;
+                        };
+                        return scoreOf(b) - scoreOf(a);
+                    })[0] || bestSummary;
+            }
+            await appendFaqAnswerMessage(faqResults, summaryResults, {
+                question: input,
+                summaryResults,
+                fallbackReference: bestSummary?.book && bestSummary?.chapter
+                    ? `${bestSummary.book}第${bestSummary.chapter}章`
+                    : '',
+                semanticTone,
+                segmentScores,
+                followUps,
+                stream: true
+            });
+        } else if (!faqAvailable || !summaryAvailable) {
+            reportChatFailure('無法取得本機問答資料：', new Error('FAQ and Bible summary search are unavailable.'));
+        }
+    } finally {
+        removeTyping();
+    }
+}
+
+async function maybePublishBibleChatFaq(share, question, result) {
+    if (!share) return;
+    try {
+        await publishBibleChatFaq(question, result);
+        appendChatMessage('assistant', '已將本次問題與 Gemini 回答提交至公開 FAQ。');
+    } catch (error) {
+        reportChatFailure('無法公開 FAQ：', error);
+    }
+}
+
 function appendFormattedInlineText(container, text) {
     const parts = String(text).split(/(\*\*[^*]+\*\*)/g);
     for (const part of parts) {
@@ -377,43 +1248,218 @@ function appendFormattedAssistantMessage(container, text) {
     flushList();
 }
 
-function appendChatMessage(role, text, referenceAction = null) {
+function collectSegmentTextNodes(root) {
+    const entries = [];
+    const visit = node => {
+        if (!node) return;
+        if (node.nodeType === 3 || (!node.children && typeof node.textContent === 'string' && node.tagName === '#text')) {
+            if (node.textContent) {
+                entries.push({ node, fullText: node.textContent });
+            }
+            return;
+        }
+        const children = node.childNodes || node.children || [];
+        for (const child of children) {
+            visit(child);
+        }
+    };
+    visit(root);
+    return entries;
+}
+
+function animateChatMessageSegments(message, segments, trailingElements, messagesContainer, shouldStream) {
+    if (!shouldStream || prefersReducedChatMotion() || segments.length === 0) {
+        return message;
+    }
+
+    if (activeChatTypewriter) {
+        activeChatTypewriter.finish();
+    }
+
+    const segmentPlans = segments.map((segment, index) => {
+        const textItems = collectSegmentTextNodes(segment);
+        for (const item of textItems) {
+            item.node.textContent = '';
+        }
+        if (index > 0) {
+            segment.hidden = true;
+        }
+        return { segment, textItems };
+    });
+
+    for (const element of trailingElements) {
+        if (element) element.hidden = true;
+    }
+
+    let finished = false;
+    let timerId = null;
+    let resolveDone = null;
+
+    const completeImmediately = () => {
+        if (finished) return;
+        finished = true;
+        if (timerId !== null) {
+            window.clearTimeout(timerId);
+            timerId = null;
+        }
+        for (const plan of segmentPlans) {
+            plan.segment.hidden = false;
+            for (const item of plan.textItems) {
+                item.node.textContent = item.fullText;
+            }
+        }
+        for (const element of trailingElements) {
+            if (element) element.hidden = false;
+        }
+        if (messagesContainer) {
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+        if (activeChatTypewriter?.finish === completeImmediately) {
+            activeChatTypewriter = null;
+        }
+        if (resolveDone) resolveDone(message);
+    };
+
+    activeChatTypewriter = { finish: completeImmediately };
+
+    return new Promise(resolve => {
+        resolveDone = resolve;
+        let segIdx = 0;
+        let itemIdx = 0;
+        let charIdx = 0;
+
+        const step = () => {
+            if (finished) return;
+            if (segIdx >= segmentPlans.length) {
+                completeImmediately();
+                return;
+            }
+
+            const plan = segmentPlans[segIdx];
+            if (plan.segment.hidden) {
+                plan.segment.hidden = false;
+                plan.segment.classList?.add('bible-chat-segment-enter');
+            }
+
+            if (itemIdx >= plan.textItems.length) {
+                segIdx += 1;
+                itemIdx = 0;
+                charIdx = 0;
+                if (messagesContainer) {
+                    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                }
+                timerId = window.setTimeout(
+                    step,
+                    segIdx < segmentPlans.length ? CHAT_TYPEWRITER_SEGMENT_PAUSE_MS : 30
+                );
+                return;
+            }
+
+            const currentItem = plan.textItems[itemIdx];
+            charIdx = Math.min(currentItem.fullText.length, charIdx + CHAT_TYPEWRITER_CHARS_PER_STEP);
+            currentItem.node.textContent = currentItem.fullText.slice(0, charIdx);
+
+            if (messagesContainer) {
+                messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            }
+
+            if (charIdx >= currentItem.fullText.length) {
+                itemIdx += 1;
+                charIdx = 0;
+            }
+            timerId = window.setTimeout(step, CHAT_TYPEWRITER_STEP_MS);
+        };
+
+        planFirstSegment(segmentPlans[0]);
+        step();
+    });
+}
+
+function planFirstSegment(firstPlan) {
+    if (firstPlan?.segment) {
+        firstPlan.segment.hidden = false;
+        firstPlan.segment.classList?.add('bible-chat-segment-enter');
+    }
+}
+
+function createReferenceActionButton(referenceAction) {
+    if (!referenceAction) return null;
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'bible-chat-reference';
+    action.textContent = referenceAction.verse
+        ? `📖 閱讀 ${referenceAction.book} ${referenceAction.chapter}:${referenceAction.verse}`
+        : `📖 閱讀 ${referenceAction.book} 第 ${referenceAction.chapter} 章`;
+    action.addEventListener('click', () => {
+        try {
+            if (typeof window.jumpToBible !== 'function') {
+                throw new Error('Bible reader navigation is unavailable.');
+            }
+            window.jumpToBible(referenceAction.book, referenceAction.chapter, referenceAction.verse || 1);
+        } catch (error) {
+            reportChatFailure('聊天小幫手無法開啟經文：', error);
+        }
+    });
+    return action;
+}
+
+function appendChatMessage(role, text, referenceAction = null, options = {}) {
     const messages = document.getElementById('bibleChatMessages');
     const message = document.createElement('div');
     message.className = `bible-chat-message ${role}`;
+    const segments = [];
+
     if (role === 'assistant') {
         appendFormattedAssistantMessage(message, text);
+        for (const child of message.children || []) {
+            if (child.tagName === 'P' || child.tagName === 'p') {
+                segments.push(child);
+            } else if (child.children) {
+                segments.push(...child.children);
+            }
+        }
     } else {
         const textNode = document.createElement('p');
         textNode.textContent = text;
         message.appendChild(textNode);
     }
 
-    if (referenceAction) {
-        const action = document.createElement('button');
-        action.type = 'button';
-        action.className = 'bible-chat-reference';
-        action.textContent = referenceAction.verse
-            ? `📖 閱讀 ${referenceAction.book} ${referenceAction.chapter}:${referenceAction.verse}`
-            : `📖 閱讀 ${referenceAction.book} 第 ${referenceAction.chapter} 章`;
-        action.addEventListener('click', () => {
-            if (typeof window.jumpToBible === 'function') {
-                window.jumpToBible(referenceAction.book, referenceAction.chapter, referenceAction.verse || 1);
-            } else {
-                appendChatMessage('assistant', '目前無法開啟讀經畫面，請重新整理後再試。');
-            }
-        });
-        message.appendChild(action);
+    const trailingElements = [];
+    const actionButton = createReferenceActionButton(referenceAction);
+    if (actionButton) {
+        message.appendChild(actionButton);
+        trailingElements.push(actionButton);
+    }
+
+    if (Array.isArray(options.popularChips) && options.popularChips.length > 0) {
+        const popularGroup = createChatChipGroupElement('🔥 熱門問題：', options.popularChips, 'bible-chat-popular');
+        if (popularGroup) {
+            message.appendChild(popularGroup);
+            trailingElements.push(popularGroup);
+        }
+    }
+
+    if (Array.isArray(options.followUps) && options.followUps.length > 0) {
+        const followUpGroup = createChatChipGroupElement('💬 延伸追問：', options.followUps.slice(0, 2), 'bible-chat-followups');
+        if (followUpGroup) {
+            message.appendChild(followUpGroup);
+            trailingElements.push(followUpGroup);
+        }
     }
 
     messages.appendChild(message);
     messages.scrollTop = messages.scrollHeight;
+    return animateChatMessageSegments(message, segments, trailingElements, messages, Boolean(options.stream));
+}
+
+function reportChatFailure(context, error) {
+    console.error(context, error);
+    appendChatMessage('assistant', '系統線路暫時繁忙');
 }
 
 function getChatCommand(input) {
     const trimmed = input.trim();
     const actionPrefix = /^(?:請|幫我|我想)?(?:打開|開啟|切換到|前往|進入|回到|show me|please open|open|go to|switch to|navigate to)\s*/i;
-    const hasActionPrefix = actionPrefix.test(trimmed);
     const target = trimmed.replace(actionPrefix, '').trim().toLowerCase();
     const normalized = target.replace(/[\s，。！!？?]/g, '');
 
@@ -421,10 +1467,7 @@ function getChatCommand(input) {
         const exactMatch = command.names.some(name =>
             name.replace(/\s/g, '').toLowerCase() === normalized
         );
-        const containedMatch = hasActionPrefix && command.names.some(name =>
-            target.includes(name.toLowerCase())
-        );
-        if (exactMatch || containedMatch) return command;
+        if (exactMatch) return command;
     }
     return null;
 }
@@ -504,7 +1547,7 @@ async function openChatBibleReference(reference, announce = true) {
         const book = books.find(item => item.id.toLowerCase() === bookId.toLowerCase());
         const chapter = book?.chapters[reference.chapter - 1];
         if (!chapter || (reference.verse && !chapter[reference.verse - 1])) {
-            appendChatMessage('assistant', '找不到這個書卷、章或節，請檢查經文格式再試。');
+            reportChatFailure('聊天小幫手無法開啟經文：', new Error('Bible reference does not exist.'));
             return false;
         }
 
@@ -515,8 +1558,7 @@ async function openChatBibleReference(reference, announce = true) {
         }
         return true;
     } catch (error) {
-        console.error('聊天小幫手無法開啟經文：', error);
-        appendChatMessage('assistant', '目前無法載入經文資料，請確認資料已載入後再試。');
+        reportChatFailure('聊天小幫手無法開啟經文：', error);
         return false;
     }
 }
@@ -528,10 +1570,8 @@ function executeChatCommand(command) {
                 throw new Error('Random journey selection is unavailable.');
             }
             const journeyTitle = window.startRandomBibleJourney();
-            appendChatMessage(
-                'assistant',
-                journeyTitle ? `已為你隨機開啟「${journeyTitle}」旅程。` : '目前沒有可啟動的旅程，請稍後再試。'
-            );
+            if (!journeyTitle) throw new Error('No journey is available.');
+            appendChatMessage('assistant', `已為你隨機開啟「${journeyTitle}」旅程。`);
             return;
         }
         if (typeof window.changeMode !== 'function') throw new Error('Mode navigation is unavailable.');
@@ -546,14 +1586,13 @@ function executeChatCommand(command) {
         };
         appendChatMessage('assistant', `已切換到${modeNames[command.mode]}。`);
     } catch (error) {
-        console.error('聊天小幫手無法切換介面：', error);
-        appendChatMessage('assistant', '目前無法切換介面，請稍後再試。');
+        reportChatFailure('聊天小幫手無法切換介面：', error);
     }
 }
 
 function continueBibleReading() {
     if (typeof window.getNextUnreadBibleReference !== 'function') {
-        appendChatMessage('assistant', '目前無法讀取你的讀經進度，請重新整理後再試。');
+        reportChatFailure('無法讀取讀經進度：', new Error('Reading progress is unavailable.'));
         return;
     }
 
@@ -561,8 +1600,7 @@ function continueBibleReading() {
     try {
         next = window.getNextUnreadBibleReference();
     } catch (error) {
-        console.error('無法讀取讀經進度：', error);
-        appendChatMessage('assistant', '目前無法讀取你的讀經進度，請查看「我的進度」頁面的儲存狀態後再試。');
+        reportChatFailure('無法讀取讀經進度：', error);
         return;
     }
     if (!next) {
@@ -595,7 +1633,7 @@ function openRandomBibleLocationFromChat() {
     }
     const locationName = window.openRandomBibleLocation();
     if (!locationName) {
-        appendChatMessage('assistant', '目前沒有可顯示的地點，請確認地點資料已載入後再試。');
+        reportChatFailure('聊天小幫手無法開啟隨機地點：', new Error('No location is available.'));
         return false;
     }
 
@@ -604,16 +1642,33 @@ function openRandomBibleLocationFromChat() {
     return true;
 }
 
-function appendBibleSummaryResults(results) {
-    appendChatMessage('assistant', '根據本機聖經摘要，以下內容可能與問題相關（依關鍵詞相關度排序）：');
-    for (const result of results) {
-        appendChatMessage(
-            'assistant',
-            `${result.title}\n${result.excerpt}`,
-            { book: result.book, chapter: result.chapter }
-        );
-    }
-    appendChatMessage('assistant', '這是摘要檢索結果，並非完整經文或自動生成的釋經回答。');
+function appendBibleSummaryResults(results, options = {}) {
+    const complexity = options.question
+        ? analyzeChatQuestionComplexity(options.question)
+        : { tier: 'balanced', maxPoints: 2, maxChars: 260 };
+    const count = complexity.tier === 'concise' ? 1 : 2;
+    const relevantResults = results.slice(0, count);
+    const rawCombined = relevantResults
+        .map(result => `**${result.title}**\n${result.excerpt}`)
+        .join('\n\n');
+    const composed = composeGroundedHumanAnswer(rawCombined, {
+        ...options,
+        complexity: {
+            ...complexity,
+            maxPoints: Math.max(2, count * 2),
+            maxChars: Math.max(complexity.maxChars, 260)
+        }
+    });
+    const primary = relevantResults[0];
+    return appendChatMessage(
+        'assistant',
+        composed,
+        primary ? { book: primary.book, chapter: primary.chapter } : null,
+        {
+            stream: Boolean(options.stream),
+            followUps: options.followUps || []
+        }
+    );
 }
 
 function appendChatTypingIndicator() {
@@ -801,12 +1856,21 @@ function appendFormattedAiLine(container, lineText, baseOffset, reference) {
     appendChatTextWithVerseLink(container, lineText.slice(position), baseOffset + position, reference);
 }
 
-function appendFormattedAiChatMessage(text) {
+function appendFormattedAiChatMessage(text, options = {}) {
     const messages = document.getElementById('bibleChatMessages');
     const message = document.createElement('div');
     message.className = 'bible-chat-message assistant';
-    const reference = findFirstChatVerseReference(text);
+    const makeLineReference = (segmentText, startOffset) => {
+        const ref = findFirstChatVerseReference(segmentText);
+        if (!ref) return null;
+        return {
+            ...ref,
+            index: ref.index + startOffset,
+            end: ref.end + startOffset
+        };
+    };
     const lines = String(text || '').split(/\r?\n/);
+    const segments = [];
     let currentList = null;
     let currentListTag = null;
     let offset = 0;
@@ -842,21 +1906,43 @@ function appendFormattedAiChatMessage(text) {
                 currentListTag = tag;
             }
             const li = document.createElement('li');
-            appendFormattedAiLine(li, content, offset + leadingSpaces + prefixLen, reference);
+            const lineStartOffset = offset + leadingSpaces + prefixLen;
+            appendFormattedAiLine(li, content, lineStartOffset, makeLineReference(content, lineStartOffset));
             currentList.appendChild(li);
+            segments.push(li);
         } else {
             flushList();
             const p = document.createElement('p');
-            appendFormattedAiLine(p, line, offset + leadingSpaces, reference);
+            const lineStartOffset = offset + leadingSpaces;
+            appendFormattedAiLine(p, line, lineStartOffset, makeLineReference(line, lineStartOffset));
             message.appendChild(p);
+            segments.push(p);
         }
 
         offset += rawLine.length + 1;
     }
 
     flushList();
+
+    const trailingElements = [];
+    if (options.referenceAction) {
+        const actionButton = createReferenceActionButton(options.referenceAction);
+        if (actionButton) {
+            message.appendChild(actionButton);
+            trailingElements.push(actionButton);
+        }
+    }
+    if (Array.isArray(options.followUps) && options.followUps.length > 0) {
+        const followUpGroup = createChatChipGroupElement('💬 延伸追問：', options.followUps.slice(0, 2), 'bible-chat-followups');
+        if (followUpGroup) {
+            message.appendChild(followUpGroup);
+            trailingElements.push(followUpGroup);
+        }
+    }
+
     messages.appendChild(message);
     messages.scrollTop = messages.scrollHeight;
+    return animateChatMessageSegments(message, segments, trailingElements, messages, Boolean(options.stream));
 }
 
 function appendAiBibleChatAnswer(result, question) {
@@ -895,34 +1981,25 @@ function pickRandomDailyDevotionChapter() {
     return fallbackChapters[Math.floor(Math.random() * fallbackChapters.length)];
 }
 
-function getAiFailureNotice(error) {
-    const message = String(error?.message || error || '');
-    if (/app\s*check/i.test(message) &&
-        /requires VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY outside localhost/i.test(message)) {
-        return '目前執行網站不在 localhost/127.0.0.1，因此已登記的 App Check debug token 不會生效。若要本機測試，請開啟 http://127.0.0.1:5500/；若是正式或其他網域，請在 Netlify 設定 VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY 為目前 Firebase Web App 的 reCAPTCHA Enterprise site key，並重新部署。';
-    }
-    if (/app\s*check/i.test(message) &&
-        /(401|invalid|unauthorized|not configured|requires|VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY)/i.test(message)) {
-        return 'Firebase App Check 驗證失敗。若在本機測試，請在開發者工具 Console 複製「AppCheck debug token」，並到 Firebase Console → App Check → Apps → 對應 Web app → Manage debug tokens 登記。正式網站請確認 reCAPTCHA Enterprise site key 與該 Web app 相符。';
-    }
-    return 'AI 暫時無法使用，以下改為本機摘要搜尋結果。';
-}
-
-function getChatProcessingFailureNotice(error) {
-    const message = String(error?.message || error || '');
-    if (/app\s*check/i.test(message)) {
-        return getAiFailureNotice(error);
-    }
-    return '目前無法載入本機聖經摘要，請稍後再試。';
-}
-
 async function respondToChatQuestion(input) {
     const quickAction = input.trim().toLowerCase();
     if (quickAction === '每日靈修' || quickAction === 'daily devotion') {
         const selectedChapter = pickRandomDailyDevotionChapter();
-        const prompt = `請以「${selectedChapter}」為今天的個人靈修經文，只聚焦一個聖經章節和一個核心主題，不要綜覽其他章節或加入其他主題。請說明該章的脈絡，提出兩個連結個人生活的反思問題（不要假設我的處境），再給我一項今天可以實踐的具體行動，最後以簡短禱告結尾。內容要有深度但簡潔，並清楚標示所選章節。`;
-        const result = await requestBibleChatAnswer(prompt, []);
-        appendAiBibleChatAnswer(result, input);
+        const chapterReference = findFirstChatVerseReference(selectedChapter);
+        let summaries = [];
+        let summaryAvailable = true;
+        try {
+            summaries = await searchBibleSummaries(selectedChapter);
+        } catch (error) {
+            summaryAvailable = false;
+            console.error('無法搜尋本機聖經摘要：', error);
+        }
+        appendChatMessage(
+            'assistant',
+            `今日靈修經文：${selectedChapter}`,
+            chapterReference ? { book: chapterReference.book, chapter: chapterReference.chapter } : null
+        );
+        await showLocalFaqAnswer(selectedChapter, summaries, summaryAvailable);
         return;
     }
     if (quickAction === '繼續讀經' || quickAction === 'continue reading') {
@@ -949,34 +2026,15 @@ async function respondToChatQuestion(input) {
         return;
     }
 
-    const summaryResults = await searchBibleSummaries(input);
+    let summaryResults = [];
+    let summaryAvailable = true;
     try {
-        const aiResult = await requestBibleChatAnswer(input, summaryResults);
-        appendAiBibleChatAnswer(aiResult, input);
-        return;
+        summaryResults = await searchBibleSummaries(input);
     } catch (error) {
-        console.error('Gemini 聖經問答失敗：', error);
-        appendChatMessage('assistant', getAiFailureNotice(error));
+        summaryAvailable = false;
+        console.error('無法搜尋本機聖經摘要：', error);
     }
-
-    if (summaryResults.length > 0) {
-        appendBibleSummaryResults(summaryResults);
-        return;
-    }
-
-    const normalized = input.toLowerCase();
-    const guide = CHAT_TOPIC_GUIDES.find(topic =>
-        topic.keywords.some(keyword => normalized.includes(keyword.toLowerCase()))
-    );
-    if (guide) {
-        appendChatMessage('assistant', guide.answer, guide.reference);
-        return;
-    }
-
-    appendChatMessage(
-        'assistant',
-        '我在本機聖經摘要中找不到明確匹配。試著提供人物、主題或書卷名稱；我可以列出相關章節摘要與經文參照，也能依介面指令切換頁面。'
-    );
+    await showLocalFaqAnswer(input, summaryResults, summaryAvailable);
 }
 
 function setChatPanelOpen(isOpen) {
@@ -988,6 +2046,9 @@ function setChatPanelOpen(isOpen) {
     toggle.setAttribute('aria-expanded', String(isOpen));
     toggle.setAttribute('aria-label', isOpen ? '關閉聖經小幫手' : '開啟聖經小幫手');
     if (isOpen) {
+        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('mapbible:chat-opened'));
+        }
         positionChatPanel(widget, toggle, panel);
         if (!window.matchMedia('(max-width: 760px)').matches) {
             document.getElementById('bibleChatInput').focus();
@@ -1146,7 +2207,9 @@ function initializeBibleChatbot() {
 
     appendChatMessage(
         'assistant',
-        '你好！我可以整理聖經摘要、回答問題並提供相關章節；問題會傳送至 Gemini。經文查找及介面指令則在本機處理。'
+        '你好！很高興陪伴你一起探索聖經。我會透過多語言語意理解，從 FAQ 與聖經摘要為你整理準確而溫暖的回答，也能幫你開啟經文或切換模式。',
+        null,
+        { popularChips: CHAT_POPULAR_QUESTIONS }
     );
 
     toggle.addEventListener('click', event => {
@@ -1163,6 +2226,9 @@ function initializeBibleChatbot() {
         if (bibleChatRequestPending) return;
         const question = input.value.trim();
         if (!question) return;
+        if (activeChatTypewriter) {
+            activeChatTypewriter.finish();
+        }
         bibleChatRequestPending = true;
         const submitButtons = [...form.querySelectorAll('button[type="submit"]')];
         submitButtons.forEach(button => { button.disabled = true; });
@@ -1170,18 +2236,19 @@ function initializeBibleChatbot() {
         appendChatMessage('user', question);
         input.value = '';
         respondToChatQuestion(question).catch(error => {
-            console.error('聖經小幫手處理問題失敗：', error);
-            appendChatMessage('assistant', getChatProcessingFailureNotice(error));
+            reportChatFailure('聖經小幫手處理問題失敗：', error);
         }).finally(() => {
             bibleChatRequestPending = false;
             submitButtons.forEach(button => { button.disabled = false; });
             form.removeAttribute('aria-busy');
         });
     });
-    document.querySelector('.bible-chat-suggestions').addEventListener('click', event => {
-        const suggestion = event.target.closest('[data-chat-suggestion]');
-        if (!suggestion) return;
-        input.value = suggestion.dataset.chatSuggestion;
+    panel.addEventListener('click', event => {
+        const suggestion = event.target.closest?.('[data-chat-suggestion]');
+        if (!suggestion || bibleChatRequestPending) return;
+        const query = suggestion.dataset?.chatSuggestion || suggestion.getAttribute?.('data-chat-suggestion');
+        if (!query) return;
+        input.value = query;
         form.requestSubmit();
     });
     document.addEventListener('keydown', event => {

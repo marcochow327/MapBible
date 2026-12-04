@@ -45,6 +45,10 @@ for (const [name, feed] of Object.entries(feeds)) {
 
     const body = await response.text();
     const csv = feed.syncFormat === 'gviz-json' ? gvizJsonToCsv(body, name) : body;
+    if (feed.allowEmpty && !csv.trim()) {
+        console.warn(`Skipping empty ${name} feed; retaining its bundled snapshot.`);
+        continue;
+    }
     const parsed = Papa.parse(csv, { header: true, skipEmptyLines: 'greedy' });
     if (parsed.errors.length > 0) {
         throw new Error(`Invalid ${name} reference CSV: ${parsed.errors[0].message}`);
@@ -52,7 +56,7 @@ for (const [name, feed] of Object.entries(feeds)) {
 
     const headers = parsed.meta.fields ?? [];
     const missingHeaders = feed.requiredHeaders.filter(header => !headers.includes(header));
-    if (parsed.data.length === 0 || missingHeaders.length > 0) {
+    if ((!feed.allowEmpty && parsed.data.length === 0) || missingHeaders.length > 0) {
         throw new Error(
             `Invalid ${name} reference CSV; missing headers: ${missingHeaders.join(', ') || '(no records)'}`
         );

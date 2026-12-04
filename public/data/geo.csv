@@ -13,16 +13,16 @@ id,StartYear,EndYear,Name,nation,type,featureId
 5,-931,-859,南北分裂：新亞述擴張前,南國猶大,israel,period-05-faction-02
 5,-931,-859,南北分裂：新亞述擴張前,亞蘭(敘利亞),enemy,period-05-faction-03
 5,-931,-859,南北分裂：新亞述擴張前,非利士五城,enemy,period-05-faction-04
-6,-858,-744,南北分裂：新亞述擴張（858–744 BCE）,新亞述帝國（858–744 BCE）,enemy,ohm-neo-assyrian-858-744
-6,-858,-744,南北分裂：新亞述擴張（858–744 BCE）,北國以色列,israel,period-05-assyrian-858-744-faction-01
-6,-858,-744,南北分裂：新亞述擴張（858–744 BCE）,南國猶大,israel,period-05-assyrian-858-744-faction-02
-6,-858,-744,南北分裂：新亞述擴張（858–744 BCE）,亞蘭(敘利亞),enemy,period-05-assyrian-858-744-faction-03
-6,-858,-744,南北分裂：新亞述擴張（858–744 BCE）,非利士五城,enemy,period-05-assyrian-858-744-faction-04
-7,-743,-739,南北分裂：新亞述征戰（743–739 BCE）,新亞述帝國（743–739 BCE）,enemy,ohm-neo-assyrian-743-739
-7,-743,-739,南北分裂：新亞述征戰（743–739 BCE）,北國以色列,israel,period-05-assyrian-743-739-faction-01
-7,-743,-739,南北分裂：新亞述征戰（743–739 BCE）,南國猶大,israel,period-05-assyrian-743-739-faction-02
-7,-743,-739,南北分裂：新亞述征戰（743–739 BCE）,亞蘭(敘利亞),enemy,period-05-assyrian-743-739-faction-03
-7,-743,-739,南北分裂：新亞述征戰（743–739 BCE）,非利士五城,enemy,period-05-assyrian-743-739-faction-04
+6,-858,-744,南北分裂：新亞述擴張,新亞述帝國（858–744 BCE）,enemy,ohm-neo-assyrian-858-744
+6,-858,-744,南北分裂：新亞述擴張,北國以色列,israel,period-05-assyrian-858-744-faction-01
+6,-858,-744,南北分裂：新亞述擴張,南國猶大,israel,period-05-assyrian-858-744-faction-02
+6,-858,-744,南北分裂：新亞述擴張,亞蘭(敘利亞),enemy,period-05-assyrian-858-744-faction-03
+6,-858,-744,南北分裂：新亞述擴張,非利士五城,enemy,period-05-assyrian-858-744-faction-04
+7,-743,-739,南北分裂：新亞述征戰,新亞述帝國（743–739 BCE）,enemy,ohm-neo-assyrian-743-739
+7,-743,-739,南北分裂：新亞述征戰,北國以色列,israel,period-05-assyrian-743-739-faction-01
+7,-743,-739,南北分裂：新亞述征戰,南國猶大,israel,period-05-assyrian-743-739-faction-02
+7,-743,-739,南北分裂：新亞述征戰,亞蘭(敘利亞),enemy,period-05-assyrian-743-739-faction-03
+7,-743,-739,南北分裂：新亞述征戰,非利士五城,enemy,period-05-assyrian-743-739-faction-04
 8,-738,-722,南北分裂：撒馬利亞陷落前,北國以色列,israel,period-05-late-faction-01
 8,-738,-722,南北分裂：撒馬利亞陷落前,南國猶大,israel,period-05-late-faction-02
 8,-738,-722,南北分裂：撒馬利亞陷落前,亞蘭(敘利亞),enemy,period-05-late-faction-03
@@ -30,18 +30,18 @@ id,StartYear,EndYear,Name,nation,type,featureId
 9,-722,-538,亞述與巴比倫擴張,亞述帝國,enemy,period-06-faction-01
 9,-722,-538,亞述與巴比倫擴張,新巴比倫,enemy,period-06-faction-02
 9,-722,-538,亞述與巴比倫擴張,猶大殘餘,israel,period-06-faction-03
-10,-500,-500,波斯時期：帝國最大疆域（約 500 BCE）,波斯帝國（約 500 BCE）,enemy,awmc-persian-extent
-10,-500,-500,波斯時期：帝國最大疆域（約 500 BCE）,猶大省(Yehud),israel,period-07-faction-01
-11,-323,-323,亞歷山大帝國（約 323 BCE）,亞歷山大帝國（約 323 BCE）,enemy,awmc-alexander-extent
+10,-500,-500,波斯時期：帝國最大疆域,波斯帝國（約 500 BCE）,enemy,awmc-persian-extent
+10,-500,-500,波斯時期：帝國最大疆域,猶大省(Yehud),israel,period-07-faction-01
+11,-323,-323,亞歷山大帝國,亞歷山大帝國（約 323 BCE）,enemy,awmc-alexander-extent
 12,-312,-167,兩約之間：塞琉古時期（示意）,塞琉古帝國,enemy,period-08-faction-02
-13,-100,-100,哈斯蒙尼王國（約 100 BCE）,哈斯蒙尼王國（約 100 BCE）,israel,awmc-hasmonean-extent
-14,-60,-60,羅馬共和國疆域（60 BCE）,羅馬共和國疆域（60 BCE）,enemy,awmc-roman-60-bce
-15,-4,-4,希律王國（約 4 BCE）,希律王國（約 4 BCE）,israel,awmc-herod-extent
+13,-100,-100,哈斯蒙尼王國,哈斯蒙尼王國（約 100 BCE）,israel,awmc-hasmonean-extent
+14,-60,-60,羅馬共和國疆域,羅馬共和國疆域（60 BCE）,enemy,awmc-roman-60-bce
+15,-4,-4,希律王國,希律王國（約 4 BCE）,israel,awmc-herod-extent
 16,6,70,基督傳道與羅馬統治,埃及行省,enemy,ohm-egypt-province-6-70
 16,6,70,基督傳道與羅馬統治,敘利亞行省,enemy,ohm-syria-province-6-70
 16,6,70,基督傳道與羅馬統治,猶太地與加利利,israel,period-09-faction-01
 16,6,70,基督傳道與羅馬統治,羅馬行省,enemy,period-09-faction-02
 16,6,70,基督傳道與羅馬統治,低加波利,enemy,period-09-faction-03
-17,117,117,羅馬帝國疆域（117 CE）,羅馬帝國疆域（117 CE）,enemy,awmc-roman-117-ce
-18,200,200,羅馬行省疆界（約 200 CE）,羅馬行省疆界（約 200 CE）,enemy,awmc-roman-200-provinces
-18,200,200,羅馬行省疆界（約 200 CE）,羅馬帝國疆域（約 200 CE）,enemy,awmc-roman-200-extent
+17,117,117,羅馬帝國疆域,羅馬帝國疆域（117 CE）,enemy,awmc-roman-117-ce
+18,200,200,羅馬行省疆界,羅馬行省疆界（約 200 CE）,enemy,awmc-roman-200-provinces
+18,200,200,羅馬行省疆界,羅馬帝國疆域（約 200 CE）,enemy,awmc-roman-200-extent

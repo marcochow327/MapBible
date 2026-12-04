@@ -42,7 +42,7 @@ Debug token 只適用於 `localhost` / `127.0.0.1`。在手機以 LAN IP、Vite 
 
 若回應 `401` 或 `Firebase App Check token is invalid`，請確認註冊的是目前 Console 印出的完整 token，且註冊在相同 Firebase 專案及 Web app。debug token 會保存在目前瀏覽器設定檔中；換瀏覽器或設定檔時，SDK 會產生新的 token，需再註冊一次。請勿把 debug token 貼到原始碼、公開 issue 或 production 環境。
 
-正式網站不使用 debug token。請在 Netlify **Environment variables** 設定 `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` 為 Firebase App Check 中該 Web app 的 reCAPTCHA Enterprise site key，並重新部署。未設定此 key 時，AI 會顯示明確的 App Check 設定錯誤。
+正式網站不使用 debug token。請在 Netlify **Environment variables** 設定 `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` 為 Firebase App Check 中該 Web app 的 reCAPTCHA Enterprise site key，並重新部署。未設定此 key 時，聊天介面顯示「系統線路暫時繁忙」；詳細錯誤記錄在瀏覽器 Console。
 
 若 Google 登入成功，但讀取進度出現 `unavailable` 或「client is offline」，請到 **Databases and storage → Firestore Database** 確認已建立 **(default)** Cloud Firestore 資料庫。建立後在 **Rules** 頁面發布 [`firestore.rules`](../firestore.rules)，再重新載入網站。若資料庫已存在，請確認目前網路或瀏覽器擴充功能沒有封鎖 `firestore.googleapis.com`；同步恢復前，讀經進度仍會保存在本機。
 
@@ -85,7 +85,7 @@ Debug tokens work only on `localhost` / `127.0.0.1`. Opening the site on a phone
 
 For `401` or `Firebase App Check token is invalid`, verify that the complete current token is registered under the same Firebase project and Web app. The debug token is stored in the current browser profile; a different browser or profile generates a new token that must also be registered. Never put debug tokens in source control, public issues, or production builds.
 
-Production does not use debug tokens. Set `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` in Netlify **Environment variables** to the reCAPTCHA Enterprise site key registered for that Web app, then redeploy. Without this key, AI displays an explicit App Check configuration error.
+Production does not use debug tokens. Set `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY` in Netlify **Environment variables** to the reCAPTCHA Enterprise site key registered for that Web app, then redeploy. Without this key, chat displays the generic notice “系統線路暫時繁忙”; the detailed error is logged in the browser Console.
 
 If Google sign-in succeeds but loading progress returns `unavailable` or says the client is offline, open **Databases and storage → Firestore Database** and confirm that the **(default)** Cloud Firestore database has been created. Publish [`firestore.rules`](../firestore.rules) in its **Rules** tab, then reload the site. If the database already exists, check whether the network or a browser extension is blocking `firestore.googleapis.com`. Reading progress remains saved locally while sync is unavailable.
 
