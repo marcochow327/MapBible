@@ -41,18 +41,17 @@ function isMobileOrConstrainedDevice() {
     return isMobileUa || isCoarsePointer || isNarrowViewport || lowMemory;
 }
 
-function getActiveSemanticModelId() {
-    return isMobileOrConstrainedDevice() ? CHAT_SEMANTIC_MODEL_MOBILE_ID : CHAT_SEMANTIC_MODEL_ID;
-}
-
 async function getExtractor() {
+    if (isMobileOrConstrainedDevice()) {
+        modelStatus = 'unavailable';
+        return null;
+    }
     if (!extractorPromise) {
-        const activeModelId = getActiveSemanticModelId();
         modelStatus = 'loading';
         extractorPromise = (async () => {
             const { pipeline, env } = await import('@huggingface/transformers');
             env.allowLocalModels = false;
-            const extractor = await pipeline('feature-extraction', activeModelId, {
+            const extractor = await pipeline('feature-extraction', CHAT_SEMANTIC_MODEL_ID, {
                 dtype: 'q8'
             });
             modelStatus = 'ready';
@@ -60,7 +59,7 @@ async function getExtractor() {
         })().catch(error => {
             modelStatus = 'unavailable';
             extractorPromise = null;
-            console.error(`無法載入語意模型 ${activeModelId}：`, error);
+            console.error(`無法載入語意模型 ${CHAT_SEMANTIC_MODEL_ID}：`, error);
             throw error;
         });
     }
