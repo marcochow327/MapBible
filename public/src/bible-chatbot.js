@@ -790,33 +790,75 @@ function composeGroundedHumanAnswer(rawAnswer, options = {}) {
         accumulatedChars += trimmedContent.length;
     }
 
+    const extractLooseBookChapterRef = (text) => {
+        const strict = findFirstChatVerseReference(text);
+        if (strict) return strict;
+        for (const [candidate, canonicalBook] of getChatBibleBookCandidates()) {
+            const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const m = new RegExp(`《?${escaped}》?\\s*第?\\s*(\\d{1,3})\\s*章(?:\\s*第?\\s*(\\d{1,3})\\s*節)?`, 'i').exec(String(text || ''));
+            if (m) {
+                const ch = Number(m[1]);
+                const vs = m[2] ? `第${Number(m[2])}節` : '';
+                return { book: canonicalBook, chapter: ch, verse: Number(m[2] || 1), raw: `${canonicalBook}第${ch}章${vs}` };
+            }
+        }
+        return null;
+    };
+
+    const pickBlockReference = (blockText) => {
+        if (findFirstChatVerseReference(blockText)) return null;
+        const loose = extractLooseBookChapterRef(blockText);
+        if (loose) return loose;
+        if (Array.isArray(options.summaryResults) && options.summaryResults.length > 0) {
+            const blockTerms = getChatSummarySearchTerms(blockText);
+            let best = null;
+            let bestScore = 0;
+            for (const s of options.summaryResults) {
+                const sText = `${s.book || ''} ${s.summary || ''} ${s.title || ''}`.toLowerCase();
+                let sc = 0;
+                for (const [term, weight] of blockTerms.entries()) {
+                    if (sText.includes(term)) sc += weight;
+                }
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    best = s;
+                }
+            }
+            if (best?.book && best?.chapter) {
+                return extractLooseBookChapterRef(`${best.book}第${best.chapter}章`);
+            }
+        }
+        return extractLooseBookChapterRef(cleanedRaw) || (options.fallbackReference ? extractLooseBookChapterRef(options.fallbackReference) : null);
+    };
+
     const formattedBlocks = chosenBlocks.map((item, idx) => {
+        let text = item.content;
+        const blockRef = pickBlockReference(text);
+        if (blockRef) {
+            text = language === 'en'
+                ? `${text} (Reference: ${blockRef.raw})`
+                : `${text}（參考經文：${blockRef.raw}）`;
+        }
         if (item.kind === 'bullet') {
-            return `- ${item.content}`;
+            return `- ${text}`;
         }
         if (idx > 0 && chosenBlocks[idx - 1].kind === 'paragraph' &&
-            !/^(?:首先|第一|第二|同時|此外|另外|因此|其次|再者|然而|最後|總括|furthermore|first|second|in addition|at the same time|moreover|therefore)/i.test(item.content)) {
+            !/^(?:首先|第一|第二|同時|此外|另外|因此|其次|再者|然而|最後|總括|furthermore|first|second|in addition|at the same time|moreover|therefore)/i.test(text)) {
             const transition = pickChatVariant(templates.transitions, `${seed}:${idx}`);
             const joiner = language === 'en' ? `${transition} ` : transition;
-            return `${joiner}${item.content}`;
+            return `${joiner}${text}`;
         }
-        return item.content;
+        return text;
     });
 
     const coreBody = formattedBlocks.join(chosenBlocks.every(item => item.kind === 'bullet') ? '\n' : '\n\n');
-    const existingRef = findFirstChatVerseReference(coreBody);
-    const rawRef = existingRef ? null : (findFirstChatVerseReference(cleanedRaw) || (options.fallbackReference ? findFirstChatVerseReference(options.fallbackReference) : null));
-    const citationSuffix = rawRef
-        ? (language === 'en' ? `\n\n(Reference: ${rawRef.raw})` : `\n\n（參考經文：${rawRef.raw}）`)
-        : '';
-    const bodyWithCitation = `${coreBody}${citationSuffix}`;
     const opening = pickChatVariant(templates.openings, seed);
     const closing = pickChatVariant(templates.closings, `${seed}:close`);
-    const endsWithQuestion = /[？?]\s*$/.test(bodyWithCitation);
+    const endsWithQuestion = /[？?]\s*$/.test(coreBody);
 
     return endsWithQuestion
-        ? `${opening}\n\n${bodyWithCitation}`
-        : `${opening}\n\n${bodyWithCitation}\n\n${closing}`;
+        ? `${opening}\n\n${coreBody}`
+        : `${opening}\n\n${coreBody}\n\n${closing}`;
 }
 
 function shortenFollowUpLabel(question, rawKeywords = '') {
@@ -845,15 +887,20 @@ async function pickShortFollowUpQuestions(input, faqResults = [], summaryResults
     const currentNorm = normalizeChatFaqText(input);
     const primaryNorm = faqResults[0] ? normalizeChatFaqText(faqResults[0].question) : '';
     const seen = new Set([currentNorm, primaryNorm].filter(Boolean));
+    const seenLabels = new Set();
     const suggestions = [];
 
     const addCandidate = (query, keywords = '', customLabel = '') => {
         const cleanQuery = String(query || '').trim();
         const norm = normalizeChatFaqText(cleanQuery);
         if (!cleanQuery || !norm || seen.has(norm)) return;
+        const label = customLabel || shortenFollowUpLabel(cleanQuery, keywords);
+        const labelNorm = normalizeChatFaqText(label);
+        if (!labelNorm || seenLabels.has(labelNorm)) return;
         seen.add(norm);
+        seenLabels.add(labelNorm);
         suggestions.push({
-            label: customLabel || shortenFollowUpLabel(cleanQuery, keywords),
+            label,
             query: cleanQuery
         });
     };
@@ -1095,10 +1142,28 @@ async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true
         removeTyping();
 
         if (faqResults.length || summaryResults.length || (faqAvailable && summaryAvailable)) {
+            let bestSummary = summaryResults[0] || null;
+            if (faqResults[0]?.answer && summaryResults.length > 1) {
+                const answerTerms = getChatSummarySearchTerms(`${input} ${faqResults[0].question || ''} ${faqResults[0].answer}`);
+                bestSummary = summaryResults
+                    .slice()
+                    .sort((a, b) => {
+                        const scoreOf = (s) => {
+                            const text = `${s.book || ''} ${s.summary || ''} ${s.title || ''}`.toLowerCase();
+                            let total = 0;
+                            for (const [term, weight] of answerTerms.entries()) {
+                                if (text.includes(term)) total += weight;
+                            }
+                            return total;
+                        };
+                        return scoreOf(b) - scoreOf(a);
+                    })[0] || bestSummary;
+            }
             await appendFaqAnswerMessage(faqResults, summaryResults, {
                 question: input,
-                fallbackReference: summaryResults[0]?.book && summaryResults[0]?.chapter
-                    ? `${summaryResults[0].book}第${summaryResults[0].chapter}章`
+                summaryResults,
+                fallbackReference: bestSummary?.book && bestSummary?.chapter
+                    ? `${bestSummary.book}第${bestSummary.chapter}章`
                     : '',
                 semanticTone,
                 segmentScores,
@@ -1795,7 +1860,15 @@ function appendFormattedAiChatMessage(text, options = {}) {
     const messages = document.getElementById('bibleChatMessages');
     const message = document.createElement('div');
     message.className = 'bible-chat-message assistant';
-    const reference = findFirstChatVerseReference(text);
+    const makeLineReference = (segmentText, startOffset) => {
+        const ref = findFirstChatVerseReference(segmentText);
+        if (!ref) return null;
+        return {
+            ...ref,
+            index: ref.index + startOffset,
+            end: ref.end + startOffset
+        };
+    };
     const lines = String(text || '').split(/\r?\n/);
     const segments = [];
     let currentList = null;
@@ -1833,13 +1906,15 @@ function appendFormattedAiChatMessage(text, options = {}) {
                 currentListTag = tag;
             }
             const li = document.createElement('li');
-            appendFormattedAiLine(li, content, offset + leadingSpaces + prefixLen, reference);
+            const lineStartOffset = offset + leadingSpaces + prefixLen;
+            appendFormattedAiLine(li, content, lineStartOffset, makeLineReference(content, lineStartOffset));
             currentList.appendChild(li);
             segments.push(li);
         } else {
             flushList();
             const p = document.createElement('p');
-            appendFormattedAiLine(p, line, offset + leadingSpaces, reference);
+            const lineStartOffset = offset + leadingSpaces;
+            appendFormattedAiLine(p, line, lineStartOffset, makeLineReference(line, lineStartOffset));
             message.appendChild(p);
             segments.push(p);
         }

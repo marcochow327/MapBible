@@ -1,4 +1,5 @@
 export const CHAT_SEMANTIC_MODEL_ID = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
+export const CHAT_SEMANTIC_MODEL_MOBILE_ID = 'Xenova/bge-small-zh-v1.5';
 
 const MAX_EMBEDDING_CACHE_SIZE = 2500;
 const TONE_ANCHORS = Object.freeze({
@@ -30,13 +31,28 @@ export function cosineSimilarity(vecA, vecB) {
     return dot;
 }
 
+function isMobileOrConstrainedDevice() {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+    const ua = String(navigator.userAgent || '');
+    const isMobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+    const isCoarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const isNarrowViewport = typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth <= 768;
+    const lowMemory = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
+    return isMobileUa || isCoarsePointer || isNarrowViewport || lowMemory;
+}
+
+function getActiveSemanticModelId() {
+    return isMobileOrConstrainedDevice() ? CHAT_SEMANTIC_MODEL_MOBILE_ID : CHAT_SEMANTIC_MODEL_ID;
+}
+
 async function getExtractor() {
     if (!extractorPromise) {
+        const activeModelId = getActiveSemanticModelId();
         modelStatus = 'loading';
         extractorPromise = (async () => {
             const { pipeline, env } = await import('@huggingface/transformers');
             env.allowLocalModels = false;
-            const extractor = await pipeline('feature-extraction', CHAT_SEMANTIC_MODEL_ID, {
+            const extractor = await pipeline('feature-extraction', activeModelId, {
                 dtype: 'q8'
             });
             modelStatus = 'ready';
@@ -44,7 +60,7 @@ async function getExtractor() {
         })().catch(error => {
             modelStatus = 'unavailable';
             extractorPromise = null;
-            console.error(`無法載入語意模型 ${CHAT_SEMANTIC_MODEL_ID}：`, error);
+            console.error(`無法載入語意模型 ${activeModelId}：`, error);
             throw error;
         });
     }
