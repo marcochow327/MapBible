@@ -1011,16 +1011,30 @@ function createHeadgearMesh(headgear, accentColor, element) {
     });
 
     if (headgear === 'crown') {
-        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.13, 8), goldMat);
-        crown.position.y = 0.25;
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.135, 0.11, 12), goldMat);
+        crown.position.y = 0.205;
         group.add(crown);
     } else if (headgear === 'halo_robe') {
         // No floating halo on special characters; keep clean silhouette
     } else if (headgear === 'keffiyeh' || headgear === 'turban') {
-        const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 14), accentMat);
-        wrap.rotation.x = Math.PI / 2;
-        wrap.position.y = 0.2;
-        group.add(wrap);
+        const scarfMat = new THREE.MeshStandardMaterial({ color: 0x8ebbb3, roughness: 0.65, side: THREE.DoubleSide });
+        const cap = new THREE.Mesh(
+            new THREE.SphereGeometry(0.228, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
+            scarfMat
+        );
+        cap.position.y = 0.025;
+        const drapeGeo = new THREE.CylinderGeometry(0.21, 0.27, 0.44, 20, 1, true, Math.PI * 0.55, Math.PI * 0.9);
+        const drape = new THREE.Mesh(drapeGeo, scarfMat);
+        drape.position.set(0, -0.17, -0.02);
+        const braidMat = new THREE.MeshStandardMaterial({ color: 0xa67346, roughness: 0.62 });
+        const beadGeo = new THREE.SphereGeometry(0.03, 10, 8);
+        for (let i = 0; i < 18; i++) {
+            const a = (i / 18) * Math.PI * 2;
+            const bead = new THREE.Mesh(beadGeo, braidMat);
+            bead.position.set(Math.cos(a) * 0.225, 0.095 + Math.sin(a * 9) * 0.007, Math.sin(a) * 0.225);
+            group.add(bead);
+        }
+        group.add(cap, drape);
     }
     return group;
 }
@@ -1037,29 +1051,34 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
         : (figure.robeColor || '#6d3b47');
     const accentColor = isVillager ? '#e9d8a6' : (figure.accentColor || '#f6bd60');
 
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xdfb18b, roughness: 0.72 });
-    const robeMat = new THREE.MeshStandardMaterial({ color: robeColor, roughness: 0.82 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2c6a0, roughness: 0.62 });
+    const robeMat = new THREE.MeshStandardMaterial({ color: robeColor, roughness: 0.68 });
     const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.65 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b2f2f, roughness: 0.88 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b2f2f, roughness: 0.78 });
+    const eyeGlossMat = new THREE.MeshStandardMaterial({ color: 0x1a1515, roughness: 0.12, metalness: 0.1 });
+    const eyeHighlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     const leftLegPivot = new THREE.Group();
     leftLegPivot.position.set(-0.11, 0.62, 0);
     const rightLegPivot = new THREE.Group();
     rightLegPivot.position.set(0.11, 0.62, 0);
 
-    const legGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.56, 8);
-    const sandalSoleGeo = new THREE.BoxGeometry(0.125, 0.036, 0.21);
-    const footSkinGeo = new THREE.BoxGeometry(0.1, 0.05, 0.155);
-    const sandalStrapGeo = new THREE.BoxGeometry(0.112, 0.02, 0.04);
+    const legGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.56, 20);
+    const sandalSoleGeo = new THREE.CylinderGeometry(0.072, 0.076, 0.036, 20);
+    const footSkinGeo = new THREE.SphereGeometry(0.056, 16, 12);
+    const sandalStrapGeo = new THREE.TorusGeometry(0.054, 0.012, 10, 20);
 
     const buildFoot = () => {
         const footGroup = new THREE.Group();
         const sole = new THREE.Mesh(sandalSoleGeo, darkMat);
+        sole.scale.set(0.95, 1, 1.45);
         sole.position.set(0, -0.58, 0.04);
         const toes = new THREE.Mesh(footSkinGeo, skinMat);
-        toes.position.set(0, -0.545, 0.045);
+        toes.scale.set(0.92, 0.55, 1.35);
+        toes.position.set(0, -0.548, 0.045);
         const strap = new THREE.Mesh(sandalStrapGeo, darkMat);
-        strap.position.set(0, -0.515, 0.055);
+        strap.rotation.y = Math.PI / 2;
+        strap.position.set(0, -0.535, 0.05);
         footGroup.add(sole, toes, strap);
         return footGroup;
     };
@@ -1076,91 +1095,136 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     const torsoGroup = new THREE.Group();
     torsoGroup.position.set(0, 0.62, 0);
 
-    const lowerRobe = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.28, 0.54, 10), robeMat);
+    const lowerRobe = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.29, 0.56, 32, 4), robeMat);
     lowerRobe.position.y = 0.06;
     lowerRobe.castShadow = true;
-    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.19, 0.48, 10), robeMat);
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.165, 0.48, 32, 3), robeMat);
     chest.position.y = 0.45;
     chest.castShadow = true;
-    const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.205, 0.12, 10), accentMat);
+    const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.178, 0.178, 0.11, 32), accentMat);
     sash.position.y = 0.28;
-    const beltRing = new THREE.Mesh(new THREE.TorusGeometry(0.208, 0.024, 6, 12), darkMat);
+    const beltRing = new THREE.Mesh(new THREE.TorusGeometry(0.182, 0.022, 16, 32), darkMat);
     beltRing.rotation.x = Math.PI / 2;
     beltRing.position.y = 0.28;
-    const lapelGeo = new THREE.BoxGeometry(0.085, 0.72, 0.045);
-    const leftLapel = new THREE.Mesh(lapelGeo, accentMat);
-    leftLapel.position.set(-0.11, 0.28, 0.175);
-    leftLapel.rotation.z = 0.04;
-    const rightLapel = new THREE.Mesh(lapelGeo, accentMat);
-    rightLapel.position.set(0.11, 0.28, 0.175);
-    rightLapel.rotation.z = -0.04;
-    torsoGroup.add(lowerRobe, chest, sash, beltRing, leftLapel, rightLapel);
+    torsoGroup.add(lowerRobe, chest, sash, beltRing);
 
+    let cloakPivot = null;
     if (!isVillager) {
-        const mantle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.12), accentMat);
-        mantle.position.set(0, 0.44, -0.14);
-        mantle.rotation.x = 0.12;
-        mantle.castShadow = true;
-        torsoGroup.add(mantle);
+        cloakPivot = new THREE.Group();
+        cloakPivot.position.set(0, 0.65, -0.02);
+        const cloakMat = new THREE.MeshStandardMaterial({
+            color: accentColor,
+            roughness: 0.78,
+            side: THREE.DoubleSide
+        });
+        const cloakMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.175, 0.30, 0.64, 28, 6, true, Math.PI * 0.62, Math.PI * 0.76),
+            cloakMat
+        );
+        cloakMesh.position.y = -0.32;
+        cloakMesh.castShadow = true;
+        cloakPivot.add(cloakMesh);
+        torsoGroup.add(cloakPivot);
     }
 
     const headGroup = new THREE.Group();
-    headGroup.position.set(0, 0.86, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 10), skinMat);
+    headGroup.position.set(0, 0.84, 0);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.215, 28, 22), skinMat);
     head.castShadow = true;
     headGroup.add(head);
 
-    const hairColor = isVillager
-        ? (villagerIndex % 3 === 0 ? 0xd9d4cc : 0x4a3525)
-        : 0xdad5cc;
+    const earGeo = new THREE.SphereGeometry(0.036, 12, 10);
+    const leftEar = new THREE.Mesh(earGeo, skinMat);
+    leftEar.scale.set(0.6, 1.1, 0.8);
+    leftEar.position.set(-0.205, 0.0, -0.01);
+    const rightEar = new THREE.Mesh(earGeo, skinMat);
+    rightEar.scale.set(0.6, 1.1, 0.8);
+    rightEar.position.set(0.205, 0.0, -0.01);
+    headGroup.add(leftEar, rightEar);
+
+    const elderIds = new Set(['abraham', 'moses', 'elijah', 'isaiah', 'daniel', 'paul', 'peter']);
+    const femaleIds = new Set(['ruth', 'esther', 'mary', 'deborah', 'miriam']);
+    const figId = String(figure?.id || '').toLowerCase();
+    const isElder = !isVillager ? elderIds.has(figId) : villagerIndex % 3 === 0;
+    const isFemale = !isVillager ? femaleIds.has(figId) : villagerIndex % 3 === 2;
+    const hairColor = isElder ? 0xdad5cc : 0x4a3222;
     const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.85 });
 
-    const eyeGeo = new THREE.SphereGeometry(0.017, 6, 6);
-    const leftEye = new THREE.Mesh(eyeGeo, darkMat);
-    leftEye.position.set(-0.055, 0.025, 0.158);
-    const rightEye = new THREE.Mesh(eyeGeo, darkMat);
-    rightEye.position.set(0.055, 0.025, 0.158);
+    const eyeGeo = new THREE.SphereGeometry(0.025, 16, 14);
+    const glintGeo = new THREE.SphereGeometry(0.0075, 8, 8);
+    const leftEye = new THREE.Mesh(eyeGeo, eyeGlossMat);
+    leftEye.position.set(-0.072, 0.02, 0.195);
+    const leftGlint = new THREE.Mesh(glintGeo, eyeHighlightMat);
+    leftGlint.position.set(-0.064, 0.03, 0.215);
+    const rightEye = new THREE.Mesh(eyeGeo, eyeGlossMat);
+    rightEye.position.set(0.072, 0.02, 0.195);
+    const rightGlint = new THREE.Mesh(glintGeo, eyeHighlightMat);
+    rightGlint.position.set(0.08, 0.03, 0.215);
 
-    const browGeo = new THREE.BoxGeometry(0.048, 0.015, 0.022);
+    const browGeo = new THREE.CapsuleGeometry(0.011, 0.042, 6, 10);
     const leftBrow = new THREE.Mesh(browGeo, hairMat);
-    leftBrow.position.set(-0.055, 0.058, 0.162);
-    leftBrow.rotation.z = 0.08;
+    leftBrow.rotation.z = Math.PI / 2 + 0.08;
+    leftBrow.position.set(-0.072, 0.068, 0.195);
     const rightBrow = new THREE.Mesh(browGeo, hairMat);
-    rightBrow.position.set(0.055, 0.058, 0.162);
-    rightBrow.rotation.z = -0.08;
+    rightBrow.rotation.z = Math.PI / 2 - 0.08;
+    rightBrow.position.set(0.072, 0.068, 0.195);
 
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.052, 0.038), skinMat);
-    nose.position.set(0, -0.002, 0.172);
-    headGroup.add(leftEye, rightEye, leftBrow, rightBrow, nose);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 14, 10), skinMat);
+    nose.position.set(0, -0.005, 0.214);
+    headGroup.add(leftEye, leftGlint, rightEye, rightGlint, leftBrow, rightBrow, nose);
 
-    if (!isVillager || villagerIndex % 2 === 0) {
-        const beard = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 8), hairMat);
-        beard.rotation.x = Math.PI;
+    if (!isFemale && (!isVillager || villagerIndex % 2 === 0)) {
+        const beard = new THREE.Mesh(new THREE.SphereGeometry(0.145, 22, 18), hairMat);
+        beard.scale.set(1.05, 1.32, 0.85);
         beard.position.set(0, -0.145, 0.115);
-        const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.035), hairMat);
-        mustache.position.set(0, -0.048, 0.16);
-        headGroup.add(beard, mustache);
+        const mustacheGeo = new THREE.CapsuleGeometry(0.022, 0.068, 6, 12);
+        const leftMustache = new THREE.Mesh(mustacheGeo, hairMat);
+        leftMustache.rotation.z = Math.PI / 2 - 0.35;
+        leftMustache.position.set(-0.045, -0.045, 0.195);
+        const rightMustache = new THREE.Mesh(mustacheGeo, hairMat);
+        rightMustache.rotation.z = Math.PI / 2 + 0.35;
+        rightMustache.position.set(0.045, -0.045, 0.195);
+        headGroup.add(beard, leftMustache, rightMustache);
     }
 
-    const hood = new THREE.Mesh(
-        new THREE.SphereGeometry(0.195, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62),
-        robeMat
+    const hairCap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.186, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        hairMat
     );
-    hood.rotation.x = -0.22;
-    hood.position.set(0, 0.01, -0.02);
-    headGroup.add(hood);
+    hairCap.rotation.x = -0.34;
+    hairCap.position.set(0, 0.045, -0.028);
+
+    const topWave = new THREE.Mesh(new THREE.SphereGeometry(0.085, 22, 16), hairMat);
+    topWave.scale.set(1.35, 0.72, 1.1);
+    topWave.position.set(0, 0.165, 0.02);
+
+    const sideLockGeo = new THREE.SphereGeometry(0.068, 20, 14);
+    const leftSideLock = new THREE.Mesh(sideLockGeo, hairMat);
+    leftSideLock.scale.set(0.75, isFemale ? 1.85 : 1.15, 0.9);
+    leftSideLock.position.set(-0.155, isFemale ? -0.04 : 0.01, -0.02);
+    const rightSideLock = new THREE.Mesh(sideLockGeo, hairMat);
+    rightSideLock.scale.set(0.75, isFemale ? 1.85 : 1.15, 0.9);
+    rightSideLock.position.set(0.155, isFemale ? -0.04 : 0.01, -0.02);
+
+    const backHair = new THREE.Mesh(
+        new THREE.SphereGeometry(isFemale ? 0.185 : 0.16, 24, 18),
+        hairMat
+    );
+    backHair.scale.set(1.05, isFemale ? 1.4 : 1.0, 0.85);
+    backHair.position.set(0, isFemale ? -0.08 : -0.01, -0.065);
+    headGroup.add(hairCap, topWave, leftSideLock, rightSideLock, backHair);
 
     if (!isVillager) {
         headGroup.add(createHeadgearMesh(figure.headgear, accentColor, figure.element));
     }
     torsoGroup.add(headGroup);
 
-    const shoulderGeo = new THREE.SphereGeometry(0.068, 12, 10);
-    const upperArmGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.21, 12);
-    const elbowGeo = new THREE.SphereGeometry(0.052, 10, 8);
-    const forearmGeo = new THREE.CylinderGeometry(0.052, 0.046, 0.21, 12);
-    const cuffGeo = new THREE.CylinderGeometry(0.056, 0.052, 0.045, 12);
-    const handGeo = new THREE.SphereGeometry(0.054, 12, 10);
+    const shoulderGeo = new THREE.SphereGeometry(0.068, 24, 18);
+    const upperArmGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.21, 24);
+    const elbowGeo = new THREE.SphereGeometry(0.052, 20, 16);
+    const forearmGeo = new THREE.CylinderGeometry(0.052, 0.046, 0.21, 24);
+    const cuffGeo = new THREE.CylinderGeometry(0.056, 0.052, 0.045, 24);
+    const handGeo = new THREE.SphereGeometry(0.054, 22, 16);
 
     const buildArm = (side) => {
         const pivot = new THREE.Group();
@@ -1193,9 +1257,23 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
         rightArmPivot.add(propMesh);
     }
     if (!isVillager && (figure.id === 'moses' || figure.prop === 'staff')) {
-        const tabletMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c5, roughness: 0.85 });
-        const tablet = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.19, 0.032), tabletMat);
-        tablet.position.set(0, -0.41, 0.11);
+        const tabletShape = new THREE.Shape();
+        tabletShape.moveTo(-0.075, -0.085);
+        tabletShape.lineTo(0.075, -0.085);
+        tabletShape.lineTo(0.075, 0.055);
+        tabletShape.absarc(0.0375, 0.055, 0.0375, 0, Math.PI, false);
+        tabletShape.absarc(-0.0375, 0.055, 0.0375, 0, Math.PI, false);
+        tabletShape.closePath();
+        const tabletGeo = new THREE.ExtrudeGeometry(tabletShape, {
+            depth: 0.026,
+            bevelEnabled: true,
+            bevelThickness: 0.006,
+            bevelSize: 0.006,
+            bevelSegments: 3
+        });
+        const tabletMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.68 });
+        const tablet = new THREE.Mesh(tabletGeo, tabletMat);
+        tablet.position.set(0, -0.4, 0.11);
         tablet.rotation.y = 0.22;
         leftArmPivot.add(tablet);
     }
@@ -1208,6 +1286,7 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
         root,
         torsoGroup,
         headGroup,
+        cloakPivot,
         leftLegPivot,
         rightLegPivot,
         leftArmPivot,
@@ -1749,7 +1828,6 @@ class Zion3DSceneController {
         this.controls = new OrbitControls(this.camera, this.canvas);
         this.controls.addEventListener('start', () => {
             this.focusAnim = null;
-            this.followedActor = null;
         });
         this.controls.target.copy(this.defaultView.target);
         this.controls.enableDamping = true;
@@ -3544,6 +3622,12 @@ class Zion3DSceneController {
         rig.rightArmPivot.rotation.x = stride * 0.65;
         rig.torsoGroup.position.y = 0.62 + (isMoving ? Math.abs(Math.sin(phase)) * 0.04 : 0);
         rig.headGroup.rotation.y = Math.sin(phase * 0.45) * 0.14;
+        if (rig.cloakPivot) {
+            rig.cloakPivot.rotation.x = isMoving
+                ? 0.14 + Math.abs(Math.sin(phase)) * 0.16
+                : 0.05 + Math.sin(this.clockTime * 1.4) * 0.03;
+            rig.cloakPivot.rotation.z = isMoving ? Math.sin(phase) * 0.06 : 0;
+        }
     }
 
     spawnElementBurst(actor) {
@@ -3648,6 +3732,7 @@ class Zion3DSceneController {
 
         this.canvas.addEventListener('pointerdown', (event) => {
             this.pointerDownPos = { x: event.clientX, y: event.clientY };
+            this.pointerDownTime = performance.now();
             if (!event.isPrimary || event.button !== 0) return;
             const target = this.getGateAtClientPoint(event.clientX, event.clientY);
             if (target) {
@@ -3663,6 +3748,11 @@ class Zion3DSceneController {
                 event.clientX - this.pointerDownPos.x,
                 event.clientY - this.pointerDownPos.y
             );
+            const elapsedMs = Math.max(1, performance.now() - (this.pointerDownTime || performance.now()));
+            const swipeSpeed = dist / elapsedMs;
+            if (this.followedActor && dist > 80 && swipeSpeed > 0.8) {
+                this.followedActor = null;
+            }
             const gateTarget = this.finishGateNoticePress(event);
             if (dist > 6) return;
 
