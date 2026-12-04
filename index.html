@@ -829,5 +829,18 @@ document.addEventListener('mousedown', function(event) {
     }
 });
     </script>
+    <script>
+        if (new URLSearchParams(window.location.search).get('debug') === '1') {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/eruda';
+            s.onload = () => {
+                if (window.eruda) {
+                    window.eruda.init();
+                    console.log('[MapBible Debug] Eruda initialized');
+                }
+            };
+            document.body.appendChild(s);
+        }
+    </script>
 </body>
 </html>
