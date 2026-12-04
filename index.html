@@ -609,7 +609,17 @@
         </div>
         <form id="bibleChatForm" class="bible-chat-form">
             <label class="sr-only" for="bibleChatInput">輸入聖經問題或介面指令</label>
-            <input id="bibleChatInput" type="text" autocomplete="off" placeholder="問聖經問題，或輸入介面指令…">
+            <div class="bible-chat-input-wrap">
+                <input id="bibleChatInput" type="text" autocomplete="off" placeholder="問聖經問題，或輸入介面指令…">
+                <button id="bibleChatVoiceBtn" type="button" class="bible-chat-voice-btn" aria-label="語音輸入" title="語音輸入">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                        <line x1="12" y1="19" x2="12" y2="23"></line>
+                        <line x1="8" y1="23" x2="16" y2="23"></line>
+                    </svg>
+                </button>
+            </div>
             <button type="submit">送出</button>
         </form>
     </section>
@@ -802,6 +812,7 @@
     <script type="module" src="/src/bible-minigames.js"></script>
     <script type="module" src="/src/firebase-progress-sync.js"></script>
     <script type="module" src="/src/bible-chat-model.js"></script>
+    <script type="module" src="/src/bible-chat-persona.js"></script>
     <script src="/src/main.js"></script>
     <script src="/src/bible-chatbot.js"></script>
 

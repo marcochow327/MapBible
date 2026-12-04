@@ -1015,10 +1015,7 @@ function createHeadgearMesh(headgear, accentColor, element) {
         crown.position.y = 0.25;
         group.add(crown);
     } else if (headgear === 'halo_robe') {
-        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 6, 16), glowMat);
-        halo.rotation.x = Math.PI / 2.3;
-        halo.position.set(0, 0.32, -0.04);
-        group.add(halo);
+        // No floating halo on special characters; keep clean silhouette
     } else if (headgear === 'keffiyeh' || headgear === 'turban') {
         const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 14), accentMat);
         wrap.rotation.x = Math.PI / 2;
@@ -1051,19 +1048,29 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     rightLegPivot.position.set(0.11, 0.62, 0);
 
     const legGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.56, 8);
-    const footGeo = new THREE.BoxGeometry(0.12, 0.08, 0.2);
+    const sandalSoleGeo = new THREE.BoxGeometry(0.125, 0.036, 0.21);
+    const footSkinGeo = new THREE.BoxGeometry(0.1, 0.05, 0.155);
+    const sandalStrapGeo = new THREE.BoxGeometry(0.112, 0.02, 0.04);
+
+    const buildFoot = () => {
+        const footGroup = new THREE.Group();
+        const sole = new THREE.Mesh(sandalSoleGeo, darkMat);
+        sole.position.set(0, -0.58, 0.04);
+        const toes = new THREE.Mesh(footSkinGeo, skinMat);
+        toes.position.set(0, -0.545, 0.045);
+        const strap = new THREE.Mesh(sandalStrapGeo, darkMat);
+        strap.position.set(0, -0.515, 0.055);
+        footGroup.add(sole, toes, strap);
+        return footGroup;
+    };
 
     const leftLegMesh = new THREE.Mesh(legGeo, darkMat);
     leftLegMesh.position.y = -0.28;
-    const leftFoot = new THREE.Mesh(footGeo, darkMat);
-    leftFoot.position.set(0, -0.56, 0.04);
-    leftLegPivot.add(leftLegMesh, leftFoot);
+    leftLegPivot.add(leftLegMesh, buildFoot());
 
     const rightLegMesh = new THREE.Mesh(legGeo, darkMat);
     rightLegMesh.position.y = -0.28;
-    const rightFoot = new THREE.Mesh(footGeo, darkMat);
-    rightFoot.position.set(0, -0.56, 0.04);
-    rightLegPivot.add(rightLegMesh, rightFoot);
+    rightLegPivot.add(rightLegMesh, buildFoot());
     root.add(leftLegPivot, rightLegPivot);
 
     const torsoGroup = new THREE.Group();
@@ -1077,7 +1084,17 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     chest.castShadow = true;
     const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.205, 0.12, 10), accentMat);
     sash.position.y = 0.28;
-    torsoGroup.add(lowerRobe, chest, sash);
+    const beltRing = new THREE.Mesh(new THREE.TorusGeometry(0.208, 0.024, 6, 12), darkMat);
+    beltRing.rotation.x = Math.PI / 2;
+    beltRing.position.y = 0.28;
+    const lapelGeo = new THREE.BoxGeometry(0.085, 0.72, 0.045);
+    const leftLapel = new THREE.Mesh(lapelGeo, accentMat);
+    leftLapel.position.set(-0.11, 0.28, 0.175);
+    leftLapel.rotation.z = 0.04;
+    const rightLapel = new THREE.Mesh(lapelGeo, accentMat);
+    rightLapel.position.set(0.11, 0.28, 0.175);
+    rightLapel.rotation.z = -0.04;
+    torsoGroup.add(lowerRobe, chest, sash, beltRing, leftLapel, rightLapel);
 
     if (!isVillager) {
         const mantle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.12), accentMat);
@@ -1092,34 +1109,95 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 10), skinMat);
     head.castShadow = true;
     headGroup.add(head);
+
+    const hairColor = isVillager
+        ? (villagerIndex % 3 === 0 ? 0xd9d4cc : 0x4a3525)
+        : 0xdad5cc;
+    const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.85 });
+
+    const eyeGeo = new THREE.SphereGeometry(0.017, 6, 6);
+    const leftEye = new THREE.Mesh(eyeGeo, darkMat);
+    leftEye.position.set(-0.055, 0.025, 0.158);
+    const rightEye = new THREE.Mesh(eyeGeo, darkMat);
+    rightEye.position.set(0.055, 0.025, 0.158);
+
+    const browGeo = new THREE.BoxGeometry(0.048, 0.015, 0.022);
+    const leftBrow = new THREE.Mesh(browGeo, hairMat);
+    leftBrow.position.set(-0.055, 0.058, 0.162);
+    leftBrow.rotation.z = 0.08;
+    const rightBrow = new THREE.Mesh(browGeo, hairMat);
+    rightBrow.position.set(0.055, 0.058, 0.162);
+    rightBrow.rotation.z = -0.08;
+
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.052, 0.038), skinMat);
+    nose.position.set(0, -0.002, 0.172);
+    headGroup.add(leftEye, rightEye, leftBrow, rightBrow, nose);
+
+    if (!isVillager || villagerIndex % 2 === 0) {
+        const beard = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 8), hairMat);
+        beard.rotation.x = Math.PI;
+        beard.position.set(0, -0.145, 0.115);
+        const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.035), hairMat);
+        mustache.position.set(0, -0.048, 0.16);
+        headGroup.add(beard, mustache);
+    }
+
+    const hood = new THREE.Mesh(
+        new THREE.SphereGeometry(0.195, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62),
+        robeMat
+    );
+    hood.rotation.x = -0.22;
+    hood.position.set(0, 0.01, -0.02);
+    headGroup.add(hood);
+
     if (!isVillager) {
         headGroup.add(createHeadgearMesh(figure.headgear, accentColor, figure.element));
     }
     torsoGroup.add(headGroup);
 
-    const armGeo = new THREE.CylinderGeometry(0.055, 0.045, 0.44, 8);
-    const handGeo = new THREE.SphereGeometry(0.055, 8, 8);
+    const shoulderGeo = new THREE.SphereGeometry(0.068, 12, 10);
+    const upperArmGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.21, 12);
+    const elbowGeo = new THREE.SphereGeometry(0.052, 10, 8);
+    const forearmGeo = new THREE.CylinderGeometry(0.052, 0.046, 0.21, 12);
+    const cuffGeo = new THREE.CylinderGeometry(0.056, 0.052, 0.045, 12);
+    const handGeo = new THREE.SphereGeometry(0.054, 12, 10);
 
-    const leftArmPivot = new THREE.Group();
-    leftArmPivot.position.set(-0.26, 0.64, 0);
-    const leftArmMesh = new THREE.Mesh(armGeo, robeMat);
-    leftArmMesh.position.y = -0.2;
-    const leftHand = new THREE.Mesh(handGeo, skinMat);
-    leftHand.position.y = -0.43;
-    leftArmPivot.add(leftArmMesh, leftHand);
+    const buildArm = (side) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.215, 0.64, 0);
+        const shoulder = new THREE.Mesh(shoulderGeo, robeMat);
+        const upperArm = new THREE.Mesh(upperArmGeo, robeMat);
+        upperArm.position.y = -0.105;
+        const elbow = new THREE.Mesh(elbowGeo, robeMat);
+        elbow.position.y = -0.21;
+        const forearmGroup = new THREE.Group();
+        forearmGroup.position.set(0, -0.21, 0);
+        forearmGroup.rotation.x = -0.18;
+        const forearm = new THREE.Mesh(forearmGeo, robeMat);
+        forearm.position.y = -0.105;
+        const cuff = new THREE.Mesh(cuffGeo, accentMat);
+        cuff.position.y = -0.19;
+        const hand = new THREE.Mesh(handGeo, skinMat);
+        hand.position.y = -0.235;
+        forearmGroup.add(forearm, cuff, hand);
+        pivot.add(shoulder, upperArm, elbow, forearmGroup);
+        return pivot;
+    };
 
-    const rightArmPivot = new THREE.Group();
-    rightArmPivot.position.set(0.26, 0.64, 0);
-    const rightArmMesh = new THREE.Mesh(armGeo, robeMat);
-    rightArmMesh.position.y = -0.2;
-    const rightHand = new THREE.Mesh(handGeo, skinMat);
-    rightHand.position.y = -0.43;
-    rightArmPivot.add(rightArmMesh, rightHand);
+    const leftArmPivot = buildArm(-1);
+    const rightArmPivot = buildArm(1);
 
     if (!isVillager && figure.prop) {
         const propMesh = createPropMesh(figure.prop, figure.element);
-        propMesh.position.set(0, -0.42, 0.08);
+        propMesh.position.set(0, -0.43, 0.11);
         rightArmPivot.add(propMesh);
+    }
+    if (!isVillager && (figure.id === 'moses' || figure.prop === 'staff')) {
+        const tabletMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c5, roughness: 0.85 });
+        const tablet = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.19, 0.032), tabletMat);
+        tablet.position.set(0, -0.41, 0.11);
+        tablet.rotation.y = 0.22;
+        leftArmPivot.add(tablet);
     }
 
     torsoGroup.add(leftArmPivot, rightArmPivot);
@@ -1671,12 +1749,22 @@ class Zion3DSceneController {
         this.controls = new OrbitControls(this.camera, this.canvas);
         this.controls.addEventListener('start', () => {
             this.focusAnim = null;
+            this.followedActor = null;
         });
         this.controls.target.copy(this.defaultView.target);
         this.controls.enableDamping = true;
-        this.controls.dampingFactor = 0.075;
+        this.controls.dampingFactor = 0.09;
+        this.controls.rotateSpeed = 0.65;
+        this.controls.zoomSpeed = 0.85;
         this.controls.enablePan = true;
         this.controls.screenSpacePanning = false;
+        this.controls.touches = {
+            ONE: THREE.TOUCH.ROTATE,
+            TWO: THREE.TOUCH.DOLLY_ROTATE
+        };
+        if (this.canvas?.style) {
+            this.canvas.style.touchAction = 'none';
+        }
         this.controls.minDistance = 12;
         this.controls.maxDistance = getCameraMaxDistance();
         this.controls.maxPolarAngle = CAMERA_MAX_POLAR_ANGLE;
@@ -1689,6 +1777,18 @@ class Zion3DSceneController {
             if (t >= 1) {
                 this.focusAnim = null;
             }
+        } else if (this.followedActor?.rig?.root) {
+            const p = this.followedActor.rig.root.position;
+            const desiredTargetX = p.x;
+            const desiredTargetY = p.y + 1.5;
+            const desiredTargetZ = p.z;
+            const dx = desiredTargetX - this.controls.target.x;
+            const dy = desiredTargetY - this.controls.target.y;
+            const dz = desiredTargetZ - this.controls.target.z;
+            this.controls.target.set(desiredTargetX, desiredTargetY, desiredTargetZ);
+            this.camera.position.x += dx;
+            this.camera.position.y += dy;
+            this.camera.position.z += dz;
         }
 
         this.controls.update();
@@ -3828,6 +3928,7 @@ class Zion3DSceneController {
         if (!figure || !this.inspectorEl) return;
 
         const actor = this.figureActors.find(a => a.figure.id === figureId);
+        this.followedActor = actor || null;
         if (actor && this.controls && this.camera) {
             const p = actor.rig.root.position;
             const endTarget = new THREE.Vector3(p.x, p.y + 1.5, p.z);
@@ -4124,10 +4225,33 @@ class Zion3DSceneController {
             nx = actor.startPoint.x + (actor.endPoint.x - actor.startPoint.x) * actor.routeT;
             nz = actor.startPoint.z + (actor.endPoint.z - actor.startPoint.z) * actor.routeT;
         } else {
-            actor.angle += dt * actor.speed;
-            actor.walkPhase += dt * (actor.speed * 22);
-            nx = actor.home.x + Math.cos(actor.angle) * actor.patrolRadius;
-            nz = actor.home.z + Math.sin(actor.angle) * actor.patrolRadius;
+            if (actor.idlePause && actor.idlePause > 0) {
+                actor.idlePause = Math.max(0, actor.idlePause - dt);
+                this.animateCharacterRig(actor.rig, actor.walkPhase, false);
+                return;
+            }
+            if (!actor.wanderTarget) {
+                const angle = Math.random() * Math.PI * 2;
+                const radius = 3.5 + Math.random() * (actor.patrolRadius * 1.6);
+                actor.wanderTarget = {
+                    x: actor.home.x + Math.cos(angle) * radius,
+                    z: actor.home.z + Math.sin(angle) * radius
+                };
+            }
+            const toX = actor.wanderTarget.x - actor.rig.root.position.x;
+            const toZ = actor.wanderTarget.z - actor.rig.root.position.z;
+            const dist = Math.hypot(toX, toZ);
+            const walkSpeed = Math.max(1.1, actor.speed * 5.2);
+            if (dist <= 0.35) {
+                actor.wanderTarget = null;
+                actor.idlePause = 0.8 + Math.random() * 1.4;
+                this.animateCharacterRig(actor.rig, actor.walkPhase, false);
+                return;
+            }
+            const step = Math.min(dist, walkSpeed * dt);
+            nx = actor.rig.root.position.x + (toX / dist) * step;
+            nz = actor.rig.root.position.z + (toZ / dist) * step;
+            actor.walkPhase += dt * (walkSpeed * 4.2);
         }
 
         const dx = nx - actor.rig.root.position.x;
@@ -4340,6 +4464,18 @@ class Zion3DSceneController {
             if (t >= 1) {
                 this.focusAnim = null;
             }
+        } else if (this.followedActor?.rig?.root) {
+            const p = this.followedActor.rig.root.position;
+            const desiredTargetX = p.x;
+            const desiredTargetY = p.y + 1.5;
+            const desiredTargetZ = p.z;
+            const dx = desiredTargetX - this.controls.target.x;
+            const dy = desiredTargetY - this.controls.target.y;
+            const dz = desiredTargetZ - this.controls.target.z;
+            this.controls.target.set(desiredTargetX, desiredTargetY, desiredTargetZ);
+            this.camera.position.x += dx;
+            this.camera.position.y += dy;
+            this.camera.position.z += dz;
         }
 
         this.controls.update();

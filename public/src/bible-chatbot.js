@@ -1138,8 +1138,20 @@ async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true
         }
 
         const followUps = await pickShortFollowUpQuestions(input, faqResults, summaryResults);
+        const persona = globalThis.__MAPBIBLE_CHAT_PERSONA__;
+        const personaDecision = persona && typeof persona.routeChatIntent === 'function'
+            ? persona.routeChatIntent(input, { faqResults, summaryResults, faqThreshold: 0.58 })
+            : null;
+
         await waitForChatThinkingDelay(startedAt);
         removeTyping();
+
+        if (personaDecision?.route === 'persona_reply') {
+            appendChatMessage('assistant', personaDecision.reply, null, {
+                followUps: personaDecision.chips
+            });
+            return;
+        }
 
         if (faqResults.length || summaryResults.length || (faqAvailable && summaryAvailable)) {
             let bestSummary = summaryResults[0] || null;
@@ -2143,9 +2155,63 @@ function updateChatPanelKeyboardInset(panel, input) {
 function initializeBibleChatbot() {
     const form = document.getElementById('bibleChatForm');
     const input = document.getElementById('bibleChatInput');
+    const voiceBtn = document.getElementById('bibleChatVoiceBtn');
     const panel = document.getElementById('bibleChatPanel');
     const widget = document.getElementById('bibleChatWidget');
     const toggle = document.getElementById('bibleChatToggle');
+
+    if (voiceBtn) {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+            voiceBtn.hidden = true;
+        } else {
+            let recognition = null;
+            let isListening = false;
+            const stopListening = () => {
+                isListening = false;
+                voiceBtn.classList.remove('is-listening');
+                voiceBtn.setAttribute('aria-label', '語音輸入');
+            };
+            voiceBtn.addEventListener('click', () => {
+                if (isListening && recognition) {
+                    recognition.stop();
+                    return;
+                }
+                recognition = new SpeechRecognition();
+                recognition.lang = 'zh-TW';
+                recognition.interimResults = true;
+                recognition.continuous = false;
+                isListening = true;
+                voiceBtn.classList.add('is-listening');
+                voiceBtn.setAttribute('aria-label', '停止語音輸入');
+                let finalTranscript = '';
+                recognition.onresult = event => {
+                    let interim = '';
+                    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+                        const res = event.results[i];
+                        if (res.isFinal) {
+                            finalTranscript += res[0].transcript;
+                        } else {
+                            interim += res[0].transcript;
+                        }
+                    }
+                    input.value = (finalTranscript || interim).trim();
+                };
+                recognition.onerror = () => stopListening();
+                recognition.onend = () => {
+                    stopListening();
+                    if (input.value.trim()) {
+                        input.focus();
+                    }
+                };
+                try {
+                    recognition.start();
+                } catch {
+                    stopListening();
+                }
+            });
+        }
+    }
 
     const updateKeyboardInset = () => updateChatPanelKeyboardInset(panel, input);
     input.addEventListener('focus', updateKeyboardInset);
@@ -2207,7 +2273,7 @@ function initializeBibleChatbot() {
 
     appendChatMessage(
         'assistant',
-        '你好！很高興陪伴你一起探索聖經。我會透過多語言語意理解，從 FAQ 與聖經摘要為你整理準確而溫暖的回答，也能幫你開啟經文或切換模式。',
+        '你好！好高興陪伴你一齊探索聖經。我會透過聖經摘要為你整理內容，也能幫你跳進經文或切換模式。',
         null,
         { popularChips: CHAT_POPULAR_QUESTIONS }
     );
@@ -2253,6 +2319,14 @@ function initializeBibleChatbot() {
     });
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && !panel.hidden) setChatPanelOpen(false);
+    });
+    document.addEventListener('pointerdown', event => {
+        if (panel.hidden) return;
+        const target = event.target;
+        if (!(target instanceof Node)) return;
+        if (widget.contains(target)) return;
+        if (target.closest?.('.zion-dock-ai-btn, [data-chat-toggle]')) return;
+        setChatPanelOpen(false);
     });
 }
 
