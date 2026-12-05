@@ -2258,15 +2258,18 @@ function bindBibleLinkEvents() {
             <button id="btnDualPerson" class="px-5 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border-r border-stone-200 border-b-4 border-blue-300 transition-colors flex items-center justify-center whitespace-nowrap">
                 🧔🏻人物
             </button>
-            <button id="btnDualLocation" class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-b-4 border-emerald-300 transition-colors flex items-center justify-center whitespace-nowrap">
+            <button id="btnDualLocation" class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-r border-stone-200 border-b-4 border-emerald-300 transition-colors flex items-center justify-center whitespace-nowrap">
                 📍地點
+            </button>
+            <button id="btnDualBio" class="px-5 py-2.5 bg-amber-50 text-amber-700 hover:bg-amber-100 border-b-4 border-amber-300 transition-colors flex items-center justify-center whitespace-nowrap">
+                📜生平
             </button>
         `;
         document.body.appendChild(dualPopup);
 
         // 點擊空白處關閉視窗
         document.addEventListener('click', (e) => {
-            if (!e.target.closest('#dualMatchPopup') && !e.target.closest('.dual-link')) {
+            if (!e.target.closest('#dualMatchPopup') && !e.target.closest('.dual-link') && !e.target.closest('.people-link')) {
                 dualPopup.classList.add('hidden');
                 dualPopup.style.display = 'none';
             }
@@ -2292,25 +2295,22 @@ function bindBibleLinkEvents() {
                 }
             }
             
-            // === 雙重身份模式 ===
-            if (this.classList.contains('dual-link')) {
-                const pValue = this.dataset.person;
-                const lValue = this.dataset.location;
+            const showActionPopup = (targetEl, { personId, locationValue }) => {
+                const btnP = document.getElementById('btnDualPerson');
+                const btnL = document.getElementById('btnDualLocation');
+                const btnB = document.getElementById('btnDualBio');
 
-                // 1. 取得關鍵字的矩形資訊
-                const rect = this.getBoundingClientRect();
+                btnL.style.display = locationValue ? 'flex' : 'none';
+
+                const rect = targetEl.getBoundingClientRect();
                 const scrollLeft = window.pageXOffset || document.documentElement.scrollLeft;
                 const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
 
-                // 2. 先顯示以獲取寬度進行置中計算
                 dualPopup.style.display = 'flex';
                 dualPopup.classList.remove('hidden');
                 const popupWidth = dualPopup.offsetWidth;
 
-                // 3. 計算水平置中位置
                 let targetLeft = rect.left + (rect.width / 2) - (popupWidth / 2);
-
-                // 4. 邊界檢查：防止跑出螢幕左右兩側
                 const screenMargin = 10;
                 if (targetLeft < screenMargin) {
                     targetLeft = screenMargin;
@@ -2318,38 +2318,52 @@ function bindBibleLinkEvents() {
                     targetLeft = window.innerWidth - popupWidth - screenMargin;
                 }
 
-                // 5. 設定最終位置（文字下方 8px）
                 dualPopup.style.left = `${targetLeft + scrollLeft}px`;
                 dualPopup.style.top = `${rect.bottom + scrollTop + 8}px`;
-
-                // 綁定按鈕執行事件
-                const btnP = document.getElementById('btnDualPerson');
-                const btnL = document.getElementById('btnDualLocation');
 
                 btnP.onclick = (event) => {
                     event.stopPropagation();
                     dualPopup.classList.add('hidden');
                     dualPopup.style.display = 'none';
-                    executePersonLink(pValue);
+                    executePersonLink(personId);
                 };
                 btnL.onclick = (event) => {
                     event.stopPropagation();
                     dualPopup.classList.add('hidden');
                     dualPopup.style.display = 'none';
-                    executeLocationLink(lValue);
+                    if (locationValue) executeLocationLink(locationValue);
                 };
-                return; 
+                btnB.onclick = (event) => {
+                    event.stopPropagation();
+                    dualPopup.classList.add('hidden');
+                    dualPopup.style.display = 'none';
+                    executeBioLink(personId);
+                };
+            };
+
+            // === 雙重身份模式 ===
+            if (this.classList.contains('dual-link')) {
+                showActionPopup(this, {
+                    personId: this.dataset.person,
+                    locationValue: this.dataset.location
+                });
+                return;
             }
 
             // === 單一身份模式 ===
             const value = this.dataset.value;
-            // 點擊普通連結時也確保關閉雙重彈窗
+            if (this.classList.contains('people-link')) {
+                showActionPopup(this, {
+                    personId: value,
+                    locationValue: null
+                });
+                return;
+            }
+
             dualPopup.classList.add('hidden');
             dualPopup.style.display = 'none';
 
-            if (this.classList.contains('people-link')) {
-                executePersonLink(value);
-            } else if (this.classList.contains('location-link')) {
+            if (this.classList.contains('location-link')) {
                 executeLocationLink(value);
             }
         });
@@ -2368,6 +2382,15 @@ function executePersonLink(value) {
             window.highlightFamilyNode(value);
         }
     }, 500); 
+}
+
+function executeBioLink(personID) {
+    if (typeof changeMode === 'function') changeMode('bio');
+    setTimeout(() => {
+        if (typeof window.selectBioPerson === 'function') {
+            window.selectBioPerson(personID);
+        }
+    }, 500);
 }
 
 function executeLocationLink(value) {

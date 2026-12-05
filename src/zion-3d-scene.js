@@ -109,6 +109,8 @@ const TEXTURE_PATHS = {
 };
 
 const CHARACTER_MODEL_PATHS = {
+    abraham: '/asset/zion3d/characters/Abraham.glb',
+    shephard: '/asset/zion3d/props/Shephard.glb',
     man_king: '/asset/zion3d/characters/man_king.glb',
     man_farmer: '/asset/zion3d/characters/man_farmer.glb',
     man_adventurer: '/asset/zion3d/characters/man_adventurer.glb',

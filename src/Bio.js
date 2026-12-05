@@ -99,6 +99,7 @@ function renderBioPersonDetails(person) {
     const reference = getBioReference(person);
     const parent = bioPeople.find(candidate => candidate.PersonID === person.ParentID);
     const biography = String(person.Biography || '').trim();
+    const source = String(person.Source || '').trim();
     const biographySections = parseBiographySections(biography);
     const yearRange = getBioYearRange(person);
     const sourceLinks = [
@@ -139,6 +140,12 @@ function renderBioPersonDetails(person) {
                 <section class="bio-copy">
                     <h4>網上來源建議</h4>
                     <p>${escapeBioHTML(biographySections['網上來源建議'])}</p>
+                </section>
+            ` : ''}
+            ${source ? `
+                <section class="bio-copy">
+                    <h4>資料來源</h4>
+                    <p>${escapeBioHTML(source)}</p>
                 </section>
             ` : ''}
             <section class="bio-copy">
