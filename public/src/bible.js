@@ -1813,7 +1813,24 @@ function isAliasConfirmed(alias, anchorText, verseCountsAligned) {
 
 function buildBibleLinkSearchIndex(familyTree, locations) {
     const peopleByName = new Map();
-    flattenTree(familyTree).forEach(person => {
+    const treePeople = flattenTree(familyTree);
+    const seenPersonIDs = new Set(treePeople.map(p => p.personID).filter(Boolean));
+    const extraPeople = (typeof window !== 'undefined' && Array.isArray(window.familyDataRows))
+        ? window.familyDataRows
+            .filter(row => {
+                const pid = String(row?.PersonID || '').trim();
+                return pid && !seenPersonIDs.has(pid);
+            })
+            .map(row => ({
+                personID: String(row.PersonID || '').trim(),
+                name: String(row.Name || row.en || '').trim(),
+                en: String(row.en || '').trim(),
+                Name_also: row.Name_also || '',
+                verse_refs: row.verse_ref || row.Verse_ref || '',
+                OT_NT: String(row.OT_NT || '').toUpperCase()
+            }))
+        : [];
+    treePeople.concat(extraPeople).forEach(person => {
         const names = new Set([
             person.name,
             person.en,

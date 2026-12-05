@@ -25,6 +25,10 @@ function updateFamilyGenealogySelect(rows = familyDataRows, genealogy = activeFa
     const options = document.querySelectorAll('option[data-family-genealogy]');
     options.forEach(option => {
         const optionGenealogy = option.dataset.familyGenealogy;
+        if (optionGenealogy === 'timeline') {
+            option.disabled = !rows.some(row => String(row.Birth_Year || '').trim() || String(row.Death_Year || '').trim());
+            return;
+        }
         const hasMainLine = rows.some(row => {
             const mainValue = optionGenealogy === 'matthew' ? row.Main_Matthew : row.Main;
             return String(mainValue || '').trim().toUpperCase() === 'Y';
@@ -116,10 +120,20 @@ function setFamilyGenealogy(genealogy) {
         throw new Error('Family data is not loaded yet.');
     }
 
+    if (genealogy === 'timeline') {
+        activeFamilyGenealogy = 'timeline';
+        updateFamilyGenealogySelect(familyDataRows, 'timeline');
+        renderTimelineView(familyDataRows);
+        return [];
+    }
+
     const mainColumn = genealogy === 'matthew' ? 'Main_Matthew' : 'Main';
     if (!familyDataRows.some(row => String(row[mainColumn] || '').trim().toUpperCase() === 'Y')) {
         throw new Error(`Family data has no main line for ${genealogy}.`);
     }
+
+    const timelineEl = document.getElementById('familyTimelineView');
+    if (timelineEl) timelineEl.remove();
 
     const tree = buildFamilyDataMap(familyDataRows, genealogy);
     window.bibleFamilyTree = tree;
@@ -127,6 +141,164 @@ function setFamilyGenealogy(genealogy) {
     resetToAdam(tree[0]?.personID || null);
     if (typeof initSearchLogic === 'function') initSearchLogic();
     return tree;
+}
+
+function parseTimelineYear(rawYear, otNt) {
+    const str = String(rawYear || '').trim();
+    if (!str) return null;
+    const num = parseInt(str, 10);
+    if (Number.isNaN(num)) return null;
+    if (num < 0) return num;
+    return String(otNt || '').trim().toUpperCase() === 'NT' ? num : -num;
+}
+
+function formatTimelineYear(signedYear) {
+    if (signedYear === null || signedYear === undefined) return '';
+    return signedYear < 0 ? `主前 ${Math.abs(signedYear)} 年` : `主後 ${signedYear} 年`;
+}
+
+function getKingdomRole(person) {
+    const name = String(person.Name || '').trim();
+    const desc = String(person.Desc || '').trim();
+    const unitedKings = new Set(['掃羅', '大衛', '所羅門']);
+    const judahKings = new Set([
+        '羅波安', '亞比雅', '亞比央', '亞撒', '約沙法', '約蘭', '亞哈謝', '亞他利雅',
+        '約阿施', '亞瑪謝', '烏西雅', '亞撒利雅', '約坦', '亞哈斯', '希西家',
+        '瑪拿西', '亞們', '約西亞', '約哈斯', '約雅敬', '約雅斤', '耶哥尼雅', '西底家'
+    ]);
+    const israelKings = new Set([
+        '耶羅波安', '耶羅波安一世', '拿答', '巴沙', '以拉', '心利', '暗利', '亞哈',
+        '耶戶', '耶羅波安二世', '撒迦利雅', '沙龍', '米拿現', '比加轄', '比加', '何細亞'
+    ]);
+
+    if (unitedKings.has(name) && /王/.test(desc)) {
+        return { label: '👑 統一王國君王', badgeClass: 'bg-amber-100 text-amber-800 border-amber-300', cardClass: 'border-l-4 border-l-amber-500 bg-amber-50/40', type: 'united' };
+    }
+    if (desc.includes('猶大王') || desc.includes('南國') || (judahKings.has(name) && /王/.test(desc))) {
+        return { label: '🦁 南國猶大王', badgeClass: 'bg-sky-100 text-sky-800 border-sky-300', cardClass: 'border-l-4 border-l-sky-600 bg-sky-50/40', type: 'judah' };
+    }
+    if (desc.includes('以色列王') || desc.includes('北國') || (israelKings.has(name) && /王/.test(desc))) {
+        return { label: '⚔️ 北國以色列王', badgeClass: 'bg-rose-100 text-rose-800 border-rose-300', cardClass: 'border-l-4 border-l-rose-600 bg-rose-50/40', type: 'israel' };
+    }
+    return null;
+}
+
+function renderTimelineView(rows = familyDataRows) {
+    const container = document.getElementById('familyTreeContainer');
+    if (!container) return;
+
+    const svg = document.getElementById('treeSvg');
+    const nodesLayer = document.getElementById('treeNodesLayer');
+    if (svg) svg.innerHTML = '';
+    if (nodesLayer) nodesLayer.innerHTML = '';
+
+    let timelineEl = document.getElementById('familyTimelineView');
+    if (!timelineEl) {
+        timelineEl = document.createElement('div');
+        timelineEl.id = 'familyTimelineView';
+        container.appendChild(timelineEl);
+    }
+
+    const entries = rows
+        .map(row => {
+            const birth = parseTimelineYear(row.Birth_Year, row.OT_NT);
+            const death = parseTimelineYear(row.Death_Year, row.OT_NT);
+            if (birth === null && death === null) return null;
+            const sortYear = birth !== null ? birth : death;
+            return {
+                ...row,
+                personID: String(row.PersonID || '').trim(),
+                name: String(row.Name || row.en || '').trim(),
+                desc: String(row.Desc || '').trim(),
+                birth,
+                death,
+                sortYear,
+                kingdom: getKingdomRole(row)
+            };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.sortYear - b.sortYear);
+
+    const judahCount = entries.filter(e => e.kingdom?.type === 'judah').length;
+    const israelCount = entries.filter(e => e.kingdom?.type === 'israel').length;
+
+    const timelineItemsHtml = entries.map(item => {
+        const yearText = item.birth !== null && item.death !== null
+            ? `${formatTimelineYear(item.birth)} － ${formatTimelineYear(item.death)}`
+            : formatTimelineYear(item.sortYear);
+        const kingdomBadge = item.kingdom
+            ? `<span class="inline-block text-xs font-bold px-2 py-0.5 rounded-full border ${item.kingdom.badgeClass}">${item.kingdom.label}</span>`
+            : '';
+        const cardHighlight = item.kingdom ? item.kingdom.cardClass : 'border-l-4 border-l-stone-300 bg-white';
+        const hasBio = Boolean(String(item.Biography || '').trim());
+
+        return `
+            <div class="relative pl-6 pb-5 border-l-2 border-stone-300 last:border-l-0">
+                <span class="absolute -left-[9px] top-1.5 w-4 h-4 rounded-full ${item.kingdom?.type === 'judah' ? 'bg-sky-600' : item.kingdom?.type === 'israel' ? 'bg-rose-600' : item.kingdom?.type === 'united' ? 'bg-amber-500' : 'bg-stone-500'} ring-4 ring-stone-50"></span>
+                <div class="rounded-lg border border-stone-200 shadow-sm p-3.5 ${cardHighlight}">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                        <span class="text-xs font-semibold text-stone-500">${yearText}</span>
+                        ${kingdomBadge}
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <h4 class="text-base font-bold text-stone-800">${item.name}${item.en ? ` <span class="text-xs font-normal text-stone-500">${item.en}</span>` : ''}</h4>
+                        ${hasBio ? `<button type="button" class="timeline-bio-btn text-xs px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100" data-person-id="${item.personID}">📜 生平</button>` : ''}
+                    </div>
+                    ${item.desc ? `<p class="text-xs text-stone-600 mt-1.5 leading-relaxed">${item.desc}</p>` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    timelineEl.className = 'absolute inset-0 overflow-y-auto bg-stone-50 p-4 md:p-6 z-20';
+    timelineEl.innerHTML = `
+        <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                        <h3 class="text-lg font-bold text-stone-800">⏳ 聖經人物歷史時間軸</h3>
+                        <p class="text-xs text-stone-500">由最古舊（主前）至最近代排序，共 ${entries.length} 位有年份紀錄人物</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2 text-xs">
+                        <span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-800 border border-sky-300 font-semibold">🦁 南國猶大王 (${judahCount})</span>
+                        <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-semibold">⚔️ 北國以色列王 (${israelCount})</span>
+                    </div>
+                </div>
+                <div class="mt-2">${timelineItemsHtml}</div>
+            </div>
+            <aside class="space-y-4">
+                <div class="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <h4 class="text-sm font-bold text-stone-800 mb-2">📊 聖經歷史時代 Infographic</h4>
+                    <div class="space-y-2 text-xs text-stone-600">
+                        <div class="p-2 rounded bg-stone-100"><strong class="text-stone-800">1. 創造與洪水時期</strong><br>亞當至挪亞（主前 ~4004–2348 年），人類早期壽命長達數百年。</div>
+                        <div class="p-2 rounded bg-amber-50"><strong class="text-amber-900">2. 列祖時期（主前 ~2000–1800 年）</strong><br>亞伯拉罕、以撒、雅各、約瑟，神與列祖立約並進入埃及。</div>
+                        <div class="p-2 rounded bg-emerald-50"><strong class="text-emerald-900">3. 出埃及與士師時期（主前 ~1446–1050 年）</strong><br>摩西領以色列人出埃及、頒布律法，約書亞入迦南。</div>
+                        <div class="p-2 rounded bg-yellow-50"><strong class="text-yellow-900">4. 統一王國（主前 ~1050–930 年）</strong><br>掃羅、大衛、所羅門三代君王，耶路撒冷成為敬拜中心。</div>
+                        <div class="p-2 rounded bg-sky-50 border border-sky-200"><strong class="text-sky-900">5. 南北國分裂（主前 930–586 年）</strong><br>北國以色列（19 位王，主前 722 年亡於亞述）；南國猶大（20 位王，主前 586 年亡於巴比倫）。</div>
+                        <div class="p-2 rounded bg-purple-50"><strong class="text-purple-900">6. 被擄歸回與新約（主前 538 年–主後 1 世紀）</strong><br>所羅巴伯、以斯拉重建聖殿，直至耶穌基督降生。</div>
+                    </div>
+                </div>
+                <div class="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <h4 class="text-sm font-bold text-stone-800 mb-2">💡 重要聖經知識</h4>
+                    <ul class="space-y-2 text-xs text-stone-600 list-disc pl-4">
+                        <li><strong>南北國差異</strong>：北國以色列共 19 王、歷經 9 個朝代，聖經評價皆為「行耶和華眼中看為惡的事」；南國猶大皆為大衛家室後裔，其中希西家、約西亞等為敬虔好王。</li>
+                        <li><strong>先知書背景</strong>：以賽亞、彌迦主要向南國發預言；阿摩司、何西阿主要向北國發預言；耶利米、以西結見證南國被擄。</li>
+                        <li><strong>年份換算</strong>：舊約「主前（BCE）」數字越大代表越古舊，因此時間軸由上往下數字遞減至主後（CE）。</li>
+                    </ul>
+                </div>
+            </aside>
+        </div>
+    `;
+
+    timelineEl.querySelectorAll('.timeline-bio-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const pid = btn.dataset.personId;
+            if (typeof changeMode === 'function') changeMode('bio');
+            setTimeout(() => {
+                if (typeof window.selectBioPerson === 'function') window.selectBioPerson(pid);
+            }, 300);
+        });
+    });
 }
 
 function initFamilyGenealogySelect() {
