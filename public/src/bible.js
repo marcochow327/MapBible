@@ -1573,7 +1573,7 @@ function openBibleWithVerse(reference = '') {
     }
     const match = refText.match(/(.+?)\s*(\d+):(\d+)/);
     if (match) {
-        const bookName = match[1].trim();
+        const bookName = getFullBookName(match[1].trim());
         const chapter = parseInt(match[2]);
         const verse = parseInt(match[3]);
 
@@ -1795,8 +1795,16 @@ function createNameAliasRegex(name, isEnglish) {
 
 function nameAliasMatches(text, alias) {
     if (!text || !alias?.regex) return false;
+    const exclusions = alias.exclusions || alias.entries?.[0]?.exclusions;
     alias.regex.lastIndex = 0;
-    return alias.regex.test(text);
+    let m;
+    while ((m = alias.regex.exec(text)) !== null) {
+        if (!isMatchExcluded(text, m.index, m.index + m[0].length, exclusions)) {
+            return true;
+        }
+        if (m[0].length === 0) alias.regex.lastIndex++;
+    }
+    return false;
 }
 
 function areVerseCountsAligned(currentVerseCount, anchorVerses) {
@@ -1826,25 +1834,48 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 name: String(row.Name || row.en || '').trim(),
                 en: String(row.en || '').trim(),
                 Name_also: row.Name_also || '',
+                exclusions: row.exclusions || '',
                 verse_refs: row.verse_ref || row.Verse_ref || '',
                 OT_NT: String(row.OT_NT || '').toUpperCase()
             }))
         : [];
+    const rowsByPersonId = new Map();
+    if (typeof window !== 'undefined' && Array.isArray(window.familyDataRows)) {
+        window.familyDataRows.forEach(row => {
+            const pid = String(row?.PersonID || '').trim();
+            if (pid && row?.exclusions) {
+                rowsByPersonId.set(pid, String(row.exclusions).trim());
+            }
+        });
+    }
     treePeople.concat(extraPeople).forEach(person => {
+        const rawExclusions = person.exclusions || rowsByPersonId.get(person.personID) || '';
+        const personExclusions = new Set(
+            splitNameAliases(rawExclusions).map(s => s.toLowerCase()).filter(Boolean)
+        );
         const names = new Set([
             person.name,
             person.en,
             ...splitNameAliases(person.Name_also)
         ].map(name => typeof name === 'string' ? name.trim() : '').filter(Boolean));
         const counterpartAliases = Array.from(names)
-            .filter(name => /^[A-Za-z]/.test(name) && name.length >= 2)
+            .filter(name => /^[A-Za-z]/.test(name) && name.length >= 2 && !personExclusions.has(name.toLowerCase()))
             .map(name => ({
                 name,
-                regex: createNameAliasRegex(name, true)
+                regex: createNameAliasRegex(name, true),
+                exclusions: personExclusions
+            }));
+        const chineseCounterpartAliases = Array.from(names)
+            .filter(name => !/^[A-Za-z]/.test(name) && !personExclusions.has(name.toLowerCase()))
+            .map(name => ({
+                name,
+                regex: createNameAliasRegex(name, false),
+                exclusions: personExclusions
             }));
 
         names.forEach(name => {
             if (!name) return;
+            if (personExclusions.has(name.toLowerCase())) return;
             const isEnglish = /^[A-Za-z]/.test(name);
             if (isEnglish && name.length < 2) return;
 
@@ -1857,7 +1888,7 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                     isEnglish,
                     regex: new RegExp(pattern, 'gui'),
                     entries: [],
-                    requiresCrossVersionConfirmation: isSingleHanCharacter(name)
+                    requiresCrossVersionConfirmation: true
                 });
             }
 
@@ -1868,7 +1899,9 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                     refs: (person.verse_refs || person.Verse_refs || '').split(/[,,，;；\s]+/).filter(Boolean),
                     otNtType: (person.OT_NT || '').trim().toUpperCase(),
                     isDefault: group.entries.length === 0,
-                    counterpartAliases
+                    exclusions: personExclusions,
+                    counterpartAliases,
+                    chineseCounterpartAliases
                 });
             }
         });
@@ -1932,13 +1965,21 @@ async function loadAnchorBibleData(version) {
 }
 
 function getBibleLinkSearchIndex() {
-    if (bibleLinkSearchIndex?.familyTree === bibleFamilyTree && bibleLinkSearchIndex?.locationsSource === bibleLocations) {
+    const familyDataRowsRef = (typeof window !== 'undefined' && Array.isArray(window.familyDataRows))
+        ? window.familyDataRows
+        : null;
+    if (
+        bibleLinkSearchIndex?.familyTree === bibleFamilyTree &&
+        bibleLinkSearchIndex?.locationsSource === bibleLocations &&
+        bibleLinkSearchIndex?.familyDataRows === familyDataRowsRef
+    ) {
         return bibleLinkSearchIndex;
     }
 
     bibleLinkSearchIndex = {
         familyTree: bibleFamilyTree,
         locationsSource: bibleLocations,
+        familyDataRows: familyDataRowsRef,
         ...buildBibleLinkSearchIndex(bibleFamilyTree, bibleLocations)
     };
     return bibleLinkSearchIndex;
@@ -2020,7 +2061,9 @@ async function findFirstPersonBibleReference(person) {
                         if (alias.requiresCrossVersionConfirmation && !isAliasConfirmed(
                             {
                                 requiresCrossVersionConfirmation: true,
-                                counterpartAliases: entry.counterpartAliases
+                                counterpartAliases: alias.isEnglish
+                                    ? (entry.chineseCounterpartAliases || [])
+                                    : entry.counterpartAliases
                             },
                             anchorVerses?.[verseIndex],
                             verseCountsAligned
@@ -2093,6 +2136,7 @@ async function processBibleLinks() {
         };
     }).filter(Boolean);
 
+    const isEnglishVersion = (v) => v === 'kjv' || v === 'bbe';
     const anchorVersionsNeeded = new Set();
     rowInfos.forEach(rowInfo => {
         const hasAmbiguousPeople = finalPeopleList.some(alias =>
@@ -2103,7 +2147,7 @@ async function processBibleLinks() {
         );
         const hasAmbiguousAlias = hasAmbiguousPeople || hasAmbiguousLocations;
         if (hasAmbiguousAlias) {
-            anchorVersionsNeeded.add(rowInfo.version === 'kjv' ? 'cuv' : 'kjv');
+            anchorVersionsNeeded.add(isEnglishVersion(rowInfo.version) ? 'cuv' : 'kjv');
         }
     });
 
@@ -2128,7 +2172,7 @@ async function processBibleLinks() {
     const isAliasConfirmedForRow = (alias, counterpartAliases, rowInfo) => {
         if (!alias.requiresCrossVersionConfirmation) return true;
 
-        const anchorVersion = rowInfo.version === 'kjv' ? 'cuv' : 'kjv';
+        const anchorVersion = isEnglishVersion(rowInfo.version) ? 'cuv' : 'kjv';
         const anchorVerses = anchorChapters.get(anchorVersion);
         const verseCountsAligned = areVerseCountsAligned(rowInfo.currentVerseCount, anchorVerses);
         const confirmed = isAliasConfirmed(
@@ -2168,7 +2212,11 @@ async function processBibleLinks() {
                         p.entries.find(e => e.otNtType === currentTestament) ||
                         p.entries.find(e => e.isDefault) ||
                         p.entries[0];
-                    if (!isAliasConfirmedForRow(p, selectedEntry.counterpartAliases, rowInfo)) continue;
+                    if (isMatchExcluded(verseText, m.index, m.index + m[0].length, selectedEntry?.exclusions)) continue;
+                    const rowCounterparts = isEnglishVersion(rowInfo.version)
+                        ? (selectedEntry.chineseCounterpartAliases || [])
+                        : selectedEntry.counterpartAliases;
+                    if (!isAliasConfirmedForRow(p, rowCounterparts, rowInfo)) continue;
 
                     allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: selectedEntry.personID, type: 'person' });
                 }
@@ -2387,6 +2435,21 @@ function bindBibleLinkEvents() {
     });
 }
 
+function isMatchExcluded(text, matchStart, matchEnd, exclusions) {
+    if (!exclusions || exclusions.size === 0 || !text) return false;
+    const lowerText = text.toLowerCase();
+    for (const term of exclusions) {
+        if (!term) continue;
+        let idx = lowerText.indexOf(term);
+        while (idx !== -1) {
+            const termEnd = idx + term.length;
+            if (matchStart >= idx && matchEnd <= termEnd) return true;
+            idx = lowerText.indexOf(term, idx + 1);
+        }
+    }
+    return false;
+}
+
 function linkBibleEntitiesInElement(containerEl) {
     if (!containerEl || typeof document === 'undefined' || typeof NodeFilter === 'undefined') return;
     if (typeof bibleFamilyTree === 'undefined' || typeof bibleLocations === 'undefined') return;
@@ -2418,10 +2481,12 @@ function linkBibleEntitiesInElement(containerEl) {
 
         peopleList.forEach(p => {
             if (!p.name || p.name.length < 2) return;
+            if (p.isEnglish && p.name.length <= 2) return;
             const regex = new RegExp(p.isEnglish ? `\\b${escapeRegex(p.name)}\\b` : Array.from(p.name, escapeRegex).join('\\s*'), 'giu');
             let m;
             while ((m = regex.exec(text)) !== null) {
                 const candidate = p.entries?.[0] || p.people?.[0] || p.candidates?.[0] || (p.personID ? p : null);
+                if (isMatchExcluded(text, m.index, m.index + m[0].length, candidate?.exclusions)) continue;
                 if (candidate?.personID) {
                     matches.push({ start: m.index, end: m.index + m[0].length, text: m[0], type: 'people', val: candidate.personID });
                 }

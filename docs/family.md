@@ -24,7 +24,7 @@
 | `Gender` | 人物性別資料。值為 `F`（不分大小寫）時，族譜人物節點會使用淡紅色背景；其他值維持原有背景色。 |
 | `Name` | 中文／顯示姓名。用於族譜顯示及聖經文字名稱比對。 |
 | `Name_also` | 其他名稱／別名。聖經文字比對時，會與 `Name`、`en` 一起作為名稱來源。 |
-| `exclusions` | 已棄用。執行程式會忽略此欄位；單一漢字人名改以 CUV／KJV 對應經文中的英文名稱交叉確認。若兩譯本章節經節數不同或無法載入錨定譯本，則不標示該名稱。可從主試算表移除此欄。 |
+| `exclusions` | 經文人名比對排除詞清單（以逗號、頓號或分號分隔，例如 `平安,安息,安息日`）。優先權**高於**跨譯本確認：若經文或跨譯本對照文本中匹配到的字詞落在此欄任一排除詞組內，即略過該匹配，避免「安」／「On」或「多加」等誤連。 |
 | `en` | 英文姓名。`Name` 留白時作為顯示名稱替代值，也用於聖經文字比對。 |
 | `PersonID` | 穩定的人物識別碼，例如 `Adam001`。用作族譜節點識別碼、DOM ID、連結目標，以及其他資料列 `ParentID` 的參照。不可留白或重複。 |
 | `Spouse` | 配偶姓名，顯示在族譜人物卡片上。 |
@@ -37,12 +37,14 @@
 | `Desc` | 人物描述，顯示於族譜人物姓名下方。 |
 | `Biography` | 生平模式顯示的繁體中文人物簡介、待補充方向及參考來源。內容以既有 `Desc`、家譜欄位和經文參照為基礎；後續網上研究應補上作者、標題、網址和查閱日期，並區分經文明載、後世傳統與學術推論。 |
 | `Source` | 人物資料來源（Column W）。有值時，生平模式會在「建議研究來源」上方顯示「資料來源」區塊。 |
+| `Core_Figure` | 核心人物標記（例如 `Y`），供聖城／進度或核心人物資料標示使用。 |
+| `Group` *(規劃新增)* | 結構化人物身分／王國分類欄（如 `統一王國君王`、`南國猶大王`、`北國以色列王`、`士師`、`亞倫的後裔`、`先知`、`門徒`），供時間軸無歧義辨識南北國同名君王（如約蘭、亞哈謝、約阿施、約哈斯）與右側人物群組篩選使用。 |
 
-家譜介面預設顯示「路加福音 3 章」，也可切換至「馬太福音 1 章」、「時間軸」（依 `Birth_Year`／`Death_Year` 由古至今排列，並標示統一王國與南北國君王及時代 Infographic）或「在生年齡時間軸」（需同時填寫 `Birth_Year` 與 `Death_Year`，以並排軌道顯示在生年份重疊的人物）。共享祖先可沿用同一列；來源記載不同的支系及人物必須分列，並以 `SourceView` 限制顯示。馬太家譜的約瑟至耶穌連結代表家譜承接；描述須註明耶穌由馬利亞所生，避免誤表示約瑟是生物學父親。
+家譜介面預設顯示「路加福音 3 章」，也可切換至「馬太福音 1 章」、「時間軸」或「在生年齡時間軸」（支援動態時間刻度、1 秒平滑縮放動畫、六大時代與人物群組雙向篩選，詳見 [`timeline.md`](./timeline.md)）。共享祖先可沿用同一列；來源記載不同的支系及人物必須分列，並以 `SourceView` 限制顯示。馬太家譜的約瑟至耶穌連結代表家譜承接；描述須註明耶穌由馬利亞所生，避免誤表示約瑟是生物學父親。
 
-族譜建構程式會先保留原始欄位，再加入 `name`、`personID`、`parentID`、`desc`、`isMain`、`motherName`、`journeyID` 等正規化屬性。族譜卡片顯示 `Desc` 文字；目前快照中的描述已包含格式化年份，部分也提及 `locName`。渲染程式直接使用 `Desc`，不會另外讀取 `Birth_Year`、`Death_Year` 或 `locName`（這兩欄主要用於時間軸與在生年齡時間軸）。雙擊人物節點時會優先開啟 `first_appearance_ref`；若未填且名稱沒有重複，則依 CUV 經文順序搜尋首次出現的位置，單一漢字名稱還需通過 KJV 英文名稱交叉確認。若名稱重複但未提供此欄，程式會停止搜尋並提示補上人物專屬參照。聖經比對會使用 `Name`、`en`、`Name_also`、`verse_ref` 和 `OT_NT`，除了家譜樹狀節點外也會納入 `familyDataRows` 中的獨立人物（如非主線的新約人物），點擊後可選擇跳轉「人物（族譜）」、「地點（地圖）」或「生平」；`exclusions` 不再使用。
+族譜建構程式會先保留原始欄位，再加入 `name`、`personID`、`parentID`、`desc`、`isMain`、`motherName`、`journeyID` 等正規化屬性。族譜卡片顯示 `Desc` 文字；目前快照中的描述已包含格式化年份，部分也提及 `locName`。渲染程式直接使用 `Desc`，不會另外讀取 `Birth_Year`、`Death_Year` 或 `locName`（這兩欄主要用於時間軸與在生年齡時間軸）。雙擊人物節點時會優先開啟 `first_appearance_ref`；若未填且名稱沒有重複，則依 CUV 經文順序搜尋首次出現的位置，並透過 KJV 英文名稱交叉確認。若名稱重複但未提供此欄，程式會停止搜尋並提示補上人物專屬參照。聖經比對會使用 `Name`、`en`、`Name_also`、`exclusions`、`verse_ref` 和 `OT_NT`，除了家譜樹狀節點外也會納入 `familyDataRows` 中的獨立人物（如非主線的新約人物），所有人物均須先通過 `exclusions` 排除檢查並完成 CUV ↔ KJV 雙向跨譯本確認，點擊後可選擇跳轉「人物（族譜）」、「地點（地圖）」或「生平」。
 
-主選單的「生平模式」讀取同一份 Family 資料，提供人物搜尋、`Biography` 簡介、`Source` 資料來源、家譜上代、經文連結和研究來源。建議來源包括 BibleGateway（經文）、Bible Odyssey（學術聖經背景）、Encyclopaedia Britannica（如有相關歷史條目）及 BibleProject（經文脈絡）；引用時應記錄具體條目與作者，不應把一般網站首頁當成某項主張的證據。`Biography` 是可編輯的摘要，不取代經文或來源查核。
+主選單的「生平模式」讀取同一份 Family 資料，提供人物搜尋、`Biography` 簡介、`Source` 資料來源、家譜上代、人物標題列右上角「📖 首次出現」跳轉按鈕、經文連結（支援簡稱如 `創2:21-23、3:20` 與連綴節數如 `創4:1-2, 25；5:4` 自動轉成完整中文書名跳轉讀經畫面）和研究來源。建議來源包括 BibleGateway（經文）、Bible Odyssey（學術聖經背景）、Encyclopaedia Britannica（如有相關歷史條目）及 BibleProject（經文脈絡）；引用時應記錄具體條目與作者，不應把一般網站首頁當成某項主張的證據。`Biography` 是可編輯的摘要，不取代經文或來源查核。
 
 ## 編輯建議
 
@@ -136,7 +138,7 @@ The configured sync check requires `Name`, `PersonID`, `Main_Matthew`, `SourceVi
 | `Gender` | Person gender metadata. A value of `F` (case-insensitive) gives the family-tree node a pale red background; other values keep the existing background. |
 | `Name` | Chinese/display name. Used as the person's displayed name and as a Bible-text matching name. |
 | `Name_also` | Alternate names/aliases. Used by Bible-text matching in addition to `Name` and `en`. |
-| `exclusions` | Deprecated and ignored by the runtime. One-character Han person names are instead corroborated by the person's English name in the corresponding CUV/KJV verse. They are not highlighted if the anchor translation cannot load or the chapter verse counts differ. This column can be removed from the master workbook. |
+| `exclusions` | Comma-, enumeration-comma-, or semicolon-separated exclusion phrases for Bible-text person linking (for example, `平安,安息,安息日`). Evaluated with **higher priority than cross-version confirmation** in `src/bible.js`: if a match in the verse or anchor translation falls inside any excluded phrase, it is skipped to prevent false positives such as `安`/`On` or `多加`. |
 | `en` | English name. Used as a fallback display name if `Name` is empty and as a Bible-text matching name. |
 | `PersonID` | Stable person identifier, such as `Adam001`. Used as the tree node key, DOM identifier, link target, and reference for other rows' `ParentID`. Must be non-empty and unique. |
 | `Spouse` | Spouse name displayed with the person in the family tree. |
@@ -148,12 +150,15 @@ The configured sync check requires `Name`, `PersonID`, `Main_Matthew`, `SourceVi
 | `JourneyID` | Journey key matching the Journey CSV's `names` column. A non-empty value adds a button that opens that person's journey. |
 | `Desc` | Descriptive text shown under the person's name. |
 | `Biography` | Traditional Chinese summary, research recommendations, and source references displayed in Bio mode. Entries are grounded in existing `Desc`, family fields, and Bible references. Future web research should record author, title, URL, and access date, and distinguish scripture, later tradition, and scholarly interpretation. |
+| `Source` | Person reference sources (Column W). When present, Bio mode renders a “資料來源” section above the suggested research links. |
+| `Core_Figure` | Core figure marker (such as `Y`) used for Zion/progress and core-character metadata. |
+| `Group` *(planned)* | Structured role/kingdom classification column (such as `統一王國君王`, `南國猶大王`, `北國以色列王`, `士師`, `亞倫的後裔`, `先知`, `門徒`) for unambiguous identification of shared-name kings (e.g., Joram, Ahaziah, Joash, Jehoahaz) and timeline group filtering. |
 
-The family view defaults to “Luke 3” and can switch to “Matthew 1.” Shared ancestors may use the same row; source-specific branches and conflicting identities must remain separate and use `SourceView`. The Joseph-to-Jesus link in Matthew's genealogy represents genealogical succession; its description must clarify that Jesus was born of Mary, not imply Joseph was his biological father.
+The family view defaults to “Luke 3” and can switch to “Matthew 1,” “Timeline,” or “Lifespan Timeline” (with dynamic tick intervals, 1-second smooth filter zoom transitions, 6 historical era filters, and role-group filters; see [`timeline.md`](./timeline.md)). Shared ancestors may use the same row; source-specific branches and conflicting identities must remain separate and use `SourceView`. The Joseph-to-Jesus link in Matthew's genealogy represents genealogical succession; its description must clarify that Jesus was born of Mary, not imply Joseph was his biological father.
 
-The family builder preserves original columns on each node before adding normalized properties such as `name`, `personID`, `parentID`, `desc`, `isMain`, `motherName`, and `journeyID`. Family cards display `Desc`; in the current snapshot, it includes formatted year ranges and sometimes mentions `locName`. The renderer reads `Desc` rather than reading `Birth_Year`, `Death_Year`, or `locName` directly. Double-clicking a person node opens `first_appearance_ref` when supplied. Otherwise it searches CUV Bible order for the first matching verse; one-character Han names must be corroborated by the English name in the corresponding KJV verse. If the person's name is shared by multiple `PersonID` values and no explicit reference is provided, the app stops and requests one rather than opening a potentially incorrect person. The Bible matcher uses `Name`, `en`, `Name_also`, `verse_ref`, and `OT_NT`; `exclusions` is no longer used.
+The family builder preserves original columns on each node before adding normalized properties such as `name`, `personID`, `parentID`, `desc`, `isMain`, `motherName`, and `journeyID`. Family cards display `Desc`; in the current snapshot, it includes formatted year ranges and sometimes mentions `locName`. The renderer reads `Desc` rather than reading `Birth_Year`, `Death_Year`, or `locName` directly. Double-clicking a person node opens `first_appearance_ref` when supplied. Otherwise it searches CUV Bible order for the first matching verse and corroborates it with the English name in the corresponding KJV verse. If the person's name is shared by multiple `PersonID` values and no explicit reference is provided, the app stops and requests one rather than opening a potentially incorrect person. Bible-text matching uses `Name`, `en`, `Name_also`, `exclusions`, `verse_ref`, and `OT_NT` across both tree nodes and standalone rows in `familyDataRows`; all people require `exclusions` filtering first and bidirectional CUV ↔ KJV cross-version confirmation.
 
-The main menu's “Bio mode” reads the same Family data and provides person search, `Biography`, family-line context, Bible-reference links, and research sources. Suggested resources include BibleGateway (scripture), Bible Odyssey (academic biblical context), Encyclopaedia Britannica (relevant historical entries), and BibleProject (scripture context). Cite the specific item and author rather than treating a site's homepage as evidence for a claim. `Biography` is an editable summary, not a substitute for checking its sources.
+The main menu's “Bio mode” reads the same Family data and provides person search, a top-right “📖 首次出現” jump button alongside the person's name, `Biography`, family-line context, `Source` citations, interactive Bible-reference links (normalizing abbreviated books and chained references such as `創2:21-23、3:20` and `創4:1-2, 25；5:4` to full book names), and research sources. Suggested resources include BibleGateway (scripture), Bible Odyssey (academic biblical context), Encyclopaedia Britannica (relevant historical entries), and BibleProject (scripture context). Cite the specific item and author rather than treating a site's homepage as evidence for a claim. `Biography` is an editable summary, not a substitute for checking its sources.
 
 ## Editing guidance
 

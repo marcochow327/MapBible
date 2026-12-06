@@ -4,11 +4,17 @@ dist/
 
 # Lock file
 *.lock
+
 # Logs
 *.log
+
 # Environment variables
 .env
 .env.local
 .env.*.local
+
 # Local Netlify folder
 .netlify
+
+# Local 3D asset generation tools, venvs, weights & intermediates (never commit or deploy)
+.local-tools/

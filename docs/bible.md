@@ -19,6 +19,12 @@
 - 「全書大綱」中每個章節範圍的起始經文會連結至讀經畫面。
 - 書卷與章節摘要底部會連至對應的 CCBibleStudy 頁面：一般書卷全書為 `CT00.htm`、本章為 `CT` 加兩位數章碼；詩篇使用三位數章碼（全書 `CT000.htm`、本篇 `CT001.htm` 等）。66 卷書的路徑依該站查經索引整理。來源欄及章節資料中的網址會顯示為可點擊連結。來源欄只記錄本頁聖經摘要所用資料，不需加入地圖來源。
 
+## 經文人物／地點超連結與跳轉
+
+- **排除詞優先權**：讀經畫面與生平文字標示人名時，會先檢查 `family.csv` 的 `exclusions` 欄位（`isMatchExcluded`）。若在經文或跨譯本對照經文中匹配到的字詞落於任一排除詞組內（例如「安」於「安息」中），即略過該匹配。
+- **全人物雙向跨譯本確認**：所有人物（含單漢字與多字名、英文名）均須通過 CUV ↔ KJV 雙向跨譯本確認（`requiresCrossVersionConfirmation: true`），中文譯本（`cuv`／`ncv`）須在對應 KJV 經文找到英文名稱，英文譯本（`kjv`／`bbe`）須在對應 CUV 經文找到中文名稱，且兩邊都不落入 `exclusions` 才會建立超連結。
+- **經文跳轉正規化**：`openBibleWithVerse` 會透過 `getFullBookName` 將書卷簡稱（例如 `創1:1`、`民16:1`）轉換為完整繁體中文書名後再載入對應書卷與節數。
+
 ## 欄位
 
 | 欄位 | 意義與使用方式 |
@@ -144,6 +150,12 @@ The `Bible` tab is configured as a reference-data feed and is loaded by the info
 - The “Whole Book” tab is selected by default when opening Data mode. “This Chapter” shows only the selected book and chapter summary with Scripture references.
 - Each outline range links its starting verse to the Bible reader.
 - Links below each summary point to its matching CCBibleStudy page: most whole-book links use `CT00.htm`, and chapter links use `CT` plus a two-digit chapter number. Psalms is the exception, using three-digit numbers (`CT000.htm` for the whole book and `CT001.htm` for Psalm 1). The 66 book paths were taken from that site's study index. URLs in source and chapter data are clickable; keep the sources relevant to Bible summaries, not maps.
+
+## Verse entity hyperlinking and reference jumping
+
+- **Exclusions precedence**: Before cross-version confirmation runs, `isMatchExcluded` checks `family.csv`'s `exclusions` column in both the verse text and the anchor translation; any match inside an excluded phrase (such as `安` inside `安息`) is skipped.
+- **Bidirectional cross-version confirmation for all people**: Every person entry in `buildBibleLinkSearchIndex` sets `requiresCrossVersionConfirmation: true`. Chinese translations (`cuv`/`ncv`) verify the person's English aliases in the aligned KJV verse, and English translations (`kjv`/`bbe`) verify the Chinese aliases in the aligned CUV verse.
+- **Reference normalization**: `openBibleWithVerse` normalizes abbreviated Chinese book names via `getFullBookName` (for example, `創1:1` → `創世記`) before resolving book IDs and scrolling to the target verse.
 
 ## Fields
 

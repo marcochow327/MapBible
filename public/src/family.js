@@ -157,29 +157,55 @@ function formatTimelineYear(signedYear) {
     return signedYear < 0 ? `主前 ${Math.abs(signedYear)} 年` : `主後 ${signedYear} 年`;
 }
 
+function parseFamilyGroups(rawGroup) {
+    return String(rawGroup || '')
+        .split(/[,，、;；]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+}
+
 function getKingdomRole(person) {
     const name = String(person.Name || '').trim();
     const desc = String(person.Desc || '').trim();
+    const groupTokens = parseFamilyGroups(person.Group);
+
+    if ('Group' in person) {
+        if (groupTokens.length === 0 || !groupTokens.some(t => /君王|猶大王|以色列王/.test(t))) {
+            return null;
+        }
+    }
+
+    const unitedBadge = { label: '👑 統一王國君王', badgeClass: 'bg-amber-100 text-amber-800 border-amber-300', cardClass: 'border-l-4 border-l-amber-500 bg-amber-50/40', type: 'united' };
+    const judahBadge = { label: '🦁 南國猶大王', badgeClass: 'bg-sky-100 text-sky-800 border-sky-300', cardClass: 'border-l-4 border-l-sky-600 bg-sky-50/40', type: 'judah' };
+    const israelBadge = { label: '⚔️ 北國以色列王', badgeClass: 'bg-rose-100 text-rose-800 border-rose-300', cardClass: 'border-l-4 border-l-rose-600 bg-rose-50/40', type: 'israel' };
+
+    if (groupTokens.some(t => t.includes('統一王國'))) return unitedBadge;
+    if (groupTokens.some(t => t.includes('北國') || t.includes('以色列王'))) return israelBadge;
+    if (groupTokens.some(t => t.includes('南國') || t.includes('猶大王'))) return judahBadge;
+
     const unitedKings = new Set(['掃羅', '大衛', '所羅門']);
+    const hasKingSignal = /王/.test(desc) || groupTokens.some(t => /君王/.test(t));
+    if (unitedKings.has(name) && hasKingSignal) return unitedBadge;
+
+    if ((desc.includes('北國') || desc.includes('以色列王') || desc.includes('耶戶王朝')) && !desc.includes('南國')) {
+        return israelBadge;
+    }
+    if (desc.includes('南國') || desc.includes('猶大王') || desc.includes('猶大國')) {
+        return judahBadge;
+    }
+
     const judahKings = new Set([
-        '羅波安', '亞比雅', '亞比央', '亞撒', '約沙法', '約蘭', '亞哈謝', '亞他利雅',
-        '約阿施', '亞瑪謝', '烏西雅', '亞撒利雅', '約坦', '亞哈斯', '希西家',
-        '瑪拿西', '亞們', '約西亞', '約哈斯', '約雅敬', '約雅斤', '耶哥尼雅', '西底家'
+        '羅波安', '亞比雅', '亞比央', '亞撒', '約沙法', '亞他利雅',
+        '亞瑪謝', '烏西雅', '烏西亞', '亞撒利雅', '約坦', '亞哈斯', '希西家',
+        '瑪拿西', '亞們', '約西亞', '約雅敬', '約雅斤', '耶哥尼雅', '西底家'
     ]);
     const israelKings = new Set([
         '耶羅波安', '耶羅波安一世', '拿答', '巴沙', '以拉', '心利', '暗利', '亞哈',
-        '耶戶', '耶羅波安二世', '撒迦利雅', '沙龍', '米拿現', '比加轄', '比加', '何細亞'
+        '耶戶', '耶羅波安二世', '沙龍', '米拿現', '比加轄', '比加', '何細亞'
     ]);
 
-    if (unitedKings.has(name) && /王/.test(desc)) {
-        return { label: '👑 統一王國君王', badgeClass: 'bg-amber-100 text-amber-800 border-amber-300', cardClass: 'border-l-4 border-l-amber-500 bg-amber-50/40', type: 'united' };
-    }
-    if (desc.includes('猶大王') || desc.includes('南國') || (judahKings.has(name) && /王/.test(desc))) {
-        return { label: '🦁 南國猶大王', badgeClass: 'bg-sky-100 text-sky-800 border-sky-300', cardClass: 'border-l-4 border-l-sky-600 bg-sky-50/40', type: 'judah' };
-    }
-    if (desc.includes('以色列王') || desc.includes('北國') || (israelKings.has(name) && /王/.test(desc))) {
-        return { label: '⚔️ 北國以色列王', badgeClass: 'bg-rose-100 text-rose-800 border-rose-300', cardClass: 'border-l-4 border-l-rose-600 bg-rose-50/40', type: 'israel' };
-    }
+    if (judahKings.has(name) && hasKingSignal) return judahBadge;
+    if (israelKings.has(name) && hasKingSignal) return israelBadge;
     return null;
 }
 
@@ -339,6 +365,84 @@ function renderTimelineView(rows = familyDataRows) {
 
 let lifespanZoomMultiplier = 1.0;
 let activeLifespanStages = new Set(['s1', 's2', 's3', 's4', 's5', 's6']);
+let activeLifespanGroup = 'all';
+let lifespanAnimFrameId = null;
+let lifespanViewportState = null;
+
+const LIFESPAN_ROLE_GROUPS = [
+    { id: 'all', label: '🌐 全部人物' },
+    { id: 'messiah', label: '⭐ 彌賽亞主軸' },
+    { id: 'aaron', label: '🕎 亞倫的後裔' },
+    { id: 'judges', label: '⚖️ 士師' },
+    { id: 'kings', label: '👑 君王' },
+    { id: 'prophets', label: '📜 先知' },
+    { id: 'disciples', label: '✝️ 門徒 / 使徒' }
+];
+
+function getLifespanRoleGroups(row, kingdom, rowById) {
+    const groups = new Set();
+    const tokens = parseFamilyGroups(row.Group);
+
+    tokens.forEach(token => {
+        if (/彌賽亞主軸/.test(token)) groups.add('messiah');
+        if (/亞倫的後裔|祭司/.test(token)) groups.add('aaron');
+        if (/士師/.test(token)) groups.add('judges');
+        if (/君王|猶大王|以色列王/.test(token)) groups.add('kings');
+        if (/先知/.test(token)) groups.add('prophets');
+        if (/門徒|使徒/.test(token)) groups.add('disciples');
+    });
+
+    if ('Group' in row) {
+        return groups;
+    }
+
+    const desc = String(row.Desc || '');
+    const gender = String(row.Gender || '').trim().toUpperCase();
+    const otNt = String(row.OT_NT || '').trim().toUpperCase();
+    const mainFlag = String(row.Main || '').trim().toUpperCase();
+
+    if (mainFlag === 'Y') groups.add('messiah');
+    if (
+        kingdom ||
+        /(?:猶大|以色列|統一王國|南北分裂).*(?:君王|國王|王)|(?:第一|第二|第三|第四|第五|第六|第七|第八|第九|第十|末代).*君王|智慧之王|以色列.*王|猶大.*王/.test(desc)
+    ) {
+        groups.add('kings');
+    }
+    if (/士師/.test(desc)) groups.add('judges');
+
+    let isAaronLine = false;
+    let cur = row;
+    const visited = new Set();
+    while (cur && !visited.has(cur.PersonID)) {
+        const pid = String(cur.PersonID || '').trim();
+        if (pid === 'Aaron001') {
+            isAaronLine = true;
+            break;
+        }
+        visited.add(pid);
+        cur = rowById.get(String(cur.ParentID || '').trim());
+    }
+    if (isAaronLine || (/大祭司|祭司/.test(desc) && gender !== 'F')) {
+        groups.add('aaron');
+    }
+
+    if (/先知/.test(desc) && !/殺.*先知/.test(desc)) groups.add('prophets');
+    if (/使徒|門徒/.test(desc) && otNt === 'NT') groups.add('disciples');
+
+    return groups;
+}
+
+function getNiceTickStep(visibleYears, targetIntervals = 10) {
+    const rawStep = Math.max(1, visibleYears / Math.max(2, targetIntervals));
+    const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    const residual = rawStep / magnitude;
+    let niceFactor = 1;
+    if (residual > 5) niceFactor = 10;
+    else if (residual > 2.5) niceFactor = 5;
+    else if (residual > 2) niceFactor = 2.5;
+    else if (residual > 1) niceFactor = 2;
+    return Math.max(1, Math.round(niceFactor * magnitude));
+}
 
 const LIFESPAN_STAGES = [
     { id: 's1', title: '1. 創造與洪水時期', desc: '亞當至挪亞（主前 ~4004–2348 年）', start: -4050, end: -2348, barCls: 'bg-emerald-500 border-emerald-700 text-white', bandCls: 'bg-emerald-100/80 text-emerald-900 border-emerald-400', btnCls: 'bg-emerald-100 border-emerald-400 text-emerald-900' },
@@ -355,7 +459,13 @@ function getLifespanStage(startYear, kingdom = null) {
     return LIFESPAN_STAGES.find(s => startYear >= s.start && startYear < s.end) || LIFESPAN_STAGES[LIFESPAN_STAGES.length - 1];
 }
 
-function renderLifespanTimelineView(rows = familyDataRows) {
+function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
+    const animateDurationMs = Number(options.animateDurationMs || 0);
+    if (lifespanAnimFrameId) {
+        cancelAnimationFrame(lifespanAnimFrameId);
+        lifespanAnimFrameId = null;
+    }
+
     const container = document.getElementById('familyTreeContainer');
     if (!container) return;
 
@@ -392,6 +502,7 @@ function renderLifespanTimelineView(rows = familyDataRows) {
         container.appendChild(timelineEl);
     }
 
+    const rowById = new Map(rows.map(r => [String(r.PersonID || '').trim(), r]));
     const entries = rows
         .map(row => {
             const birth = parseTimelineYear(row.Birth_Year, row.OT_NT);
@@ -401,21 +512,25 @@ function renderLifespanTimelineView(rows = familyDataRows) {
             const end = Math.max(birth, death);
             const kingdom = getKingdomRole(row);
             const stage = getLifespanStage(start, kingdom);
+            const groups = getLifespanRoleGroups(row, kingdom, rowById);
             return {
                 personID: String(row.PersonID || '').trim(),
                 name: String(row.Name || row.en || '').trim(),
                 en: String(row.en || '').trim(),
                 desc: String(row.Desc || '').trim(),
                 hasBio: Boolean(String(row.Biography || '').trim()),
+                firstAppearanceRef: String(row.first_appearance_ref || row.verse_ref || '').trim(),
                 start,
                 end,
                 age: end - start,
                 stage,
-                kingdom
+                kingdom,
+                groups
             };
         })
         .filter(Boolean)
         .filter(item => activeLifespanStages.has(item.stage.id))
+        .filter(item => activeLifespanGroup === 'all' || item.groups.has(activeLifespanGroup))
         .sort((a, b) => a.start - b.start || a.end - b.end);
 
     const activeStagesList = LIFESPAN_STAGES.filter(s => activeLifespanStages.has(s.id));
@@ -425,13 +540,21 @@ function renderLifespanTimelineView(rows = familyDataRows) {
     const rawMaxYear = entries.length
         ? Math.max(...entries.map(e => e.end))
         : (activeStagesList.length ? Math.max(...activeStagesList.map(s => s.end)) : 200);
-    const minYear = rawMinYear - 100;
-    const rulerMaxYear = rawMaxYear + 100;
+    const targetMinYear = rawMinYear - 100;
+    const targetRulerMaxYear = rawMaxYear + 100;
     const leftPad = 95;
     const rightPad = 100;
     const availableWidth = Math.max(600, (container.clientWidth || window.innerWidth || 1000) - 28);
-    const bestFitPxPerYear = (availableWidth - leftPad - rightPad) / Math.max(100, rulerMaxYear - minYear);
-    const pxPerYear = Math.max(0.08, bestFitPxPerYear * lifespanZoomMultiplier);
+    const bestFitPxPerYear = (availableWidth - leftPad - rightPad) / Math.max(100, targetRulerMaxYear - targetMinYear);
+    const targetPxPerYear = Math.max(0.08, bestFitPxPerYear * lifespanZoomMultiplier);
+
+    const shouldAnimate = animateDurationMs > 0 && lifespanViewportState !== null;
+    const startMinYear = shouldAnimate ? lifespanViewportState.minYear : targetMinYear;
+    const startPxPerYear = shouldAnimate ? lifespanViewportState.pxPerYear : targetPxPerYear;
+
+    const minYear = startMinYear;
+    const pxPerYear = startPxPerYear;
+    const rulerMaxYear = targetRulerMaxYear;
     const rowHeight = 20;
     const topRulerHeight = 48;
     const bottomEraHeight = 8;
@@ -439,7 +562,7 @@ function renderLifespanTimelineView(rows = familyDataRows) {
     const rowEndYears = placedEntries;
     const chartWidth = Math.max(availableWidth, Math.ceil((rulerMaxYear - minYear) * pxPerYear) + leftPad + rightPad);
     const infoBoxTop = topRulerHeight + Math.min(11, rowEndYears.length) * rowHeight + 16;
-    const infoBoxWidth = Math.max(320, Math.min(460, Math.round(((-2500) - minYear) * pxPerYear) + leftPad - 24));
+    const infoBoxWidth = Math.max(320, Math.min(460, Math.round(((-2500) - targetMinYear) * targetPxPerYear) + leftPad - 24));
     const chartHeight = Math.max(
         topRulerHeight + rowEndYears.length * rowHeight + bottomEraHeight + 16,
         infoBoxTop + 420
@@ -447,17 +570,25 @@ function renderLifespanTimelineView(rows = familyDataRows) {
 
     const getBarColor = (item) => item.stage.barCls;
 
-    const tickStep = 1000;
-    const firstTick = Math.ceil(minYear / tickStep) * tickStep;
-    let ticksHtml = '';
-    for (let y = firstTick; y <= rulerMaxYear; y += tickStep) {
-        const x = leftPad + (y - minYear) * pxPerYear;
-        const bcLabel = y < 0 ? `BC ${Math.abs(y)}` : (y === 0 ? 'AD 1' : `AD ${y}`);
-        ticksHtml += `
-            <div class="absolute top-6 bottom-0 border-l border-dashed border-stone-400/70 pointer-events-none z-10" style="left:${x}px;"></div>
-            <span class="absolute top-0.5 -translate-x-1/2 px-1.5 py-0.5 text-[11px] font-bold text-stone-700 whitespace-nowrap z-20" style="left:${x}px;">${bcLabel}</span>
-        `;
-    }
+    const buildTicksHtml = (curMinYear, curPxPerYear, curChartWidth) => {
+        const visibleYears = Math.max(50, (availableWidth - leftPad - rightPad) / curPxPerYear);
+        const targetIntervals = Math.max(5, Math.min(14, Math.round(availableWidth / 110)));
+        const tickStep = getNiceTickStep(visibleYears, targetIntervals);
+        const curMaxYear = curMinYear + Math.max(100, (curChartWidth - leftPad - rightPad) / curPxPerYear);
+        const firstTick = Math.ceil(curMinYear / tickStep) * tickStep;
+        let html = '';
+        for (let y = firstTick; y <= curMaxYear; y += tickStep) {
+            const x = leftPad + (y - curMinYear) * curPxPerYear;
+            const bcLabel = y < 0 ? `BC ${Math.abs(y)}` : (y === 0 ? 'AD 1' : `AD ${y}`);
+            html += `
+                <div class="absolute top-6 bottom-0 border-l border-dashed border-stone-400/70 pointer-events-none z-10" style="left:${x}px;"></div>
+                <span class="absolute top-0.5 -translate-x-1/2 px-1.5 py-0.5 text-[11px] font-bold text-stone-700 whitespace-nowrap z-20" style="left:${x}px;">${bcLabel}</span>
+            `;
+        }
+        return html;
+    };
+
+    const ticksHtml = buildTicksHtml(minYear, pxPerYear, chartWidth);
     const topYearBarHtml = `
         <div class="absolute top-0 left-0 right-0 h-6 bg-stone-200/80 border-b border-stone-300 z-10 pointer-events-none"></div>
     `;
@@ -470,18 +601,18 @@ function renderLifespanTimelineView(rows = familyDataRows) {
         const title = `${item.name}（${formatTimelineYear(item.start)} － ${formatTimelineYear(item.end)}，享年 ${item.age} 歲）`;
 
         return `
-            <div class="absolute left-0 right-0 flex items-center z-20 transition-all duration-300 ease-out" style="top:${top}px; height:${rowHeight}px;">
-                <button type="button" class="lifespan-person-trigger absolute text-[11px] font-bold text-stone-800 hover:text-amber-700 hover:underline whitespace-nowrap text-right pr-1.5 cursor-pointer bg-transparent border-0 leading-none pointer-events-auto"
+            <div class="lifespan-row absolute left-0 right-0 flex items-center z-20" data-start="${item.start}" data-end="${item.end}" style="top:${top}px; height:${rowHeight}px;">
+                <button type="button" class="lifespan-person-name lifespan-person-trigger absolute text-[11px] font-bold text-stone-800 hover:text-amber-700 hover:underline whitespace-nowrap text-right pr-1.5 cursor-pointer bg-transparent border-0 leading-none pointer-events-auto"
                       data-person-id="${item.personID}"
                       style="right:calc(100% - ${left}px);">
                     ${item.name}
                 </button>
-                <div class="lifespan-person-trigger lifespan-bar-item absolute h-3.5 rounded border shadow-sm select-none cursor-pointer pointer-events-auto transition-all duration-300 ease-out ${colorCls}"
+                <div class="lifespan-person-trigger lifespan-bar-item absolute h-3.5 rounded border shadow-sm select-none cursor-pointer pointer-events-auto ${colorCls}"
                      data-person-id="${item.personID}"
                      style="left:${left}px; width:${width}px;"
                      title="${title}">
                 </div>
-                <span class="absolute text-[10px] text-stone-500 whitespace-nowrap pl-1 leading-none pointer-events-none"
+                <span class="lifespan-person-age absolute text-[10px] text-stone-500 whitespace-nowrap pl-1 leading-none pointer-events-none"
                       style="left:${left + width}px;">
                     ${item.age}歲
                 </span>
@@ -498,7 +629,8 @@ function renderLifespanTimelineView(rows = familyDataRows) {
         const left = leftPad + (clampedStart - minYear) * pxPerYear;
         const width = Math.max(24, (clampedEnd - clampedStart) * pxPerYear);
         return `
-            <div class="absolute bottom-0 border-x opacity-65 pointer-events-none transition-all duration-300 ease-out ${era.cls}"
+            <div class="lifespan-era-band absolute bottom-0 border-x opacity-65 pointer-events-none ${era.cls}"
+                 data-start="${era.start}" data-end="${era.end}"
                  style="top:24px; left:${left}px; width:${width}px;">
                 <div class="px-1.5 py-1 text-[11px] font-bold text-center truncate border-b border-current/20">${era.label}</div>
             </div>
@@ -515,33 +647,111 @@ function renderLifespanTimelineView(rows = familyDataRows) {
             <button type="button" id="lifespanZoomReset" class="px-2.5 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 font-semibold">${Math.round(lifespanZoomMultiplier * 100)}%</button>
             <button type="button" id="lifespanZoomIn" class="px-2.5 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 font-semibold">➕ 放大</button>
         </div>
-        <div id="lifespanChartCanvas" class="relative bg-stone-50 border-t border-b border-stone-200 transition-all duration-300 ease-out" style="width:${chartWidth}px; height:${chartHeight}px;">
+        <div id="lifespanChartCanvas" class="relative bg-stone-50 border-t border-b border-stone-200" style="width:${chartWidth}px; height:${chartHeight}px;">
             ${topYearBarHtml}
             ${erasHtml}
-            ${ticksHtml}
-            ${rowsHtml || '<div class="absolute inset-x-0 top-24 text-center text-sm text-stone-500">目前已取消所有時代篩選，請點擊左下角時代按鈕重新顯示。</div>'}
+            <div id="lifespanTicksLayer" class="pointer-events-none">${ticksHtml}</div>
+            ${rowsHtml || '<div class="absolute inset-x-0 top-24 text-center text-sm text-stone-500">目前篩選條件下沒有符合的人物，請調整左下角時代或右側群組篩選。</div>'}
         </div>
-        <div class="fixed z-30" style="left:16px; bottom:16px; width:${infoBoxWidth}px; max-width:calc(100vw - 32px);">
+        <div class="fixed z-30" style="left:16px; bottom:16px; width:640px; max-width:calc(100vw - 32px);">
             <div class="rounded-xl border border-stone-300 bg-white/95 backdrop-blur-sm p-3 shadow-md">
-                <h4 class="text-xs font-bold text-stone-800 mb-2">📊 聖經歷史時代 Infographic（點擊篩選）</h4>
-                <div class="space-y-1 text-[11px]">
-                    ${LIFESPAN_STAGES.map(s => {
-                        const active = activeLifespanStages.has(s.id);
-                        return `<button type="button" class="lifespan-stage-filter w-full text-left p-1.5 rounded border transition-opacity ${s.btnCls} ${active ? 'opacity-100 font-semibold' : 'opacity-40 line-through'}" data-stage-id="${s.id}"><strong>${s.title}</strong>：${s.desc}</button>`;
-                    }).join('')}
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <div class="flex-1 min-w-0">
+                        <h4 class="text-xs font-bold text-stone-800 mb-2">📊 聖經歷史時代 Infographic（點擊篩選）</h4>
+                        <div class="space-y-1 text-[11px]">
+                            ${LIFESPAN_STAGES.map(s => {
+                                const active = activeLifespanStages.has(s.id);
+                                return `<button type="button" class="lifespan-stage-filter w-full text-left p-1.5 rounded border transition-opacity ${s.btnCls} ${active ? 'opacity-100 font-semibold' : 'opacity-40 line-through'}" data-stage-id="${s.id}"><strong>${s.title}</strong>：${s.desc}</button>`;
+                            }).join('')}
+                        </div>
+                    </div>
+                    <div class="sm:w-44 shrink-0 sm:border-l sm:border-stone-200 sm:pl-3">
+                        <h4 class="text-xs font-bold text-stone-800 mb-2">🏷️ 人物群組（只顯示）</h4>
+                        <div class="grid grid-cols-2 sm:grid-cols-1 gap-1 text-[11px]">
+                            ${LIFESPAN_ROLE_GROUPS.map(g => {
+                                const active = activeLifespanGroup === g.id;
+                                return `<button type="button" class="lifespan-group-filter w-full text-left px-2 py-1.5 rounded border transition-colors ${active ? 'bg-amber-100 border-amber-500 text-amber-950 font-semibold' : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100'}" data-group-id="${g.id}">${g.label}</button>`;
+                            }).join('')}
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
     `;
 
-    const rerenderWithZoom = (nextMult) => {
-        lifespanZoomMultiplier = Math.max(0.5, Math.min(6.0, nextMult));
-        renderLifespanTimelineView(rows);
+    lifespanViewportState = { minYear, pxPerYear };
+
+    const updateViewport = (curMinYear, curPxPerYear) => {
+        lifespanViewportState = { minYear: curMinYear, pxPerYear: curPxPerYear };
+        const canvasEl = document.getElementById('lifespanChartCanvas');
+        const ticksLayer = document.getElementById('lifespanTicksLayer');
+        if (!canvasEl) return;
+
+        const curChartWidth = Math.max(availableWidth, Math.ceil((targetRulerMaxYear - curMinYear) * curPxPerYear) + leftPad + rightPad);
+        canvasEl.style.width = `${curChartWidth}px`;
+
+        if (ticksLayer) {
+            ticksLayer.innerHTML = buildTicksHtml(curMinYear, curPxPerYear, curChartWidth);
+        }
+
+        canvasEl.querySelectorAll('.lifespan-era-band').forEach(band => {
+            const eStart = Number(band.dataset.start);
+            const eEnd = Number(band.dataset.end);
+            const clampedStart = Math.max(curMinYear, eStart);
+            const clampedEnd = Math.min(targetRulerMaxYear, eEnd);
+            if (clampedEnd <= clampedStart) {
+                band.style.display = 'none';
+                return;
+            }
+            band.style.display = '';
+            band.style.left = `${leftPad + (clampedStart - curMinYear) * curPxPerYear}px`;
+            band.style.width = `${Math.max(24, (clampedEnd - clampedStart) * curPxPerYear)}px`;
+        });
+
+        canvasEl.querySelectorAll('.lifespan-row').forEach(rowEl => {
+            const rStart = Number(rowEl.dataset.start);
+            const rEnd = Number(rowEl.dataset.end);
+            const left = leftPad + (rStart - curMinYear) * curPxPerYear;
+            const width = Math.max(6, (rEnd - rStart) * curPxPerYear);
+            const nameEl = rowEl.querySelector('.lifespan-person-name');
+            const barEl = rowEl.querySelector('.lifespan-bar-item');
+            const ageEl = rowEl.querySelector('.lifespan-person-age');
+            if (nameEl) nameEl.style.right = `calc(100% - ${left}px)`;
+            if (barEl) {
+                barEl.style.left = `${left}px`;
+                barEl.style.width = `${width}px`;
+            }
+            if (ageEl) ageEl.style.left = `${left + width}px`;
+        });
     };
 
-    document.getElementById('lifespanZoomOut')?.addEventListener('click', () => rerenderWithZoom(lifespanZoomMultiplier * 0.75));
-    document.getElementById('lifespanZoomIn')?.addEventListener('click', () => rerenderWithZoom(lifespanZoomMultiplier * 1.35));
-    document.getElementById('lifespanZoomReset')?.addEventListener('click', () => rerenderWithZoom(1.0));
+    if (shouldAnimate && (Math.abs(startMinYear - targetMinYear) > 0.01 || Math.abs(startPxPerYear - targetPxPerYear) > 0.0001)) {
+        const animStart = performance.now();
+        const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+        const step = (now) => {
+            const elapsed = now - animStart;
+            const progress = Math.min(1, elapsed / animateDurationMs);
+            const eased = easeInOutCubic(progress);
+            const curMin = startMinYear + (targetMinYear - startMinYear) * eased;
+            const curPx = startPxPerYear + (targetPxPerYear - startPxPerYear) * eased;
+            updateViewport(curMin, curPx);
+            if (progress < 1) {
+                lifespanAnimFrameId = requestAnimationFrame(step);
+            } else {
+                lifespanAnimFrameId = null;
+            }
+        };
+        lifespanAnimFrameId = requestAnimationFrame(step);
+    }
+
+    const rerenderWithZoom = (nextMult, durationMs = 0) => {
+        lifespanZoomMultiplier = Math.max(0.5, Math.min(6.0, nextMult));
+        renderLifespanTimelineView(rows, { animateDurationMs: durationMs });
+    };
+
+    document.getElementById('lifespanZoomOut')?.addEventListener('click', () => rerenderWithZoom(lifespanZoomMultiplier * 0.75, 300));
+    document.getElementById('lifespanZoomIn')?.addEventListener('click', () => rerenderWithZoom(lifespanZoomMultiplier * 1.35, 300));
+    document.getElementById('lifespanZoomReset')?.addEventListener('click', () => rerenderWithZoom(1.0, 300));
     document.getElementById('lifespanChartCanvas')?.addEventListener('wheel', (e) => {
         e.preventDefault();
         rerenderWithZoom(lifespanZoomMultiplier * (e.deltaY < 0 ? 1.15 : 0.85));
@@ -581,7 +791,18 @@ function renderLifespanTimelineView(rows = familyDataRows) {
             } else {
                 activeLifespanStages.add(id);
             }
-            renderLifespanTimelineView(rows);
+            renderLifespanTimelineView(rows, { animateDurationMs: 1000 });
+        });
+    });
+
+    timelineEl.querySelectorAll('.lifespan-group-filter').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const gid = btn.dataset.groupId;
+            activeLifespanGroup = (gid === 'all' || activeLifespanGroup === gid) ? 'all' : gid;
+            if (activeLifespanStages.size === 0) {
+                activeLifespanStages = new Set(LIFESPAN_STAGES.map(s => s.id));
+            }
+            renderLifespanTimelineView(rows, { animateDurationMs: 1000 });
         });
     });
 
@@ -609,7 +830,8 @@ function renderLifespanTimelineView(rows = familyDataRows) {
         const kingdomBadge = item.kingdom
             ? `<span class="inline-block text-xs font-bold px-2 py-0.5 rounded-full border ${item.kingdom.badgeClass}">${item.kingdom.label}</span>`
             : '';
-        const cardHighlight = item.kingdom ? item.kingdom.cardClass : 'border-l-4 border-l-stone-300 bg-white';
+        const rawCardHighlight = item.kingdom ? item.kingdom.cardClass : 'border-l-4 border-l-stone-300';
+        const cardHighlight = rawCardHighlight.replace(/\bbg-\S+/g, '').trim();
 
         const originRect = el.getBoundingClientRect();
         const originCenterX = originRect.left + originRect.width / 2;
@@ -619,8 +841,8 @@ function renderLifespanTimelineView(rows = familyDataRows) {
 
         modal.className = 'fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-4 transition-opacity duration-250 ease-out opacity-0';
         modal.innerHTML = `
-            <div id="lifespanModalCard" class="w-full max-w-lg rounded-xl border border-stone-200 shadow-2xl p-4 ${cardHighlight}"
-                 style="transform: translate(${dx}px, ${dy}px) scale(0.25); opacity: 0; transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out;">
+            <div id="lifespanModalCard" class="w-full max-w-lg rounded-xl border border-stone-200 bg-white shadow-2xl p-4 ${cardHighlight}"
+                 style="background-color: #ffffff; transform: translate(${dx}px, ${dy}px) scale(0.25); opacity: 0; transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out;">
                 <div class="flex items-center justify-between gap-2 mb-1">
                     <span class="text-xs font-semibold text-stone-500">${yearText}</span>
                     <div class="flex items-center gap-2">
@@ -630,7 +852,10 @@ function renderLifespanTimelineView(rows = familyDataRows) {
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <h4 class="text-base font-bold text-stone-800">${item.name}${item.en ? ` <span class="text-xs font-normal text-stone-500">${item.en}</span>` : ''}</h4>
-                    ${item.hasBio ? `<button type="button" id="lifespanModalBioBtn" class="text-xs px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100">📜 生平</button>` : ''}
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        ${item.firstAppearanceRef ? `<button type="button" id="lifespanModalFirstRefBtn" class="text-xs px-2.5 py-1 rounded bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 cursor-pointer" title="${item.firstAppearanceRef}">📖 首次出現</button>` : ''}
+                        ${item.hasBio ? `<button type="button" id="lifespanModalBioBtn" class="text-xs px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer">📜 生平</button>` : ''}
+                    </div>
                 </div>
                 <p class="text-xs text-stone-600 mt-2 leading-relaxed">${descWithAge}</p>
             </div>
@@ -651,6 +876,12 @@ function renderLifespanTimelineView(rows = familyDataRows) {
             if (ev.target === modal) closeModal();
         });
         document.getElementById('closeLifespanPersonModal')?.addEventListener('click', closeModal);
+        document.getElementById('lifespanModalFirstRefBtn')?.addEventListener('click', () => {
+            closeModal();
+            if (typeof window.openBibleWithVerse === 'function') {
+                window.openBibleWithVerse(item.firstAppearanceRef);
+            }
+        });
         document.getElementById('lifespanModalBioBtn')?.addEventListener('click', () => {
             closeModal();
             if (typeof changeMode === 'function') changeMode('bio');

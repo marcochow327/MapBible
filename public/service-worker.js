@@ -34,6 +34,7 @@ const PRE_CACHED_ZION3D_ASSETS = [
   '/asset/zion3d/textures/terrain_diff.jpg',
   '/asset/zion3d/textures/terrain_nor.jpg',
   '/asset/zion3d/textures/terrain_rough.jpg',
+  '/asset/zion3d/characters/Abraham.glb',
   '/asset/zion3d/characters/man_king.glb',
   '/asset/zion3d/characters/man_farmer.glb',
   '/asset/zion3d/characters/man_adventurer.glb',

@@ -16,9 +16,9 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 - **地圖模式**：探索聖經地點、歷史背景及經文參照；放大至耶路撒冷一帶時可點擊「🏰 進入 3D 聖城」按鈕平滑進入 3D 場景。
 - **旅程模式**：瀏覽聖經人物或事件相關路線與站點。
 - **勢力模式**：配合時間軸查看不同時期的歷史疆域。
-- **族譜模式**：切換路加與馬太家譜，瀏覽人物及世代關係。路加家譜以亞當為主軸起點，馬太家譜以亞伯拉罕為起點。
-- **生平模式**：依族譜人物查看簡介、生平內容及可點擊的經文索引，並可切換人物或使用左右滑動瀏覽。
-- **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文參照可返回對應章節。
+- **族譜與時間軸模式**：切換路加與馬太家譜瀏覽人物及世代關係（路加家譜以亞當為主軸起點，馬太家譜以亞伯拉罕為起點）；亦可切換至「時間軸」與「在生年齡時間軸」，支援依螢幕寬度動態計算時間刻度、點擊篩選後 1 秒平滑縮放過渡、六大歷史時代與人物群組（彌賽亞主軸、亞倫的後裔、士師、君王、先知、門徒／使徒）雙向篩選，以及白色不透明人物詳情卡（含「首次出現」與「生平」跳轉按鈕）。詳見[時間軸說明](docs/timeline.md)。
+- **生平模式**：依族譜人物查看簡介、生平內容、`Source` 資料來源及可點擊的經文索引，人物標題列右上角提供「📖 首次出現」按鈕，並可切換人物或使用左右滑動瀏覽。
+- **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文中的人物／地點超連結優先套用 `exclusions` 排除詞檢查，並對所有人物執行 CUV ↔ KJV 雙向跨譯本確認；經文參照可返回對應章節。
 - **系統設定**：視窗標題為「系統」，提供「設定」與「鳴謝」分頁；可管理 Google 雲端進度同步、音效與背景琴聲、介面語言及預設首頁。
 - **聖經小幫手**：使用 Firebase AI Logic（`gemini-3.5-flash-lite`），搭配本機逐章摘要回答問題並提供可點擊章節參照；經文查找及介面指令仍在本機處理。使用者問題、最近對話及相關摘要會傳送至 Gemini，離線或無法連線時會自動回退至本機摘要搜尋。
 
@@ -57,13 +57,13 @@ GitHub 原始碼、譯本與參照資料
 ### 主要目錄
 
 - `index.html`：網站頁面及目前的 JavaScript 載入入口。
-- `src/`：現行 JavaScript 功能（`main.js`、`zion-3d-scene.js`、`reading-progress.js`、`bible-minigames.js`、`app-settings.js`、`firebase-progress-sync.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`Bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
+- `src/`：現行 JavaScript 功能（`main.js`、`zion-3d-scene.js`、`reading-progress.js`、`bible-minigames.js`、`app-settings.js`、`firebase-progress-sync.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
 - `json/`：四種本地聖經譯本；建置前會同步至 `public/json/`。
-- `public/data/`：地點、旅程、族譜和聖經書卷信息 CSV 快照，以及預先快取的 Natural Earth 離線國界資料。
+- `public/data/`：地點、旅程、族譜、地理勢力、聖經書卷信息與 FAQ CSV 快照，以及預先快取的 Natural Earth 離線國界資料。
 - `public/service-worker.js`：正式 Service Worker。
 - `scripts/`：同步執行檔案、參照資料快照及離線地圖資料的工具。
 - `tests/`：Node.js 測試及 Playwright 瀏覽器端測試。
-- `docs/`：聖經、家譜、旅程、地點、地理勢力、讀經進度、3D 聖城及 Firebase 設定指南。
+- `docs/`：聖經、家譜、時間軸、FAQ、旅程、地點、地理勢力、讀經進度、3D 聖城及 Firebase 設定指南。
 - `netlify.toml`：Netlify 建置及發布設定。
 
 ### 開始使用與檢查
@@ -117,9 +117,9 @@ MapBible is a web application that supports Bible reading with an interactive ma
 - **Map mode**: Explore biblical locations, historical context, and Scripture references; zooming near Jerusalem reveals an **Enter 3D Zion** button to transition into the 3D scene.
 - **Journey mode**: Browse routes and stops associated with biblical people and events.
 - **Sphere mode**: View historical territories across periods using a timeline.
-- **Family mode**: Switch between Luke's and Matthew's genealogies and browse people and generations. Luke's tree starts from Adam; Matthew's starts from Abraham.
-- **Bio mode**: Read family members' biographies and follow linked Scripture references. Select people or swipe left and right to browse.
-- **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. Scripture references link back to the relevant passage.
+- **Family & Timeline mode**: Switch between Luke's and Matthew's genealogies (Luke's tree starts from Adam; Matthew's starts from Abraham), or open Timeline and Lifespan Timeline views featuring dynamic horizontal tick intervals, smooth 1-second filter zoom transitions, 6 historical era filters, classifying role-group filters (Messiah Line, Aaron's Descendants, Judges, Kings, Prophets, Disciples/Apostles), and an opaque white person-detail modal with “First Appearance” and “Bio” actions. See the [timeline guide](docs/timeline.md).
+- **Bio mode**: Read family members' biographies, `Source` citations, and linked Scripture references, jump directly via the top-right “📖 首次出現” button, and select people or swipe left and right to browse.
+- **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. In-verse person/location linking enforces `exclusions` precedence and bidirectional CUV ↔ KJV cross-version confirmation for all people; Scripture references link back to the relevant passage.
 - **Settings**: The dialog is titled “System” and has “Settings” and “Acknowledgements” tabs. Manage Google progress sync, audio, UI language (`zh-TW` / `en`), and the default landing page.
 - **Bible helper**: Uses Firebase AI Logic (`gemini-3.5-flash-lite`) with local chapter summaries to answer questions and provide clickable chapter references. Scripture lookup and app-mode commands remain local, and offline or failed requests fall back to local summary search.
 
@@ -158,13 +158,13 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
 ### Key Directories
 
 - `index.html`: Website markup and current JavaScript loading entry.
-- `src/`: Active JavaScript features (`main.js`, `zion-3d-scene.js`, `reading-progress.js`, `bible-minigames.js`, `app-settings.js`, `firebase-progress-sync.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `Bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
+- `src/`: Active JavaScript features (`main.js`, `zion-3d-scene.js`, `reading-progress.js`, `bible-minigames.js`, `app-settings.js`, `firebase-progress-sync.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
 - `json/`: The four local Bible translations, synchronized to `public/json/` before builds.
-- `public/data/`: Location, journey, family, and Bible-information CSV snapshots, plus Natural Earth offline country boundaries.
+- `public/data/`: Location, journey, family, geo-timeline, Bible-information, and FAQ CSV snapshots, plus Natural Earth offline country boundaries.
 - `public/service-worker.js`: Production Service Worker.
 - `scripts/`: Runtime/data synchronization utilities.
 - `tests/`: Node.js and Playwright browser tests.
-- `docs/`: Bilingual references for Bible, family, journeys, locations, geo data, progress, Zion 3D, and Firebase setup.
+- `docs/`: Bilingual references for Bible, family, timeline, FAQ, journeys, locations, geo data, progress, Zion 3D, and Firebase setup.
 - `netlify.toml`: Netlify build and publish settings.
 
 ### Getting Started and Checks

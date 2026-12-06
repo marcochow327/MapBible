@@ -139,12 +139,15 @@ const FIGURE_MODEL_MAP = {
     paul: 'man_adventurer',
     isaiah: 'man_adventurer',
     daniel: 'man_adventurer',
-    abraham: 'man_farmer',
+    abraham: 'abraham',
     noah: 'man_farmer',
     peter: 'man_farmer',
     john: 'man_farmer',
     jonah: 'man_farmer'
 };
+
+const CUSTOM_GLB_FIGURES = new Set(['abraham']);
+const _animDeltaQuat = new THREE.Quaternion();
 
 const ATMOSPHERE_MODES = [
     { id: 'auto', label: '🌤️ 自動天氣' },
@@ -1308,6 +1311,7 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     const normScale = targetHeight / height;
     cloned.scale.setScalar(normScale);
     cloned.position.y = -box.min.y * normScale;
+    cloned.updateMatrixWorld(true);
 
     const robePalette = ['#9c6644', '#6b705c', '#7f4f24', '#4a5759', '#b08968', '#52796f', '#8d5b4c'];
     const robeColor = new THREE.Color(
@@ -1316,6 +1320,7 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     const accentColor = new THREE.Color(isVillager ? '#e9d8a6' : (figure.accentColor || '#f6bd60'));
 
     const bones = {};
+    let hasCustomTexture = false;
     cloned.traverse(node => {
         if (node.isBone) {
             bones[node.name] = node;
@@ -1327,6 +1332,18 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
             const nextMats = srcMats.map(m => {
                 if (!m) return m;
                 const mat = m.clone();
+                const hasBakedMap = Boolean(mat.map);
+                if (hasBakedMap) {
+                    hasCustomTexture = true;
+                    if (mat.color) mat.color.setHex(0xffffff);
+                    mat.roughness = mat.roughnessMap ? 0.92 : clamp(mat.roughness ?? 0.78, 0.55, 0.9);
+                    mat.metalness = mat.metalnessMap ? 0.15 : 0.04;
+                    if (mat.emissive) {
+                        mat.emissive.setHex(0x000000);
+                        mat.emissiveIntensity = 0;
+                    }
+                    return mat;
+                }
                 const mName = (mat.name || '').toLowerCase();
                 // Preserve skin, eyes, eyebrows, hair, metal; gently tint garments to keep sculpted detail
                 const keepOriginal = /skin|eye|brow|hair|beard|moustache|gold|metal/.test(mName);
@@ -1349,17 +1366,27 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
         }
     });
 
-    // Save rest pose rotations so procedural skeletal walk/idle never drifts
+    // Save rest pose quaternions & character-space local rotation axes so procedural walk/idle never drifts or twists off-axis
     const restRot = {};
+    const restQuat = {};
+    const localAxisX = {};
+    const localAxisY = {};
+    const worldQuat = new THREE.Quaternion();
+    const invWorldQuat = new THREE.Quaternion();
     for (const key of ['Hips', 'Head', 'UpperArm.L', 'LowerArm.L', 'UpperArm.R', 'LowerArm.R', 'UpperLeg.L', 'LowerLeg.L', 'UpperLeg.R', 'LowerLeg.R', 'Foot.L', 'Foot.R']) {
-        if (bones[key]) {
-            restRot[key] = bones[key].rotation.clone();
-        }
+        const bone = bones[key];
+        if (!bone) continue;
+        restRot[key] = bone.rotation.clone();
+        restQuat[key] = bone.quaternion.clone();
+        bone.getWorldQuaternion(worldQuat);
+        invWorldQuat.copy(worldQuat).invert();
+        localAxisX[key] = new THREE.Vector3(1, 0, 0).applyQuaternion(invWorldQuat).normalize();
+        localAxisY[key] = new THREE.Vector3(0, 1, 0).applyQuaternion(invWorldQuat).normalize();
     }
     const hipsBaseY = bones.Hips ? bones.Hips.position.y : 0;
 
-    // Attach biblical prop in normalized root space (no floating rings above heads)
-    if (!isVillager && figure && figure.prop) {
+    // Attach biblical prop only for legacy untextured models; custom Chibi Clay GLBs use handSocket for prop GLBs
+    if (!hasCustomTexture && !isVillager && figure && figure.prop) {
         const prop = createPropMesh(figure.prop, figure.element);
         prop.scale.setScalar(0.95);
         prop.position.set(0.45, targetHeight * 0.42, 0.24);
@@ -1372,7 +1399,12 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
         root,
         bones,
         restRot,
-        hipsBaseY
+        restQuat,
+        localAxisX,
+        localAxisY,
+        hipsBaseY,
+        normScale,
+        handSocket: bones['Hand.R'] || null
     };
 }
 
@@ -3498,7 +3530,13 @@ class Zion3DSceneController {
 
         unlockedFigures.forEach((figure, index) => {
             const home = resolveFacilityWorldPos(figure.homeFacility || 'sanctuary');
-            const rig = buildProceduralCharacterRig(figure, false, index);
+            const modelKey = FIGURE_MODEL_MAP[figure.id];
+            const templateGltf = (this.quality !== 'low' && CUSTOM_GLB_FIGURES.has(figure.id) && modelKey)
+                ? this.glbTemplates[modelKey]
+                : null;
+            const rig = templateGltf
+                ? buildGlbCharacterRig(templateGltf, figure, false, index)
+                : buildProceduralCharacterRig(figure, false, index);
 
             const patrolRadius = 4.5 + (index % 4) * 1.1;
             const startAngle = (index * 2.1) % (Math.PI * 2);
@@ -3577,43 +3615,34 @@ class Zion3DSceneController {
 
     animateCharacterRig(rig, phase, isMoving = true) {
         if (rig.isGlb) {
-            const { bones, restRot, hipsBaseY } = rig;
+            const { bones, restQuat, localAxisX, localAxisY, hipsBaseY, normScale } = rig;
             const swing = isMoving ? Math.sin(phase) : 0;
             const oppSwing = isMoving ? Math.sin(phase + Math.PI) : 0;
-            const kneeL = isMoving ? Math.max(0, -Math.cos(phase)) * 0.55 : 0;
-            const kneeR = isMoving ? Math.max(0, Math.cos(phase)) * 0.55 : 0;
+            const kneeL = isMoving ? Math.max(0, Math.cos(phase)) * 0.45 : 0;
+            const kneeR = isMoving ? Math.max(0, -Math.cos(phase)) * 0.45 : 0;
+            const applyAxis = (key, axes, angle) => {
+                const bone = bones[key];
+                const baseQ = restQuat?.[key];
+                const axis = axes?.[key];
+                if (!bone || !baseQ || !axis) return;
+                _animDeltaQuat.setFromAxisAngle(axis, angle);
+                bone.quaternion.copy(baseQ).multiply(_animDeltaQuat);
+            };
 
-            if (bones['UpperLeg.L'] && restRot['UpperLeg.L']) {
-                bones['UpperLeg.L'].rotation.x = restRot['UpperLeg.L'].x + swing * 0.52;
+            applyAxis('UpperLeg.L', localAxisX, swing * 0.42);
+            applyAxis('UpperLeg.R', localAxisX, oppSwing * 0.42);
+            applyAxis('LowerLeg.L', localAxisX, kneeL);
+            applyAxis('LowerLeg.R', localAxisX, kneeR);
+            applyAxis('UpperArm.L', localAxisX, oppSwing * 0.34);
+            applyAxis('UpperArm.R', localAxisX, swing * 0.30);
+            applyAxis('LowerArm.L', localAxisX, -(0.10 + (isMoving ? Math.max(0, -oppSwing) * 0.18 : 0)));
+            applyAxis('LowerArm.R', localAxisX, -(0.12 + (isMoving ? Math.max(0, -swing) * 0.16 : 0)));
+            if (bones.Hips) {
+                const invScale = 1 / (normScale || 1);
+                bones.Hips.position.y = hipsBaseY + (isMoving ? Math.abs(Math.sin(phase)) * 0.045 : Math.sin(this.clockTime * 2) * 0.015) * invScale;
+                applyAxis('Hips', localAxisY, isMoving ? swing * 0.08 : 0);
             }
-            if (bones['UpperLeg.R'] && restRot['UpperLeg.R']) {
-                bones['UpperLeg.R'].rotation.x = restRot['UpperLeg.R'].x + oppSwing * 0.52;
-            }
-            if (bones['LowerLeg.L'] && restRot['LowerLeg.L']) {
-                bones['LowerLeg.L'].rotation.x = restRot['LowerLeg.L'].x - kneeL;
-            }
-            if (bones['LowerLeg.R'] && restRot['LowerLeg.R']) {
-                bones['LowerLeg.R'].rotation.x = restRot['LowerLeg.R'].x - kneeR;
-            }
-            if (bones['UpperArm.L'] && restRot['UpperArm.L']) {
-                bones['UpperArm.L'].rotation.x = restRot['UpperArm.L'].x + oppSwing * 0.42;
-            }
-            if (bones['UpperArm.R'] && restRot['UpperArm.R']) {
-                bones['UpperArm.R'].rotation.x = restRot['UpperArm.R'].x + swing * 0.36;
-            }
-            if (bones['LowerArm.L'] && restRot['LowerArm.L']) {
-                bones['LowerArm.L'].rotation.x = restRot['LowerArm.L'].x + 0.18 + Math.max(0, oppSwing) * 0.25;
-            }
-            if (bones['LowerArm.R'] && restRot['LowerArm.R']) {
-                bones['LowerArm.R'].rotation.x = restRot['LowerArm.R'].x + 0.22 + Math.max(0, swing) * 0.2;
-            }
-            if (bones.Hips && restRot.Hips) {
-                bones.Hips.position.y = hipsBaseY + (isMoving ? Math.abs(Math.sin(phase)) * 0.05 : Math.sin(this.clockTime * 2) * 0.015);
-                bones.Hips.rotation.y = restRot.Hips.y + (isMoving ? swing * 0.08 : 0);
-            }
-            if (bones.Head && restRot.Head) {
-                bones.Head.rotation.y = restRot.Head.y + Math.sin(phase * 0.35) * 0.16;
-            }
+            applyAxis('Head', localAxisY, Math.sin(phase * 0.35) * 0.16);
             return;
         }
 
