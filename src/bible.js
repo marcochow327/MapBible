@@ -2387,6 +2387,108 @@ function bindBibleLinkEvents() {
     });
 }
 
+function linkBibleEntitiesInElement(containerEl) {
+    if (!containerEl || typeof document === 'undefined' || typeof NodeFilter === 'undefined') return;
+    if (typeof bibleFamilyTree === 'undefined' || typeof bibleLocations === 'undefined') return;
+    const index = getBibleLinkSearchIndex();
+    const peopleList = index?.peopleList || index?.people || [];
+    const locationsList = index?.locationsList || index?.locations || [];
+    if (!peopleList.length && !locationsList.length) return;
+
+    const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+            const parent = node.parentElement;
+            if (!parent) return NodeFilter.FILTER_REJECT;
+            if (parent.closest('a, button, .bible-hyperlink, code, pre, script, style, h1, h2, h3, h4')) {
+                return NodeFilter.FILTER_REJECT;
+            }
+            return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        }
+    });
+
+    const textNodes = [];
+    let current;
+    while ((current = walker.nextNode())) {
+        textNodes.push(current);
+    }
+
+    textNodes.forEach(textNode => {
+        const text = textNode.nodeValue;
+        const matches = [];
+
+        peopleList.forEach(p => {
+            if (!p.name || p.name.length < 2) return;
+            const regex = new RegExp(p.isEnglish ? `\\b${escapeRegex(p.name)}\\b` : Array.from(p.name, escapeRegex).join('\\s*'), 'giu');
+            let m;
+            while ((m = regex.exec(text)) !== null) {
+                const candidate = p.entries?.[0] || p.people?.[0] || p.candidates?.[0] || (p.personID ? p : null);
+                if (candidate?.personID) {
+                    matches.push({ start: m.index, end: m.index + m[0].length, text: m[0], type: 'people', val: candidate.personID });
+                }
+            }
+        });
+
+        locationsList.forEach(l => {
+            if (!l.name || l.name.length < 2) return;
+            const regex = new RegExp(l.isEnglish ? `\\b${escapeRegex(l.name)}\\b` : Array.from(l.name, escapeRegex).join('\\s*'), 'giu');
+            let m;
+            while ((m = regex.exec(text)) !== null) {
+                matches.push({ start: m.index, end: m.index + m[0].length, text: m[0], type: 'location', val: l.mainName || l.name });
+            }
+        });
+
+        if (!matches.length) return;
+        matches.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+
+        const finalMatches = [];
+        matches.forEach(m => {
+            const overlap = finalMatches.find(fm => m.start < fm.end && m.end > fm.start);
+            if (overlap) {
+                if (overlap.type !== m.type && overlap.start === m.start && overlap.end === m.end) {
+                    overlap.isDual = true;
+                    if (m.type === 'people') overlap.pVal = m.val;
+                    else overlap.lVal = m.val;
+                }
+                return;
+            }
+            const item = { ...m, isDual: false };
+            if (m.type === 'people') item.pVal = m.val;
+            else item.lVal = m.val;
+            finalMatches.push(item);
+        });
+
+        const frag = document.createDocumentFragment();
+        let lastIdx = 0;
+        finalMatches.forEach(m => {
+            if (m.start > lastIdx) frag.appendChild(document.createTextNode(text.slice(lastIdx, m.start)));
+            const link = document.createElement('span');
+            link.textContent = m.text;
+            link.classList.add('bible-hyperlink', 'cursor-pointer');
+            if (m.isDual) {
+                link.classList.add('dual-link');
+                link.dataset.person = m.pVal;
+                link.dataset.location = m.lVal;
+            } else if (m.type === 'people') {
+                link.classList.add('people-link');
+                link.dataset.value = m.pVal;
+            } else {
+                link.classList.add('location-link');
+                link.dataset.value = m.lVal;
+            }
+            frag.appendChild(link);
+            lastIdx = m.end;
+        });
+        if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+        textNode.parentNode.replaceChild(frag, textNode);
+    });
+
+    bindBibleLinkEvents();
+}
+
+if (typeof window !== 'undefined') {
+    window.linkBibleEntitiesInElement = linkBibleEntitiesInElement;
+}
+
 // === 以下兩個為新增的獨立跳轉函數，請貼在 bindBibleLinkEvents 下方 ===
 
 function executePersonLink(value) {

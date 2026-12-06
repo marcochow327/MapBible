@@ -227,7 +227,7 @@
         <select id="familyGenealogySelect" aria-label="選擇家譜來源">
             <option value="luke" data-family-genealogy="luke">路加福音的家譜</option>
             <option value="matthew" data-family-genealogy="matthew">馬太福音家譜</option>
-            <option value="timeline" data-family-genealogy="timeline">時間軸</option>
+            <option value="lifespan" data-family-genealogy="lifespan">時間軸</option>
         </select>
         <button id="backToMainBtn" onclick="resetToAdam()">回主軸 </button>
     </div>
@@ -238,12 +238,20 @@
 </div>
 
 <div id="bioModeContainer" aria-label="人物生平">
-    <header id="bioHeader">
-        <h2>人物生平</h2>
-        <label id="bioPersonSelectLabel" for="bioPersonSelect">
-            <select id="bioPersonSelect" aria-label="選擇人物"></select>
+    <header id="bioHeader" class="flex flex-wrap items-center gap-2 px-4 shadow-sm" style="height: 64px; min-height: 64px; margin-top: 8px; padding-top: 10px; padding-bottom: 10px; background-color: #4a3728; color: #f5efe6; border-bottom: 1px solid #3a2a1e;">
+        <h2 style="margin: 0; line-height: 1.4; display: flex; align-items: center;">人物生平</h2>
+        <label id="bioPersonSelectLabel" for="bioPersonSelect" class="flex items-center" style="margin: 0;">
+            <select id="bioPersonSelect" aria-label="選擇人物" style="height: auto; min-height: 38px; padding: 6px 12px; line-height: 1.4; margin: 0;"></select>
         </label>
     </header>
+    <div class="fixed z-30 flex items-center gap-2" style="top: 19px; right: 16px;">
+        <button id="bioTogglePeople" type="button" aria-label="切換人物標示" aria-pressed="true" title="人物" class="bible-link-btn active-people" style="min-width: 68px;">
+            <span aria-hidden="true">🧔🏻</span><span class="hidden sm:inline">人物</span>
+        </button>
+        <button id="bioToggleLocation" type="button" aria-label="切換地點標示" aria-pressed="true" title="地點" class="bible-link-btn active-locations" style="min-width: 68px;">
+            <span aria-hidden="true">📍</span><span class="hidden sm:inline">地點</span>
+        </button>
+    </div>
     <button id="bioPersonPrevious" class="bio-person-nav bio-person-nav-previous" type="button" aria-label="上一位人物">‹</button>
     <button id="bioPersonNext" class="bio-person-nav bio-person-nav-next" type="button" aria-label="下一位人物">›</button>
     <div id="bioModeContent">

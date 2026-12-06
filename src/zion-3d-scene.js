@@ -482,16 +482,16 @@ export const CITY_SECTION_POLYGONS_XZ = {
 
 // Approximate map anchors are snapped to the modeled perimeter for consistent wall openings.
 const JERUSALEM_GATES = [
-    { id: 'damascus', name: '大馬士革門', latLng: [31.7825, 35.2304], wallId: 'oldCity', stoneColor: 0xd8c6a9, open: true, isAncient: false, desc: '北城牆主門，通往撒馬利亞與大馬士革大道。' },
-    { id: 'herod', name: '希律門', latLng: [31.7825, 35.2349], wallId: 'oldCity', stoneColor: 0xc9d3be, open: true, isAncient: false, desc: '北城牆東段的城門，通往穆斯林區。' },
-    { id: 'lions', name: '獅子門（羊門）', latLng: [31.7808, 35.2370], wallId: 'oldCity', stoneColor: 0xc8d1d2, open: true, isAncient: false, desc: '東城牆入口，鄰近畢士大池，通往橄欖山方向。' },
-    { id: 'golden', name: '金門（美門・古封閉門）', latLng: [31.7789, 35.2371], wallId: 'oldCity', stoneColor: 0xd9c69e, open: false, isAncient: true, desc: '東城牆面向橄欖山的古門，現已封閉。' },
-    { id: 'huldah', name: '胡爾達門（古雙門）', latLng: [31.7761, 35.2355], rotY: 0, stoneColor: 0xc7b5a0, open: true, isAncient: true, desc: '聖殿山南牆的古代入口，通往聖殿外院。' },
-    { id: 'water', name: '古水門（基訓泉門）', latLng: [31.7737, 35.2360], wallAnchor: { edgeIndex: 6, distance: 11.5 }, stoneColor: 0xd1c9ba, open: true, isAncient: true, desc: '大衛城東坡的古門，通往汲淪溪谷與基訓泉。' },
-    { id: 'dung', name: '糞廠門', latLng: [31.7746, 35.2348], wallAnchor: { edgeIndex: 2, distance: 23.25 }, wallId: 'oldCity', stoneColor: 0xc4c8b7, open: true, isAncient: false, desc: '南城牆東段的入口，靠近聖殿山與西羅亞池。' },
-    { id: 'zion', name: '錫安門', latLng: [31.7739, 35.2295], wallId: 'oldCity', stoneColor: 0xd9bfb7, open: true, isAncient: false, desc: '南城牆西段的入口，通往錫安山與猶太區。' },
-    { id: 'jaffa', name: '雅法門', latLng: [31.7765, 35.2275], wallId: 'oldCity', stoneColor: 0xc2c9b9, open: true, isAncient: false, desc: '西城牆主門，通往雅法與地中海沿岸。' },
-    { id: 'new', name: '新門', latLng: [31.7823, 35.2269], wallAnchor: { edgeIndex: 0, distance: 13.5 }, wallId: 'oldCity', stoneColor: 0xd9d0b9, open: true, isAncient: false, desc: '北城牆西段、靠近西北角，通往基督徒區。' }
+    { id: 'damascus', name: '大馬士革門/示劍門 (Damascus Gate)', latLng: [31.7825, 35.2304], wallId: 'oldCity', stoneColor: 0xd8c6a9, open: true, isAncient: false, desc: '北城牆主門，通往撒馬利亞與大馬士革大道。' },
+    { id: 'herod', name: '希律門/花門 (Herod\'s Gate)', latLng: [31.7825, 35.2349], wallId: 'oldCity', stoneColor: 0xc9d3be, open: true, isAncient: false, desc: '北城牆東段的城門，通往穆斯林區。' },
+    { id: 'lions', name: '獅子門/羊門 (Lions\' Gate)', latLng: [31.7808, 35.2370], wallId: 'oldCity', stoneColor: 0xc8d1d2, open: true, isAncient: false, desc: '東城牆入口，鄰近畢士大池，通往橄欖山方向。' },
+    { id: 'golden', name: '金門/美門・古封閉門 (Golden Gate)', latLng: [31.7789, 35.2371], wallId: 'oldCity', stoneColor: 0xd9c69e, open: false, isAncient: true, desc: '東城牆面向橄欖山的古門，現已封閉。' },
+    { id: 'huldah', name: '胡爾達門/古雙門 (Huldah Gates)', latLng: [31.7761, 35.2355], rotY: 0, stoneColor: 0xc7b5a0, open: true, isAncient: true, desc: '聖殿山南牆的古代入口，通往聖殿外院。' },
+    { id: 'water', name: '古水門/基訓泉門 (Water Gate)', latLng: [31.7737, 35.2360], wallAnchor: { edgeIndex: 6, distance: 11.5 }, stoneColor: 0xd1c9ba, open: true, isAncient: true, desc: '大衛城東坡的古門，通往汲淪溪谷與基訓泉。' },
+    { id: 'dung', name: '糞廠門 (Dung Gate)', latLng: [31.7746, 35.2348], wallAnchor: { edgeIndex: 2, distance: 23.25 }, wallId: 'oldCity', stoneColor: 0xc4c8b7, open: true, isAncient: false, desc: '南城牆東段的入口，靠近聖殿山與西羅亞池。' },
+    { id: 'zion', name: '錫安門/大衛門 (Zion Gate)', latLng: [31.7739, 35.2295], wallId: 'oldCity', stoneColor: 0xd9bfb7, open: true, isAncient: false, desc: '南城牆西段的入口，通往錫安山與猶太區。' },
+    { id: 'jaffa', name: '雅法門/希伯崙門 (Jaffa Gate)', latLng: [31.7765, 35.2275], wallId: 'oldCity', stoneColor: 0xc2c9b9, open: true, isAncient: false, desc: '西城牆主門，通往雅法與地中海沿岸。' },
+    { id: 'new', name: '新門 (New Gate)', latLng: [31.7823, 35.2269], wallAnchor: { edgeIndex: 0, distance: 13.5 }, wallId: 'oldCity', stoneColor: 0xd9d0b9, open: true, isAncient: false, desc: '北城牆西段、靠近西北角，通往基督徒區。' }
 ].map(gate => {
     const position = latLngToZionXZ(...gate.latLng);
     if (gate.wallId !== 'oldCity' && gate.id !== 'water') return { ...gate, ...position };

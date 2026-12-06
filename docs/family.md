@@ -36,17 +36,18 @@
 | `JourneyID` | 對應 Journey CSV `names` 欄位的旅程識別碼。有值時會顯示按鈕，可開啟此人物的旅程。 |
 | `Desc` | 人物描述，顯示於族譜人物姓名下方。 |
 | `Biography` | 生平模式顯示的繁體中文人物簡介、待補充方向及參考來源。內容以既有 `Desc`、家譜欄位和經文參照為基礎；後續網上研究應補上作者、標題、網址和查閱日期，並區分經文明載、後世傳統與學術推論。 |
+| `Source` | 人物資料來源（Column W）。有值時，生平模式會在「建議研究來源」上方顯示「資料來源」區塊。 |
 
-家譜介面預設顯示「路加福音 3 章」，也可切換至「馬太福音 1 章」。共享祖先可沿用同一列；來源記載不同的支系及人物必須分列，並以 `SourceView` 限制顯示。馬太家譜的約瑟至耶穌連結代表家譜承接；描述須註明耶穌由馬利亞所生，避免誤表示約瑟是生物學父親。
+家譜介面預設顯示「路加福音 3 章」，也可切換至「馬太福音 1 章」、「時間軸」（依 `Birth_Year`／`Death_Year` 由古至今排列，並標示統一王國與南北國君王及時代 Infographic）或「在生年齡時間軸」（需同時填寫 `Birth_Year` 與 `Death_Year`，以並排軌道顯示在生年份重疊的人物）。共享祖先可沿用同一列；來源記載不同的支系及人物必須分列，並以 `SourceView` 限制顯示。馬太家譜的約瑟至耶穌連結代表家譜承接；描述須註明耶穌由馬利亞所生，避免誤表示約瑟是生物學父親。
 
-族譜建構程式會先保留原始欄位，再加入 `name`、`personID`、`parentID`、`desc`、`isMain`、`motherName`、`journeyID` 等正規化屬性。族譜卡片顯示 `Desc` 文字；目前快照中的描述已包含格式化年份，部分也提及 `locName`。渲染程式直接使用 `Desc`，不會另外讀取 `Birth_Year`、`Death_Year` 或 `locName`。雙擊人物節點時會優先開啟 `first_appearance_ref`；若未填且名稱沒有重複，則依 CUV 經文順序搜尋首次出現的位置，單一漢字名稱還需通過 KJV 英文名稱交叉確認。若名稱重複但未提供此欄，程式會停止搜尋並提示補上人物專屬參照。聖經比對會使用 `Name`、`en`、`Name_also`、`verse_ref` 和 `OT_NT`；`exclusions` 不再使用。
+族譜建構程式會先保留原始欄位，再加入 `name`、`personID`、`parentID`、`desc`、`isMain`、`motherName`、`journeyID` 等正規化屬性。族譜卡片顯示 `Desc` 文字；目前快照中的描述已包含格式化年份，部分也提及 `locName`。渲染程式直接使用 `Desc`，不會另外讀取 `Birth_Year`、`Death_Year` 或 `locName`（這兩欄主要用於時間軸與在生年齡時間軸）。雙擊人物節點時會優先開啟 `first_appearance_ref`；若未填且名稱沒有重複，則依 CUV 經文順序搜尋首次出現的位置，單一漢字名稱還需通過 KJV 英文名稱交叉確認。若名稱重複但未提供此欄，程式會停止搜尋並提示補上人物專屬參照。聖經比對會使用 `Name`、`en`、`Name_also`、`verse_ref` 和 `OT_NT`，除了家譜樹狀節點外也會納入 `familyDataRows` 中的獨立人物（如非主線的新約人物），點擊後可選擇跳轉「人物（族譜）」、「地點（地圖）」或「生平」；`exclusions` 不再使用。
 
-主選單的「生平模式」讀取同一份 Family 資料，提供人物搜尋、`Biography` 簡介、家譜上代、經文連結和研究來源。建議來源包括 BibleGateway（經文）、Bible Odyssey（學術聖經背景）、Encyclopaedia Britannica（如有相關歷史條目）及 BibleProject（經文脈絡）；引用時應記錄具體條目與作者，不應把一般網站首頁當成某項主張的證據。`Biography` 是可編輯的摘要，不取代經文或來源查核。
+主選單的「生平模式」讀取同一份 Family 資料，提供人物搜尋、`Biography` 簡介、`Source` 資料來源、家譜上代、經文連結和研究來源。建議來源包括 BibleGateway（經文）、Bible Odyssey（學術聖經背景）、Encyclopaedia Britannica（如有相關歷史條目）及 BibleProject（經文脈絡）；引用時應記錄具體條目與作者，不應把一般網站首頁當成某項主張的證據。`Biography` 是可編輯的摘要，不取代經文或來源查核。
 
 ## 編輯建議
 
 - `PersonID` 必須唯一且穩定。每個非空白的 `ParentID` 都必須與某個 `PersonID` 完全相同。
-- 主線人物使用 `Y`；不要依賴其他任意的非空值。
+- 主線人物使用 `Y`；不要依賴其他任意的非空值。同一個 `ParentID` 在同一條家譜（`Main = Y` 或 `Main_Matthew = Y`）底下只能有一位子代標記為 `Y`，避免手足互相參照造成遞迴錯誤。
 - `Main` 用於路加福音 3 章主線，`Main_Matthew` 用於馬太福音 1 章主線；來源不同的人物須使用不同 `PersonID`，並以 `SourceView` 標記。
 - `JourneyID` 必須與 Journey CSV 的 `names` 識別碼同步。
 - 統一使用 `OT`／`NT`。`verse_ref` 的經文格式應與聖經資料一致，才能進行正確比對。

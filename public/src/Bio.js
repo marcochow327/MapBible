@@ -1,5 +1,8 @@
+let bioAllPeople = [];
 let bioPeople = [];
 let selectedBioPersonID = '';
+let bioShowPeopleLinks = true;
+let bioShowLocationLinks = true;
 
 function filterBioPeople(people, searchTerm) {
     const query = String(searchTerm || '').trim().toLocaleLowerCase();
@@ -57,16 +60,57 @@ function getBioYearRange(person) {
 
 function renderBioReferenceIndex(indexText) {
     const text = String(indexText || '');
-    const referencePattern = /([\u3400-\u9FFF]{2,8}\s*\d+:\d+(?:-\d+)?)/gu;
+    const referencePattern = /([\u3400-\u9FFF]{1,8})\s*(\d+:\d+(?:-\d+)?)|(?<=[；;、,，\s])(\d+:\d+(?:-\d+)?)|([；;、,，]\s*)(\d+(?:-\d+)?)/gu;
     let html = '';
     let lastIndex = 0;
+    let lastBookName = '';
+    let lastChapter = '';
     for (const match of text.matchAll(referencePattern)) {
         html += escapeBioHTML(text.slice(lastIndex, match.index));
-        const reference = match[1].replace(/\s+/g, '');
-        html += `<button type="button" class="bio-reference-link" data-bio-reference="${escapeBioHTML(reference)}">${escapeBioHTML(match[1])}</button>`;
+        if (match[1] && match[2]) {
+            lastBookName = match[1];
+            lastChapter = match[2].split(':')[0];
+            const firstVerse = match[2].replace(/-\d+$/, '');
+            const reference = `${lastBookName}${firstVerse}`;
+            html += `<button type="button" class="bio-reference-link" data-bio-reference="${escapeBioHTML(reference)}">${escapeBioHTML(match[0])}</button>`;
+        } else if (match[3] && lastBookName) {
+            lastChapter = match[3].split(':')[0];
+            const firstVerse = match[3].replace(/-\d+$/, '');
+            const reference = `${lastBookName}${firstVerse}`;
+            html += `<button type="button" class="bio-reference-link" data-bio-reference="${escapeBioHTML(reference)}">${escapeBioHTML(match[3])}</button>`;
+        } else if (match[5] && lastBookName && lastChapter) {
+            const firstVerse = match[5].replace(/-\d+$/, '');
+            const reference = `${lastBookName}${lastChapter}:${firstVerse}`;
+            html += escapeBioHTML(match[4]) + `<button type="button" class="bio-reference-link" data-bio-reference="${escapeBioHTML(reference)}">${escapeBioHTML(match[5])}</button>`;
+        } else {
+            html += escapeBioHTML(match[0]);
+        }
         lastIndex = match.index + match[0].length;
     }
-    return html + escapeBioHTML(text.slice(lastIndex));
+    html += escapeBioHTML(text.slice(lastIndex));
+    return html.replace(/(^|\n)([^\n\s\-•*\d][^\n]{1,30}：)[ \t]*(?=\n|$)/g, '$1<strong class="bio-subsection-title" style="color: #5c3d2e; font-weight: 700;">$2</strong>');
+}
+
+function renderBioSourceSection(sourceText) {
+    const lines = String(sourceText || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const buttons = [];
+    const notes = [];
+    lines.forEach(line => {
+        const parenMatch = line.match(/^(?:\d+[.、]\s*|[-•*]\s*)?(.+?)\s*[（(](https?:\/\/[^)\s）]+)[)）]\s*$/i);
+        const urlMatch = parenMatch || line.match(/^(?:\d+[.、]\s*|[-•*]\s*)?(.*?)(https?:\/\/\S+)\s*$/i);
+        if (urlMatch) {
+            const rawLabel = (urlMatch[1] || '').replace(/[\s:：\-–—/]+$/, '').trim();
+            const url = urlMatch[2];
+            const label = rawLabel || url;
+            buttons.push(`<a class="bio-source-link" href="${escapeBioHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeBioHTML(label)}</a>`);
+        } else if (!/^網上來源[：:]?$/.test(line)) {
+            notes.push(`<p class="bio-source-note">${escapeBioHTML(line)}</p>`);
+        }
+    });
+    if (!buttons.length) {
+        return `<p>${escapeBioHTML(sourceText)}</p>`;
+    }
+    return `${notes.join('')}<div class="bio-source-list">${buttons.join('')}</div>`;
 }
 
 function getBioPersonAtOffset(people, personID, offset) {
@@ -124,11 +168,7 @@ function renderBioPersonDetails(person) {
             </dl>
             <section class="bio-copy">
                 <h4>生平簡介</h4>
-                <p>${escapeBioHTML(biographySections['簡介'] || biography || '此人物尚未有已整理的生平資料。')}</p>
-            </section>
-            <section class="bio-copy">
-                <h4>可補充方向</h4>
-                <p>${escapeBioHTML(biographySections['建議補充'] || '核對主要經歷與時間線、親屬及家譜關係、所處時代與地點，以及人物在經文中的角色和影響；清楚區分經文明載、後世傳統與學術推論。')}</p>
+                <p>${renderBioReferenceIndex(biographySections['簡介'] || biography || '此人物尚未有已整理的生平資料。')}</p>
             </section>
             ${biographySections['經文索引'] ? `
                 <section class="bio-copy">
@@ -145,16 +185,26 @@ function renderBioPersonDetails(person) {
             ${source ? `
                 <section class="bio-copy">
                     <h4>資料來源</h4>
-                    <p>${escapeBioHTML(source)}</p>
+                    ${renderBioSourceSection(source)}
                 </section>
             ` : ''}
-            <section class="bio-copy">
-                <h4>建議研究來源</h4>
-                <p class="bio-source-note">先以聖經原文和上下文為依據；再參考學術註釋、歷史資料與背景研究。記錄作者、標題、網址和查閱日期。</p>
-                <div class="bio-source-list">${sourceLinks.join('')}</div>
-            </section>
         </article>
     `;
+    if (typeof window.linkBibleEntitiesInElement === 'function') {
+        window.linkBibleEntitiesInElement(details);
+        details.querySelectorAll('.bible-hyperlink').forEach(el => {
+            if (el.classList.contains('people-link') && !bioShowPeopleLinks) {
+                el.classList.add('opacity-60', 'pointer-events-none');
+                el.style.textDecoration = 'none';
+                el.style.background = 'transparent';
+            }
+            if (el.classList.contains('location-link') && !bioShowLocationLinks) {
+                el.classList.add('opacity-60', 'pointer-events-none');
+                el.style.textDecoration = 'none';
+                el.style.background = 'transparent';
+            }
+        });
+    }
 }
 
 function selectBioPerson(personID) {
@@ -180,9 +230,32 @@ function navigateBioPerson(offset) {
 }
 
 function initBioMode(people = window.familyDataRows || []) {
-    bioPeople = Array.isArray(people) ? people : [];
+    bioAllPeople = Array.isArray(people) ? people : [];
+    bioPeople = bioAllPeople;
     if (!bioPeople.some(person => person.PersonID === selectedBioPersonID)) {
         selectedBioPersonID = bioPeople[0]?.PersonID || '';
+    }
+
+    const togglePeopleBtn = document.getElementById('bioTogglePeople');
+    if (togglePeopleBtn && !togglePeopleBtn.dataset.bound) {
+        togglePeopleBtn.dataset.bound = 'true';
+        togglePeopleBtn.addEventListener('click', () => {
+            bioShowPeopleLinks = !bioShowPeopleLinks;
+            togglePeopleBtn.setAttribute('aria-pressed', String(bioShowPeopleLinks));
+            togglePeopleBtn.classList.toggle('active-people', bioShowPeopleLinks);
+            renderBioPersonDetails(bioPeople.find(person => person.PersonID === selectedBioPersonID) || null);
+        });
+    }
+
+    const toggleLocationBtn = document.getElementById('bioToggleLocation');
+    if (toggleLocationBtn && !toggleLocationBtn.dataset.bound) {
+        toggleLocationBtn.dataset.bound = 'true';
+        toggleLocationBtn.addEventListener('click', () => {
+            bioShowLocationLinks = !bioShowLocationLinks;
+            toggleLocationBtn.setAttribute('aria-pressed', String(bioShowLocationLinks));
+            toggleLocationBtn.classList.toggle('active-locations', bioShowLocationLinks);
+            renderBioPersonDetails(bioPeople.find(person => person.PersonID === selectedBioPersonID) || null);
+        });
     }
 
     const select = document.getElementById('bioPersonSelect');

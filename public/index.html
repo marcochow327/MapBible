@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>聖經地理全集</title>
+	<meta name="description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+	
+    <link rel="icon" href="asset/favicon.png" type="image/png">
+    <link rel="apple-touch-icon" sizes="180x180" href="asset/favicon.png">
+    <link rel="icon" href="asset/favicon.ico" sizes="32x32">
+	
+	<!-- Facebook Meta Tags -->
+	<meta property="og:url" content="https://mapbible.netlify.app/">
+	<meta property="og:type" content="website">
+	<meta property="og:title" content="聖經地理 - 互動式地圖">
+	<meta property="og:description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+    <meta property="og:image" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+    <meta property="og:image:secure_url" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+	<meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+	<meta property="fb:app_id" content="123456789" />
+
+	<!-- Twitter Meta Tags -->
+	<meta name="twitter:card" content="summary_large_image">
+	<meta property="twitter:domain" content="mapbible.netlify.app">
+	<meta property="twitter:url" content="https://mapbible.netlify.app/">
+	<meta name="twitter:title" content="聖經地理 - 互動式地圖">
+	<meta name="twitter:description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
+    <meta name="twitter:image" content="https://mapbible.netlify.app/asset/og-image.jpg?v=1.1">
+	
+    <meta name="thumbnail" content="asset/favicon.png">
+    <link rel="image_src" href="asset/favicon.png">
+    <script type="module" src="/src/register-service-worker.js"></script>
+
+    <link rel="stylesheet" href="./src/styles/main.css" />
+
+</head>
+<body>
+    <div id="startupLoader" class="fixed inset-0 z-[10000] flex items-center justify-center bg-white/90 backdrop-blur-sm" role="status" aria-live="polite">
+        <div class="flex flex-col items-center gap-4 text-stone-700">
+            <div id="startupSpinner" class="h-12 w-12 animate-spin rounded-full border-4 border-stone-200 border-t-amber-700" aria-hidden="true"></div>
+            <p id="startupMessage" class="text-sm font-medium">地圖與資料載入中，請稍候…</p>
+            <div class="flex w-64 flex-col items-center gap-2">
+                <div id="startupProgressBar" class="h-2 w-full overflow-hidden rounded-full bg-stone-200" role="progressbar" aria-label="載入進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div id="startupProgressFill" class="h-full rounded-full bg-amber-700 transition-[width] duration-300 ease-out" style="width: 0%"></div>
+                </div>
+                <span id="startupProgressLabel" class="text-center text-sm tabular-nums">0%</span>
+            </div>
+            <button id="startupRetry" class="hidden rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">重新載入</button>
+        </div>
+    </div>
+    <div id="historyTimeline" class="fixed top-0 left-0 w-full z-[4500] bg-stone-900/95 backdrop-blur-md px-6 py-3 md:py-4 text-white transition-opacity duration-500 opacity-0 pointer-events-none border-b border-white/10">
+		<div class="flex flex-col items-center text-center">
+			<div id="timeline-year" class="flex items-center justify-center gap-3 tracking-wide">
+
+            </div>
+				<div id="timeline-desc" class="text-stone-300 text-sm opacity-80"></div>
+			
+			<div class="w-full flex justify-between items-center -translate-y-2 text-[10px] md:text-sm opacity-70 font-medium tracking-normal mb-1">
+				<span>BC 4004</span>
+				<span>AD 2026</span>
+			</div>
+
+			<div class="w-full h-1.5 bg-white/20 rounded-full relative border border-white/10 mb-5">
+				<div id="timelineProgress" class="absolute h-full bg-gradient-to-r from-amber-600 to-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.4)] transition-all duration-700 ease-out"></div>
+				
+				<div id="timelineIndicator" class="absolute top-0 flex flex-col items-center transition-all duration-500 ease-out" style="left: 0%; transform: translateX(-50%);">
+					<div class="text-white text-[10px] md:text-xs transform -translate-y-full mb-4 filter drop-shadow-[0_0_3px_rgba(255,255,255,0.8)]">
+						▼
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+    <div class="fixed top-4 left-4 z-[5001]">
+        <button id="menuBtn" class="bg-white/95 backdrop-blur-md p-3.5 rounded-2xl shadow-lg border border-stone-200 text-amber-900 active:scale-95 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+        </button>
+
+        <div id="menuDropdown" class="hidden absolute top-20 left-0 w-72 bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-stone-200 z-[6000] overflow-hidden">
+            <div class="p-4 border-b border-stone-100 flex justify-between items-center bg-stone-50">
+                <h3 id="menuTitle" class="font-bold text-stone-800 flex items-center gap-2" data-i18n="menu.title">📖 聖經地理導航</h3>
+                <button id="backToMain" class="hidden text-sm text-emerald-600 font-bold hover:text-emerald-700">← 返回</button>
+            </div>
+            <div id="menuContent">
+                <div id="mainModeList" class="p-2 grid grid-cols-1 gap-1">
+                    <button id="progressmode" onclick="changeMode('progress', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+                        <span class="w-8 text-xl">🏰</span>
+                        <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.zion">磐石聖城 3D</span>
+                    </button>
+
+					<button id="mapmode" onclick="changeMode('default', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-blue-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🌍</span>
+						<span class="font-medium text-stone-700 group-hover:text-blue-700" data-i18n="menu.map">全地圖模式</span>
+					</button>
+					
+					<button id="journeymode" onclick="showJourneyList()" class="flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🚶</span>
+						<span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.journey">旅程模式</span>
+					</button>
+					
+					<button id="geomode" onclick="changeMode('geo', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-amber-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">🛡️</span>
+						<span class="font-medium text-stone-700 group-hover:text-amber-700" data-i18n="menu.geo">勢力模式</span>
+					</button>
+					
+					<button id="familymode" onclick="changeMode('family', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">📜</span>
+						<span class="font-medium text-stone-700 group-hover:text-orange-700" data-i18n="menu.family">族譜模式</span>
+					</button>
+
+                    <button id="biomode" onclick="changeMode('bio', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
+                        <span class="w-8 text-xl">👤</span>
+                        <span class="font-medium text-stone-700 group-hover:text-orange-700" data-i18n="menu.bio">生平模式</span>
+                    </button>
+					
+					<button id="biblemode" onclick="changeMode('bible', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-orange-50 rounded-xl transition-all group">
+						<span class="w-8 text-xl">📖</span>
+						<span class="font-medium text-stone-700 group-hover:text-orange-700" data-i18n="menu.bible">聖經研讀</span>
+					</button>
+                    <div class="mt-1 border-t border-stone-200 pt-1">
+                        <button id="settingsmode" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+                            <span class="w-8 text-xl">⚙️</span>
+                            <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.settings">系統設定</span>
+                        </button>
+                    </div>
+				</div>
+                <div id="journeySubList" class="hidden flex flex-col"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="searchContainer" class="fixed top-4 left-[80px] md:left-[100px] z-[3000] w-[calc(90%-80px)] max-w-sm">
+        <div class="flex items-center gap-2">
+            <div id="searchInputShell" class="relative flex-1 min-w-0 bg-white/95 backdrop-blur-md rounded-full shadow-lg border border-stone-200 flex items-center p-1">
+                <input id="searchInput" type="text" placeholder="搜尋地點..." class="flex-1 min-w-0 p-2.5 pl-5 border-none rounded-full focus:outline-none bg-transparent text-sm">
+                <button id="clearSearch" class="px-3 text-stone-300 hover:text-stone-500 hidden">✕</button>
+                <div id="searchResult" class="absolute top-full left-0 w-full bg-white mt-2 rounded-xl shadow-xl hidden max-h-60 overflow-y-auto"></div>
+            </div>
+            <div id="bibleLinkModeGroup" role="group" aria-label="經文標示">
+                <button id="btnBiblePeople" type="button" aria-label="切換人物標示" aria-pressed="true" title="人物" onclick="toggleBibleHighlight('people')" class="bible-link-btn active-people">
+                    <span aria-hidden="true">🧔🏻</span><span class="hidden sm:inline">人物</span>
+                </button>
+                <button id="btnBibleLocations" type="button" aria-label="切換地點標示" aria-pressed="true" title="地點" onclick="toggleBibleHighlight('locations')" class="bible-link-btn active-locations">
+                    <span aria-hidden="true">📍</span><span class="hidden sm:inline">地點</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="sidebar" class="fixed inset-y-0 right-0 w-80 md:w-96 bg-white shadow-2xl z-[8000] transition-transform duration-500 translate-x-full flex flex-col">
+		<div class="p-6 pb-2 bg-white">
+			<div class="flex justify-between items-start mb-4">
+				<div>
+					<h2 id="locName" class="text-3xl md:text-4xl font-bold text-amber-950"></h2>
+					<p id="locEn" class="text-lg md:text-xl text-amber-700 italic"></p>
+				</div>
+				<button id="closeBtn" onclick="closeSidebar()" class="text-stone-300 hover:text-amber-800 text-2xl p-1 transition-colors">✕</button>
+			</div>
+			<div class="h-0.5 w-12 bg-amber-700"></div>
+		</div>
+
+		<div class="flex-1 overflow-y-auto custom-scroll p-6">
+			<div id="contentSection">
+				<div class="bg-stone-50 p-6 rounded-3xl mb-6 border border-stone-100">
+					<h3 class="text-amber-900 font-bold mb-3">📜 歷史背景</h3>
+					<p id="locHistory" class="leading-relaxed text-stone-700 text-base md:text-lg"></p>
+				</div>
+				
+			   <div id="verseBox" onclick="openBibleWithVerse()" 
+					class="border-l-4 border-amber-700 pl-6 py-4 italic bg-amber-50/30 rounded-r-2xl mb-4 cursor-pointer hover:bg-amber-100 transition-all active:scale-[0.985] select-none">
+					<p id="locVerseText" class="text-stone-800 text-lg md:text-xl mb-3 leading-relaxed font-bold"></p>
+					<p id="locVerseRef" class="text-amber-800 font-bold text-right text-sm flex items-center justify-end gap-1 mr-4">
+						<span id="verseRefText"></span>
+						<span class="text-xs opacity-70">→ 點擊開啟聖經</span>
+					</p>
+				</div>
+			</div>
+		</div>
+		<div id="journeyNav" class="hidden flex justify-between items-center p-6 border-t border-stone-100 bg-stone-50/50 backdrop-blur-sm">
+			<button onclick="prevPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+				←
+			</button>
+			<span id="journeyProgress" class="px-6 py-2 bg-amber-100/50 text-amber-900 rounded-full text-xs font-bold tracking-widest shadow-inner">
+				1 / --
+			</span>
+			<button onclick="nextPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+				→
+			</button>
+		</div>
+	</div>
+
+    <div id="map" class="absolute inset-0 z-0"></div>
+	<div id="geoControls" class="fixed bottom-10 left-1/2 -translate-x-1/2 z-[1001] hidden">
+    <div class="flex items-center gap-4 bg-black/60 backdrop-blur-md px-6 py-3 rounded-full border border-white/20 shadow-2xl">
+        <button onclick="prevGeoStage()" class="p-2 text-white hover:text-amber-400 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+        </button>
+
+        <button id="geoPlayPauseBtn" onclick="toggleGeoPlay()" class="w-12 h-12 flex items-center justify-center bg-amber-500 text-white rounded-full hover:bg-amber-600 transition-all shadow-lg">
+            <svg id="pauseIcon" xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+            </svg>
+            <svg id="playIcon" xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 hidden" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M8 5v14l11-7z"/>
+            </svg>
+        </button>
+
+        <button onclick="nextGeoStage()" class="p-2 text-white hover:text-amber-400 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+        </button>
+    </div>
+</div>
+
+<div id="familyTreeContainer">
+    <div id="familyHeader">
+        <h2 id="familyTitle">聖經家族譜系</h2>
+        <select id="familyGenealogySelect" aria-label="選擇家譜來源">
+            <option value="luke" data-family-genealogy="luke">路加福音的家譜</option>
+            <option value="matthew" data-family-genealogy="matthew">馬太福音家譜</option>
+            <option value="lifespan" data-family-genealogy="lifespan">時間軸</option>
+        </select>
+        <button id="backToMainBtn" onclick="resetToAdam()">回主軸 </button>
+    </div>
+    
+    <div id="zoomWrapper">
+        <div id="treeContent"></div>
+    </div>
+</div>
+
+<div id="bioModeContainer" aria-label="人物生平">
+    <header id="bioHeader" class="flex flex-wrap items-center gap-2 px-4 py-2 shadow-sm" style="min-height: 54px; background-color: #4a3728; color: #f5efe6; border-bottom: 1px solid #3a2a1e;">
+        <h2>人物生平</h2>
+        <label id="bioPersonSelectLabel" for="bioPersonSelect">
+            <select id="bioPersonSelect" aria-label="選擇人物"></select>
+        </label>
+    </header>
+    <div class="fixed z-30 flex items-center gap-2" style="top: 19px; right: 16px;">
+        <button id="bioTogglePeople" type="button" aria-label="切換人物標示" aria-pressed="true" title="人物" class="bible-link-btn active-people" style="min-width: 68px;">
+            <span aria-hidden="true">🧔🏻</span><span class="hidden sm:inline">人物</span>
+        </button>
+        <button id="bioToggleLocation" type="button" aria-label="切換地點標示" aria-pressed="true" title="地點" class="bible-link-btn active-locations" style="min-width: 68px;">
+            <span aria-hidden="true">📍</span><span class="hidden sm:inline">地點</span>
+        </button>
+    </div>
+    <button id="bioPersonPrevious" class="bio-person-nav bio-person-nav-previous" type="button" aria-label="上一位人物">‹</button>
+    <button id="bioPersonNext" class="bio-person-nav bio-person-nav-next" type="button" aria-label="下一位人物">›</button>
+    <div id="bioModeContent">
+        <section id="bioPersonDetails" aria-live="polite">
+            <p class="bio-empty-state">選擇人物以查看生平資料。</p>
+        </section>
+    </div>
+</div>
+
+<div id="bibleReaderContainer" style="display: none; opacity: 0; visibility: hidden;">
+    <div id="bibleNavHeader">
+        <div id="bibleSelectorGroup">
+        <div id="bibleTestamentGroup" role="group" aria-label="選擇新約或舊約">
+            <button id="btnSelectOldTestament" type="button" class="bible-testament-btn" aria-pressed="true">舊約</button>
+            <button id="btnSelectNewTestament" type="button" class="bible-testament-btn" aria-pressed="false">新約</button>
+        </div>
+            <button id="btnSelectBook" class="bible-nav-btn">創世記 ▼</button>
+            <button id="btnSelectChapter" class="bible-nav-btn">第 1 章 ▼</button>
+        </div>
+
+        <div id="bibleViewModeGroup" role="group" aria-label="選擇經文或資料">
+            <button id="btnBibleScriptureMode" type="button" class="bible-view-btn active" aria-pressed="true">經文</button>
+            <button id="btnBibleInformationMode" type="button" class="bible-view-btn" aria-pressed="false">資料</button>
+        </div>
+    </div>
+
+    <div id="bibleDropdownOverlay" class="hidden">
+		<div id="menuBookSelection" class="dropdown-panel hidden"></div>
+		<div id="menuChapterSelection" class="dropdown-panel hidden"></div>
+		<div id="menuVerseSelection" class="dropdown-panel hidden"></div>
+    </div>
+
+    <main class="flex-1 flex flex-col overflow-hidden">
+        <div id="bibleInformationTabs" role="tablist" aria-label="資料範圍">
+            <button id="btnBibleBookInformationTab" type="button" role="tab" aria-selected="true" class="bible-information-tab">全書</button>
+            <button id="btnBibleChapterInformationTab" type="button" role="tab" aria-selected="false" class="bible-information-tab">本章</button>
+        </div>
+
+        <header id="bibleVersionHeader" class="p-4 bg-white/50 border-b border-stone-300 flex gap-4 overflow-x-auto">
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked value="cuv" onchange="updateBibleVersions()"> 和合本 <span data-offline-status="cuv" class="text-[9px] text-stone-500">檢查中</span></label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="ncv" onchange="updateBibleVersions()"> 新譯本 <span data-offline-status="ncv" class="text-[9px] text-stone-500">檢查中</span></label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="kjv" onchange="updateBibleVersions()"> KJV <span data-offline-status="kjv" class="text-[9px] text-stone-500">檢查中</span></label>
+            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="bbe" onchange="updateBibleVersions()"> BBE <span data-offline-status="bbe" class="text-[9px] text-stone-500">檢查中</span></label>
+        </header>
+
+        <section id="bibleInformationArea" class="hidden flex-1 overflow-y-auto custom-scroll" aria-live="polite"></section>
+
+        <button id="btnPrevChapter" onclick="changeChapterByOffset(-1)" 
+                class="hidden md:flex fixed left-1 top-1/2 -translate-y-1/2 z-50 w-12 h-12 items-center justify-center bg-white/10 hover:bg-white/20 border border-white/20 rounded-full transition-all group-hover:opacity-100 text-stone-600">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+        </button>
+
+        <div id="bibleReadingArea" class="flex-1"> </div>
+
+        <button id="btnNextChapter" onclick="changeChapterByOffset(1)" 
+                class="hidden md:flex fixed right-1 top-1/2 -translate-y-1/2 z-50 w-12 h-12 items-center justify-center bg-white/10 hover:bg-white/20 border border-white/20 rounded-full transition-all group-hover:opacity-100 text-stone-600">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+        </button>
+    </main>
+</div>
+
+<button id="mapEnterZion3DBtn" class="map-enter-zion-btn" type="button" hidden>🏰 進入 3D 聖城</button>
+<section id="readingProgressContainer" class="zion-fullscreen-shell" aria-label="磐石聖城 3D">
+    <div id="progressVillageScene" class="progress-village-scene" data-house-level="0" role="img" aria-label="磐石聖城：風雨棚屋，1 位村民">
+        <div id="progressZion3DCanvas" class="zion-3d-canvas" aria-hidden="true"></div>
+        <div id="zionMurmurLayer" class="zion-murmur-layer" aria-hidden="true"></div>
+        <span id="progressHouseNameOverlay" class="progress-house-name-mobile" aria-hidden="true">風雨棚屋</span>
+        <span class="zion-3d-hint" data-i18n="hud.hint">拖曳旋轉 · 滾輪縮放 · 點擊建築或人物查看升級</span>
+
+        <div id="zionFacilityPopover" class="zion-facility-popover" hidden>
+            <button id="zionFacilityPopoverClose" class="zion-figure-popover-close" type="button" aria-label="關閉建築視窗">×</button>
+            <div class="zion-facility-header">
+                <span id="zionFacilityBadge" class="progress-landmark-resource-badge"></span>
+                <span id="zionFacilityLevel" class="progress-landmark-level"></span>
+            </div>
+            <h3 id="zionFacilityTitle"></h3>
+            <p id="zionFacilityStage" class="zion-facility-stage"></p>
+            <p id="zionFacilityBonus" class="zion-facility-bonus"></p>
+            <div id="zionFacilityRequirements" class="progress-button-requirements"></div>
+            <p id="zionFacilityStatus" class="progress-house-status" role="status"></p>
+            <div class="zion-facility-actions">
+                <button id="zionFacilityUpgradeBtn" type="button" class="zion-facility-upgrade-btn">立即升級</button>
+                <button id="zionFacilityOpenBuildBtn" type="button" class="zion-facility-all-btn">全部建築</button>
+            </div>
+        </div>
+
+        <div id="zionFigurePopover" class="zion-figure-popover" hidden>
+            <button id="zionFigurePopoverClose" class="zion-figure-popover-close" type="button" aria-label="關閉人物視窗">×</button>
+            <h3 id="zionFigurePopoverTitle"></h3>
+            <p id="zionFigurePopoverRole" class="zion-figure-popover-role"></p>
+            <p id="zionFigurePopoverQuote" class="zion-figure-popover-quote"></p>
+            <div class="zion-figure-popover-actions">
+                <button id="zionFigureReadBtn" type="button">📖 代表章節</button>
+                <button id="zionFigureMapBtn" type="button">🗺️ 地圖位置</button>
+                <button id="zionFigureBioBtn" type="button">📜 人物生平</button>
+            </div>
+        </div>
+
+        <div class="village-sky">
+            <span class="village-cloud village-cloud-one">☁️</span>
+            <span class="village-cloud village-cloud-two">☁️</span>
+            <span class="village-sun">☀️</span>
+        </div>
+        <div class="village-hill village-hill-back"></div>
+        <div class="village-hill village-hill-front"></div>
+        <div class="village-tree village-tree-one">🌲</div>
+        <div class="village-tree village-tree-two">🌳</div>
+        <div class="village-house" aria-hidden="true">
+            <div class="village-chimney"></div>
+            <div class="village-roof"></div>
+            <div class="village-wall">
+                <span class="village-window village-window-one"></span>
+                <span class="village-window village-window-two"></span>
+                <span class="village-door"></span>
+            </div>
+            <div class="village-columns"><span></span><span></span></div>
+        </div>
+        <div class="village-rock village-rock-back"></div>
+        <div class="village-rock village-rock-front"></div>
+        <div id="progressVillagerWalkers" class="progress-villager-walkers" aria-hidden="true"></div>
+    </div>
+
+    <header class="zion-hud-top">
+        <div class="zion-hud-title-pill">
+            <strong id="progressHouseName">風雨棚屋</strong>
+            <span class="zion-hud-divider">·</span>
+            <span id="progressPercent" class="zion-hud-percent">0%</span>
+            <span id="progressChapterCount" class="zion-hud-chapters">已完成 0 / 1,189 章</span>
+        </div>
+
+        <div id="zionResourceBar" class="zion-resource-bar" aria-label="聖城資源">
+            <button type="button" class="zion-res-chip" data-resource-rate="food" title="食物" aria-label="食物產量"><span>🥜</span><strong id="progressTokens">0</strong></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="water" title="活水" aria-label="活水產量"><span>💧</span><strong id="progressSeeds">0</strong><small>活水</small></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="wood" title="木材（香柏木）" aria-label="木材產量"><span>🪵</span><strong id="progressWood">0</strong></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="silver" title="銀幣（他連得）" aria-label="銀幣產量"><span>🥈</span><strong id="progressSilver">0</strong></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="stone" title="石材" aria-label="石材產量"><span>🪨</span><strong id="progressStone">0</strong></button>
+            <button type="button" class="zion-res-chip" data-resource-rate="gold" title="金幣" aria-label="金幣產量"><span>🥇</span><strong id="progressGold">0</strong></button>
+            <span id="progressVillagerCount" class="zion-villager-count">
+                <span>村民</span>
+                <strong id="progressVillagerValue">1 / 8</strong>
+            </span>
+            <span id="zionResourceRateNotice" class="zion-resource-rate-notice" role="status" aria-live="polite" hidden></span>
+        </div>
+
+        <button id="zionCompass" class="zion-compass" type="button" aria-label="點擊重置 3D 視角" title="正北方向 · 點擊重置視角">
+            <span id="zionCompassRose" class="zion-compass-rose" aria-hidden="true">
+                <span class="zion-compass-label">N</span>
+                <span id="zionCompassNeedle" class="zion-compass-needle">
+                    <span class="zion-compass-needle-north"></span>
+                    <span class="zion-compass-needle-south"></span>
+                    <span class="zion-compass-needle-pivot"></span>
+                </span>
+            </span>
+        </button>
+
+        <div class="zion-hud-actions">
+            <button id="zionContinueReadingBtn" type="button" class="progress-read-button" data-i18n="hud.continueReading" onclick="window.continueBibleReadingFromProgress ? window.continueBibleReadingFromProgress() : changeMode('bible')">📖 繼續讀經</button>
+            <button id="progressGoogleSignIn" class="progress-cloud-button" type="button" aria-label="使用 Google 登入並同步進度" title="使用 Google 登入並同步進度">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M7.5 18.2a4.5 4.5 0 0 1-.7-8.95A6 6 0 0 1 18 8.1a4.7 4.7 0 0 1 .5 9.35" />
+                    <path d="M12 19v-7m0 0-2.5 2.5M12 12l2.5 2.5" />
+                </svg>
+            </button>
+            <button id="zionAtmosphereToggle" class="zion-reset-camera" type="button" title="切換日夜與天氣（自動天氣／正午／黎明／黃昏／夜晚／細雨）">🌤️ 自動天氣</button>
+        </div>
+    </header>
+
+    <nav class="zion-side-dock" aria-label="聖城功能列">
+        <button type="button" class="zion-dock-btn" data-zion-panel="figures" aria-expanded="false" aria-controls="zionPanelFigures">
+            <span aria-hidden="true">👑</span>
+            <span data-i18n="dock.figures">人物</span>
+        </button>
+        <button type="button" class="zion-dock-btn" data-zion-panel="minigames" aria-expanded="false" aria-controls="zionPanelMinigames">
+            <span aria-hidden="true">🎮</span>
+            <span data-i18n="dock.minigames">小遊戲</span>
+        </button>
+        <button type="button" class="zion-dock-btn" data-zion-panel="achievements" aria-expanded="false" aria-controls="zionPanelAchievements">
+            <span aria-hidden="true">🏆</span>
+            <span data-i18n="dock.achievements">成就</span>
+        </button>
+        <button type="button" class="zion-dock-btn" onclick="window.mapBibleZion3D?.transitionToMap ? window.mapBibleZion3D.transitionToMap() : changeMode('default')">
+            <span aria-hidden="true">🌍</span>
+            <span data-i18n="dock.map">地圖</span>
+        </button>
+        <button id="zionHudAiBtn" type="button" class="zion-dock-btn zion-dock-ai-btn" aria-label="開啟聖經小幫手">
+            <img class="zion-dock-ai-icon" src="/asset/chatbot-icon.png" alt="" aria-hidden="true">
+            <span data-i18n="dock.ai">AI</span>
+        </button>
+        <button id="zionHudSettingsBtn" type="button" class="zion-dock-btn">
+            <span aria-hidden="true">⚙️</span>
+            <span data-i18n="dock.settings">設定</span>
+        </button>
+    </nav>
+
+    <div id="zionPanelBackdrop" class="zion-panel-backdrop" hidden></div>
+
+    <aside id="zionPanelBuild" class="zion-drawer-panel" role="dialog" aria-labelledby="zionPanelBuildTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="zionPanelBuildTitle">🏰 聖城建造與景觀</h2>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div class="zion-panel-body">
+            <div class="zion-sanctuary-box" data-facility-id="sanctuary">
+                <p id="progressHouseDescription">每完成一章，就收集建屋材料；讓信仰與聖城一同成長。</p>
+                <div class="progress-house-actions">
+                    <button id="progressUpgradeHouse" type="button">
+                        <span id="progressUpgradeLabel" class="progress-action-label">升級房屋</span>
+                        <span id="progressUpgradeRequirements" class="progress-button-requirements"></span>
+                    </button>
+                </div>
+                <p id="progressHouseStatus" class="progress-house-status" role="status"></p>
+            </div>
+        </div>
+    </aside>
+
+    <dialog id="zionRecruitDialog" class="zion-landmark-dialog" aria-labelledby="zionRecruitTitle">
+        <div class="zion-landmark-dialog-card">
+            <button id="zionRecruitDialogClose" type="button" class="zion-landmark-dialog-close" aria-label="關閉">✕</button>
+            <div class="zion-sanctuary-box">
+                <h3 id="zionRecruitTitle" style="margin:0 0 0.5rem;font-size:1rem;font-weight:800;">🏘️ 招募村民</h3>
+                <div class="progress-house-actions">
+                    <button id="progressRecruitVillager" type="button">
+                        <span id="progressRecruitLabel" class="progress-action-label">招募村民</span>
+                        <span id="progressRecruitRequirements" class="progress-button-requirements"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="zionGateDialog" class="zion-landmark-dialog zion-gate-dialog" aria-labelledby="zionGateTitle" aria-live="polite">
+        <div class="zion-landmark-dialog-card">
+            <button id="zionGateDialogClose" type="button" class="zion-landmark-dialog-close" aria-label="關閉">✕</button>
+            <div class="zion-sanctuary-box">
+                <h3 id="zionGateTitle" style="margin:0 0 0.35rem;font-size:1rem;font-weight:800;"></h3>
+                <p id="zionGateDesc" style="margin:0;font-size:0.84rem;line-height:1.5;color:#4c5d4e;"></p>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="zionLandmarkDialog" class="zion-landmark-dialog" aria-labelledby="progressLandmarksTitle">
+        <header class="zion-panel-header">
+            <h2 id="progressLandmarksTitle">聖城環境建設（3D 即時景觀）</h2>
+            <button id="zionLandmarkDialogClose" type="button" class="zion-landmark-dialog-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div class="zion-landmark-dialog-body">
+            <p id="progressLandmarksStatus" class="progress-house-status" role="status"></p>
+            <div id="progressLandmarksGrid" class="progress-landmarks-grid"></div>
+        </div>
+    </dialog>
+
+    <section id="zionPanelMinigames" class="zion-modal-panel" role="dialog" aria-labelledby="progressMiniGamesTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="progressMiniGamesTitle">🎮 聖經挑戰小遊戲</h2>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div id="progressMiniGamesCard" class="zion-panel-body">
+            <div class="progress-minigame-stats">
+                <span id="miniGameDailyCount" class="progress-minigame-badge">今日獎勵：0 / 10 題</span>
+                <span id="miniGameStreak" class="progress-minigame-badge is-streak">🔥 0 天連勝</span>
+            </div>
+            <div class="progress-minigame-tabs" role="tablist" aria-label="小遊戲模式">
+                <button type="button" class="progress-minigame-tab is-active" data-game-mode="scripture" role="tab" aria-selected="true">📖 經文</button>
+                <button type="button" class="progress-minigame-tab" data-game-mode="geo" role="tab" aria-selected="false">🗺️ 地理</button>
+                <button type="button" class="progress-minigame-tab" data-game-mode="figure" role="tab" aria-selected="false">👤 人物</button>
+            </div>
+            <p id="miniGamePrompt" class="progress-minigame-prompt">載入題目中…</p>
+            <div id="miniGameOptions" class="progress-minigame-options"></div>
+            <p id="miniGameFeedback" class="progress-minigame-feedback" hidden></p>
+            <div class="progress-minigame-footer">
+                <button id="miniGameDeepLink" type="button" class="progress-minigame-deeplink" hidden></button>
+                <button id="miniGameNext" type="button" class="progress-minigame-next">換一題</button>
+            </div>
+        </div>
+    </section>
+
+    <section id="zionPanelFigures" class="zion-modal-panel" role="dialog" aria-labelledby="progressFiguresTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="progressFiguresTitle">👑 先知與使徒圖鑑</h2>
+            <span id="progressFigureCount" class="progress-achievement-count">0 / 9 位已進駐</span>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div id="progressFiguresCard" class="zion-panel-body">
+            <div id="progressFiguresGrid" class="progress-figures-grid"></div>
+        </div>
+    </section>
+
+    <section id="zionPanelAchievements" class="zion-modal-panel" role="dialog" aria-labelledby="progressAchievementsTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="progressAchievementsTitle">🏆 讀經進度與成就</h2>
+            <span id="progressAchievementCount" class="progress-achievement-count">載入中…</span>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div class="zion-panel-body">
+            <div class="zion-subcard progress-overview-card">
+                <div class="progress-overview-heading">
+                    <h3>讀經完成進度</h3>
+                    <strong id="progressSummaryPercent" class="progress-overview-percent">0%</strong>
+                </div>
+                <div class="progress-bar-track" role="progressbar" aria-label="聖經閱讀進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div id="progressBar" class="progress-bar-fill"></div>
+                </div>
+                <div class="progress-overview-details">
+                    <p class="zion-active-time-row">陪伴時間：<strong id="progressActiveTime">0 分鐘</strong></p>
+                    <p class="progress-recent-book-row">最近完成書卷：<strong id="progressRecentBook">尚未開始</strong></p>
+                </div>
+                <p id="progressOfflineBanner" class="progress-offline-banner" role="status" hidden></p>
+                <p id="progressStorageStatus" class="progress-storage-status" role="status" hidden></p>
+                <div id="progressSyncControls" class="progress-sync-controls" hidden>
+                    <p id="progressCloudStatus" role="status" aria-live="polite"></p>
+                    <div class="progress-sync-buttons">
+                        <button id="progressGoogleSignOut" type="button" hidden>登出 Google</button>
+                    </div>
+                </div>
+
+                <div class="progress-card-heading">
+                    <h3>最近完成章節</h3>
+                    <div class="progress-recent-actions">
+                        <button id="openProgressChecklist" type="button">修改進度</button>
+                        <span class="progress-chapter-reward">每章獎勵只領取一次</span>
+                    </div>
+                </div>
+                <ul id="progressRecentList" class="progress-recent-list">
+                    <li>完成第一章後，旅程記錄就會出現在這裡。</li>
+                </ul>
+            </div>
+
+            <div class="zion-subcard">
+                <p id="progressAchievementStatus" class="progress-achievement-status" role="status">正在載入章節大綱…</p>
+                <div id="progressAchievementGrid" class="progress-achievement-grid"></div>
+            </div>
+        </div>
+    </section>
+</section>
+
+<div id="achievementToast" class="achievement-toast" role="status" aria-live="polite" hidden>
+    <span class="achievement-toast-icon" aria-hidden="true">🏆</span>
+    <div>
+        <span class="achievement-toast-label">經文成就解鎖</span>
+        <strong id="achievementToastTitle"></strong>
+        <p id="achievementToastDescription"></p>
+    </div>
+    <button id="achievementToastClose" type="button" aria-label="關閉成就通知">×</button>
+</div>
+
+<div id="bibleChatWidget" class="bible-chat-widget">
+    <section id="bibleChatPanel" class="bible-chat-panel" role="dialog" aria-labelledby="bibleChatTitle" aria-hidden="true" hidden>
+        <header class="bible-chat-header">
+            <div>
+                <h2 id="bibleChatTitle">聖經小幫手</h2>
+                <p>語意理解 · 依 FAQ 與聖經摘要整理回答</p>
+            </div>
+            <button id="bibleChatClose" type="button" class="bible-chat-close" aria-label="關閉聊天視窗">×</button>
+        </header>
+        <div id="bibleChatMessages" class="bible-chat-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+        <div class="bible-chat-suggestions" aria-label="建議問題">
+            <button type="button" data-chat-suggestion="每日靈修">每日靈修</button>
+            <button type="button" data-chat-suggestion="繼續讀經">繼續讀經</button>
+            <button type="button" data-chat-suggestion="我又要飛啦~">我又要飛啦~</button>
+        </div>
+        <form id="bibleChatForm" class="bible-chat-form">
+            <label class="sr-only" for="bibleChatInput">輸入聖經問題或介面指令</label>
+            <div class="bible-chat-input-wrap">
+                <input id="bibleChatInput" type="text" autocomplete="off" placeholder="問聖經問題，或輸入介面指令…">
+                <button id="bibleChatVoiceBtn" type="button" class="bible-chat-voice-btn" aria-label="語音輸入" title="語音輸入">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                        <line x1="12" y1="19" x2="12" y2="23"></line>
+                        <line x1="8" y1="23" x2="16" y2="23"></line>
+                    </svg>
+                </button>
+            </div>
+            <button type="submit">送出</button>
+        </form>
+    </section>
+    <button id="bibleChatToggle" type="button" class="bible-chat-toggle" aria-label="開啟聖經小幫手" title="拖曳移動 · 點擊開啟聖經小幫手" aria-expanded="false" aria-controls="bibleChatPanel">
+        <img src="/asset/bible-chatbot-icon.png" alt="" aria-hidden="true">
+    </button>
+</div>
+
+<dialog id="progressSignInDialog" class="progress-sync-dialog" aria-labelledby="progressSignInTitle">
+    <h2 id="progressSignInTitle">登入以同步讀經進度</h2>
+    <p>使用 Google 帳戶備份進度並在不同裝置同步；也可以繼續以訪客模式使用，資料只會儲存在此裝置。</p>
+    <div class="progress-sync-dialog-actions">
+        <button id="progressEntrySignIn" type="button">使用 Google 登入</button>
+        <button id="progressEntryGuest" type="button" class="is-secondary">以訪客模式繼續</button>
+    </div>
+</dialog>
+
+<dialog id="progressChecklistDialog" class="progress-sync-dialog progress-checklist-dialog" aria-labelledby="progressChecklistTitle">
+    <h2 id="progressChecklistTitle">修改進度</h2>
+    <section id="progressBookListView">
+        <p class="progress-checklist-intro">點一下書卷標記整卷已讀；整卷已讀時再點可取消。長按書卷，或按 Shift+Enter，可逐章修正。完成後按右下「儲存進度」套用；「關閉」會放棄修改。每章獎勵只領取一次，取消勾選不會扣回已領取的獎勵。</p>
+        <div id="progressBookChecklist" class="progress-book-groups"></div>
+    </section>
+    <p id="progressChecklistFeedback" class="progress-checklist-feedback" role="status" aria-live="polite"></p>
+    <section id="progressChapterEditorView" hidden>
+        <p class="progress-checklist-intro">勾選已讀章節後按「儲存進度」返回書卷清單；再按一次儲存才會套用。按「關閉」會放棄修改；取消勾選不會扣回已領取的獎勵。</p>
+        <div class="progress-checklist-book-status">
+            <span id="progressChecklistSummary">已讀 0 章</span>
+        </div>
+        <div id="progressChapterChecklist" class="progress-chapter-checklist" aria-label="章節讀經清單"></div>
+    </section>
+    <div id="progressChecklistActions" class="progress-sync-dialog-actions">
+        <button id="progressChecklistCancel" type="button" class="is-secondary">關閉</button>
+        <button id="progressChecklistSave" type="button">儲存進度</button>
+    </div>
+</dialog>
+
+<dialog id="appSettingsDialog" class="progress-sync-dialog app-settings-dialog" aria-labelledby="appSettingsTitle">
+    <div class="app-settings-header">
+        <h2 id="appSettingsTitle" data-i18n="settings.title">⚙️ 系統</h2>
+        <div class="app-settings-tabs" role="tablist">
+            <button type="button" class="app-settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="general" data-i18n="settings.generalTab">設定</button>
+            <button type="button" class="app-settings-tab" role="tab" aria-selected="false" data-settings-tab="interface" data-i18n="settings.interfaceTab">介面與畫質</button>
+            <button type="button" class="app-settings-tab" role="tab" aria-selected="false" data-settings-tab="acknowledgements" data-i18n="settings.acknowledgementsTab">鳴謝</button>
+        </div>
+        <button id="settingsHeaderCloseBtn" class="app-settings-header-close" type="button" data-i18n-aria-label="settings.closeLabel" aria-label="關閉系統設定">×</button>
+    </div>
+
+    <div class="app-settings-tab-panel" data-settings-panel="general">
+
+    <div class="app-settings-group app-settings-cloud-group">
+        <div class="app-settings-cloud-header">
+            <div class="app-settings-cloud-copy">
+                <h3 data-i18n="settings.cloudTitle">Google 雲端同步</h3>
+                <p id="settingsCloudStatus" class="app-settings-status">訪客模式：目前僅儲存在此裝置</p>
+            </div>
+            <div class="app-settings-row-actions">
+                <button id="settingsGoogleSignIn" type="button" data-i18n="settings.signIn">使用 Google 登入</button>
+                <button id="settingsGoogleSignOut" type="button" class="is-secondary" data-i18n="settings.signOut" hidden>登出 Google</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-settings-group">
+        <h3 data-i18n="settings.audioTitle">音效與背景音樂</h3>
+        <div class="app-settings-audio-controls">
+            <div class="app-settings-audio-control">
+                <label class="app-settings-toggle">
+                    <input id="settingSfxEnabled" type="checkbox" checked>
+                    <span data-i18n="settings.sfxToggle">互動音效（點擊、讀經、升級、答題）</span>
+                </label>
+                <label class="app-settings-slider">
+                    <span class="app-settings-sr-only" data-i18n="settings.sfxVolume">音效音量</span>
+                    <input id="settingSfxVolume" type="range" min="0" max="100" value="70">
+                    <button id="settingSfxTestBtn" type="button" class="app-settings-mini-btn" data-i18n="settings.sfxTest">試聽音效</button>
+                </label>
+            </div>
+            <div class="app-settings-audio-control">
+                <label class="app-settings-toggle">
+                    <input id="settingBgmEnabled" type="checkbox">
+                    <span data-i18n="settings.bgmToggle">背景音樂（柔和琴聲循環）</span>
+                </label>
+                <label class="app-settings-slider">
+                    <span class="app-settings-sr-only" data-i18n="settings.bgmVolume">背景音樂音量</span>
+                    <input id="settingBgmVolume" type="range" min="0" max="100" value="35">
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-settings-group">
+        <label for="offlineAccessCheckbox" class="app-settings-toggle app-settings-offline-row">
+            <span class="app-settings-offline-text">
+                <span data-i18n="menu.offline">離線存取</span>
+                <span id="offlineAccessStatus" class="app-settings-status" aria-live="polite">已啟用</span>
+            </span>
+            <input id="offlineAccessCheckbox" type="checkbox" checked>
+        </label>
+    </div>
+    </div>
+
+    <div class="app-settings-tab-panel" data-settings-panel="interface" hidden>
+        <div class="app-settings-group">
+            <h3 data-i18n="settings.interfaceTitle">介面與畫質</h3>
+            <label class="app-settings-field">
+                <span data-i18n="settings.language">預設語言</span>
+                <select id="settingLanguage">
+                    <option value="zh-TW">繁體中文（預設）</option>
+                    <option value="en">English</option>
+                </select>
+            </label>
+            <label class="app-settings-field">
+                <span data-i18n="settings.landing">開啟應用程式時的預設頁面</span>
+                <select id="settingLandingMode">
+                    <option value="progress">🏰 磐石聖城 3D（預設）</option>
+                    <option value="default">🌍 全地圖模式</option>
+                    <option value="bible">📖 聖經研讀</option>
+                    <option value="journey">🚶 旅程模式</option>
+                    <option value="geo">🛡️ 勢力模式</option>
+                    <option value="family">📜 族譜模式</option>
+                    <option value="bio">👤 生平模式</option>
+                </select>
+            </label>
+            <label class="app-settings-field">
+                <span data-i18n="settings.graphicsQuality">3D 聖城畫質設定</span>
+                <select id="settingGraphicsQuality">
+                    <option value="auto">自動偵測（依裝置調整）</option>
+                    <option value="high">高畫質（PBR 材質・柔和陰影・天氣）</option>
+                    <option value="medium">中畫質（PBR 貼圖・平衡效能）</option>
+                    <option value="low">省電／流暢模式（手機推薦）</option>
+                </select>
+            </label>
+            <label class="app-settings-field">
+                <span data-i18n="settings.graphicsFps">3D 聖城 FPS 上限</span>
+                <select id="settingGraphicsFps">
+                    <option value="30">30 FPS（省電）</option>
+                    <option value="60">60 FPS（流暢）</option>
+                </select>
+            </label>
+        </div>
+    </div>
+
+    <div class="app-settings-tab-panel app-settings-ack" data-settings-panel="acknowledgements" hidden>
+        <section>
+            <h3>繁體中文</h3>
+            <ul>
+                <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> 國界資料屬公有領域。</li>
+                <li>古代歷史疆界：<a href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC 政治疆界資料</a>採 ODbL 1.0，依 Talbert 編《Barrington Atlas of the Greek and Roman World》(2000) 並經 AWMC 修訂。</li>
+                <li><a href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a>資料預設為 CC0，個別圖徵的 license 標籤優先。使用腓尼基 <a href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a>（Woolmer 與 Markoe，2017）、新亞述 <a href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a>、<a href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a>（van de Mieroop，2005；後者另參 Karen Radner，UCL，2012），以及阿爾扎瓦 <a href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a>（van de Mieroop，2004）。</li>
+                <li>敘利亞與埃及行省圖徵分別見 OHM <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a>、<a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>；兩者未附歷史文獻來源，地圖中標示為較低可信度。完整來源審查與未採用候選資料見 <code>docs/geo.md</code>。</li>
+                <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>；本專案採用 Wikidata 來源的座標，資料集採 CC BY 4.0。</li>
+                <li>線上地圖圖磚：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 貢獻者</a>，依 ODbL 1.0 提供；圖磚使用遵循<a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">服務政策</a>。</li>
+                <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> 採 BSD-2-Clause；Leaflet.markercluster 及 PapaParse 採 MIT。</li>
+                <li>隨附聖經譯本的來源及再散布授權仍待確認；請勿假設其為公有領域或可自由再散布。</li>
+                <li>本儲存庫目前未提供專案程式碼的整體授權聲明。</li>
+            </ul>
+        </section>
+        <section>
+            <h3>English</h3>
+            <ul>
+                <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> country-boundary data is public domain.</li>
+                <li>Ancient boundaries: the <a href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC political-shading data</a> is ODbL 1.0, based on Talbert, ed., <i>Barrington Atlas of the Greek and Roman World</i> (2000), with AWMC modifications.</li>
+                <li><a href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a> data is CC0 by default; feature-level license tags take precedence. Used Phoenicia <a href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a> (Woolmer and Markoe, 2017), Neo-Assyria <a href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a> and <a href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a> (van de Mieroop, 2005; the latter also cites Karen Radner, UCL, 2012), and Arzawa <a href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a> (van de Mieroop, 2004).</li>
+                <li>The Syria and Egypt province features are OHM relations <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a> and <a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>; neither includes a historical bibliography, so both are marked lower-confidence. See <code>docs/geo.md</code> for the full source review and rejected candidates.</li>
+                <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>; this project uses Wikidata-sourced coordinates. The dataset is licensed CC BY 4.0.</li>
+                <li>Online map tiles © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>, available under ODbL 1.0; tile usage follows the <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">service policy</a>.</li>
+                <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> is BSD-2-Clause; Leaflet.markercluster and PapaParse are MIT.</li>
+                <li>Sources and redistribution terms for bundled Bible translations remain to be confirmed. Do not assume they are public domain or freely redistributable.</li>
+                <li>This repository does not currently declare an overall license for its own source code.</li>
+            </ul>
+        </section>
+    </div>
+
+    <div class="progress-sync-dialog-actions">
+        <button id="settingsCloseBtn" type="button" data-i18n="settings.close">完成</button>
+    </div>
+</dialog>
+
+	<script src="/reference-data-config.js"></script>
+	<script type="module" src="/src/vendor.js"></script>
+    <script type="module" src="/src/utils.js"></script>
+    <script src="/src/bible.js"></script>
+    <script src="/src/Geo.js"></script>
+    <script src="/src/journey.js"></script>
+    <script src="/src/family.js"></script>
+    <script src="/src/Bio.js"></script>
+    <script type="module" src="/src/app-settings.js"></script>
+    <script type="module" src="/src/reading-progress.js"></script>
+    <script type="module" src="/src/zion-3d-scene.js"></script>
+    <script type="module" src="/src/bible-minigames.js"></script>
+    <script type="module" src="/src/firebase-progress-sync.js"></script>
+    <script type="module" src="/src/bible-chat-model.js"></script>
+    <script type="module" src="/src/bible-chat-persona.js"></script>
+    <script src="/src/main.js"></script>
+    <script src="/src/bible-chatbot.js"></script>
+
+    <script>
+
+	
+// 點擊外部自動隱藏側邊欄
+document.addEventListener('mousedown', function(event) {
+    const sidebar = document.getElementById('sidebar');
+    
+    // 如果 Sidebar 是開啟狀態
+    if (sidebar.classList.contains('open')) {
+        const isClickInsideSidebar = sidebar.contains(event.target);
+        
+        // 檢查是否點擊了「探索」按鈕或選單按鈕
+        const menuBtn = event.target.closest('#menuBtn') || 
+                       (event.target.closest('button') && event.target.closest('button').innerText.includes('探索'));
+
+        // 邏輯修改：
+        // 如果點擊了按鈕 -> 執行 closeSidebar (實現點擊按鈕即隱藏)
+        // 如果點擊了側邊欄外部 -> 執行 closeSidebar
+        if (menuBtn || !isClickInsideSidebar) {
+            closeSidebar();
+        }
+    }
+});
+    </script>
+    <script>
+        if (new URLSearchParams(window.location.search).get('debug') === '1') {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/eruda';
+            s.onload = () => {
+                if (window.eruda) {
+                    window.eruda.init();
+                    console.log('[MapBible Debug] Eruda initialized');
+                }
+            };
+            document.body.appendChild(s);
+        }
+    </script>
+</body>
+</html>

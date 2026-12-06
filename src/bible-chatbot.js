@@ -1423,6 +1423,9 @@ function appendChatMessage(role, text, referenceAction = null, options = {}) {
 
     if (role === 'assistant') {
         appendFormattedAssistantMessage(message, text);
+        if (typeof window.linkBibleEntitiesInElement === 'function') {
+            window.linkBibleEntitiesInElement(message);
+        }
         for (const child of message.children || []) {
             if (child.tagName === 'P' || child.tagName === 'p') {
                 segments.push(child);

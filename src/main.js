@@ -649,18 +649,29 @@ function hideAllExtraUI() {
 const modeConfigs = {
     'default': {
         setup: (options = {}) => {
+            if (map && typeof map.invalidateSize === 'function') {
+                map.invalidateSize();
+            }
             if (markerCluster && map) { 
                 if (!map.hasLayer(markerCluster)) map.addLayer(markerCluster);
             }
             if (typeof loadDefaultMarkers === 'function') loadDefaultMarkers();
-            if (map && options.center && Number.isFinite(options.zoom)) {
-                if (options.instant) {
-                    map.setView(options.center, options.zoom, { animate: false });
-                } else {
-                    map.flyTo(options.center, options.zoom);
+            const runZoomOut = () => {
+                if (!map) return;
+                if (options.center && Number.isFinite(options.zoom)) {
+                    if (options.instant) {
+                        map.setView(options.center, options.zoom, { animate: false });
+                    } else {
+                        map.flyTo(options.center, options.zoom, { duration: 0.45 });
+                    }
+                } else if (!options.skipFlyTo) {
+                    map.flyTo([31.7, 35.2], 7, { duration: 0.45 });
                 }
-            } else if (map && !options.skipFlyTo) {
-                map.flyTo([31.7, 35.2], 7);
+            };
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(runZoomOut);
+            } else {
+                runZoomOut();
             }
 
             if (!window.enterZion3DFromMap) {
