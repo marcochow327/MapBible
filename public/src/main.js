@@ -73,6 +73,7 @@ var Journey_CSV_URL = window.MAPBIBLE_REFERENCE_FEEDS.journeys.url;
 var Family_CSV_URL = window.MAPBIBLE_REFERENCE_FEEDS.family.url;
 
 const REFERENCE_DATA_CACHE = 'mapbible-data-v1';
+const REFERENCE_FETCH_TIMEOUT_MS = 5000;
 
 async function openReferenceDataCache() {
     if (!('caches' in window)) return null;
@@ -88,9 +89,11 @@ async function openReferenceDataCache() {
 async function loadReferenceCsvText(url) {
     const cache = await openReferenceDataCache();
     let networkError;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), REFERENCE_FETCH_TIMEOUT_MS);
 
     try {
-        const response = await fetch(url, { cache: 'no-cache' });
+        const response = await fetch(url, { cache: 'no-cache', signal: controller.signal });
         if (!response.ok) throw new Error(`Failed to load reference data (${response.status}): ${url}`);
 
         if (cache) {
@@ -104,6 +107,8 @@ async function loadReferenceCsvText(url) {
         return await response.text();
     } catch (error) {
         networkError = error;
+    } finally {
+        window.clearTimeout(timeoutId);
     }
 
     if (cache) {
@@ -508,7 +513,7 @@ function getOfflineAccessEnabled() {
 }
 
 function sendOfflineAccessPreference(enabled) {
-    if (!('serviceWorker' in navigator)) return;
+    if (window.MAPBIBLE_OFFLINE_PREVIEW_REQUIRED || !('serviceWorker' in navigator)) return;
 
     navigator.serviceWorker.ready.then(registration => {
         const worker = navigator.serviceWorker.controller || registration.active;
@@ -577,6 +582,14 @@ window.setOfflineAccess = function(enabled) {
 function initializeOfflineAccessControl() {
     const checkbox = document.getElementById('offlineAccessCheckbox');
     if (!checkbox) return;
+
+    if (window.MAPBIBLE_OFFLINE_PREVIEW_REQUIRED) {
+        checkbox.disabled = true;
+        checkbox.checked = false;
+        const status = document.getElementById('offlineAccessStatus');
+        if (status) status.textContent = '開發模式無法下載離線資料；請使用 npm run build 和 npm run preview 測試';
+        return;
+    }
 
     checkbox.checked = getOfflineAccessEnabled();
     checkbox.addEventListener('change', () => window.setOfflineAccess(checkbox.checked));
@@ -711,13 +724,14 @@ function initApp(initialLandingMode) {
     const southWest = L.latLng(-30, -500); 
     const northEast = L.latLng(70, 500);
     const bounds = L.latLngBounds(southWest, northEast);
+    const defaultLanding = initialLandingMode === 'default';
 
     map = L.map('map', {
         attributionControl: true,
         zoomControl: false,
         maxZoom: 19,
         preferCanvas: true
-    }).setView([31.5, 35], 5);
+    }).setView(defaultLanding ? [31.7, 35.2] : [31.5, 35], defaultLanding ? 7 : 5);
     map.attributionControl.setPrefix(false);
     map.getContainer().style.backgroundColor = '#b8d3df';
 
@@ -1087,7 +1101,8 @@ const modeConfigs = {
                     } else {
                         map.flyTo(options.center, options.zoom, { duration: 0.45 });
                     }
-                } else if (!options.skipFlyTo) {
+                } else if (!options.skipFlyTo
+                    && (map.getZoom() !== 7 || !map.getCenter().equals([31.7, 35.2]))) {
                     map.flyTo([31.7, 35.2], 7, { duration: 0.45 });
                 }
             };

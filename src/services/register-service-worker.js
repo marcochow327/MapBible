@@ -1,6 +1,8 @@
 const isDevelopment = import.meta.env?.DEV === true;
 const developmentReloadKey = 'mapbible-development-sw-cleanup';
 
+window.MAPBIBLE_OFFLINE_PREVIEW_REQUIRED = isDevelopment;
+
 if ('serviceWorker' in navigator) {
   if (!isDevelopment) {
     navigator.serviceWorker

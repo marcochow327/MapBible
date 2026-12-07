@@ -225,13 +225,12 @@ test('local script references resolve with exact filename casing', () => {
     assert.ok(html.includes('href="asset/favicon.png"'));
     assert.ok(html.includes('/asset/og-image.jpg'));
     assert.doesNotMatch(html, /cdnjs\.cloudflare\.com\/ajax\/libs\/PapaParse/);
-    assert.ok(html.includes('src="/src/register-service-worker.js"'));
-    const serviceWorkerRegistration = readProjectFile('src/register-service-worker.js');
+    assert.ok(html.includes('src="/src/services/register-service-worker.js"'));
+    const serviceWorkerRegistration = readProjectFile('src/services/register-service-worker.js');
     assert.ok(serviceWorkerRegistration.includes('import.meta.env?.DEV === true'));
     assert.ok(serviceWorkerRegistration.includes("register('/service-worker.js', { scope: '/' })"));
     assert.ok(serviceWorkerRegistration.includes("getRegistration('/')"));
     assert.ok(serviceWorkerRegistration.includes('window.location.reload()'));
-    assert.ok(readProjectFile('scripts/sync-static-assets.js').includes("'register-service-worker.js'"));
     assert.equal(fs.existsSync(path.join(projectRoot, 'public', 'service-worker.js')), true);
     assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'service-worker.js')), false);
     assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'sw', 'service-worker.ts')), false);
@@ -290,6 +289,8 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(optionalOfflineAssets.includes('/json/kjv.json'));
     assert.ok(!optionalOfflineAssets.some(asset => asset.startsWith('/asset/zion3d/characters/')),
         'character GLBs must stream on demand rather than flood PRE_CACHED_OFFLINE_ASSETS');
+    assert.ok(!optionalOfflineAssets.some(asset => asset.startsWith('/asset/zion3d/props/')),
+        'prop GLBs must stream on demand rather than flood PRE_CACHED_OFFLINE_ASSETS');
     assert.ok(worker.includes('...PRE_CACHED_MAP_DATA'));
     assert.ok(!requiredAssets.includes('/json/cuv.json'));
     assert.ok(!requiredAssets.includes('/json/kjv.json'));
@@ -305,8 +306,31 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(worker.includes("event.data?.type !== 'SET_OFFLINE_ACCESS'"));
     assert.ok(worker.includes('.then(removeOfflineAccessAssets)'));
     assert.ok(worker.includes('/asset/zion3d/characters/'));
+    assert.ok(worker.includes('/asset/zion3d/props/'));
+    assert.ok(worker.includes('const isZion3DModel = isLocalResource'));
     assert.ok(worker.includes('SATELLITE_TILE_URL_PREFIX'));
     assert.ok(worker.includes('SATELLITE_TILE_PATH_PREFIX'));
+});
+
+test('hand props ship as compact GLBs with individual Hand.R fitting', () => {
+    const scene = readProjectFile('src/zion-3d-scene.js');
+    const propIds = [
+        'alabaster_jar', 'carpenter_mallet', 'censer', 'flame', 'harp', 'horn_oil',
+        'keys', 'lamp', 'quill', 'scepter', 'scroll', 'sheaf', 'shield', 'staff',
+        'star', 'tablets', 'tambourine', 'trumpet'
+    ];
+
+    for (const propId of propIds) {
+        const modelPath = path.join(projectRoot, 'public', 'asset', 'zion3d', 'props', `${propId}.glb`);
+        assert.ok(fs.existsSync(modelPath), `${propId}.glb must be published`);
+        const model = fs.readFileSync(modelPath);
+        assert.equal(model.toString('ascii', 0, 4), 'glTF', `${propId}.glb must be binary glTF`);
+        assert.ok(model.length <= 300 * 1024, `${propId}.glb must stay within the 300 KB budget`);
+        assert.ok(scene.includes(`/asset/zion3d/props/${propId}.glb`), `${propId} must be loadable`);
+        assert.match(scene, new RegExp(`^\\s*${propId}: \\{ size: [\\d.]+, offset: \\[`, 'm'));
+    }
+
+    assert.match(scene, /rig\.handSocket\.add\(mount\)/);
 });
 
 test('online satellite uses Esri while offline satellite tiles cover the region through zoom eight', () => {
@@ -317,12 +341,13 @@ test('online satellite uses Esri while offline satellite tiles cover the region 
     assert.ok(functionStart >= 0 && functionEnd > functionStart, 'satellite tile generator should be present');
     assert.match(worker, /SATELLITE_BOUNDS = \{ west: -15, east: 65, south: 5, north: 52 \}/);
     assert.match(worker, /SATELLITE_MIN_ZOOM = 0/);
-    assert.match(worker, /SATELLITE_MAX_ZOOM = 8/);
+    const [, maxZoom] = worker.match(/const SATELLITE_MAX_ZOOM = (\d+);/) ?? [];
+    assert.equal(Number(maxZoom), 8);
 
     const sandbox = {
         SATELLITE_BOUNDS: { west: -15, east: 65, south: 5, north: 52 },
         SATELLITE_MIN_ZOOM: 0,
-        SATELLITE_MAX_ZOOM: 8,
+        SATELLITE_MAX_ZOOM: Number(maxZoom),
         SATELLITE_TILE_URL_PREFIX: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2026-11-20/GoogleMapsCompatible_Level9'
     };
     vm.runInNewContext(
@@ -334,9 +359,10 @@ test('online satellite uses Esri while offline satellite tiles cover the region 
     assert.equal(urls.length, 3244);
     assert.equal(urls[0], `${sandbox.SATELLITE_TILE_URL_PREFIX}/0/0/0.jpeg`);
     assert.ok(urls.includes(`${sandbox.SATELLITE_TILE_URL_PREFIX}/8/104/153.jpeg`));
+    assert.ok(urls.every(url => Number(url.slice(sandbox.SATELLITE_TILE_URL_PREFIX.length + 1).split('/')[0]) <= Number(maxZoom)));
     assert.match(main, /satellite:\s*L\.tileLayer\('https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/tile\/\{z\}\/\{y\}\/\{x\}'/);
     assert.match(main, /satelliteOffline:\s*L\.tileLayer\('https:\/\/gibs\.earthdata\.nasa\.gov\/wmts\/epsg3857\/best\/MODIS_Terra_CorrectedReflectance_TrueColor\/default\/2026-11-20\/GoogleMapsCompatible_Level9\/\{z\}\/\{y\}\/\{x\}\.jpeg/);
-    assert.match(main, /maxNativeZoom:\s*8/);
+    assert.match(main, new RegExp(`satelliteOffline:[^\\r\\n]+\\r?\\n\\s*maxZoom: 19,\\r?\\n\\s*maxNativeZoom: ${maxZoom},`));
     assert.match(main, /NASA GIBS/);
     assert.match(main, /Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community/);
     assert.doesNotMatch(main, /attribution:\s*offlineAttribution/);
@@ -419,6 +445,27 @@ test('a failed Service Worker update leaves the previous build cache untouched',
     await assert.rejects(install(failedUpdate), /Failed to precache \/data\/locations\.csv/);
     assert.equal(await stores.get(oldAppCache).get('/index.html').clone().text(), oldHtml);
     assert.ok(stores.has(oldDataCache), 'the active build data cache should remain available');
+});
+
+test('a cache write failure does not block a successful network response', async () => {
+    const workerSource = readProjectFile('public/service-worker.js');
+    const fetchStart = workerSource.indexOf('async function fetchAndCache(');
+    const fetchEnd = workerSource.indexOf('\nfunction getPageAssets', fetchStart);
+    assert.ok(fetchStart >= 0 && fetchEnd > fetchStart);
+    const sandbox = {
+        fetch: async () => new Response('network response'),
+        console: { warn() {} }
+    };
+    vm.runInNewContext(
+        `${workerSource.slice(fetchStart, fetchEnd)}\nglobalThis.testFetchAndCache = fetchAndCache;`,
+        sandbox
+    );
+
+    const response = await sandbox.testFetchAndCache({
+        async put() { throw new DOMException('Entry was not found.', 'NotFoundError'); }
+    }, new Request('https://mapbible.test/assets/app.js'));
+
+    assert.equal(await response.text(), 'network response');
 });
 
 test('stale-while-revalidate falls back to cached assets quietly when the network is unavailable', async () => {
@@ -2265,8 +2312,46 @@ test('Firebase sign-in falls back to redirect when the popup is unavailable', as
     assert.match(source, /await firebaseAuthSdk\.getRedirectResult\(auth\)/);
 });
 
+test('slow reference feeds fall back to their bundled snapshot after five seconds', async () => {
+    const main = readProjectFile('src/main.js');
+    const helperStart = main.indexOf("const REFERENCE_DATA_CACHE = 'mapbible-data-v1';");
+    const helperEnd = main.indexOf('async function syncLocationData', helperStart);
+    const snapshot = 'name,latitude,longitude\nBundled Place,1,2\n';
+    const sandbox = {
+        AbortController,
+        window: {
+            caches: true,
+            MAPBIBLE_REFERENCE_FEEDS: {
+                locations: { url: 'https://example.test/reference.csv', snapshotPath: '/data/reference.csv' }
+            },
+            setTimeout(callback, delay) {
+                assert.equal(delay, 5000);
+                callback();
+                return 1;
+            },
+            clearTimeout() {}
+        },
+        AbortController,
+        caches: { async open() { return null; } },
+        fetch: async (url, options) => {
+            if (url === '/data/reference.csv') return { ok: true, text: async () => snapshot };
+            if (options.signal.aborted) throw new Error('request timed out');
+            throw new Error('expected the request to time out');
+        },
+        console: { warn() {}, error() {} },
+        Papa: { parse: (text, options) => ({ data: [{ text, download: options.download }] }) }
+    };
+
+    vm.runInNewContext(
+        `${main.slice(helperStart, helperEnd)}\nglobalThis.testLoadReferenceCsvText = loadReferenceCsvText;`,
+        sandbox
+    );
+
+    assert.equal(await sandbox.testLoadReferenceCsvText('https://example.test/reference.csv'), snapshot);
+});
+
 test('production runtime and Bible files stay synchronized from canonical sources', () => {
-    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'main.js', 'bible-chatbot.js', 'register-service-worker.js']) {
+    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'main.js', 'bible-chatbot.js']) {
         assert.equal(
             readProjectFile(`public/src/${file}`),
             readProjectFile(`src/${file}`),
@@ -2304,11 +2389,14 @@ test('both runtimes cache spreadsheet CSV responses and fall back to cached data
             }
         };
         const sandbox = {
+            AbortController,
             window: {
                 caches: true,
                 MAPBIBLE_REFERENCE_FEEDS: {
                     locations: { url: 'https://example.test/reference.csv', snapshotPath: '/data/reference.csv' }
-                }
+                },
+                setTimeout,
+                clearTimeout
             },
             caches: { open: async () => cache },
             fetch: async (url) => {
@@ -3476,6 +3564,10 @@ test('mobile lifespan legend is compact and draggable to the two bottom corners'
     assert.match(familySource, /width: min\(640px, 32vw\)/);
     assert.match(familySource, /@media \(max-width: 1279px\)[\s\S]*?max-height: 44vh/);
     assert.match(familySource, /@media \(max-width: 767px\)[\s\S]*?width: min\(250px, calc\(100vw - 16px\)\)/);
+    assert.match(familySource, /@media \(max-width: 767px\)[\s\S]*?data-corner="bottom-right"\]\s*\{ bottom: calc\(1rem \+ env\(safe-area-inset-bottom\)\); \}/);
+    assert.match(familySource, /@media \(max-width: 760px\)[\s\S]*?data-corner="bottom-right"\]\s*\{ bottom: calc\(0\.65rem \+ 15px \+ env\(safe-area-inset-bottom\)\); \}/);
+    assert.match(familySource, /\.lifespan-legend-filter\[data-collapsed="true"\]\s*\{\s*width: 3\.5rem;/);
+    assert.match(familySource, /\.lifespan-legend-expand-button\s*\{\s*width: 3\.5rem;\s*height: 3\.5rem;\s*font-size: 1\.5rem;/);
     assert.match(familySource, /lifespan-legend-sections flex flex-row gap-2/);
     assert.match(
         familySource,
@@ -4032,6 +4124,18 @@ test('map tiles and offline detail layers follow map visibility', () => {
     assert.match(main, /maxZoom:\s*19/);
 });
 
+test('default map starts at its final view to avoid intermediate satellite tile requests', () => {
+    const main = readProjectFile('src/main.js');
+    const initStart = main.indexOf('function initApp(initialLandingMode)');
+    const mapSetupEnd = main.indexOf('map.attributionControl.setPrefix(false)', initStart);
+    const mapSetup = main.slice(initStart, mapSetupEnd);
+
+    assert.ok(initStart >= 0 && mapSetupEnd > initStart, 'map initialization should be present');
+    assert.match(mapSetup, /const defaultLanding = initialLandingMode === 'default';/);
+    assert.match(mapSetup, /\.setView\(defaultLanding \? \[31\.7, 35\.2\] : \[31\.5, 35\], defaultLanding \? 7 : 5\)/);
+    assert.match(main, /map\.getZoom\(\) !== 7 \|\| !map\.getCenter\(\)\.equals\(\[31\.7, 35\.2\]\)/);
+});
+
 test('map type control disables unavailable sources and starts collapsed in the bottom-left', () => {
     const main = readProjectFile('src/main.js');
     const html = readProjectFile('index.html');
@@ -4084,7 +4188,9 @@ test('map type control disables unavailable sources and starts collapsed in the 
     assert.match(styles, /\.map-enter-zion-btn\s*\{[^}]*z-index:\s*1101;/s);
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
     assert.match(mobileStyles, /\.leaflet-control-attribution\s*\{[^}]*font-size:\s*8px;[^}]*white-space:\s*nowrap;/s);
-    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*30px\s*!important;/s);
+    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*calc\(1rem \+ env\(safe-area-inset-bottom\)\)\s*!important;/s);
+    assert.match(mobileStyles, /\.map-type-control__toggle\s*\{[^}]*width:\s*3\.5rem;[^}]*height:\s*3\.5rem;[^}]*border-radius:\s*50%;/s);
+    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*calc\(0\.65rem \+ 15px \+ env\(safe-area-inset-bottom\)\)\s*!important;/s);
 
     const selectStart = main.indexOf('function getMapTypeLayer(type)');
     const selectEnd = main.indexOf('\nfunction handleMapConnectivityChange', selectStart);

@@ -182,6 +182,48 @@ const NATURE_MODEL_PATHS = {
     palm_tree: '/asset/zion3d/nature/palm_tree.glb'
 };
 
+const PROP_MODEL_PATHS = {
+    alabaster_jar: '/asset/zion3d/props/alabaster_jar.glb',
+    carpenter_mallet: '/asset/zion3d/props/carpenter_mallet.glb',
+    censer: '/asset/zion3d/props/censer.glb',
+    flame: '/asset/zion3d/props/flame.glb',
+    harp: '/asset/zion3d/props/harp.glb',
+    horn_oil: '/asset/zion3d/props/horn_oil.glb',
+    keys: '/asset/zion3d/props/keys.glb',
+    lamp: '/asset/zion3d/props/lamp.glb',
+    quill: '/asset/zion3d/props/quill.glb',
+    scepter: '/asset/zion3d/props/scepter.glb',
+    scroll: '/asset/zion3d/props/scroll.glb',
+    sheaf: '/asset/zion3d/props/sheaf.glb',
+    shield: '/asset/zion3d/props/shield.glb',
+    staff: '/asset/zion3d/props/staff.glb',
+    star: '/asset/zion3d/props/star.glb',
+    tablets: '/asset/zion3d/props/tablets.glb',
+    tambourine: '/asset/zion3d/props/tambourine.glb',
+    trumpet: '/asset/zion3d/props/trumpet.glb'
+};
+
+const HAND_PROP_SPECS = {
+    alabaster_jar: { size: 0.62, offset: [0, 0, 0.1] },
+    carpenter_mallet: { size: 0.68, offset: [0, 0, 0.1] },
+    censer: { size: 0.66, offset: [0, 0, 0.1] },
+    flame: { size: 0.92, offset: [0, -0.05, 0.1] },
+    harp: { size: 0.98, offset: [0, 0.02, 0.1] },
+    horn_oil: { size: 0.64, offset: [0, 0, 0.1] },
+    keys: { size: 0.68, offset: [0, 0, 0.1] },
+    lamp: { size: 0.64, offset: [0, 0, 0.1] },
+    quill: { size: 0.62, offset: [0, 0, 0.1] },
+    scepter: { size: 1.15, offset: [0, -0.12, 0.1] },
+    scroll: { size: 0.64, offset: [0, 0, 0.1] },
+    sheaf: { size: 0.78, offset: [0, 0, 0.1] },
+    shield: { size: 0.84, offset: [0, 0, 0.1] },
+    staff: { size: 1.55, offset: [0, -0.2, 0.1] },
+    star: { size: 0.78, offset: [0, -0.04, 0.1] },
+    tablets: { size: 0.76, offset: [0, 0, 0.1] },
+    tambourine: { size: 0.72, offset: [0, 0, 0.1] },
+    trumpet: { size: 0.78, offset: [0, 0, 0.1] }
+};
+
 const FIGURE_MODEL_MAP = {
     aaron: 'aaron',
     abraham: 'abraham',
@@ -1150,6 +1192,53 @@ function createPropMesh(prop, element) {
     return group;
 }
 
+function attachHandPropModel(rig, propId, templateGltf) {
+    const spec = HAND_PROP_SPECS[propId];
+    if (!rig?.handSocket || !templateGltf?.scene || !spec) return null;
+
+    const prop = templateGltf.scene.clone(true);
+    const mount = new THREE.Group();
+    mount.name = `${propId}-hand-mount`;
+    mount.add(prop);
+    prop.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(prop);
+    if (bounds.isEmpty()) {
+        console.error('[Zion3D] Hand prop has no renderable bounds', { propId });
+        return null;
+    }
+
+    const dimensions = bounds.getSize(new THREE.Vector3());
+    const maxDimension = Math.max(dimensions.x, dimensions.y, dimensions.z);
+    if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
+        console.error('[Zion3D] Hand prop has invalid dimensions', { propId, dimensions });
+        return null;
+    }
+
+    const characterScale = Math.max(rig.normScale || 1, 0.001);
+    const fitScale = spec.size / (maxDimension * characterScale);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const handWorldQuaternion = rig.handSocket.getWorldQuaternion(new THREE.Quaternion());
+    const handLocalUpright = handWorldQuaternion.invert();
+
+    prop.position.sub(center);
+    mount.scale.setScalar(fitScale);
+    mount.quaternion.copy(handLocalUpright);
+    mount.position.copy(
+        new THREE.Vector3(...spec.offset)
+            .applyQuaternion(handLocalUpright)
+            .divideScalar(characterScale)
+    );
+    mount.traverse(node => {
+        if (node.isMesh) {
+            node.castShadow = true;
+            node.receiveShadow = true;
+        }
+    });
+
+    rig.handSocket.add(mount);
+    return mount;
+}
+
 function createHeadgearMesh(headgear, accentColor, element) {
     const group = new THREE.Group();
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xf6bd60, metalness: 0.65, roughness: 0.28 });
@@ -1559,7 +1648,7 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     const hipsBaseY = bones.Hips ? bones.Hips.position.y : 0;
 
     // Attach biblical prop only for legacy untextured models; custom Chibi Clay GLBs use handSocket for prop GLBs
-    if (!hasCustomTexture && !isVillager && figure && figure.prop) {
+    if (!hasCustomTexture && !isVillager && figure && figure.prop && !bones['Hand.R']) {
         const prop = createPropMesh(figure.prop, figure.element);
         prop.scale.setScalar(0.95);
         prop.position.set(0.45, targetHeight * 0.42, 0.24);
@@ -2591,6 +2680,9 @@ class Zion3DSceneController {
             if (modelKey && CUSTOM_GLB_FIGURES.has(figure.id) && CHARACTER_MODEL_PATHS[modelKey]) {
                 keys.add(modelKey);
             }
+            if (figure.prop && PROP_MODEL_PATHS[figure.prop]) {
+                keys.add(figure.prop);
+            }
         }
         return Array.from(keys);
     }
@@ -2598,7 +2690,7 @@ class Zion3DSceneController {
     async ensureCharacterModelsLoaded(keys) {
         if (this.quality === 'low') return;
         const pendingKeys = Array.from(new Set(keys)).filter(
-            (key) => CHARACTER_MODEL_PATHS[key] && !this.glbTemplates[key]
+            (key) => (CHARACTER_MODEL_PATHS[key] || PROP_MODEL_PATHS[key]) && !this.glbTemplates[key]
         );
         if (pendingKeys.length === 0) return;
 
@@ -2612,9 +2704,12 @@ class Zion3DSceneController {
         const loadKey = (key) => {
             if (this.glbTemplates[key]) return Promise.resolve(this.glbTemplates[key]);
             if (this.glbLoadingPromises.has(key)) return this.glbLoadingPromises.get(key);
-            const url = CHARACTER_MODEL_PATHS[key];
+            const url = CHARACTER_MODEL_PATHS[key] || PROP_MODEL_PATHS[key];
             const promise = new Promise((resolve) => {
-                loader.load(url, (gltf) => resolve(gltf), undefined, () => resolve(null));
+                loader.load(url, (gltf) => resolve(gltf), undefined, (error) => {
+                    console.error('[Zion3D] Failed to load model', { key, url, error });
+                    resolve(null);
+                });
             }).then((gltf) => {
                 this.glbLoadingPromises.delete(key);
                 if (gltf) {
@@ -3884,13 +3979,19 @@ class Zion3DSceneController {
 
         const unlockedIds = figures.filter(f => f.unlocked).map(f => f.id).sort();
         const loadedGlbIds = unlockedIds.filter(id => Boolean(this.glbTemplates[FIGURE_MODEL_MAP[id]]));
+        const loadedPropIds = Array.from(new Set(
+            figures
+                .filter(figure => figure.unlocked && figure.prop && this.glbTemplates[figure.prop])
+                .map(figure => figure.prop)
+        )).sort();
         const sig = JSON.stringify({
             houseLevel: sanctuaryLevel,
             landmarks: landmarks.map(l => `${l.id}:${l.level}`),
             villagers: snapshot.villagers || 1,
             figures: unlockedIds,
             quality: this.quality,
-            glbs: this.quality !== 'low' ? loadedGlbIds : []
+            glbs: this.quality !== 'low' ? loadedGlbIds : [],
+            props: this.quality !== 'low' ? loadedPropIds : []
         });
 
         if (this.quality !== 'low') {
@@ -4010,6 +4111,9 @@ class Zion3DSceneController {
             const rig = templateGltf
                 ? buildGlbCharacterRig(templateGltf, figure, false, index)
                 : buildProceduralCharacterRig(figure, false, index);
+            if (templateGltf && figure.prop && rig.handSocket) {
+                attachHandPropModel(rig, figure.prop, this.glbTemplates[figure.prop]);
+            }
 
             const patrolRadius = 4.5 + (index % 4) * 1.1;
             const startAngle = (index * 2.1) % (Math.PI * 2);
@@ -5377,7 +5481,7 @@ class Zion3DSceneController {
             quality: this.quality,
             pbrLoaded: this.pbrLoaded,
             glbLoaded: this.glbLoaded,
-            loadedCharacterModels: Object.keys(this.glbTemplates).length,
+            loadedCharacterModels: Object.keys(this.glbTemplates).filter(key => CHARACTER_MODEL_PATHS[key]).length,
             natureLoaded: this.natureLoaded,
             atmosphereMode: ATMOSPHERE_MODES[this.atmosphereModeIndex]?.id || 'auto',
             cycleTime: this.cycleTime,

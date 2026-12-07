@@ -295,11 +295,19 @@ function ensureLifespanTimelineStyles() {
         }
         @media (max-width: 767px) {
             .lifespan-legend-filter { width: min(250px, calc(100vw - 16px)); }
+            .lifespan-legend-filter[data-corner="bottom-left"],
+            .lifespan-legend-filter[data-corner="bottom-right"] { bottom: calc(1rem + env(safe-area-inset-bottom)); }
+            .lifespan-legend-filter[data-collapsed="true"] { width: 3.5rem; }
+            .lifespan-legend-expand-button { width: 3.5rem; height: 3.5rem; font-size: 1.5rem; }
             .lifespan-timeline-viewport {
                 scrollbar-width: none;
                 -ms-overflow-style: none;
             }
             .lifespan-timeline-viewport::-webkit-scrollbar { display: none; }
+        }
+        @media (max-width: 760px) {
+            .lifespan-legend-filter[data-corner="bottom-left"],
+            .lifespan-legend-filter[data-corner="bottom-right"] { bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom)); }
         }
     `;
     document.head.appendChild(styleEl);

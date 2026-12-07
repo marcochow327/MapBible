@@ -204,7 +204,9 @@ async function cacheOfflineAccessAssets(requestId, signal, source) {
         continue;
       }
       try {
-        const response = await fetch(asset, { mode: 'cors', signal });
+        const response = await fetch(asset, { mode: 'cors', signal }).catch(error => {
+          throw new Error(`Failed to download offline asset ${asset}: ${error.message}`, { cause: error });
+        });
         if (!response.ok) {
           throw new Error(`Failed to cache offline asset ${asset}: ${response.status}`);
         }
@@ -297,7 +299,11 @@ async function setOfflineAccess(enabled, source) {
 async function fetchAndCache(cache, request) {
   const response = await fetch(request);
   if (response.ok || response.type === 'opaque') {
-    await cache.put(request, response.clone());
+    try {
+      await cache.put(request, response.clone());
+    } catch (error) {
+      console.warn(`Could not cache resource: ${request.url}`, error);
+    }
   }
   return response;
 }
@@ -520,11 +526,12 @@ self.addEventListener('fetch', (event) => {
   const isTranslation = isLocalResource
     && url.pathname.startsWith('/json/')
     && url.pathname.endsWith('.json');
-  const isCharacterModel = isLocalResource
-    && url.pathname.startsWith('/asset/zion3d/characters/')
+  const isZion3DModel = isLocalResource
+    && (url.pathname.startsWith('/asset/zion3d/characters/')
+      || url.pathname.startsWith('/asset/zion3d/props/'))
     && url.pathname.endsWith('.glb');
   const isOfflineAccessAsset = isLocalResource
-    && (OFFLINE_ACCESS_ASSETS.includes(url.pathname) || isTranslation || isCharacterModel);
+    && (OFFLINE_ACCESS_ASSETS.includes(url.pathname) || isTranslation || isZion3DModel);
   if (isOfflineAccessAsset) {
     event.respondWith((async () => {
       const enabled = await loadOfflineAccessPreference();
