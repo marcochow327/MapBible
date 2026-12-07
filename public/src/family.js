@@ -83,12 +83,16 @@ function buildFamilyDataMap(csvRows, genealogy = 'luke') {
         }
     });
 
-    function fillChildren(parentNode) {
+    function fillChildren(parentNode, ancestors = new Set()) {
+        const nextAncestors = new Set(ancestors);
+        nextAncestors.add(parentNode.personID);
         const kids = childrenByParent.get(parentNode.personID) || [];
-        parentNode.children = kids.map(k => {
-            fillChildren(k);
-            return k;
-        });
+        parentNode.children = kids
+            .filter(k => !k.isMain && !nextAncestors.has(k.personID))
+            .map(k => {
+                fillChildren(k, nextAncestors);
+                return k;
+            });
     }
 
     const mainNodes = Array.from(nodeMap.values())
@@ -103,8 +107,8 @@ function buildFamilyDataMap(csvRows, genealogy = 'luke') {
             const siblings = childrenByParent.get(pID);
             const mainIdx = siblings.findIndex(s => s.personID === person.personID);
             siblings.forEach((s, idx) => {
-                if (s.isMain && s.personID === person.personID) return;
-                fillChildren(s);
+                if (s.isMain || s.personID === person.personID) return;
+                fillChildren(s, new Set([person.personID]));
                 if (idx < mainIdx) person.olderSiblings.push(s);
                 else person.youngerSiblings.push(s);
             });
@@ -229,7 +233,8 @@ function renderTimelineView(rows = familyDataRows) {
                 0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.9), 0 0 10px 2px rgba(251, 191, 36, 0.75); }
                 50% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 1), 0 0 16px 4px rgba(245, 158, 11, 0.95); }
             }
-            .lifespan-bar-item:hover {
+            .lifespan-bar-item:hover,
+            .lifespan-bar-item.is-focused {
                 border-color: #f59e0b !important;
                 animation: lifespanGoldGlow 1.1s ease-in-out infinite;
                 z-index: 30;
@@ -486,7 +491,8 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
                 0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.9), 0 0 10px 2px rgba(251, 191, 36, 0.75); }
                 50% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 1), 0 0 16px 4px rgba(245, 158, 11, 0.95); }
             }
-            .lifespan-bar-item:hover {
+            .lifespan-bar-item:hover,
+            .lifespan-bar-item.is-focused {
                 border-color: #f59e0b !important;
                 animation: lifespanGoldGlow 1.1s ease-in-out infinite;
                 z-index: 30;
@@ -1039,8 +1045,9 @@ function createMainNode(person, gen) {
 }
 
 
-function createSiblingBranch(sib) {
-    if (renderVisited.has(sib.personID)) return document.createElement('div');
+function createSiblingBranch(sib, visited = new Set()) {
+    if (!sib || visited.has(sib) || renderVisited.has(sib.personID)) return document.createElement('div');
+    visited.add(sib);
     renderVisited.add(sib.personID);
 
     const branchWrapper = document.createElement('div');
@@ -1103,17 +1110,18 @@ function createSiblingBranch(sib) {
         childrenContainer.style.cssText = "display:flex; gap:30px; margin-top:70px; position:relative; justify-content:center; width:max-content;";
         
         sib.children.forEach(child => {
-            childrenContainer.appendChild(createSiblingBranch(child));
+            childrenContainer.appendChild(createSiblingBranch(child, visited));
         });
         branchWrapper.appendChild(childrenContainer);
     }
     return branchWrapper;
 }
 
-function calculateRequiredWidth(node) {
-    if (!node.isExpanded) {
+function calculateRequiredWidth(node, visited = new Set()) {
+    if (!node || !node.isExpanded || visited.has(node)) {
         return { left: 0, right: 0 };
     }
+    visited.add(node);
 
     let leftNeeded = 0;
     let rightNeeded = 0;
@@ -1121,7 +1129,7 @@ function calculateRequiredWidth(node) {
     // 處理年長兄弟 (Older Siblings) -> 往左走
     if (node.olderSiblings) {
         node.olderSiblings.forEach(s => {
-            const sWidth = calculateRequiredWidth(s);
+            const sWidth = calculateRequiredWidth(s, visited);
             leftNeeded += (sWidth.left + sWidth.right + TREE_CONFIG.siblingGap + TREE_CONFIG.mainNodeWidth / 2);
         });
     }
@@ -1129,7 +1137,7 @@ function calculateRequiredWidth(node) {
     // 處理年幼兄弟 (Younger Siblings) -> 往右走
     if (node.youngerSiblings) {
         node.youngerSiblings.forEach(s => {
-            const sWidth = calculateRequiredWidth(s);
+            const sWidth = calculateRequiredWidth(s, visited);
             rightNeeded += (sWidth.left + sWidth.right + TREE_CONFIG.siblingGap + TREE_CONFIG.mainNodeWidth / 2);
         });
     }
@@ -1146,7 +1154,9 @@ function calculateRequiredWidth(node) {
 }
 
 // 在你的 family.js 找到計算座標的地方
-function setNodePosition(node, startX, startY) {
+function setNodePosition(node, startX, startY, visited = new Set()) {
+    if (!node || visited.has(node)) return;
+    visited.add(node);
     node.x = startX;
     node.y = startY;
 
@@ -1157,7 +1167,7 @@ function setNodePosition(node, startX, startY) {
     if (node.olderSiblings) {
         node.olderSiblings.reverse().forEach(s => { // 從最靠近主軸的開始排
             const offset = (s.neededRight || 0) + (TREE_CONFIG.mainNodeWidth / 2);
-            setNodePosition(s, currentLeftX - offset, startY + TREE_CONFIG.verticalSpacing);
+            setNodePosition(s, currentLeftX - offset, startY + TREE_CONFIG.verticalSpacing, visited);
             currentLeftX -= (s.neededLeft + s.neededRight + TREE_CONFIG.mainNodeWidth + TREE_CONFIG.siblingGap);
         });
     }
@@ -1167,15 +1177,17 @@ function setNodePosition(node, startX, startY) {
     if (node.youngerSiblings) {
         node.youngerSiblings.forEach(s => {
             const offset = (s.neededLeft || 0) + (TREE_CONFIG.mainNodeWidth / 2);
-            setNodePosition(s, currentRightX + offset, startY + TREE_CONFIG.verticalSpacing);
+            setNodePosition(s, currentRightX + offset, startY + TREE_CONFIG.verticalSpacing, visited);
             currentRightX += (s.neededLeft + s.neededRight + TREE_CONFIG.mainNodeWidth + TREE_CONFIG.siblingGap);
         });
     }
 }
 
 // 假設這是你 family.js 裡的座標計算核心
-function calculateNodePositions(nodes, startX, startY) {
+function calculateNodePositions(nodes, startX, startY, visited = new Set()) {
     nodes.forEach(node => {
+        if (!node || visited.has(node)) return;
+        visited.add(node);
         node.x = startX;
         node.y = startY;
 
@@ -1200,7 +1212,7 @@ function calculateNodePositions(nodes, startX, startY) {
                     s.y = startY + 65; // 支線高度偏移
                     currentX = s.x - TREE_CONFIG.siblingGap;
                     // 繼續遞歸計算支線的子孫
-                    calculateNodePositions([s], s.x, s.y);
+                    calculateNodePositions([s], s.x, s.y, visited);
                 });
             }
 
@@ -1211,7 +1223,7 @@ function calculateNodePositions(nodes, startX, startY) {
                     s.x = currentX + (TREE_CONFIG.mainNodeWidth / 2);
                     s.y = startY + 65;
                     currentX = s.x + TREE_CONFIG.siblingGap;
-                    calculateNodePositions([s], s.x, s.y);
+                    calculateNodePositions([s], s.x, s.y, visited);
                 });
             }
 
@@ -1219,7 +1231,7 @@ function calculateNodePositions(nodes, startX, startY) {
             if (node.children) {
                 // 增加垂直間距確保不會撞到支線
                 const nextY = startY + TREE_CONFIG.verticalSpacing + 100; 
-                calculateNodePositions(node.children, startX, nextY);
+                calculateNodePositions(node.children, startX, nextY, visited);
             }
         }
     });
@@ -1228,19 +1240,20 @@ function calculateNodePositions(nodes, startX, startY) {
 /**
  * 計算單一節點（及其展開子孫）的總佔用寬度
  */
-function getNodeBranchWidth(node) {
+function getNodeBranchWidth(node, visited = new Set()) {
     const NODE_WIDTH = 160; 
     const SIBLING_GAP = 30; 
 
     // 如果節點沒展開，寬度就是 160
-    if (!node.isExpanded || !node.children || node.children.length === 0) {
+    if (!node || !node.isExpanded || !node.children || node.children.length === 0 || visited.has(node)) {
         return NODE_WIDTH;
     }
+    visited.add(node);
 
     // 如果展開了，寬度是所有子代寬度的總和
     let totalW = 0;
     node.children.forEach((child, idx) => {
-        totalW += getNodeBranchWidth(child);
+        totalW += getNodeBranchWidth(child, visited);
         if (idx > 0) totalW += SIBLING_GAP;
     });
 
@@ -1452,9 +1465,13 @@ function drawAllConnections() {
     const wrapRect = wrapper.getBoundingClientRect();
     const currentScale = getTreeTransformState(wrapper).scale;
 
+    const visited = new Set();
+
     function trace(list) {
         if (!list) return;
         list.forEach(p => {
+            if (!p || visited.has(p)) return;
+            visited.add(p);
             if (p.parentID) {
                 const pEl = document.getElementById(`node-${p.parentID}`);
                 const cEl = document.getElementById(`node-${p.personID}`);
@@ -1868,15 +1885,17 @@ window.addEventListener('load', () => {
 });
 
 window.toggleBranch = function(personID) {
-    function findAndToggle(list) {
+    function findAndToggle(list, visited = new Set()) {
         for (let item of list) {
+            if (!item || visited.has(item)) continue;
+            visited.add(item);
             if (item.personID === personID) {
                 item.isExpanded = !item.isExpanded;
                 return true;
             }
-            if (item.children && findAndToggle(item.children)) return true;
-            if (item.olderSiblings && findAndToggle(item.olderSiblings)) return true;
-            if (item.youngerSiblings && findAndToggle(item.youngerSiblings)) return true;
+            if (item.children && findAndToggle(item.children, visited)) return true;
+            if (item.olderSiblings && findAndToggle(item.olderSiblings, visited)) return true;
+            if (item.youngerSiblings && findAndToggle(item.youngerSiblings, visited)) return true;
         }
         return false;
     }
@@ -1893,10 +1912,34 @@ window.toggleBranch = function(personID) {
     return;
 };
 
+function focusTimelinePerson(personID) {
+    const targetId = String(personID ?? '').trim();
+    activeLifespanStages = new Set(LIFESPAN_STAGES.map(s => s.id));
+    activeLifespanGroup = 'all';
+    setFamilyGenealogy('lifespan');
+
+    if (!targetId || typeof document === 'undefined') return;
+    const timelineEl = document.getElementById('familyTimelineView');
+    if (!timelineEl) return;
+
+    const targetBar = Array.from(timelineEl.querySelectorAll('.lifespan-bar-item'))
+        .find(el => String(el.dataset?.personId ?? '').trim() === targetId);
+    if (!targetBar) return;
+
+    if (typeof targetBar.scrollIntoView === 'function') {
+        targetBar.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    }
+    targetBar.classList.add('is-focused');
+    setTimeout(() => {
+        targetBar.classList.remove('is-focused');
+    }, 2600);
+}
+
 window.renderTree = renderTree;
 window.resetToAdam = resetToAdam;
 window.buildFamilyDataMap = buildFamilyDataMap;
 window.setFamilyGenealogy = setFamilyGenealogy;
+window.focusTimelinePerson = focusTimelinePerson;
 window.highlightFamilyNode = highlightFamilyNode;
 window.handleNodeClick = handleNodeClick;
 window.bibleFamilyTree = bibleFamilyTree;

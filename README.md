@@ -11,12 +11,12 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 
 ### 主要功能
 
-- **磐石聖城 3D（預設首頁）**：全螢幕 Three.js 互動場景，以耶路撒冷經緯度與海拔比例建構。設有 10 座可點擊查看資訊的城門（9 座開放通行、金門封閉）、連續城牆、7 座可升級建築及獨立的村民招募設施；居民與聖經人物會在城內活動。支援旋轉、縮放、點擊建築或人物聚焦，以及與 2D 耶路撒冷地圖平滑切換。
-- **我的進度與聖經小遊戲**：在讀經畫面按章勾選完成狀態；進度頁整合完成百分比、陪伴時間、最近完成書卷及近期章節。首次完成章節可領取一次性資源，並依閱讀里程碑升級聖殿、解鎖 17 位聖經人物及六座城市設施。食物與活水會隨線上停留時間累積，離線最多補算 8 小時；點擊資源列可查看每小時產量。三種小遊戲、經文大綱成就、人物移動與城內對話讓閱讀進度反映在聖城中。詳細規則見[我的進度指南](docs/progress.md)。
+- **磐石聖城 3D（自適應首頁）**：全螢幕 Three.js 互動場景（經 [`src/zion-3d-loader.js`](src/zion-3d-loader.js) 按需動態載入，中高階桌機預設開啟；手機與低／中階裝置預設優先以輕量 2D 地圖啟動並可一鍵切換）。以耶路撒冷經緯度與海拔比例建構，設有 10 座可點擊查看資訊的城門（9 座開放通行、金門封閉）、連續城牆、7 座可升級建築及獨立的村民招募設施；僅按需串流已解鎖的聖經人物 3D 模型。支援旋轉、縮放、點擊建築或人物聚焦，以及與 2D 耶路撒冷地圖平滑切換。
+- **我的進度與聖經小遊戲**：在讀經畫面按章勾選完成狀態；進度頁整合完成百分比、陪伴時間、最近完成書卷及近期章節。首次完成章節可領取一次性資源，並依閱讀里程碑升級聖殿、解鎖 17 位聖經人物及六座城市設施。食物與活水會隨線上停留時間累積，離線最多補算 8 小時；點擊資源列可查看每小時產量。三種小遊戲、經文大綱成就、人物移動與城內對話讓閱讀進度反映在聖城中。詳細規則見[我的進度指南](docs/1.%20progress.md)。
 - **地圖模式**：探索聖經地點、歷史背景及經文參照；放大至耶路撒冷一帶時可點擊「🏰 進入 3D 聖城」按鈕平滑進入 3D 場景。
 - **旅程模式**：瀏覽聖經人物或事件相關路線與站點。
 - **勢力模式**：配合時間軸查看不同時期的歷史疆域。
-- **族譜與時間軸模式**：切換路加與馬太家譜瀏覽人物及世代關係（路加家譜以亞當為主軸起點，馬太家譜以亞伯拉罕為起點）；亦可切換至「時間軸」與「在生年齡時間軸」，支援依螢幕寬度動態計算時間刻度、點擊篩選後 1 秒平滑縮放過渡、六大歷史時代與人物群組（彌賽亞主軸、亞倫的後裔、士師、君王、先知、門徒／使徒）雙向篩選，以及白色不透明人物詳情卡（含「首次出現」與「生平」跳轉按鈕）。詳見[時間軸說明](docs/timeline.md)。
+- **族譜與時間軸模式**：切換路加與馬太家譜瀏覽人物及世代關係（路加家譜以亞當為主軸起點，馬太家譜以亞伯拉罕為起點）；亦可切換至「時間軸」與「在生年齡時間軸」，支援依螢幕寬度動態計算時間刻度、點擊篩選後 1 秒平滑縮放過渡、六大歷史時代與人物群組（彌賽亞主軸、亞倫的後裔、士師、君王、先知、門徒／使徒）雙向篩選，以及白色不透明人物詳情卡（含「首次出現」與「生平」跳轉按鈕）。詳見[時間軸說明](docs/1.%20timeline.md)。
 - **生平模式**：依族譜人物查看簡介、生平內容、`Source` 資料來源及可點擊的經文索引，人物標題列右上角提供「📖 首次出現」按鈕，並可切換人物或使用左右滑動瀏覽。
 - **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文中的人物／地點超連結優先套用 `exclusions` 排除詞檢查，並對所有人物執行 CUV ↔ KJV 雙向跨譯本確認；經文參照可返回對應章節。
 - **系統設定**：視窗標題為「系統」，提供「設定」與「鳴謝」分頁；可管理 Google 雲端進度同步、音效與背景琴聲、介面語言及預設首頁。
@@ -26,7 +26,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 
 Vite 將 `index.html` 建置為靜態網站。現行瀏覽器功能仍由傳統 JavaScript 模組執行；`src/` 是執行程式的來源，`json/` 是譯本資料的來源。`prebuild` 和 `pretest` 會透過 `scripts/sync-static-assets.js` 將這些檔案同步至 `public/`。TypeScript 模組可由型別檢查，但尚未取代現行瀏覽器執行入口。
 
-正式 Service Worker 位於 `public/service-worker.js`，Vite 建置時會為每個版本產生獨立的應用程式快取。安裝時會預先快取應用程式外殼，以及地點、旅程、族譜、地理勢力和聖經書卷信息 CSV；參照資料使用以下備援順序：
+正式 Service Worker 位於 `public/service-worker.js`，採四階段漸進快取：安裝時僅預先快取應用程式外殼與 `locations.csv`；其餘參照資料（旅程、族譜、地理勢力、聖經書卷信息與 FAQ CSV）於首次使用時按需快取，並依以下備援順序運作：
 
 1. 從 Google Sheets 載入最新資料。
 2. 網路失敗時使用先前成功載入的 CacheStorage 副本。
@@ -34,9 +34,9 @@ Vite 將 `index.html` 建置為靜態網站。現行瀏覽器功能仍由傳統 
 
 執行 `npm run sync:data` 可更新這些 CSV 快照；此命令會下載並驗證已設定的試算表資料。建置本身不會自動下載快照。Service Worker 版本更新會保留參照資料快取；若更新安裝失敗，現有版本仍可繼續使用。重新連線後，瀏覽器才能取得新版網站及快取。
 
-主選單底部的「離線存取」核取方塊預設啟用。啟用時，Service Worker 會下載和合本、KJV 及離線底圖；新譯本與 BBE 則在成功開啟後快取。取消勾選會刪除已快取的譯本和底圖，但保留應用程式及參照 CSV 快取。下載狀態會顯示於選單中；首次下載需要網路連線及足夠的瀏覽器儲存空間。
+系統設定內的「離線存取」在桌機寬頻環境預設啟用，在手機、低階或省流量網路預設由使用者按需手動開啟。啟用時，Service Worker 會檢查剩餘儲存空間並下載和合本、KJV、簡化後之離線底圖、其餘參照資料與 3D 基礎景觀貼圖／樹木／毛驢；新譯本、BBE 與已解鎖的 3D 人物 `.glb` 則在使用時於執行期自動快取。取消勾選會刪除離線快取內容。效能預算與資產製作規範請見[效能與資產 SOP](docs/0.%20Optimization.md)。
 
-讀經進度與資源會儲存在同源瀏覽器的 `localStorage`（固定鍵 `mapbible-reading-progress`，資料含 schema 版本），而非 Service Worker 的 CacheStorage，因此一般推送新版或更新 Service Worker 不會清除它。設定 Firebase 後，玩家可選擇使用 Google 登入，並以 Firestore 同步進度；未登入時仍可用訪客模式。兩端進度不一致時會要求選擇並備份另一份。Firebase 設定步驟見 [Google 登入與進度同步](docs/firebase-setup.md)。本機資料仍只屬於目前瀏覽器設定檔及網站來源；清除網站資料、換瀏覽器／裝置或更改網域時，可使用已登入的雲端進度延續。
+讀經進度與資源會儲存在同源瀏覽器的 `localStorage`（固定鍵 `mapbible-reading-progress`，資料含 schema 版本），而非 Service Worker 的 CacheStorage，因此一般推送新版或更新 Service Worker 不會清除它。設定 Firebase 後，玩家可選擇使用 Google 登入，並以 Firestore 同步進度；未登入時仍可用訪客模式。兩端進度不一致時會要求選擇並備份另一份。Firebase 設定步驟見 [Google 登入與進度同步](docs/2.%20firebase-setup.md)。本機資料仍只屬於目前瀏覽器設定檔及網站來源；清除網站資料、換瀏覽器／裝置或更改網域時，可使用已登入的雲端進度延續。
 
 新增地點資料採用 [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data)，依 CC BY 4.0 授權並附來源標示；本專案只採用該資料集標示為 Wikidata 來源的點座標。該資料集另含 ODbL 1.0 的 OpenStreetMap 衍生資料，本次未採用其座標。 [聖經地理資訊網－聖經地名簡介](https://biblegeography.holylight.org.tw/index/condensedbible_list)僅作地名及座標交叉查核，不批次複製其內容。3D 聖城之 PBR 材質貼圖採用 [Poly Haven](https://polyhaven.com/)（CC0-1.0），3D 骨架人物與毛驢模型採用 [Quaternius](https://quaternius.com/)（CC0-1.0），於啟用離線存取時於背景自動快取。
 
@@ -52,19 +52,43 @@ GitHub 原始碼、譯本與參照資料
 
 `netlify.toml` 已設定建置指令 `npm run build` 及發布目錄 `dist`。Netlify 帳戶是否已連結 GitHub，以及推送是否實際觸發部署，需在 Netlify 專案中確認。
 
-聊天問答目前不呼叫 Gemini：排除介面指令與直接經文參照後，會透過多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 對 Google Sheets 的 `FAQ` CSV 進行混合檢索（無符合條目時回退至本機聖經摘要），依問題情緒切換親切關懷或沉穩語氣、按問題複雜度調整篇幅，並提供熱門問題 chips、2 個動態精簡追問按鈕與分段打字機呈現；核心經文與教義內容嚴格忠於資料來源、不擅自腦補。詳見 [FAQ 欄位參考](docs/FAQ.md)。Firebase AI Logic/App Check 設定仍適用於其他已啟用該服務的功能。
+聊天問答目前不呼叫 Gemini：排除介面指令與直接經文參照後，會透過多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 對 Google Sheets 的 `FAQ` CSV 進行混合檢索（無符合條目時回退至本機聖經摘要），依問題情緒切換親切關懷或沉穩語氣、按問題複雜度調整篇幅，並提供熱門問題 chips、2 個動態精簡追問按鈕與分段打字機呈現；核心經文與教義內容嚴格忠於資料來源、不擅自腦補。詳見 [FAQ 欄位參考](docs/1.%20FAQ.md)。Firebase AI Logic/App Check 設定仍適用於其他已啟用該服務的功能。
 
 ### 主要目錄
 
 - `index.html`：網站頁面及目前的 JavaScript 載入入口。
-- `src/`：現行 JavaScript 功能（`main.js`、`zion-3d-scene.js`、`reading-progress.js`、`bible-minigames.js`、`app-settings.js`、`firebase-progress-sync.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
+- `src/`：現行 JavaScript 功能（`main.js`、`zion-3d-loader.js`、`zion-3d-scene.js`、`reading-progress.js`、`bible-minigames.js`、`app-settings.js`、`firebase-progress-sync.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`Bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
 - `json/`：四種本地聖經譯本；建置前會同步至 `public/json/`。
 - `public/data/`：地點、旅程、族譜、地理勢力、聖經書卷信息與 FAQ CSV 快照，以及預先快取的 Natural Earth 離線國界資料。
 - `public/service-worker.js`：正式 Service Worker。
 - `scripts/`：同步執行檔案、參照資料快照及離線地圖資料的工具。
 - `tests/`：Node.js 測試及 Playwright 瀏覽器端測試。
-- `docs/`：聖經、家譜、時間軸、FAQ、旅程、地點、地理勢力、讀經進度、3D 聖城及 Firebase 設定指南。
+- `docs/`：聖經、家譜、時間軸、FAQ、旅程、地點、地理勢力、讀經進度、3D 聖城及 Firebase 設定指南；**AI 與開發者請先讀 [`docs/0. directory.md`](docs/0.%20directory.md)** 依領域轉跳至對應 `.md` 與 `.js` / `.json` / `.csv` 檔案。
 - `netlify.toml`：Netlify 建置及發布設定。
+
+#### 文件索引（依層級分類：先看 `0. directory.md` 再轉向各 `.md` 與程式碼）
+
+> AI 快速路由入口：[`docs/0. directory.md`](docs/0.%20directory.md)｜專案待辦追蹤：[`followup.md`](./followup.md)
+
+- **Level `0.`（全專案總覽）**
+  - [`docs/0. directory.md`](docs/0.%20directory.md)：文件導覽總樞（任務 → `.md` → `.js` / `.json` / `.csv` / 腳本 / 測試）
+  - [`docs/0. Optimization.md`](docs/0.%20Optimization.md)：效能、RAM 與 4 階段載入 SOP（[`src/app-settings.js`](src/app-settings.js)、[`src/zion-3d-loader.js`](src/zion-3d-loader.js)、[`public/service-worker.js`](public/service-worker.js)）
+  - [`docs/0. reference-data-progress.md`](docs/0.%20reference-data-progress.md)：Google Sheets 參照資料與離線快照（[`scripts/sync-reference-data.js`](scripts/sync-reference-data.js)、[`src/offline-data.json`](src/offline-data.json)）
+  - [`docs/0. render.md`](docs/0.%20render.md)：3D 渲染基準與畫質檔位規格（[`src/app-settings.js`](src/app-settings.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)）
+- **Level `1.`（單一子單元／頁面）**
+  - [`docs/1. bible.md`](docs/1.%20bible.md)：聖經書卷與譯本（[`src/bible.js`](src/bible.js)、[`public/data/bible.csv`](public/data/bible.csv)、`json/*.json`）
+  - [`docs/1. character.md`](docs/1.%20character.md)：人物傳記與 3D 角色（[`src/Bio.js`](src/Bio.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)）
+  - [`docs/1. family.md`](docs/1.%20family.md)：耶穌家譜樹（[`src/family.js`](src/family.js)、[`public/data/family.csv`](public/data/family.csv)、[`docs/family-planning.json`](docs/family-planning.json)）
+  - [`docs/1. FAQ.md`](docs/1.%20FAQ.md)：FAQ 與本機語意聊天（[`src/bible-chatbot.js`](src/bible-chatbot.js)、[`src/bible-chat-model.js`](src/bible-chat-model.js)、[`src/faq-question-bank-1000.json`](src/faq-question-bank-1000.json)、[`public/data/faq.csv`](public/data/faq.csv)）
+  - [`docs/1. geo.md`](docs/1.%20geo.md)：地理勢力與時期疆界（[`src/Geo.js`](src/Geo.js)、[`public/data/geo.csv`](public/data/geo.csv)、[`public/data/geo-timeline.geojson`](public/data/geo-timeline.geojson)）
+  - [`docs/1. journey.md`](docs/1.%20journey.md)：聖經旅程與路線（[`src/journey.js`](src/journey.js)、[`public/data/journeys.csv`](public/data/journeys.csv)）
+  - [`docs/1. locations.md`](docs/1.%20locations.md)：地圖地點座標（[`src/main.js`](src/main.js)、[`public/data/locations.csv`](public/data/locations.csv)）
+  - [`docs/1. progress.md`](docs/1.%20progress.md)：讀經進度與解鎖小遊戲（[`src/reading-progress.js`](src/reading-progress.js)、[`src/bible-minigames.js`](src/bible-minigames.js)）
+  - [`docs/1. terrain.md`](docs/1.%20terrain.md)：3D 錫安聖城地形與建築（[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/zion-3d-loader.js`](src/zion-3d-loader.js)）
+  - [`docs/1. timeline.md`](docs/1.%20timeline.md)：聖經事件時間軸（[`src/main.js`](src/main.js)、[`src/utils.js`](src/utils.js)）
+- **Level `2.`（支援外掛／雲端／交接）**
+  - [`docs/2. ai-assistant-handoff.md`](docs/2.%20ai-assistant-handoff.md)：AI 助理開發交接與核心索引（[`index.html`](index.html)、[`src/main.js`](src/main.js)、[`tests/priority3.test.js`](tests/priority3.test.js)）
+  - [`docs/2. firebase-setup.md`](docs/2.%20firebase-setup.md)：Firebase 同步、App Check 與部署（[`src/firebase-progress-sync.js`](src/firebase-progress-sync.js)、[`netlify.toml`](netlify.toml)）
 
 ### 開始使用與檢查
 
@@ -100,7 +124,7 @@ npm run build
 
 ### 後續實作
 
-目前主要待辦是確認正式 Netlify 部署與 Service Worker 更新、補齊譯本及資料來源和授權資訊，以及評估是否逐步將現行 JavaScript 執行入口遷移至 TypeScript。詳見 [`followup.md`](./followup.md)。
+已完成之程式庫與離線優化項目已整理於上方各節及 [`docs/0. Optimization.md`](docs/0.%20Optimization.md)；目前主要待辦是確認正式 Netlify 部署與 Service Worker 更新、補齊譯本及資料來源與授權資訊，以及評估是否逐步將現行 JavaScript 執行入口遷移至 TypeScript 或按書卷拆分譯本 JSON。詳見 [`followup.md`](./followup.md)。
 
 ---
 
@@ -112,12 +136,12 @@ MapBible is a web application that supports Bible reading with an interactive ma
 
 ### Features
 
-- **Zion 3D City (default landing page)**: Full-screen Three.js scene projected to Jerusalem coordinates and elevation. It has 10 clickable gates (nine open, the Golden Gate sealed), continuous city walls, seven upgradeable buildings plus a separate villager-recruitment facility, and animated residents and biblical figures. Click a gate, building, or figure to focus the camera; orbit, zoom, and transition smoothly to the 2D Jerusalem map.
-- **My Progress & Bible Mini-Games**: Check off chapters in the Bible reader and track all 1,189 chapters. The progress page combines completion, companion time, the latest completed book, and recent chapters. First-time chapter rewards, chapter milestones, 17 unlockable biblical figures, six upgradeable city landmarks, capped offline food/water production, and hourly resource-rate notices connect reading to the city. Three mini-games and Scripture-outline achievements provide additional goals. See the [progress guide](docs/progress.md) for exact rules.
+- **Zion 3D City (adaptive landing page)**: Full-screen Three.js scene dynamically loaded on demand via `src/zion-3d-loader.js` (default on high-tier desktops; mobile and constrained/standard devices launch in lightweight 2D Map mode first and can enter 3D anytime). Projected to Jerusalem coordinates and elevation, featuring 10 clickable gates, continuous city walls, seven upgradeable buildings, villager recruitment, and unlocked-only streaming 3D biblical figures.
+- **My Progress & Bible Mini-Games**: Check off chapters in the Bible reader and track all 1,189 chapters. The progress page combines completion, companion time, the latest completed book, and recent chapters. First-time chapter rewards, chapter milestones, 17 unlockable biblical figures, six upgradeable city landmarks, capped offline food/water production, and hourly resource-rate notices connect reading to the city. Three mini-games and Scripture-outline achievements provide additional goals. See the [progress guide](docs/1.%20progress.md) for exact rules.
 - **Map mode**: Explore biblical locations, historical context, and Scripture references; zooming near Jerusalem reveals an **Enter 3D Zion** button to transition into the 3D scene.
 - **Journey mode**: Browse routes and stops associated with biblical people and events.
 - **Sphere mode**: View historical territories across periods using a timeline.
-- **Family & Timeline mode**: Switch between Luke's and Matthew's genealogies (Luke's tree starts from Adam; Matthew's starts from Abraham), or open Timeline and Lifespan Timeline views featuring dynamic horizontal tick intervals, smooth 1-second filter zoom transitions, 6 historical era filters, classifying role-group filters (Messiah Line, Aaron's Descendants, Judges, Kings, Prophets, Disciples/Apostles), and an opaque white person-detail modal with “First Appearance” and “Bio” actions. See the [timeline guide](docs/timeline.md).
+- **Family & Timeline mode**: Switch between Luke's and Matthew's genealogies (Luke's tree starts from Adam; Matthew's starts from Abraham), or open Timeline and Lifespan Timeline views featuring dynamic horizontal tick intervals, smooth 1-second filter zoom transitions, 6 historical era filters, classifying role-group filters (Messiah Line, Aaron's Descendants, Judges, Kings, Prophets, Disciples/Apostles), and an opaque white person-detail modal with “First Appearance” and “Bio” actions. See the [timeline guide](docs/1.%20timeline.md).
 - **Bio mode**: Read family members' biographies, `Source` citations, and linked Scripture references, jump directly via the top-right “📖 首次出現” button, and select people or swipe left and right to browse.
 - **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. In-verse person/location linking enforces `exclusions` precedence and bidirectional CUV ↔ KJV cross-version confirmation for all people; Scripture references link back to the relevant passage.
 - **Settings**: The dialog is titled “System” and has “Settings” and “Acknowledgements” tabs. Manage Google progress sync, audio, UI language (`zh-TW` / `en`), and the default landing page.
@@ -127,7 +151,7 @@ MapBible is a web application that supports Bible reading with an interactive ma
 
 Vite builds `index.html` into a static website. The active browser features still run through legacy JavaScript modules; `src/` is the runtime source and `json/` is the translation-data source. The `prebuild` and `pretest` hooks use `scripts/sync-static-assets.js` to synchronize these files into `public/`. The TypeScript modules are type-checked but have not replaced the active browser entry point.
 
-The production Service Worker is `public/service-worker.js`. Each build receives a separate application cache. Installation precaches the app shell and the location, journey, family, geo-timeline, and Bible-information CSV files. Reference data follows this fallback order:
+The production Service Worker is `public/service-worker.js`, using staged caching: installation precaches only the app shell and `locations.csv`, while remaining CSV datasets and unlocked 3D character `.glb` assets cache on demand at runtime. Reference data follows this fallback order:
 
 1. Load the latest data from Google Sheets.
 2. If the network fails, use the last successful CacheStorage copy.
@@ -135,9 +159,9 @@ The production Service Worker is `public/service-worker.js`. Each build receives
 
 Run `npm run sync:data` to refresh the CSV snapshots. The command downloads and validates the configured spreadsheet data; the build does not download new snapshots automatically. Service Worker updates preserve the reference-data cache. If an update installation fails, the existing version remains available. The browser must reconnect to receive a new site version and refresh its caches.
 
-The **Offline Access** checkbox at the bottom of the main menu is enabled by default. When enabled, the Service Worker downloads CUV, KJV, and the offline basemap; NCV and BBE are cached after successful use. Unchecking it deletes cached Bible translations and map data while retaining the app shell and reference CSV cache. The menu shows download status; the initial download requires a network connection and sufficient browser storage.
+The **Offline Access** checkbox defaults on for desktop broadband and opt-in on mobile/constrained networks. When enabled, the Service Worker checks storage quota and downloads CUV, KJV, simplified offline basemaps, remaining CSVs, and 3D world textures/nature models; NCV, BBE, and unlocked 3D character `.glb` files cache automatically when opened. See [Performance & Asset SOP](docs/0.%20Optimization.md) for asset budgets and export standards.
 
-Reading progress and rewards are stored in origin-scoped browser `localStorage` under the stable key `mapbible-reading-progress`, with a schema version. They are separate from Service Worker CacheStorage, so normal app deployments and Service Worker cache updates do not remove them. After Firebase is configured, players can optionally sign in with Google to sync progress through Firestore; guest mode and local saves remain available. Divergent local and cloud progress prompts the player to choose, with a backup of the other copy. See [Google sign-in and progress sync](docs/firebase-setup.md) for setup. Local data remains tied to the current browser profile and site origin; a signed-in cloud copy can be used after clearing site data or switching browsers/devices/domains.
+Reading progress and rewards are stored in origin-scoped browser `localStorage` under the stable key `mapbible-reading-progress`, with a schema version. They are separate from Service Worker CacheStorage, so normal app deployments and Service Worker cache updates do not remove them. After Firebase is configured, players can optionally sign in with Google to sync progress through Firestore; guest mode and local saves remain available. Divergent local and cloud progress prompts the player to choose, with a backup of the other copy. See [Google sign-in and progress sync](docs/2.%20firebase-setup.md) for setup. Local data remains tied to the current browser profile and site origin; a signed-in cloud copy can be used after clearing site data or switching browsers/devices/domains.
 
 New place records use [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data), licensed under CC BY 4.0 with attribution. This project uses only point coordinates marked as Wikidata-sourced; the dataset also contains OpenStreetMap-derived data under ODbL 1.0, whose coordinates are not used here. [Bible Geography — Condensed Bible Place List](https://biblegeography.holylight.org.tw/index/condensedbible_list) is used only for cross-checking names and coordinates, not for bulk copying. 3D Zion PBR material textures are sourced from [Poly Haven](https://polyhaven.com/) (CC0-1.0) and rigged 3D character/donkey models from [Quaternius](https://quaternius.com/) (CC0-1.0), cached in the background when Offline Access is enabled.
 
@@ -153,19 +177,43 @@ GitHub source, translations, and reference data
 
 `netlify.toml` sets the build command to `npm run build` and the publish directory to `dist`. Whether the Netlify account is linked to GitHub and whether pushes trigger deployments must be verified in the Netlify project.
 
-Chat questions do not currently call Gemini: after filtering UI commands and direct Bible references, the chatbot ranks the Google Sheets `FAQ` CSV using `Xenova/paraphrase-multilingual-MiniLM-L12-v2` multilingual embeddings + IDF lexical scoring (falling back to local Bible summaries when no FAQ matches). It adapts answer length to question complexity, frames strictly grounded Scripture/doctrinal points with caring or steady openings and an interactive follow-up prompt, updates the recommendation bar to 2 short follow-up questions, and streams answers segment-by-segment. See the [FAQ field reference](docs/FAQ.md) for details. Firebase AI Logic/App Check configuration remains relevant to other features that use that service.
+Chat questions do not currently call Gemini: after filtering UI commands and direct Bible references, the chatbot ranks the Google Sheets `FAQ` CSV using `Xenova/paraphrase-multilingual-MiniLM-L12-v2` multilingual embeddings + IDF lexical scoring (falling back to local Bible summaries when no FAQ matches). It adapts answer length to question complexity, frames strictly grounded Scripture/doctrinal points with caring or steady openings and an interactive follow-up prompt, updates the recommendation bar to 2 short follow-up questions, and streams answers segment-by-segment. See the [FAQ field reference](docs/1.%20FAQ.md) for details. Firebase AI Logic/App Check configuration remains relevant to other features that use that service.
 
 ### Key Directories
 
 - `index.html`: Website markup and current JavaScript loading entry.
-- `src/`: Active JavaScript features (`main.js`, `zion-3d-scene.js`, `reading-progress.js`, `bible-minigames.js`, `app-settings.js`, `firebase-progress-sync.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
+- `src/`: Active JavaScript features (`main.js`, `zion-3d-loader.js`, `zion-3d-scene.js`, `reading-progress.js`, `bible-minigames.js`, `app-settings.js`, `firebase-progress-sync.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `Bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
 - `json/`: The four local Bible translations, synchronized to `public/json/` before builds.
 - `public/data/`: Location, journey, family, geo-timeline, Bible-information, and FAQ CSV snapshots, plus Natural Earth offline country boundaries.
 - `public/service-worker.js`: Production Service Worker.
 - `scripts/`: Runtime/data synchronization utilities.
 - `tests/`: Node.js and Playwright browser tests.
-- `docs/`: Bilingual references for Bible, family, timeline, FAQ, journeys, locations, geo data, progress, Zion 3D, and Firebase setup.
+- `docs/`: Bilingual references for Bible, family, timeline, FAQ, journeys, locations, geo data, progress, Zion 3D, and Firebase setup; **AI assistants and developers should start at [`docs/0. directory.md`](docs/0.%20directory.md)** to jump directly to the relevant `.md` and `.js` / `.json` / `.csv` files.
 - `netlify.toml`: Netlify build and publish settings.
+
+#### Documentation Index (By Level: Start at `0. directory.md`)
+
+> AI routing hub: [`docs/0. directory.md`](docs/0.%20directory.md) | Project follow-up backlog: [`followup.md`](./followup.md)
+
+- **Level `0.` (Whole-Project & Architecture)**
+  - [`docs/0. directory.md`](docs/0.%20directory.md): Master documentation routing hub (task -> `.md` -> `.js` / `.json` / `.csv` / scripts / tests)
+  - [`docs/0. Optimization.md`](docs/0.%20Optimization.md): Performance, RAM & 4-stage loading SOP ([`src/app-settings.js`](src/app-settings.js), [`src/zion-3d-loader.js`](src/zion-3d-loader.js), [`public/service-worker.js`](public/service-worker.js))
+  - [`docs/0. reference-data-progress.md`](docs/0.%20reference-data-progress.md): Google Sheets reference sync & offline snapshots ([`scripts/sync-reference-data.js`](scripts/sync-reference-data.js), [`src/offline-data.json`](src/offline-data.json))
+  - [`docs/0. render.md`](docs/0.%20render.md): 3D rendering benchmark & quality preset metrics ([`src/app-settings.js`](src/app-settings.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js))
+- **Level `1.` (Single Sub-Unit / Page)**
+  - [`docs/1. bible.md`](docs/1.%20bible.md): Bible books & translations ([`src/bible.js`](src/bible.js), [`public/data/bible.csv`](public/data/bible.csv), `json/*.json`)
+  - [`docs/1. character.md`](docs/1.%20character.md): Character bios & 3D avatars ([`src/Bio.js`](src/Bio.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js))
+  - [`docs/1. family.md`](docs/1.%20family.md): Genealogy & family tree ([`src/family.js`](src/family.js), [`public/data/family.csv`](public/data/family.csv), [`docs/family-planning.json`](docs/family-planning.json))
+  - [`docs/1. FAQ.md`](docs/1.%20FAQ.md): FAQ & local semantic chatbot ([`src/bible-chatbot.js`](src/bible-chatbot.js), [`src/bible-chat-model.js`](src/bible-chat-model.js), [`src/faq-question-bank-1000.json`](src/faq-question-bank-1000.json), [`public/data/faq.csv`](public/data/faq.csv))
+  - [`docs/1. geo.md`](docs/1.%20geo.md): Historical geo boundaries & periods ([`src/Geo.js`](src/Geo.js), [`public/data/geo.csv`](public/data/geo.csv), [`public/data/geo-timeline.geojson`](public/data/geo-timeline.geojson))
+  - [`docs/1. journey.md`](docs/1.%20journey.md): Biblical journeys & routes ([`src/journey.js`](src/journey.js), [`public/data/journeys.csv`](public/data/journeys.csv))
+  - [`docs/1. locations.md`](docs/1.%20locations.md): Map locations & coordinates ([`src/main.js`](src/main.js), [`public/data/locations.csv`](public/data/locations.csv))
+  - [`docs/1. progress.md`](docs/1.%20progress.md): Reading progress & unlockable minigames ([`src/reading-progress.js`](src/reading-progress.js), [`src/bible-minigames.js`](src/bible-minigames.js))
+  - [`docs/1. terrain.md`](docs/1.%20terrain.md): Zion 3D terrain & architecture ([`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/zion-3d-loader.js`](src/zion-3d-loader.js))
+  - [`docs/1. timeline.md`](docs/1.%20timeline.md): Biblical events timeline ([`src/main.js`](src/main.js), [`src/utils.js`](src/utils.js))
+- **Level `2.` (Supporting Services & Handoff)**
+  - [`docs/2. ai-assistant-handoff.md`](docs/2.%20ai-assistant-handoff.md): AI assistant handoff & core module index ([`index.html`](index.html), [`src/main.js`](src/main.js), [`tests/priority3.test.js`](tests/priority3.test.js))
+  - [`docs/2. firebase-setup.md`](docs/2.%20firebase-setup.md): Firebase sync, App Check & deployment ([`src/firebase-progress-sync.js`](src/firebase-progress-sync.js), [`netlify.toml`](netlify.toml))
 
 ### Getting Started and Checks
 
@@ -201,4 +249,4 @@ npm run build
 
 ### Follow-up Implementation
 
-The main remaining tasks are to verify the live Netlify deployment and Service Worker updates, confirm translation and data sources and licensing, and decide whether to migrate the active JavaScript entry point to TypeScript. See [`followup.md`](./followup.md).
+Completed repository and offline-optimization work is documented above and in [`docs/0. Optimization.md`](docs/0.%20Optimization.md); the main remaining tasks are to verify the live Netlify deployment and Service Worker updates, confirm translation and data sources and licensing, and evaluate incremental TypeScript migration or per-book translation JSON splitting. See [`followup.md`](./followup.md).

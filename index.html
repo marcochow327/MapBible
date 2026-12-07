@@ -321,6 +321,12 @@
 <section id="readingProgressContainer" class="zion-fullscreen-shell" aria-label="磐石聖城 3D">
     <div id="progressVillageScene" class="progress-village-scene" data-house-level="0" role="img" aria-label="磐石聖城：風雨棚屋，1 位村民">
         <div id="progressZion3DCanvas" class="zion-3d-canvas" aria-hidden="true"></div>
+        <div id="zion3DLoadingOverlay" class="zion-3d-loading-overlay" role="status" aria-live="polite" hidden>
+            <div class="zion-3d-loading-card">
+                <div class="zion-3d-loading-spinner" aria-hidden="true"></div>
+                <p class="zion-3d-loading-text">3D 聖城載入中，請稍候…</p>
+            </div>
+        </div>
         <div id="zionMurmurLayer" class="zion-murmur-layer" aria-hidden="true"></div>
         <span id="progressHouseNameOverlay" class="progress-house-name-mobile" aria-hidden="true">風雨棚屋</span>
         <span class="zion-3d-hint" data-i18n="hud.hint">拖曳旋轉 · 滾輪縮放 · 點擊建築或人物查看升級</span>
@@ -743,7 +749,8 @@
             <label class="app-settings-field">
                 <span data-i18n="settings.landing">開啟應用程式時的預設頁面</span>
                 <select id="settingLandingMode">
-                    <option value="progress">🏰 磐石聖城 3D（預設）</option>
+                    <option value="auto">✨ 自動偵測（低／中階裝置優先 2D 地圖）</option>
+                    <option value="progress">🏰 磐石聖城 3D</option>
                     <option value="default">🌍 全地圖模式</option>
                     <option value="bible">📖 聖經研讀</option>
                     <option value="journey">🚶 旅程模式</option>
@@ -778,7 +785,7 @@
                 <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> 國界資料屬公有領域。</li>
                 <li>古代歷史疆界：<a href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC 政治疆界資料</a>採 ODbL 1.0，依 Talbert 編《Barrington Atlas of the Greek and Roman World》(2000) 並經 AWMC 修訂。</li>
                 <li><a href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a>資料預設為 CC0，個別圖徵的 license 標籤優先。使用腓尼基 <a href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a>（Woolmer 與 Markoe，2017）、新亞述 <a href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a>、<a href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a>（van de Mieroop，2005；後者另參 Karen Radner，UCL，2012），以及阿爾扎瓦 <a href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a>（van de Mieroop，2004）。</li>
-                <li>敘利亞與埃及行省圖徵分別見 OHM <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a>、<a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>；兩者未附歷史文獻來源，地圖中標示為較低可信度。完整來源審查與未採用候選資料見 <code>docs/geo.md</code>。</li>
+                <li>敘利亞與埃及行省圖徵分別見 OHM <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a>、<a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>；兩者未附歷史文獻來源，地圖中標示為較低可信度。完整來源審查與未採用候選資料見 <code>docs/1. geo.md</code>。</li>
                 <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>；本專案採用 Wikidata 來源的座標，資料集採 CC BY 4.0。</li>
                 <li>線上地圖圖磚：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 貢獻者</a>，依 ODbL 1.0 提供；圖磚使用遵循<a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">服務政策</a>。</li>
                 <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> 採 BSD-2-Clause；Leaflet.markercluster 及 PapaParse 採 MIT。</li>
@@ -792,7 +799,7 @@
                 <li><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> country-boundary data is public domain.</li>
                 <li>Ancient boundaries: the <a href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC political-shading data</a> is ODbL 1.0, based on Talbert, ed., <i>Barrington Atlas of the Greek and Roman World</i> (2000), with AWMC modifications.</li>
                 <li><a href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a> data is CC0 by default; feature-level license tags take precedence. Used Phoenicia <a href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a> (Woolmer and Markoe, 2017), Neo-Assyria <a href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a> and <a href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a> (van de Mieroop, 2005; the latter also cites Karen Radner, UCL, 2012), and Arzawa <a href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a> (van de Mieroop, 2004).</li>
-                <li>The Syria and Egypt province features are OHM relations <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a> and <a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>; neither includes a historical bibliography, so both are marked lower-confidence. See <code>docs/geo.md</code> for the full source review and rejected candidates.</li>
+                <li>The Syria and Egypt province features are OHM relations <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a> and <a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>; neither includes a historical bibliography, so both are marked lower-confidence. See <code>docs/1. geo.md</code> for the full source review and rejected candidates.</li>
                 <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>; this project uses Wikidata-sourced coordinates. The dataset is licensed CC BY 4.0.</li>
                 <li>Online map tiles © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>, available under ODbL 1.0; tile usage follows the <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">service policy</a>.</li>
                 <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> is BSD-2-Clause; Leaflet.markercluster and PapaParse are MIT.</li>
@@ -817,7 +824,7 @@
     <script src="/src/Bio.js"></script>
     <script type="module" src="/src/app-settings.js"></script>
     <script type="module" src="/src/reading-progress.js"></script>
-    <script type="module" src="/src/zion-3d-scene.js"></script>
+    <script type="module" src="/src/zion-3d-loader.js"></script>
     <script type="module" src="/src/bible-minigames.js"></script>
     <script type="module" src="/src/firebase-progress-sync.js"></script>
     <script type="module" src="/src/bible-chat-model.js"></script>

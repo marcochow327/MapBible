@@ -559,7 +559,7 @@ async function initializeCloudSync() {
     const configured = requiredConfig.every(value => value.length > 0);
     if (!configured) {
         if (signInButton) signInButton.disabled = true;
-        setCloudStatus('Google 雲端同步尚未設定。請依 docs/firebase-setup.md 設定。');
+        setCloudStatus('Google 雲端同步尚未設定。請依 docs/2. firebase-setup.md 設定。');
         return;
     }
 

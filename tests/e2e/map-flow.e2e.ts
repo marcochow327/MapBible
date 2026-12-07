@@ -317,7 +317,7 @@ test('renders the regional basemap after the application is ready on mobile', as
     navigationLoadMs: Math.round(performance.getEntriesByType('navigation')[0]?.loadEventEnd || 0),
     appReadyMs: Math.round(performance.getEntriesByName('mapbible:app-ready')[0]?.startTime || 0),
     regionalReadyMs: performance.getEntriesByName('mapbible:regional-basemap-ready')[0]?.startTime || null,
-    regionalPaths: document.querySelectorAll('.leaflet-offlineRegional-pane path:not([d="M0 0"])').length,
+    regionalPaths: document.querySelectorAll('.leaflet-offlineRegional-pane canvas, .leaflet-offlineRegional-pane path:not([d="M0 0"])').length,
   }));
   expect(startupMetrics.regionalReadyMs).toBeNull();
   expect(startupMetrics.regionalPaths).toBe(0);
@@ -327,7 +327,7 @@ test('renders the regional basemap after the application is ready on mobile', as
     Math.round(performance.getEntriesByName('mapbible:regional-basemap-ready')[0].startTime)
   );
   expect(regionalReadyMs).toBeGreaterThan(startupMetrics.appReadyMs);
-  await expect(page.locator('.leaflet-offlineRegional-pane path:not([d="M0 0"])').first()).toBeVisible();
+  await expect(page.locator('.leaflet-offlineRegional-pane canvas, .leaflet-offlineRegional-pane path:not([d="M0 0"])').first()).toBeVisible();
   console.log(`Mobile cold start: load ${startupMetrics.navigationLoadMs} ms, app ready ${startupMetrics.appReadyMs} ms, regional map ${regionalReadyMs} ms`);
 });
 

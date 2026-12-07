@@ -2308,26 +2308,137 @@ async function processBibleLinks() {
 }
 
 
+function findFamilyRowByPersonId(personId, familyRows) {
+    const targetId = String(personId ?? '').trim();
+    if (!targetId) return null;
+
+    const rows = Array.isArray(familyRows)
+        ? familyRows
+        : ((typeof window !== 'undefined' && Array.isArray(window.familyDataRows)) ? window.familyDataRows : []);
+
+    const matchedRow = rows.find(row => String(row?.PersonID ?? row?.personID ?? '').trim() === targetId);
+    if (matchedRow) return matchedRow;
+
+    if (typeof bibleFamilyTree !== 'undefined' && Array.isArray(bibleFamilyTree)) {
+        const visited = new Set();
+        const stack = [...bibleFamilyTree];
+        while (stack.length > 0) {
+            const node = stack.pop();
+            if (!node || visited.has(node)) continue;
+            visited.add(node);
+            if (String(node.PersonID ?? node.personID ?? '').trim() === targetId) {
+                return node;
+            }
+            if (Array.isArray(node.children)) stack.push(...node.children);
+            if (Array.isArray(node.olderSiblings)) stack.push(...node.olderSiblings);
+            if (Array.isArray(node.youngerSiblings)) stack.push(...node.youngerSiblings);
+        }
+    }
+
+    return null;
+}
+
+function isPersonConnectedToFamilyTree(row, familyRows) {
+    if (!row) return false;
+    const rows = Array.isArray(familyRows)
+        ? familyRows
+        : ((typeof window !== 'undefined' && Array.isArray(window.familyDataRows)) ? window.familyDataRows : []);
+
+    if (rows.length > 0) {
+        const byId = new Map();
+        rows.forEach(item => {
+            const id = String(item?.PersonID ?? item?.personID ?? '').trim();
+            if (id && !byId.has(id)) byId.set(id, item);
+        });
+
+        const visited = new Set();
+        let current = row;
+        while (current) {
+            const currentId = String(current.PersonID ?? current.personID ?? '').trim();
+            if (currentId) {
+                if (visited.has(currentId)) break;
+                visited.add(currentId);
+            }
+            const mainVal = String(current.Main ?? '').trim().toUpperCase();
+            const matthewVal = String(current.Main_Matthew ?? '').trim().toUpperCase();
+            if (mainVal === 'Y' || matthewVal === 'Y') {
+                return true;
+            }
+            const parentId = String(current.ParentID ?? current.parentID ?? '').trim();
+            if (!parentId) break;
+            current = byId.get(parentId) || null;
+        }
+    }
+
+    const targetId = String(row.PersonID ?? row.personID ?? '').trim();
+    if (targetId && typeof bibleFamilyTree !== 'undefined' && Array.isArray(bibleFamilyTree)) {
+        const visited = new Set();
+        const stack = [...bibleFamilyTree];
+        while (stack.length > 0) {
+            const node = stack.pop();
+            if (!node || visited.has(node)) continue;
+            visited.add(node);
+            if (String(node.PersonID ?? node.personID ?? '').trim() === targetId) {
+                return true;
+            }
+            if (Array.isArray(node.children)) stack.push(...node.children);
+            if (Array.isArray(node.olderSiblings)) stack.push(...node.olderSiblings);
+            if (Array.isArray(node.youngerSiblings)) stack.push(...node.youngerSiblings);
+        }
+    }
+
+    return false;
+}
+
+function resolveEntityActionAvailability(personId, locationValue, familyRows) {
+    const row = findFamilyRowByPersonId(personId, familyRows);
+    const mainVal = row ? String(row.Main ?? '').trim().toUpperCase() : '';
+    const hasFamily = Boolean(
+        row &&
+        (mainVal === 'Y' || mainVal === 'N') &&
+        isPersonConnectedToFamilyTree(row, familyRows)
+    );
+    const hasBio = Boolean(row && String(row.Biography ?? '').trim());
+    const birthRaw = row ? String(row.Birth_Year ?? '').trim() : '';
+    const deathRaw = row ? String(row.Death_Year ?? '').trim() : '';
+    const hasTimeline = Boolean(
+        row &&
+        birthRaw &&
+        deathRaw &&
+        !Number.isNaN(Number.parseInt(birthRaw, 10)) &&
+        !Number.isNaN(Number.parseInt(deathRaw, 10))
+    );
+    const hasLocation = Boolean(String(locationValue ?? '').trim());
+    return { hasFamily, hasBio, hasTimeline, hasLocation };
+}
+
+if (typeof window !== 'undefined') {
+    window.resolveEntityActionAvailability = resolveEntityActionAvailability;
+}
+
 /**
  * 綁定點擊跳轉事件 (包含雙重模式的浮動視窗)
  */
-function bindBibleLinkEvents() {
+function bindBibleLinkEvents(root = document) {
     // 1. 初始化共用的彈出小框框 (Dual Popup UI)
     let dualPopup = document.getElementById('dualMatchPopup');
     if (!dualPopup) {
         dualPopup = document.createElement('div');
         dualPopup.id = 'dualMatchPopup';
         // 使用 Tailwind 建立樣式，確保不佔滿橫向空間 (w-auto)
-        dualPopup.className = 'absolute z-[9999] hidden shadow-xl rounded-lg flex overflow-hidden border border-stone-200 text-sm font-bold bg-white transition-opacity duration-200 w-auto';
+        dualPopup.className = 'fixed z-[9999] hidden shadow-xl rounded-lg flex overflow-hidden border border-stone-200 text-sm font-bold bg-white transition-opacity duration-200 w-auto';
         dualPopup.innerHTML = `
-            <button id="btnDualPerson" class="px-5 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border-r border-stone-200 border-b-4 border-blue-300 transition-colors flex items-center justify-center whitespace-nowrap">
-                🧔🏻人物
+            <button id="btnDualPerson" data-entity-action="family" class="px-5 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border-r border-stone-200 border-b-4 border-blue-300 transition-colors flex items-center justify-center whitespace-nowrap">
+                🌳族譜
             </button>
-            <button id="btnDualLocation" class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-r border-stone-200 border-b-4 border-emerald-300 transition-colors flex items-center justify-center whitespace-nowrap">
-                📍地點
-            </button>
-            <button id="btnDualBio" class="px-5 py-2.5 bg-amber-50 text-amber-700 hover:bg-amber-100 border-b-4 border-amber-300 transition-colors flex items-center justify-center whitespace-nowrap">
+            <button id="btnDualBio" data-entity-action="bio" class="px-5 py-2.5 bg-amber-50 text-amber-700 hover:bg-amber-100 border-r border-stone-200 border-b-4 border-amber-300 transition-colors flex items-center justify-center whitespace-nowrap">
                 📜生平
+            </button>
+            <button id="btnDualTimeline" data-entity-action="timeline" class="px-5 py-2.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border-r border-stone-200 border-b-4 border-indigo-300 transition-colors flex items-center justify-center whitespace-nowrap">
+                ⏳時間軸
+            </button>
+            <button id="btnDualLocation" data-entity-action="location" class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-b-4 border-emerald-300 transition-colors flex items-center justify-center whitespace-nowrap">
+                📍地點
             </button>
         `;
         document.body.appendChild(dualPopup);
@@ -2342,7 +2453,8 @@ function bindBibleLinkEvents() {
     }
 
     // 2. 綁定所有經文內超連結
-    document.querySelectorAll('.bible-hyperlink').forEach(el => {
+    const queryRoot = (root && typeof root.querySelectorAll === 'function') ? root : document;
+    queryRoot.querySelectorAll('.bible-hyperlink').forEach(el => {
         if (el.dataset.listenerAdded) return;
         el.dataset.listenerAdded = 'true';
 
@@ -2362,18 +2474,41 @@ function bindBibleLinkEvents() {
             
             const showActionPopup = (targetEl, { personId, locationValue }) => {
                 const btnP = document.getElementById('btnDualPerson');
-                const btnL = document.getElementById('btnDualLocation');
                 const btnB = document.getElementById('btnDualBio');
+                const btnT = document.getElementById('btnDualTimeline');
+                const btnL = document.getElementById('btnDualLocation');
 
-                btnL.style.display = locationValue ? 'flex' : 'none';
+                const { hasFamily, hasBio, hasTimeline, hasLocation } = resolveEntityActionAvailability(personId, locationValue);
+
+                const buttonStates = [
+                    { btn: btnP, visible: hasFamily },
+                    { btn: btnB, visible: hasBio },
+                    { btn: btnT, visible: hasTimeline },
+                    { btn: btnL, visible: hasLocation }
+                ];
+
+                const visibleButtons = buttonStates.filter(item => item.visible && item.btn);
+                if (visibleButtons.length === 0) {
+                    dualPopup.classList.add('hidden');
+                    dualPopup.style.display = 'none';
+                    return;
+                }
+
+                buttonStates.forEach(({ btn, visible }) => {
+                    if (!btn) return;
+                    btn.style.display = visible ? 'flex' : 'none';
+                    btn.classList.remove('border-r', 'border-stone-200');
+                });
+                visibleButtons.slice(0, -1).forEach(({ btn }) => {
+                    btn.classList.add('border-r', 'border-stone-200');
+                });
 
                 const rect = targetEl.getBoundingClientRect();
-                const scrollLeft = window.pageXOffset || document.documentElement.scrollLeft;
-                const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
 
                 dualPopup.style.display = 'flex';
                 dualPopup.classList.remove('hidden');
                 const popupWidth = dualPopup.offsetWidth;
+                const popupHeight = dualPopup.offsetHeight;
 
                 let targetLeft = rect.left + (rect.width / 2) - (popupWidth / 2);
                 const screenMargin = 10;
@@ -2383,27 +2518,46 @@ function bindBibleLinkEvents() {
                     targetLeft = window.innerWidth - popupWidth - screenMargin;
                 }
 
-                dualPopup.style.left = `${targetLeft + scrollLeft}px`;
-                dualPopup.style.top = `${rect.bottom + scrollTop + 8}px`;
+                let targetTop = rect.bottom + 8;
+                if (rect.bottom + popupHeight + 8 > window.innerHeight && rect.top - popupHeight - 8 > screenMargin) {
+                    targetTop = rect.top - popupHeight - 8;
+                }
 
-                btnP.onclick = (event) => {
-                    event.stopPropagation();
-                    dualPopup.classList.add('hidden');
-                    dualPopup.style.display = 'none';
-                    executePersonLink(personId);
-                };
-                btnL.onclick = (event) => {
-                    event.stopPropagation();
-                    dualPopup.classList.add('hidden');
-                    dualPopup.style.display = 'none';
-                    if (locationValue) executeLocationLink(locationValue);
-                };
-                btnB.onclick = (event) => {
-                    event.stopPropagation();
-                    dualPopup.classList.add('hidden');
-                    dualPopup.style.display = 'none';
-                    executeBioLink(personId);
-                };
+                dualPopup.style.left = `${targetLeft}px`;
+                dualPopup.style.top = `${targetTop}px`;
+
+                if (btnP) {
+                    btnP.onclick = (event) => {
+                        event.stopPropagation();
+                        dualPopup.classList.add('hidden');
+                        dualPopup.style.display = 'none';
+                        executePersonLink(personId);
+                    };
+                }
+                if (btnB) {
+                    btnB.onclick = (event) => {
+                        event.stopPropagation();
+                        dualPopup.classList.add('hidden');
+                        dualPopup.style.display = 'none';
+                        executeBioLink(personId);
+                    };
+                }
+                if (btnT) {
+                    btnT.onclick = (event) => {
+                        event.stopPropagation();
+                        dualPopup.classList.add('hidden');
+                        dualPopup.style.display = 'none';
+                        executeTimelineLink(personId);
+                    };
+                }
+                if (btnL) {
+                    btnL.onclick = (event) => {
+                        event.stopPropagation();
+                        dualPopup.classList.add('hidden');
+                        dualPopup.style.display = 'none';
+                        if (locationValue) executeLocationLink(locationValue);
+                    };
+                }
             };
 
             // === 雙重身份模式 ===
@@ -2547,7 +2701,7 @@ function linkBibleEntitiesInElement(containerEl) {
         textNode.parentNode.replaceChild(frag, textNode);
     });
 
-    bindBibleLinkEvents();
+    bindBibleLinkEvents(containerEl);
 }
 
 if (typeof window !== 'undefined') {
@@ -2560,6 +2714,9 @@ function executePersonLink(value) {
     console.log(`[Link] 準備跳轉人物族譜: ${value}`);
     if (typeof changeMode === 'function') changeMode('family');
     setTimeout(() => {
+        if (document.getElementById('familyTimelineView') && typeof window.setFamilyGenealogy === 'function') {
+            window.setFamilyGenealogy('luke');
+        }
         if (typeof window.forceExpandToNode === 'function') {
             window.forceExpandToNode(value);
         } else if (typeof window.highlightFamilyNode === 'function') {
@@ -2573,6 +2730,17 @@ function executeBioLink(personID) {
     setTimeout(() => {
         if (typeof window.selectBioPerson === 'function') {
             window.selectBioPerson(personID);
+        }
+    }, 500);
+}
+
+function executeTimelineLink(personID) {
+    if (typeof changeMode === 'function') changeMode('family');
+    setTimeout(() => {
+        if (typeof window.focusTimelinePerson === 'function') {
+            window.focusTimelinePerson(personID);
+        } else if (typeof window.setFamilyGenealogy === 'function') {
+            window.setFamilyGenealogy('lifespan');
         }
     }, 500);
 }

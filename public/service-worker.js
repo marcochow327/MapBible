@@ -8,6 +8,7 @@ const OFFLINE_SETTINGS_CACHE = `${CACHE_PREFIX}settings-v1`;
 const OFFLINE_SETTINGS_URL = '/__mapbible_offline_access__';
 const OFFLINE_BUILD_MARKER_URL = '/__mapbible_offline_build__';
 const PRE_CACHED_TRANSLATIONS = ['/json/cuv.json', '/json/kjv.json'];
+const CORE_INSTALL_DATA = ['/data/locations.csv'];
 const PRE_CACHED_REFERENCE_DATA = [
   '/data/locations.csv',
   '/data/journeys.csv',
@@ -34,13 +35,7 @@ const PRE_CACHED_ZION3D_ASSETS = [
   '/asset/zion3d/textures/terrain_diff.jpg',
   '/asset/zion3d/textures/terrain_nor.jpg',
   '/asset/zion3d/textures/terrain_rough.jpg',
-  '/asset/zion3d/characters/Abraham.glb',
-  '/asset/zion3d/characters/man_king.glb',
-  '/asset/zion3d/characters/man_farmer.glb',
-  '/asset/zion3d/characters/man_adventurer.glb',
-  '/asset/zion3d/characters/woman_medieval.glb',
-  '/asset/zion3d/characters/woman_worker.glb',
-  '/asset/zion3d/characters/donkey.glb',
+  '/asset/zion3d/nature/donkey.glb',
   '/asset/zion3d/nature/olive_tree.glb',
   '/asset/zion3d/nature/olive_tree_2.glb',
   '/asset/zion3d/nature/cypress_tree.glb',
@@ -57,7 +52,7 @@ const OFFLINE_ACCESS_ASSETS = [
   '/json/ncv.json',
   '/json/bbe.json',
 ];
-const PRE_CACHED_DATA = [...PRE_CACHED_REFERENCE_DATA];
+const PRE_CACHED_DATA = [...CORE_INSTALL_DATA];
 const REQUIRED_ASSETS = [
   '/',
   '/index.html',
@@ -106,31 +101,67 @@ async function loadOfflineAccessPreference() {
   return offlineAccessSettingPromise;
 }
 
-async function sendOfflineStatus(source, status, errorMessage) {
+async function sendOfflineStatus(source, status, errorMessage, extra = {}) {
   if (!source || typeof source.postMessage !== 'function') return;
   source.postMessage({
     type: 'OFFLINE_ACCESS_STATUS',
     enabled: offlineAccessEnabled,
     status,
     error: errorMessage || null,
+    ...extra,
   });
 }
 
-async function cacheOfflineAccessAssets(requestId, signal) {
+async function hasEnoughStorageQuota(minBytes = 25 * 1024 * 1024) {
+  try {
+    if (!self.navigator?.storage?.estimate) return true;
+    const { quota, usage } = await self.navigator.storage.estimate();
+    if (typeof quota === 'number' && typeof usage === 'number') {
+      return (quota - usage) >= minBytes;
+    }
+  } catch {
+    return true;
+  }
+  return true;
+}
+
+async function cacheOfflineAccessAssets(requestId, signal, source) {
   const cache = await caches.open(OFFLINE_CACHE);
   const marker = await cache.match(OFFLINE_BUILD_MARKER_URL);
-  const allPresent = await Promise.all(PRE_CACHED_OFFLINE_ASSETS.map(asset => cache.match(asset)));
-  if (marker && await marker.text() === BUILD_ID && allPresent.every(Boolean)) return;
+  const allOfflineAssets = [...PRE_CACHED_OFFLINE_ASSETS, ...PRE_CACHED_REFERENCE_DATA.filter(a => !CORE_INSTALL_DATA.includes(a))];
+  const buildMatches = marker && (await marker.text()) === BUILD_ID;
+  const cachedChecks = await Promise.all(allOfflineAssets.map(asset => cache.match(asset)));
+  if (buildMatches && cachedChecks.every(Boolean)) return;
 
-  for (const asset of PRE_CACHED_OFFLINE_ASSETS) {
+  if (!(await hasEnoughStorageQuota())) {
+    throw new Error('瀏覽器剩餘儲存空間不足（需約 25 MB 以上）');
+  }
+
+  const total = allOfflineAssets.length;
+  let completed = 0;
+
+  for (let index = 0; index < allOfflineAssets.length; index++) {
+    const asset = allOfflineAssets[index];
     if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
-    if (!marker && await cache.match(asset)) continue;
-    const response = await fetch(asset, { cache: 'reload', signal });
+    if (cachedChecks[index] && buildMatches) {
+      completed++;
+      continue;
+    }
+    const existing = cachedChecks[index] || await cache.match(asset);
+    if (existing && !marker) {
+      completed++;
+      continue;
+    }
+    const response = await fetch(asset, { signal });
     if (!response.ok) {
       throw new Error(`Failed to cache offline asset ${asset}: ${response.status}`);
     }
     if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
     await cache.put(asset, response);
+    completed++;
+    if (completed === total || completed % 5 === 0) {
+      await sendOfflineStatus(source, 'downloading', null, { completed, total });
+    }
   }
   if (requestId === offlineAccessRequestId && offlineAccessEnabled) {
     await cache.put(OFFLINE_BUILD_MARKER_URL, new Response(BUILD_ID));
@@ -144,6 +175,11 @@ async function removeOfflineAccessAssets() {
   );
   await Promise.all(relevantCaches.map(async name => {
     const cache = await caches.open(name);
+    if (name === OFFLINE_CACHE) {
+      const keys = await cache.keys();
+      await Promise.all(keys.map(req => cache.delete(req)));
+      return;
+    }
     await Promise.all(OFFLINE_ACCESS_ASSETS.map(asset =>
       cache.delete(new URL(asset, self.location.origin).href)
     ));
@@ -173,7 +209,7 @@ async function setOfflineAccess(enabled, source) {
   await sendOfflineStatus(source, 'downloading');
   try {
     offlineAccessOperation = offlineAccessOperation.catch(() => {})
-      .then(() => cacheOfflineAccessAssets(requestId, downloadController.signal));
+      .then(() => cacheOfflineAccessAssets(requestId, downloadController.signal, source));
     await offlineAccessOperation;
     if (requestId === offlineAccessRequestId && offlineAccessEnabled) {
       await sendOfflineStatus(source, 'ready');
@@ -379,8 +415,11 @@ self.addEventListener('fetch', (event) => {
   const isTranslation = isLocalResource
     && url.pathname.startsWith('/json/')
     && url.pathname.endsWith('.json');
+  const isCharacterModel = isLocalResource
+    && url.pathname.startsWith('/asset/zion3d/characters/')
+    && url.pathname.endsWith('.glb');
   const isOfflineAccessAsset = isLocalResource
-    && (OFFLINE_ACCESS_ASSETS.includes(url.pathname) || isTranslation);
+    && (OFFLINE_ACCESS_ASSETS.includes(url.pathname) || isTranslation || isCharacterModel);
   if (isOfflineAccessAsset) {
     event.respondWith((async () => {
       const enabled = await loadOfflineAccessPreference();

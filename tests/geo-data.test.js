@@ -166,13 +166,14 @@ test('Geo CSV snapshot maps each GeoJSON feature into an ordered section', () =>
         [...new Set(geoSnapshot.data.map(row => row.id))],
         Array.from({ length: 18 }, (_, index) => String(index + 1))
     );
+    const stripPeriodYears = (label) => String(label || '').replace(/[（(][^）)]*[）)]\s*$/, '').trim();
     for (const feature of geoTimeline.features) {
         const row = geoSnapshot.data.find(item => item.featureId === String(feature.id));
         assert.ok(row, `Geo snapshot is missing feature ${feature.id}`);
         assert.equal(row.id, String(feature.properties.periodOrder + 1));
         assert.equal(Number(row.StartYear), feature.properties.startYear);
         assert.equal(Number(row.EndYear), feature.properties.endYear);
-        assert.equal(row.Name, feature.properties.period);
+        assert.equal(stripPeriodYears(row.Name), stripPeriodYears(feature.properties.period));
         assert.equal(row.nation, feature.properties.name);
         assert.equal(row.type, feature.properties.type === 'israel' ? 'israel' : 'enemy');
     }

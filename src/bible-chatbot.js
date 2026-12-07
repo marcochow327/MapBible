@@ -1938,6 +1938,9 @@ function appendFormattedAiChatMessage(text, options = {}) {
     }
 
     flushList();
+    if (typeof window.linkBibleEntitiesInElement === 'function') {
+        window.linkBibleEntitiesInElement(message);
+    }
 
     const trailingElements = [];
     if (options.referenceAction) {
@@ -2155,6 +2158,42 @@ function updateChatPanelKeyboardInset(panel, input) {
     panel.style.setProperty('--chat-keyboard-inset', `${keyboardInset}px`);
 }
 
+function formatVoiceRecognitionError(errorCode, { isIOS = false, isSecureContext = true } = {}) {
+    if (!isSecureContext) {
+        return '語音輸入需要 HTTPS 安全連線，或請直接使用手機鍵盤麥克風。';
+    }
+    const code = String(errorCode || '').trim().toLowerCase();
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+        if (isIOS) {
+            return 'iPhone 瀏覽器未啟用語音辨識：請用 Safari 開啟並到「設定 > 一般 > 鍵盤」開啟「啟用聽寫」，或點輸入框改用 iPhone 鍵盤麥克風。';
+        }
+        return '請允許瀏覽器使用麥克風權限後再試。';
+    }
+    if (code === 'no-speech') {
+        return '沒有偵測到語音，請靠近麥克風再試一次。';
+    }
+    if (code === 'audio-capture') {
+        return '找不到可用的麥克風裝置。';
+    }
+    if (code === 'network') {
+        return '語音辨識需要網路連線，請檢查網路後再試。';
+    }
+    return '此瀏覽器目前無法啟動語音辨識，請點擊輸入框使用鍵盤麥克風。';
+}
+
+function extractSpeechRecognitionTranscript(results) {
+    if (!results || typeof results.length !== 'number') return '';
+    let combined = '';
+    for (let i = 0; i < results.length; i += 1) {
+        const res = results[i];
+        const piece = res?.[0]?.transcript;
+        if (typeof piece === 'string') {
+            combined += piece;
+        }
+    }
+    return combined.trim();
+}
+
 function initializeBibleChatbot() {
     const form = document.getElementById('bibleChatForm');
     const input = document.getElementById('bibleChatInput');
@@ -2165,52 +2204,170 @@ function initializeBibleChatbot() {
 
     if (voiceBtn) {
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const isIOS = /iPad|iPhone|iPod/i.test(navigator.userAgent || '') ||
+            (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+
+        let voiceStatus = document.getElementById('bibleChatVoiceStatus');
+        if (!voiceStatus && form?.parentNode) {
+            voiceStatus = document.createElement('div');
+            voiceStatus.id = 'bibleChatVoiceStatus';
+            voiceStatus.className = 'bible-chat-voice-status';
+            voiceStatus.setAttribute('role', 'status');
+            voiceStatus.setAttribute('aria-live', 'polite');
+            voiceStatus.hidden = true;
+            form.parentNode.insertBefore(voiceStatus, form);
+        }
+
+        let statusTimer = null;
+        const clearVoiceStatus = () => {
+            if (statusTimer !== null) {
+                window.clearTimeout(statusTimer);
+                statusTimer = null;
+            }
+            if (voiceStatus) {
+                voiceStatus.textContent = '';
+                voiceStatus.classList.remove('is-error');
+                voiceStatus.hidden = true;
+            }
+        };
+
+        const showVoiceStatus = (message, { isError = false, durationMs = 5000 } = {}) => {
+            if (!voiceStatus) return;
+            if (statusTimer !== null) {
+                window.clearTimeout(statusTimer);
+                statusTimer = null;
+            }
+            voiceStatus.textContent = message;
+            voiceStatus.classList.toggle('is-error', Boolean(isError));
+            voiceStatus.hidden = false;
+            if (durationMs > 0) {
+                statusTimer = window.setTimeout(() => {
+                    clearVoiceStatus();
+                }, durationMs);
+            }
+        };
+
         if (!SpeechRecognition) {
             voiceBtn.hidden = true;
         } else {
             let recognition = null;
             let isListening = false;
+            let userStopped = false;
+            let startWatchdog = null;
+
+            const clearWatchdog = () => {
+                if (startWatchdog !== null) {
+                    window.clearTimeout(startWatchdog);
+                    startWatchdog = null;
+                }
+            };
+
             const stopListening = () => {
+                clearWatchdog();
                 isListening = false;
                 voiceBtn.classList.remove('is-listening');
                 voiceBtn.setAttribute('aria-label', '語音輸入');
             };
+
+            input?.addEventListener('input', clearVoiceStatus);
+            form?.addEventListener('submit', clearVoiceStatus);
+
             voiceBtn.addEventListener('click', () => {
                 if (isListening && recognition) {
-                    recognition.stop();
+                    userStopped = true;
+                    try {
+                        recognition.stop();
+                    } catch {
+                        stopListening();
+                        clearVoiceStatus();
+                    }
                     return;
                 }
+
+                const isSecure = window.isSecureContext !== false;
+                if (!isSecure) {
+                    showVoiceStatus(formatVoiceRecognitionError('insecure', { isIOS, isSecureContext: false }), { isError: true, durationMs: 7000 });
+                    return;
+                }
+
+                if (isIOS && document.activeElement === input) {
+                    input.blur();
+                }
+
+                userStopped = false;
                 recognition = new SpeechRecognition();
                 recognition.lang = 'zh-TW';
                 recognition.interimResults = true;
                 recognition.continuous = false;
+                recognition.maxAlternatives = 1;
                 isListening = true;
                 voiceBtn.classList.add('is-listening');
                 voiceBtn.setAttribute('aria-label', '停止語音輸入');
-                let finalTranscript = '';
-                recognition.onresult = event => {
-                    let interim = '';
-                    for (let i = event.resultIndex; i < event.results.length; i += 1) {
-                        const res = event.results[i];
-                        if (res.isFinal) {
-                            finalTranscript += res[0].transcript;
-                        } else {
-                            interim += res[0].transcript;
-                        }
+
+                let hasStarted = false;
+                startWatchdog = window.setTimeout(() => {
+                    if (hasStarted || !isListening) return;
+                    userStopped = true;
+                    try {
+                        recognition.abort();
+                    } catch {
+                        // ignore abort failures on hung WebKit sessions
                     }
-                    input.value = (finalTranscript || interim).trim();
-                };
-                recognition.onerror = () => stopListening();
-                recognition.onend = () => {
                     stopListening();
-                    if (input.value.trim()) {
+                    showVoiceStatus(
+                        formatVoiceRecognitionError('service-not-allowed', { isIOS, isSecureContext: isSecure }),
+                        { isError: true, durationMs: 8000 }
+                    );
+                }, 2500);
+
+                recognition.onstart = () => {
+                    hasStarted = true;
+                    clearWatchdog();
+                    showVoiceStatus('正在聆聽，請說話…（再點一次停止）', { isError: false, durationMs: 0 });
+                };
+
+                recognition.onresult = event => {
+                    hasStarted = true;
+                    clearWatchdog();
+                    const transcript = extractSpeechRecognitionTranscript(event.results);
+                    if (transcript) {
+                        input.value = transcript;
+                    }
+                };
+
+                recognition.onerror = event => {
+                    const code = String(event?.error || '').trim().toLowerCase();
+                    const wasUserStopped = userStopped;
+                    stopListening();
+                    if (wasUserStopped && code === 'aborted') {
+                        clearVoiceStatus();
+                        return;
+                    }
+                    showVoiceStatus(
+                        formatVoiceRecognitionError(code, { isIOS, isSecureContext: window.isSecureContext !== false }),
+                        { isError: true, durationMs: 8000 }
+                    );
+                };
+
+                recognition.onend = () => {
+                    const hadErrorStatus = Boolean(voiceStatus && !voiceStatus.hidden && voiceStatus.classList.contains('is-error'));
+                    stopListening();
+                    if (!hadErrorStatus) {
+                        clearVoiceStatus();
+                    }
+                    if (!isIOS && input.value.trim()) {
                         input.focus();
                     }
                 };
+
                 try {
                     recognition.start();
                 } catch {
                     stopListening();
+                    showVoiceStatus(
+                        formatVoiceRecognitionError('start-failed', { isIOS, isSecureContext: isSecure }),
+                        { isError: true, durationMs: 8000 }
+                    );
                 }
             });
         }

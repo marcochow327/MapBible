@@ -3192,6 +3192,13 @@ body.geo-active #historyTimeline,
     }
 }
 
+@media (min-width: 761px) {
+    .bible-chat-panel,
+    .bible-chat-panel[hidden] {
+        width: min(31.2rem, calc(100vw - 6rem));
+    }
+}
+
 .bible-chat-header {
     display: flex;
     flex-shrink: 0;
@@ -3504,7 +3511,7 @@ ol.bible-chat-list {
 
 .bible-chat-input-wrap input {
     width: 100%;
-    padding-right: 2.35rem;
+    padding-right: 2.55rem;
 }
 
 .bible-chat-voice-btn {
@@ -3512,8 +3519,9 @@ ol.bible-chat-list {
     right: 0.35rem;
     top: 50%;
     transform: translateY(-50%);
-    width: 1.9rem;
-    height: 1.9rem;
+    z-index: 2;
+    width: 2.1rem;
+    height: 2.1rem;
     padding: 0;
     border: 0;
     border-radius: 999px;
@@ -3523,7 +3531,29 @@ ol.bible-chat-list {
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
     transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.bible-chat-voice-status {
+    flex-shrink: 0;
+    padding: 0.42rem 0.75rem;
+    border-top: 1px solid #e8ebdf;
+    background: #f5f7ef;
+    color: #456348;
+    font-size: 0.75rem;
+    line-height: 1.4;
+}
+
+.bible-chat-voice-status.is-error {
+    border-top-color: #f0d7b8;
+    background: #fff6ea;
+    color: #8a4b14;
+}
+
+.bible-chat-voice-status[hidden] {
+    display: none;
 }
 
 .bible-chat-voice-btn:hover {
@@ -4738,8 +4768,64 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .progress-village-scene.has-3d .village-tree,
 .progress-village-scene.has-3d .village-house,
 .progress-village-scene.has-3d .village-rock,
-.progress-village-scene.has-3d .progress-villager-walkers {
+.progress-village-scene.has-3d .progress-villager-walkers,
+.progress-village-scene.is-loading-3d .village-sky,
+.progress-village-scene.is-loading-3d .village-hill,
+.progress-village-scene.is-loading-3d .village-tree,
+.progress-village-scene.is-loading-3d .village-house,
+.progress-village-scene.is-loading-3d .village-rock,
+.progress-village-scene.is-loading-3d .progress-villager-walkers,
+.progress-village-scene.is-3d-ready .village-sky,
+.progress-village-scene.is-3d-ready .village-hill,
+.progress-village-scene.is-3d-ready .village-tree,
+.progress-village-scene.is-3d-ready .village-house,
+.progress-village-scene.is-3d-ready .village-rock,
+.progress-village-scene.is-3d-ready .progress-villager-walkers {
     display: none;
+}
+
+.zion-3d-loading-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(4px);
+}
+
+.zion-3d-loading-overlay[hidden] {
+    display: none;
+}
+
+.zion-3d-loading-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.9rem;
+    color: #44403c;
+}
+
+.zion-3d-loading-spinner {
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 9999px;
+    border: 4px solid #e7e5e4;
+    border-top-color: #b45309;
+    animation: zion-3d-spin 0.85s linear infinite;
+}
+
+.zion-3d-loading-text {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+@keyframes zion-3d-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .zion-3d-canvas {

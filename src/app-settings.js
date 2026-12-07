@@ -1,13 +1,13 @@
 const APP_SETTINGS_STORAGE_KEY = 'mapbible-app-settings';
 
 const DEFAULT_SETTINGS = {
-    landingMode: 'progress',
+    landingMode: 'auto',
     language: 'zh-TW',
     sfxEnabled: true,
     sfxVolume: 0.7,
     bgmEnabled: false,
     bgmVolume: 0.35,
-    graphicsQuality: 'medium',
+    graphicsQuality: 'auto',
     graphicsFps: 30
 };
 
@@ -15,7 +15,7 @@ const VALID_GRAPHICS_QUALITIES = new Set(['auto', 'high', 'medium', 'low']);
 const VALID_GRAPHICS_FPS = new Set([30, 60]);
 
 const VALID_LANDING_MODES = new Set([
-    'progress', 'default', 'bible', 'journey', 'geo', 'family', 'bio'
+    'auto', 'progress', 'default', 'bible', 'journey', 'geo', 'family', 'bio'
 ]);
 
 const I18N_DICTIONARY = {
@@ -131,24 +131,85 @@ function normalizeSettings(raw) {
     };
 }
 
-function detectAutoGraphicsQuality() {
-    if (typeof navigator === 'undefined') return 'medium';
-    const ua = navigator.userAgent || '';
-    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
-    const cores = Number(navigator.hardwareConcurrency) || 4;
-    const mem = Number(navigator.deviceMemory) || 4;
-    if (isMobile) {
-        return (cores >= 6 && mem >= 6) ? 'medium' : 'low';
+function isMobileEnvironment() {
+    if (typeof navigator === 'undefined') return false;
+    const ua = String(navigator.userAgent || '');
+    if (/Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(ua)) return true;
+    return typeof window !== 'undefined'
+        && typeof window.matchMedia === 'function'
+        && Boolean(window.matchMedia('(pointer: coarse)').matches);
+}
+
+function detectDeviceTier() {
+    if (typeof navigator === 'undefined') return 'standard';
+    const isMobile = isMobileEnvironment();
+    const rawCores = Number(navigator.hardwareConcurrency);
+    const cores = Number.isFinite(rawCores) && rawCores > 0 ? rawCores : null;
+    const rawMem = Number(navigator.deviceMemory);
+    const mem = Number.isFinite(rawMem) && rawMem > 0 ? rawMem : null;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const saveData = Boolean(conn?.saveData);
+    const effectiveType = String(conn?.effectiveType || '').toLowerCase();
+
+    if (saveData || effectiveType === 'slow-2g' || effectiveType === '2g') {
+        return 'constrained';
     }
-    if (cores >= 6 && mem >= 6) return 'high';
-    if (cores >= 4) return 'medium';
-    return 'low';
+    if (isMobile) {
+        if ((mem !== null && mem <= 3) || (cores !== null && cores <= 4)) {
+            return 'constrained';
+        }
+        if (effectiveType === '3g' || mem === null || mem < 8 || cores === null || cores < 8) {
+            return 'standard';
+        }
+        return 'high';
+    }
+    if ((mem !== null && mem <= 2) || (cores !== null && cores <= 2)) {
+        return 'constrained';
+    }
+    if (effectiveType === '3g' || (mem !== null && mem <= 4) || (cores !== null && cores <= 4)) {
+        return 'standard';
+    }
+    if (cores !== null && cores >= 6 && (mem === null || mem >= 6)) {
+        return 'high';
+    }
+    return 'standard';
+}
+
+function getRecommendedLandingMode() {
+    return detectDeviceTier() === 'high' ? 'progress' : 'default';
+}
+
+function getRecommendedOfflineAccess() {
+    if (typeof navigator === 'undefined') return true;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn?.saveData) return false;
+    const effectiveType = String(conn?.effectiveType || '').toLowerCase();
+    if (effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g') {
+        return false;
+    }
+    if (isMobileEnvironment() || detectDeviceTier() === 'constrained') {
+        return false;
+    }
+    return true;
+}
+
+function detectAutoGraphicsQuality() {
+    const tier = detectDeviceTier();
+    if (tier === 'constrained') return 'low';
+    if (tier === 'standard') return isMobileEnvironment() ? 'low' : 'medium';
+    return 'high';
 }
 
 function getEffectiveGraphicsQuality() {
     return currentSettings.graphicsQuality === 'auto'
         ? detectAutoGraphicsQuality()
         : currentSettings.graphicsQuality;
+}
+
+function getInitialLandingMode() {
+    return currentSettings.landingMode === 'auto'
+        ? getRecommendedLandingMode()
+        : currentSettings.landingMode;
 }
 
 function loadSettings() {
@@ -514,8 +575,11 @@ window.mapBibleAudio = {
 window.mapBibleSettings = {
     DEFAULT_SETTINGS,
     getSettings: () => ({ ...currentSettings }),
+    detectDeviceTier,
+    getRecommendedLandingMode,
+    getRecommendedOfflineAccess,
     getEffectiveGraphicsQuality,
-    getInitialLandingMode: () => currentSettings.landingMode,
+    getInitialLandingMode,
     updateSettings,
     openSettingsModal,
     applyLanguage,

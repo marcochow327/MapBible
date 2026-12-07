@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { optimizeFeatureCollection } from './optimize-geo-data.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outputDirectory = path.join(projectRoot, 'public', 'data');
@@ -10,12 +11,16 @@ const datasets = [
     name: 'natural-earth-50m-countries',
     url: 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson',
     output: 'natural-earth-50m-countries.geojson',
+    tolerance: 0.025,
+    decimals: 3,
   },
   {
     name: 'natural-earth-10m-biblical-region',
     url: 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson',
     output: 'natural-earth-10m-biblical-region.geojson',
     bounds: biblicalRegionBounds,
+    tolerance: 0.006,
+    decimals: 4,
   },
 ];
 
@@ -39,7 +44,7 @@ function featureIntersectsBounds(feature, bounds) {
   return extent[0] <= east && extent[2] >= west && extent[1] <= north && extent[3] >= south;
 }
 
-async function downloadDataset({ name, url, output, bounds }) {
+async function downloadDataset({ name, url, output, bounds, tolerance = 0, decimals = 4 }) {
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Failed to download ${name}: HTTP ${response.status}`);
@@ -57,11 +62,12 @@ async function downloadDataset({ name, url, output, bounds }) {
       },
       geometry: feature.geometry,
     }));
-  const outputData = JSON.stringify({
+  const optimized = optimizeFeatureCollection({
     type: 'FeatureCollection',
     name,
     features,
-  });
+  }, { tolerance, decimals });
+  const outputData = JSON.stringify(optimized);
   const outputPath = path.join(outputDirectory, output);
 
   await writeFile(outputPath, outputData);

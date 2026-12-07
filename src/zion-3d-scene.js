@@ -3,10 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const ORIGIN_LAT = 31.7767;
 const ORIGIN_LNG = 35.2345;
@@ -17,7 +14,7 @@ const TERRAIN_SIZE = 1200;
 const TERRAIN_SEGMENTS = 96;
 const CAMERA_FAR_PLANE = 2400;
 const TERRAIN_SKIRT_SIZE = 12000;
-const TERRAIN_SKIRT_SEGMENTS = 256;
+const TERRAIN_SKIRT_SEGMENTS = 64;
 const HORIZON_FOG_DENSITY = 0.0018;
 const DESKTOP_CAMERA_MAX_DISTANCE = 135;
 const MOBILE_CAMERA_MAX_DISTANCE = 300;
@@ -49,6 +46,7 @@ const UPGRADE_MARKER_MATERIAL = new THREE.MeshStandardMaterial({
     metalness: 0.08,
     toneMapped: false
 });
+const ELEMENT_BURST_GEOMETRY = new THREE.SphereGeometry(0.14, 6, 6);
 let facilityGlowTexture = null;
 
 const DEFAULT_CAMERA_POS = new THREE.Vector3(-130.382, 173.145, 209.100);
@@ -109,14 +107,24 @@ const TEXTURE_PATHS = {
 };
 
 const CHARACTER_MODEL_PATHS = {
-    abraham: '/asset/zion3d/characters/Abraham.glb',
-    shephard: '/asset/zion3d/props/Shephard.glb',
-    man_king: '/asset/zion3d/characters/man_king.glb',
-    man_farmer: '/asset/zion3d/characters/man_farmer.glb',
-    man_adventurer: '/asset/zion3d/characters/man_adventurer.glb',
-    woman_medieval: '/asset/zion3d/characters/woman_medieval.glb',
-    woman_worker: '/asset/zion3d/characters/woman_worker.glb',
-    donkey: '/asset/zion3d/characters/donkey.glb'
+    abraham: '/asset/zion3d/characters/abraham.glb',
+    daniel: '/asset/zion3d/characters/daniel.glb',
+    david: '/asset/zion3d/characters/david.glb',
+    elijah: '/asset/zion3d/characters/elijah.glb',
+    esther: '/asset/zion3d/characters/esther.glb',
+    isaiah: '/asset/zion3d/characters/isaiah.glb',
+    john: '/asset/zion3d/characters/john.glb',
+    jonah: '/asset/zion3d/characters/jonah.glb',
+    joshua: '/asset/zion3d/characters/joshua.glb',
+    mary: '/asset/zion3d/characters/mary.glb',
+    moses: '/asset/zion3d/characters/moses.glb',
+    nehemiah: '/asset/zion3d/characters/nehemiah.glb',
+    noah: '/asset/zion3d/characters/noah.glb',
+    paul: '/asset/zion3d/characters/paul.glb',
+    peter: '/asset/zion3d/characters/peter.glb',
+    ruth: '/asset/zion3d/characters/ruth.glb',
+    solomon: '/asset/zion3d/characters/solomon.glb',
+    donkey: '/asset/zion3d/nature/donkey.glb'
 };
 
 const NATURE_MODEL_PATHS = {
@@ -127,27 +135,46 @@ const NATURE_MODEL_PATHS = {
 };
 
 const FIGURE_MODEL_MAP = {
-    david: 'man_king',
-    solomon: 'man_king',
-    esther: 'woman_medieval',
-    mary: 'woman_medieval',
-    ruth: 'woman_worker',
-    moses: 'man_adventurer',
-    elijah: 'man_adventurer',
-    joshua: 'man_adventurer',
-    nehemiah: 'man_adventurer',
-    paul: 'man_adventurer',
-    isaiah: 'man_adventurer',
-    daniel: 'man_adventurer',
+    david: 'david',
+    solomon: 'solomon',
+    esther: 'esther',
+    mary: 'mary',
+    ruth: 'ruth',
+    moses: 'moses',
+    elijah: 'elijah',
+    joshua: 'joshua',
+    nehemiah: 'nehemiah',
+    paul: 'paul',
+    isaiah: 'isaiah',
+    daniel: 'daniel',
     abraham: 'abraham',
-    noah: 'man_farmer',
-    peter: 'man_farmer',
-    john: 'man_farmer',
-    jonah: 'man_farmer'
+    noah: 'noah',
+    peter: 'peter',
+    john: 'john',
+    jonah: 'jonah'
 };
 
-const CUSTOM_GLB_FIGURES = new Set(['abraham']);
+const CUSTOM_GLB_FIGURES = new Set([
+    'abraham',
+    'daniel',
+    'david',
+    'elijah',
+    'esther',
+    'isaiah',
+    'john',
+    'jonah',
+    'joshua',
+    'mary',
+    'moses',
+    'nehemiah',
+    'noah',
+    'paul',
+    'peter',
+    'ruth',
+    'solomon'
+]);
 const _animDeltaQuat = new THREE.Quaternion();
+const _animDeltaQuat2 = new THREE.Quaternion();
 
 const ATMOSPHERE_MODES = [
     { id: 'auto', label: '🌤️ 自動天氣' },
@@ -178,6 +205,73 @@ export function getAutoDayCycleTime(elapsedSeconds) {
     const start = AUTO_DAY_CYCLE_POINTS[phaseIndex];
     const end = AUTO_DAY_CYCLE_POINTS[phaseIndex + 1];
     return (start + (end - start) * phaseProgress) % 1;
+}
+
+const CELESTIAL_TILT_RAD = THREE.MathUtils.degToRad(26);
+const _atmoLightDir = new THREE.Vector3();
+const _atmoColA = new THREE.Color();
+const _atmoColB = new THREE.Color();
+const _atmoFogCol = new THREE.Color();
+const ATMO_WARM_COL = new THREE.Color(0xffbd7a);
+const ATMO_NOON_COL = new THREE.Color(0xfff7e8);
+const ATMO_MOON_COL = new THREE.Color(0xd2e4ff);
+const ATMO_HEMI_NIGHT_COL = new THREE.Color(0x7c98cc);
+const ATMO_HEMI_DAY_COL = new THREE.Color(0xfff9ed);
+const ATMO_HEMI_RAIN_COL = new THREE.Color(0x8899aa);
+const ATMO_GROUND_NIGHT_COL = new THREE.Color(0x526078);
+const ATMO_GROUND_DAY_COL = new THREE.Color(0x7d8c68);
+const ATMO_AMBIENT_NIGHT_COL = new THREE.Color(0x95b0e0);
+const ATMO_AMBIENT_DAY_COL = new THREE.Color(0xfff8eb);
+const ATMO_FOG_DAY_COL = new THREE.Color(0xd5ecf2);
+const ATMO_FOG_SUNSET_COL = new THREE.Color(0xe6b992);
+const ATMO_FOG_NIGHT_COL = new THREE.Color(0x2d436a);
+const ATMO_FOG_RAIN_COL = new THREE.Color(0x8fa3b3);
+
+const NIGHT_CYCLE_FRACTION = 0.20;
+const DAY_CYCLE_FRACTION = 1 - NIGHT_CYCLE_FRACTION;
+const DAY_CYCLE_START = NIGHT_CYCLE_FRACTION / 2;
+const DAY_CYCLE_END = 1 - DAY_CYCLE_START;
+
+export function getCelestialState(cycleTime) {
+    const t = ((Number(cycleTime) || 0) % 1 + 1) % 1;
+    let sunAngle;
+    if (t >= DAY_CYCLE_START && t <= DAY_CYCLE_END) {
+        sunAngle = ((t - DAY_CYCLE_START) / DAY_CYCLE_FRACTION) * Math.PI;
+    } else {
+        const nightProgress = (((t - DAY_CYCLE_END) + 1) % 1) / NIGHT_CYCLE_FRACTION;
+        sunAngle = Math.PI + nightProgress * Math.PI;
+    }
+    const east = Math.cos(sunAngle);
+    const up = Math.sin(sunAngle);
+    const sunDir = {
+        x: east,
+        y: up * Math.cos(CELESTIAL_TILT_RAD),
+        z: up * Math.sin(CELESTIAL_TILT_RAD)
+    };
+    const moonDir = {
+        x: -sunDir.x,
+        y: -sunDir.y,
+        z: -sunDir.z
+    };
+    const elevationDeg = THREE.MathUtils.radToDeg(Math.asin(clamp(sunDir.y, -1, 1)));
+    const dayFactor = smoothstep(-6, 18, elevationDeg);
+    const nightFactor = 1 - dayFactor;
+    const sunsetFactor = smoothstep(-10, 4, elevationDeg) * (1 - smoothstep(4, 22, elevationDeg));
+    const sunWeight = smoothstep(0, 14, elevationDeg);
+    const moonWeight = smoothstep(0, -14, elevationDeg);
+    const turbidityBoost = smoothstep(22, 2, elevationDeg) * 2.5;
+
+    return {
+        sunDir,
+        moonDir,
+        elevationDeg,
+        dayFactor,
+        nightFactor,
+        sunsetFactor,
+        sunWeight,
+        moonWeight,
+        turbidityBoost
+    };
 }
 
 export function latLngToZionXZ(lat, lng) {
@@ -1044,8 +1138,45 @@ function createHeadgearMesh(headgear, accentColor, element) {
     return group;
 }
 
+let proceduralCharGeos = null;
+function getProceduralCharGeos() {
+    if (proceduralCharGeos) return proceduralCharGeos;
+    proceduralCharGeos = {
+        leg: new THREE.CylinderGeometry(0.065, 0.055, 0.56, 8),
+        sandalSole: new THREE.CylinderGeometry(0.072, 0.076, 0.036, 8),
+        footSkin: new THREE.SphereGeometry(0.056, 8, 6),
+        sandalStrap: new THREE.TorusGeometry(0.054, 0.012, 5, 8),
+        lowerRobe: new THREE.CylinderGeometry(0.165, 0.29, 0.56, 12, 1),
+        chest: new THREE.CylinderGeometry(0.20, 0.165, 0.48, 12, 1),
+        sash: new THREE.CylinderGeometry(0.178, 0.178, 0.11, 12),
+        beltRing: new THREE.TorusGeometry(0.182, 0.022, 6, 12),
+        cloak: new THREE.CylinderGeometry(0.175, 0.30, 0.64, 10, 1, true, Math.PI * 0.62, Math.PI * 0.76),
+        head: new THREE.SphereGeometry(0.215, 12, 10),
+        ear: new THREE.SphereGeometry(0.036, 6, 5),
+        eye: new THREE.SphereGeometry(0.025, 6, 6),
+        glint: new THREE.SphereGeometry(0.0075, 4, 4),
+        brow: new THREE.CapsuleGeometry(0.011, 0.042, 3, 5),
+        nose: new THREE.SphereGeometry(0.026, 6, 5),
+        beard: new THREE.SphereGeometry(0.145, 10, 8),
+        mustache: new THREE.CapsuleGeometry(0.022, 0.068, 3, 6),
+        hairCap: new THREE.SphereGeometry(0.186, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        topWave: new THREE.SphereGeometry(0.085, 8, 6),
+        sideLock: new THREE.SphereGeometry(0.068, 8, 6),
+        backHairFemale: new THREE.SphereGeometry(0.185, 10, 8),
+        backHairMale: new THREE.SphereGeometry(0.16, 10, 8),
+        shoulder: new THREE.SphereGeometry(0.068, 8, 6),
+        upperArm: new THREE.CylinderGeometry(0.058, 0.052, 0.21, 8),
+        elbow: new THREE.SphereGeometry(0.052, 8, 6),
+        forearm: new THREE.CylinderGeometry(0.052, 0.046, 0.21, 8),
+        cuff: new THREE.CylinderGeometry(0.056, 0.052, 0.045, 8),
+        hand: new THREE.SphereGeometry(0.054, 8, 6)
+    };
+    return proceduralCharGeos;
+}
+
 // Fallback procedural articulated character (renders immediately before GLBs finish downloading or on Low quality)
 function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex = 0) {
+    const geos = getProceduralCharGeos();
     const root = new THREE.Group();
     const scale = isVillager ? 1.55 : 1.95;
     root.scale.setScalar(scale);
@@ -1068,31 +1199,26 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     const rightLegPivot = new THREE.Group();
     rightLegPivot.position.set(0.11, 0.62, 0);
 
-    const legGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.56, 20);
-    const sandalSoleGeo = new THREE.CylinderGeometry(0.072, 0.076, 0.036, 20);
-    const footSkinGeo = new THREE.SphereGeometry(0.056, 16, 12);
-    const sandalStrapGeo = new THREE.TorusGeometry(0.054, 0.012, 10, 20);
-
     const buildFoot = () => {
         const footGroup = new THREE.Group();
-        const sole = new THREE.Mesh(sandalSoleGeo, darkMat);
+        const sole = new THREE.Mesh(geos.sandalSole, darkMat);
         sole.scale.set(0.95, 1, 1.45);
         sole.position.set(0, -0.58, 0.04);
-        const toes = new THREE.Mesh(footSkinGeo, skinMat);
+        const toes = new THREE.Mesh(geos.footSkin, skinMat);
         toes.scale.set(0.92, 0.55, 1.35);
         toes.position.set(0, -0.548, 0.045);
-        const strap = new THREE.Mesh(sandalStrapGeo, darkMat);
+        const strap = new THREE.Mesh(geos.sandalStrap, darkMat);
         strap.rotation.y = Math.PI / 2;
         strap.position.set(0, -0.535, 0.05);
         footGroup.add(sole, toes, strap);
         return footGroup;
     };
 
-    const leftLegMesh = new THREE.Mesh(legGeo, darkMat);
+    const leftLegMesh = new THREE.Mesh(geos.leg, darkMat);
     leftLegMesh.position.y = -0.28;
     leftLegPivot.add(leftLegMesh, buildFoot());
 
-    const rightLegMesh = new THREE.Mesh(legGeo, darkMat);
+    const rightLegMesh = new THREE.Mesh(geos.leg, darkMat);
     rightLegMesh.position.y = -0.28;
     rightLegPivot.add(rightLegMesh, buildFoot());
     root.add(leftLegPivot, rightLegPivot);
@@ -1100,15 +1226,15 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     const torsoGroup = new THREE.Group();
     torsoGroup.position.set(0, 0.62, 0);
 
-    const lowerRobe = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.29, 0.56, 32, 4), robeMat);
+    const lowerRobe = new THREE.Mesh(geos.lowerRobe, robeMat);
     lowerRobe.position.y = 0.06;
     lowerRobe.castShadow = true;
-    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.165, 0.48, 32, 3), robeMat);
+    const chest = new THREE.Mesh(geos.chest, robeMat);
     chest.position.y = 0.45;
     chest.castShadow = true;
-    const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.178, 0.178, 0.11, 32), accentMat);
+    const sash = new THREE.Mesh(geos.sash, accentMat);
     sash.position.y = 0.28;
-    const beltRing = new THREE.Mesh(new THREE.TorusGeometry(0.182, 0.022, 16, 32), darkMat);
+    const beltRing = new THREE.Mesh(geos.beltRing, darkMat);
     beltRing.rotation.x = Math.PI / 2;
     beltRing.position.y = 0.28;
     torsoGroup.add(lowerRobe, chest, sash, beltRing);
@@ -1122,10 +1248,7 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
             roughness: 0.78,
             side: THREE.DoubleSide
         });
-        const cloakMesh = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.175, 0.30, 0.64, 28, 6, true, Math.PI * 0.62, Math.PI * 0.76),
-            cloakMat
-        );
+        const cloakMesh = new THREE.Mesh(geos.cloak, cloakMat);
         cloakMesh.position.y = -0.32;
         cloakMesh.castShadow = true;
         cloakPivot.add(cloakMesh);
@@ -1134,15 +1257,14 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
 
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.84, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.215, 28, 22), skinMat);
+    const head = new THREE.Mesh(geos.head, skinMat);
     head.castShadow = true;
     headGroup.add(head);
 
-    const earGeo = new THREE.SphereGeometry(0.036, 12, 10);
-    const leftEar = new THREE.Mesh(earGeo, skinMat);
+    const leftEar = new THREE.Mesh(geos.ear, skinMat);
     leftEar.scale.set(0.6, 1.1, 0.8);
     leftEar.position.set(-0.205, 0.0, -0.01);
-    const rightEar = new THREE.Mesh(earGeo, skinMat);
+    const rightEar = new THREE.Mesh(geos.ear, skinMat);
     rightEar.scale.set(0.6, 1.1, 0.8);
     rightEar.position.set(0.205, 0.0, -0.01);
     headGroup.add(leftEar, rightEar);
@@ -1155,66 +1277,55 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     const hairColor = isElder ? 0xdad5cc : 0x4a3222;
     const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.85 });
 
-    const eyeGeo = new THREE.SphereGeometry(0.025, 16, 14);
-    const glintGeo = new THREE.SphereGeometry(0.0075, 8, 8);
-    const leftEye = new THREE.Mesh(eyeGeo, eyeGlossMat);
+    const leftEye = new THREE.Mesh(geos.eye, eyeGlossMat);
     leftEye.position.set(-0.072, 0.02, 0.195);
-    const leftGlint = new THREE.Mesh(glintGeo, eyeHighlightMat);
+    const leftGlint = new THREE.Mesh(geos.glint, eyeHighlightMat);
     leftGlint.position.set(-0.064, 0.03, 0.215);
-    const rightEye = new THREE.Mesh(eyeGeo, eyeGlossMat);
+    const rightEye = new THREE.Mesh(geos.eye, eyeGlossMat);
     rightEye.position.set(0.072, 0.02, 0.195);
-    const rightGlint = new THREE.Mesh(glintGeo, eyeHighlightMat);
+    const rightGlint = new THREE.Mesh(geos.glint, eyeHighlightMat);
     rightGlint.position.set(0.08, 0.03, 0.215);
 
-    const browGeo = new THREE.CapsuleGeometry(0.011, 0.042, 6, 10);
-    const leftBrow = new THREE.Mesh(browGeo, hairMat);
+    const leftBrow = new THREE.Mesh(geos.brow, hairMat);
     leftBrow.rotation.z = Math.PI / 2 + 0.08;
     leftBrow.position.set(-0.072, 0.068, 0.195);
-    const rightBrow = new THREE.Mesh(browGeo, hairMat);
+    const rightBrow = new THREE.Mesh(geos.brow, hairMat);
     rightBrow.rotation.z = Math.PI / 2 - 0.08;
     rightBrow.position.set(0.072, 0.068, 0.195);
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 14, 10), skinMat);
+    const nose = new THREE.Mesh(geos.nose, skinMat);
     nose.position.set(0, -0.005, 0.214);
     headGroup.add(leftEye, leftGlint, rightEye, rightGlint, leftBrow, rightBrow, nose);
 
     if (!isFemale && (!isVillager || villagerIndex % 2 === 0)) {
-        const beard = new THREE.Mesh(new THREE.SphereGeometry(0.145, 22, 18), hairMat);
+        const beard = new THREE.Mesh(geos.beard, hairMat);
         beard.scale.set(1.05, 1.32, 0.85);
         beard.position.set(0, -0.145, 0.115);
-        const mustacheGeo = new THREE.CapsuleGeometry(0.022, 0.068, 6, 12);
-        const leftMustache = new THREE.Mesh(mustacheGeo, hairMat);
+        const leftMustache = new THREE.Mesh(geos.mustache, hairMat);
         leftMustache.rotation.z = Math.PI / 2 - 0.35;
         leftMustache.position.set(-0.045, -0.045, 0.195);
-        const rightMustache = new THREE.Mesh(mustacheGeo, hairMat);
+        const rightMustache = new THREE.Mesh(geos.mustache, hairMat);
         rightMustache.rotation.z = Math.PI / 2 + 0.35;
         rightMustache.position.set(0.045, -0.045, 0.195);
         headGroup.add(beard, leftMustache, rightMustache);
     }
 
-    const hairCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.186, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.5),
-        hairMat
-    );
+    const hairCap = new THREE.Mesh(geos.hairCap, hairMat);
     hairCap.rotation.x = -0.34;
     hairCap.position.set(0, 0.045, -0.028);
 
-    const topWave = new THREE.Mesh(new THREE.SphereGeometry(0.085, 22, 16), hairMat);
+    const topWave = new THREE.Mesh(geos.topWave, hairMat);
     topWave.scale.set(1.35, 0.72, 1.1);
     topWave.position.set(0, 0.165, 0.02);
 
-    const sideLockGeo = new THREE.SphereGeometry(0.068, 20, 14);
-    const leftSideLock = new THREE.Mesh(sideLockGeo, hairMat);
+    const leftSideLock = new THREE.Mesh(geos.sideLock, hairMat);
     leftSideLock.scale.set(0.75, isFemale ? 1.85 : 1.15, 0.9);
     leftSideLock.position.set(-0.155, isFemale ? -0.04 : 0.01, -0.02);
-    const rightSideLock = new THREE.Mesh(sideLockGeo, hairMat);
+    const rightSideLock = new THREE.Mesh(geos.sideLock, hairMat);
     rightSideLock.scale.set(0.75, isFemale ? 1.85 : 1.15, 0.9);
     rightSideLock.position.set(0.155, isFemale ? -0.04 : 0.01, -0.02);
 
-    const backHair = new THREE.Mesh(
-        new THREE.SphereGeometry(isFemale ? 0.185 : 0.16, 24, 18),
-        hairMat
-    );
+    const backHair = new THREE.Mesh(isFemale ? geos.backHairFemale : geos.backHairMale, hairMat);
     backHair.scale.set(1.05, isFemale ? 1.4 : 1.0, 0.85);
     backHair.position.set(0, isFemale ? -0.08 : -0.01, -0.065);
     headGroup.add(hairCap, topWave, leftSideLock, rightSideLock, backHair);
@@ -1224,29 +1335,22 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     }
     torsoGroup.add(headGroup);
 
-    const shoulderGeo = new THREE.SphereGeometry(0.068, 24, 18);
-    const upperArmGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.21, 24);
-    const elbowGeo = new THREE.SphereGeometry(0.052, 20, 16);
-    const forearmGeo = new THREE.CylinderGeometry(0.052, 0.046, 0.21, 24);
-    const cuffGeo = new THREE.CylinderGeometry(0.056, 0.052, 0.045, 24);
-    const handGeo = new THREE.SphereGeometry(0.054, 22, 16);
-
     const buildArm = (side) => {
         const pivot = new THREE.Group();
         pivot.position.set(side * 0.215, 0.64, 0);
-        const shoulder = new THREE.Mesh(shoulderGeo, robeMat);
-        const upperArm = new THREE.Mesh(upperArmGeo, robeMat);
+        const shoulder = new THREE.Mesh(geos.shoulder, robeMat);
+        const upperArm = new THREE.Mesh(geos.upperArm, robeMat);
         upperArm.position.y = -0.105;
-        const elbow = new THREE.Mesh(elbowGeo, robeMat);
+        const elbow = new THREE.Mesh(geos.elbow, robeMat);
         elbow.position.y = -0.21;
         const forearmGroup = new THREE.Group();
         forearmGroup.position.set(0, -0.21, 0);
         forearmGroup.rotation.x = -0.18;
-        const forearm = new THREE.Mesh(forearmGeo, robeMat);
+        const forearm = new THREE.Mesh(geos.forearm, robeMat);
         forearm.position.y = -0.105;
-        const cuff = new THREE.Mesh(cuffGeo, accentMat);
+        const cuff = new THREE.Mesh(geos.cuff, accentMat);
         cuff.position.y = -0.19;
-        const hand = new THREE.Mesh(handGeo, skinMat);
+        const hand = new THREE.Mesh(geos.hand, skinMat);
         hand.position.y = -0.235;
         forearmGroup.add(forearm, cuff, hand);
         pivot.add(shoulder, upperArm, elbow, forearmGroup);
@@ -1303,8 +1407,15 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
 function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villagerIndex = 0) {
     const root = new THREE.Group();
     const cloned = SkeletonUtils.clone(templateGltf.scene);
+    cloned.traverse(node => {
+        if (node.isMesh) {
+            node.boundingBox = null;
+            node.boundingSphere = null;
+        }
+    });
+    cloned.updateMatrixWorld(true);
 
-    // Measure height and normalize to Jerusalem world scale
+    // Measure height in skinned world space and normalize to Jerusalem world scale
     const box = new THREE.Box3().setFromObject(cloned);
     const height = Math.max(box.max.y - box.min.y, 0.5);
     const targetHeight = isVillager ? 3.05 : 3.75;
@@ -1324,6 +1435,13 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     cloned.traverse(node => {
         if (node.isBone) {
             bones[node.name] = node;
+            const dotted = node.name.replace(
+                /(UpperArm|LowerArm|UpperLeg|LowerLeg|Hand|Foot|Shoulder|Toes)(L|R)$/,
+                '$1.$2'
+            );
+            if (dotted !== node.name && !bones[dotted]) {
+                bones[dotted] = node;
+            }
         }
         if (node.isMesh) {
             node.castShadow = true;
@@ -1371,6 +1489,7 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     const restQuat = {};
     const localAxisX = {};
     const localAxisY = {};
+    const localAxisZ = {};
     const worldQuat = new THREE.Quaternion();
     const invWorldQuat = new THREE.Quaternion();
     for (const key of ['Hips', 'Head', 'UpperArm.L', 'LowerArm.L', 'UpperArm.R', 'LowerArm.R', 'UpperLeg.L', 'LowerLeg.L', 'UpperLeg.R', 'LowerLeg.R', 'Foot.L', 'Foot.R']) {
@@ -1382,6 +1501,7 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
         invWorldQuat.copy(worldQuat).invert();
         localAxisX[key] = new THREE.Vector3(1, 0, 0).applyQuaternion(invWorldQuat).normalize();
         localAxisY[key] = new THREE.Vector3(0, 1, 0).applyQuaternion(invWorldQuat).normalize();
+        localAxisZ[key] = new THREE.Vector3(0, 0, 1).applyQuaternion(invWorldQuat).normalize();
     }
     const hipsBaseY = bones.Hips ? bones.Hips.position.y : 0;
 
@@ -1396,14 +1516,17 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     root.add(cloned);
     return {
         isGlb: true,
+        hasCustomTexture,
         root,
         bones,
         restRot,
         restQuat,
         localAxisX,
         localAxisY,
+        localAxisZ,
         hipsBaseY,
         normScale,
+        armDropAngle: hasCustomTexture ? 0.38 : 0,
         handSocket: bones['Hand.R'] || null
     };
 }
@@ -1725,8 +1848,6 @@ class Zion3DSceneController {
         this.sceneEl = null;
         this.canvas = null;
         this.renderer = null;
-        this.composer = null;
-        this.bloomPass = null;
         this.scene = null;
         this.camera = null;
         this.controls = null;
@@ -1775,8 +1896,11 @@ class Zion3DSceneController {
         this.pbrDetailLoaded = false;
         this.pbrLoadPromise = null;
         this.glbTemplates = {};
+        this.glbLoadingPromises = new Map();
         this.glbLoaded = false;
+        this.characterLoader = null;
         this.natureTemplates = {};
+        this.natureLoadPromise = null;
         this.natureLoaded = false;
         this.treeGroup = null;
         this.treeSpecs = [];
@@ -1788,7 +1912,8 @@ class Zion3DSceneController {
         this.rainIntensity = 0;
         this.autoRainTimer = AUTO_DAY_CYCLE_SECONDS;
         this.autoRainRemaining = 0;
-        this.lastEnvUpdateTime = -10;
+        this.lastEnvUpdateTime = -100;
+        this.lastEnvAtmosphereId = null;
 
         this.raycaster = new THREE.Raycaster();
         this.pointerDownPos = { x: 0, y: 0 };
@@ -1822,8 +1947,21 @@ class Zion3DSceneController {
         this.focusAnim = null;
         this.transitionCooldownUntil = 0;
 
+        this.idleDisposeTimer = null;
+        this.disposed = false;
         this.animate = this.animate.bind(this);
         this.handleResize = this.handleResize.bind(this);
+        this.onSettingsChanged = this.onSettingsChanged.bind(this);
+        this.onProgressOpened = this.onProgressOpened.bind(this);
+        this.onProgressClosed = this.onProgressClosed.bind(this);
+        this.onVisibilityChange = this.onVisibilityChange.bind(this);
+        this.onWindowPointerUp = this.onWindowPointerUp.bind(this);
+        this.onWindowPointerCancel = this.onWindowPointerCancel.bind(this);
+        this.onProgressRendered = this.onProgressRendered.bind(this);
+        this.onContextLost = this.onContextLost.bind(this);
+        this.onContextRestored = this.onContextRestored.bind(this);
+        this.onCanvasPointerDown = null;
+        this.onCanvasPointerUp = null;
     }
 
     resolveQuality() {
@@ -1834,6 +1972,8 @@ class Zion3DSceneController {
         const sceneEl = document.getElementById('progressVillageScene');
         if (!sceneEl) return false;
         if (this.sceneEl === sceneEl && this.renderer) return true;
+        this.cancelIdleTeardown();
+        this.disposed = false;
 
         this.sceneEl = sceneEl;
         this.sceneEl.classList.add('has-zion-3d', 'is-3d-ready');
@@ -1919,6 +2059,7 @@ class Zion3DSceneController {
         this.bindCanvasEvents();
         this.handleResize();
         this.syncFromProgressState(true);
+        this.renderer.render(this.scene, this.camera);
 
         this.syncAnimationLoop();
         return true;
@@ -2097,7 +2238,8 @@ class Zion3DSceneController {
                 this.atmosphereModeIndex = (this.atmosphereModeIndex + 1) % ATMOSPHERE_MODES.length;
                 const mode = ATMOSPHERE_MODES[this.atmosphereModeIndex];
                 atmosBtn.textContent = mode.label;
-                this.lastEnvUpdateTime = -10;
+                this.lastEnvUpdateTime = -100;
+        this.lastEnvAtmosphereId = null;
             });
         }
 
@@ -2214,10 +2356,6 @@ class Zion3DSceneController {
         }
 
         // High quality uses direct WebGLRenderer with 2048px soft shadows & detail normal maps
-        // (avoiding EffectComposer alpha/framebuffer issues across headless & mobile GPUs)
-        this.composer = null;
-        this.bloomPass = null;
-
         if (this.dustPoints) this.dustPoints.visible = tier !== 'low';
         if (this.cloudShadowMesh) this.cloudShadowMesh.visible = tier !== 'low';
 
@@ -2228,8 +2366,8 @@ class Zion3DSceneController {
             if (!this.pbrLoaded || (tier === 'high' && !this.pbrDetailLoaded)) {
                 void this.loadPbrTexturesInBackground();
             }
-            if (!this.glbLoaded) void this.loadCharacterModelsInBackground();
             if (!this.natureLoaded) void this.loadNatureModelsInBackground();
+            this.syncFromProgressState(true);
         } else {
             this.syncFromProgressState(true);
         }
@@ -2340,48 +2478,142 @@ class Zion3DSceneController {
         }
     }
 
-    async loadCharacterModelsInBackground() {
-        if (this.glbLoaded) return;
-        const loader = new GLTFLoader();
-        const entries = await Promise.all(
-            Object.entries(CHARACTER_MODEL_PATHS).map(([key, url]) => new Promise((resolve) => {
-                loader.load(url, gltf => resolve([key, gltf]), undefined, () => resolve([key, null]));
-            }))
-        );
+    getProtectedResources() {
+        const protectedGeometries = new Set([
+            UPGRADE_MARKER_STEM_GEOMETRY,
+            UPGRADE_MARKER_DOT_GEOMETRY,
+            ELEMENT_BURST_GEOMETRY,
+            ...Object.values(proceduralCharGeos || {})
+        ]);
+        const protectedMaterials = new Set([
+            LOCKED_FACILITY_MATERIAL,
+            LOCKED_FACILITY_POINTS_MATERIAL,
+            UPGRADE_MARKER_MATERIAL,
+            this.riverSurfaceMaterial,
+            this.windowGlowMat,
+            ...Object.values(this.sharedMats || {})
+        ]);
+        for (const tpl of [...Object.values(this.glbTemplates || {}), ...Object.values(this.natureTemplates || {})]) {
+            tpl?.scene?.traverse?.((node) => {
+                if (!node.isMesh) return;
+                if (node.geometry) protectedGeometries.add(node.geometry);
+                const mats = Array.isArray(node.material) ? node.material : [node.material];
+                for (const m of mats) if (m) protectedMaterials.add(m);
+            });
+        }
+        return { protectedGeometries, protectedMaterials };
+    }
 
-        let count = 0;
-        for (const [key, gltf] of entries) {
-            if (gltf) {
-                this.glbTemplates[key] = gltf;
-                count++;
+    disposeObjectSubtree(root, fullDispose = false) {
+        if (!root) return;
+        const { protectedGeometries, protectedMaterials } = fullDispose
+            ? { protectedGeometries: new Set(), protectedMaterials: new Set() }
+            : this.getProtectedResources();
+        root.traverse((node) => {
+            if (node.geometry && !protectedGeometries.has(node.geometry)) {
+                node.geometry.dispose();
+            }
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            for (const mat of mats) {
+                if (!mat || protectedMaterials.has(mat)) continue;
+                if (fullDispose) {
+                    for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) {
+                        mat[key]?.dispose?.();
+                    }
+                }
+                mat.dispose?.();
+            }
+        });
+    }
+
+    getNeededCharacterKeys(figures = null) {
+        if (this.quality === 'low') return [];
+        const activeFigures = figures || window.mapBibleProgress?.getBiblicalFigures?.() || [];
+        const keys = new Set(['donkey']);
+        for (const figure of activeFigures) {
+            if (!figure?.unlocked) continue;
+            const modelKey = FIGURE_MODEL_MAP[figure.id];
+            if (modelKey && CUSTOM_GLB_FIGURES.has(figure.id) && CHARACTER_MODEL_PATHS[modelKey]) {
+                keys.add(modelKey);
             }
         }
-        if (count > 0) {
-            this.glbLoaded = true;
-            this.syncFromProgressState(true);
-            this.spawnAnimatedDonkeys();
+        return Array.from(keys);
+    }
+
+    async ensureCharacterModelsLoaded(keys) {
+        if (this.quality === 'low') return;
+        const pendingKeys = Array.from(new Set(keys)).filter(
+            (key) => CHARACTER_MODEL_PATHS[key] && !this.glbTemplates[key]
+        );
+        if (pendingKeys.length === 0) return;
+
+        if (!this.characterLoader) {
+            this.characterLoader = new GLTFLoader();
         }
+        const loader = this.characterLoader;
+        const queue = pendingKeys.slice();
+        const maxConcurrency = 2;
+
+        const loadKey = (key) => {
+            if (this.glbTemplates[key]) return Promise.resolve(this.glbTemplates[key]);
+            if (this.glbLoadingPromises.has(key)) return this.glbLoadingPromises.get(key);
+            const url = CHARACTER_MODEL_PATHS[key];
+            const promise = new Promise((resolve) => {
+                loader.load(url, (gltf) => resolve(gltf), undefined, () => resolve(null));
+            }).then((gltf) => {
+                this.glbLoadingPromises.delete(key);
+                if (gltf) {
+                    this.glbTemplates[key] = gltf;
+                    this.glbLoaded = true;
+                    if (key === 'donkey') {
+                        this.spawnAnimatedDonkeys();
+                    } else {
+                        this.syncFromProgressState(true);
+                    }
+                }
+                return gltf;
+            });
+            this.glbLoadingPromises.set(key, promise);
+            return promise;
+        };
+
+        const workers = Array.from({ length: Math.min(maxConcurrency, queue.length) }, async () => {
+            while (queue.length > 0) {
+                const nextKey = queue.shift();
+                if (nextKey) await loadKey(nextKey);
+            }
+        });
+        await Promise.all(workers);
+    }
+
+    async loadCharacterModelsInBackground() {
+        await this.ensureCharacterModelsLoaded(this.getNeededCharacterKeys());
     }
 
     async loadNatureModelsInBackground() {
         if (this.natureLoaded) return;
+        if (this.natureLoadPromise) return this.natureLoadPromise;
         const loader = new GLTFLoader();
-        const entries = await Promise.all(
+        this.natureLoadPromise = Promise.all(
             Object.entries(NATURE_MODEL_PATHS).map(([key, url]) => new Promise((resolve) => {
                 loader.load(url, gltf => resolve([key, gltf]), undefined, () => resolve([key, null]));
             }))
-        );
-        let count = 0;
-        for (const [key, gltf] of entries) {
-            if (gltf) {
-                this.natureTemplates[key] = gltf;
-                count++;
+        ).then((entries) => {
+            let count = 0;
+            for (const [key, gltf] of entries) {
+                if (gltf) {
+                    this.natureTemplates[key] = gltf;
+                    count++;
+                }
             }
-        }
-        if (count > 0) {
-            this.natureLoaded = true;
-            this.rebuildTrees();
-        }
+            if (count > 0) {
+                this.natureLoaded = true;
+                this.rebuildTrees();
+            }
+        }).finally(() => {
+            this.natureLoadPromise = null;
+        });
+        return this.natureLoadPromise;
     }
 
     spawnAnimatedDonkeys() {
@@ -2523,7 +2755,7 @@ class Zion3DSceneController {
             metalness: 0.02
         });
         const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
-        skirtMesh.receiveShadow = true;
+        skirtMesh.receiveShadow = false;
         this.worldGroup.add(skirtMesh);
 
         // Fill the low terrain contour with a volumetric water body.
@@ -2791,11 +3023,30 @@ class Zion3DSceneController {
         this.holyPointLight.position.set(sancPos.x, sancPos.y + 8.5, sancPos.z);
         this.worldGroup.add(this.holyPointLight);
 
-        // 3. High-resolution Jerusalem Old City Houses (4 varied Mediterranean archetypes)
+        // 3. Batched Jerusalem Old City Houses (4 varied Mediterranean archetypes)
         const rand = seededRandom(7741);
         const facilitySpots = Object.values(FACILITY_COORDS).map(getFacilityPlacementCoord);
         const archMat = new THREE.MeshStandardMaterial({ color: 0x3b2c1e, roughness: 0.9 });
         const woodBeamMat = new THREE.MeshStandardMaterial({ color: 0x7b5230, roughness: 0.85 });
+        const houseBuckets = new Map();
+        const pushStaticHouseMesh = (mesh) => {
+            const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+            mesh.geometry.dispose();
+            if (!g.attributes.normal) g.computeVertexNormals();
+            if (!g.attributes.uv) {
+                const count = g.attributes.position.count;
+                g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+            }
+            for (const attr of Object.keys(g.attributes)) {
+                if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+                    g.deleteAttribute(attr);
+                }
+            }
+            g.applyMatrix4(mesh.matrixWorld);
+            const bucket = houseBuckets.get(mesh.material) || [];
+            bucket.push(g);
+            houseBuckets.set(mesh.material, bucket);
+        };
         let placedHouses = 0;
         let attempts = 0;
 
@@ -2827,8 +3078,6 @@ class Zion3DSceneController {
             const wallUseMat = style === 2 ? wallMat : houseMat;
             const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallUseMat);
             body.position.y = h * 0.5;
-            body.castShadow = true;
-            body.receiveShadow = true;
             house.add(body);
 
             // Stone plinth & cornice parapet rim
@@ -2858,10 +3107,11 @@ class Zion3DSceneController {
                 house.add(winR);
             }
 
+            let redRoofPitch = null;
             if (style === 0) {
                 // High-poly limestone dome + chimney
                 const dome = new THREE.Mesh(
-                    new THREE.SphereGeometry(Math.min(w, d) * 0.36, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+                    new THREE.SphereGeometry(Math.min(w, d) * 0.36, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
                     houseMat
                 );
                 dome.position.y = h + 0.12;
@@ -2872,9 +3122,8 @@ class Zion3DSceneController {
                 // Two-story stepped terrace + external stone stairs
                 const upper = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.72, d * 0.62), wallMat);
                 upper.position.set(-w * 0.12, h + 0.45, -d * 0.12);
-                upper.castShadow = true;
                 const upperDome = new THREE.Mesh(
-                    new THREE.SphereGeometry(Math.min(w, d) * 0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+                    new THREE.SphereGeometry(Math.min(w, d) * 0.24, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.55),
                     houseMat
                 );
                 upperDome.position.set(-w * 0.12, h + 0.8, -d * 0.12);
@@ -2889,12 +3138,12 @@ class Zion3DSceneController {
                     house.add(beam);
                 }
             } else {
-                // Terracotta pitched roof accent
-                const pitch = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.72, 0.65, 4), roofTerMat);
-                pitch.rotation.y = Math.PI / 4;
-                pitch.position.y = h + 0.44;
-                pitch.castShadow = true;
-                house.add(pitch);
+                // Terracotta pitched roof accent (kept individual so villager count toggles visibility)
+                redRoofPitch = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.72, 0.65, 4), roofTerMat);
+                redRoofPitch.rotation.y = Math.PI / 4;
+                redRoofPitch.position.y = h + 0.44;
+                redRoofPitch.castShadow = true;
+                house.add(redRoofPitch);
 
                 const hitbox = new THREE.Mesh(
                     new THREE.CylinderGeometry(2.2, 2.2, 3.2, 8),
@@ -2905,7 +3154,7 @@ class Zion3DSceneController {
                 this.worldGroup.add(hitbox);
                 this.facilityHitboxes.push(hitbox);
                 this.redRoofHouses.push({
-                    pitch,
+                    pitch: redRoofPitch,
                     hitbox,
                     distFromCenter: Math.hypot(x - DEFAULT_TARGET.x, z - DEFAULT_TARGET.z)
                 });
@@ -2914,8 +3163,31 @@ class Zion3DSceneController {
             house.position.set(x, y - 0.12, z);
             const heading = (placedHouses % 4) * (Math.PI / 2) + (rand() * 0.24 - 0.12);
             alignToTerrainNormal(house, x, z, heading);
-            this.worldGroup.add(house);
+            house.updateMatrixWorld(true);
+
+            if (redRoofPitch) {
+                const pitchWorld = redRoofPitch.matrixWorld.clone();
+                house.remove(redRoofPitch);
+                redRoofPitch.position.set(0, 0, 0);
+                redRoofPitch.rotation.set(0, 0, 0);
+                redRoofPitch.scale.set(1, 1, 1);
+                redRoofPitch.applyMatrix4(pitchWorld);
+                this.worldGroup.add(redRoofPitch);
+            }
+
+            for (const child of house.children) {
+                if (child.isMesh) pushStaticHouseMesh(child);
+            }
             placedHouses++;
+        }
+        for (const [mat, geoms] of houseBuckets.entries()) {
+            const merged = mergeGeometries(geoms, false);
+            for (const g of geoms) g.dispose();
+            if (!merged) continue;
+            const batchMesh = new THREE.Mesh(merged, mat);
+            batchMesh.castShadow = mat !== this.windowGlowMat && mat !== archMat;
+            batchMesh.receiveShadow = mat === wallMat || mat === houseMat || mat === trimMat;
+            this.worldGroup.add(batchMesh);
         }
         this.redRoofHouses.sort((a, b) => a.distFromCenter - b.distFromCenter);
 
@@ -2961,53 +3233,108 @@ class Zion3DSceneController {
         if (!this.worldGroup) return;
         if (this.treeGroup) {
             this.worldGroup.remove(this.treeGroup);
+            this.disposeObjectSubtree(this.treeGroup);
         }
         this.treeGroup = new THREE.Group();
         this.swayingTrees = [];
 
-        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6f4e37, roughness: 0.9 });
-        const oliveLeafMat = new THREE.MeshStandardMaterial({ color: 0x5f8545, roughness: 0.86 });
-        const cypressMat = new THREE.MeshStandardMaterial({ color: 0x3f6938, roughness: 0.85 });
         const useGlbTrees = this.natureLoaded && this.quality !== 'low';
+        const dummy = new THREE.Object3D();
+        const instanceMat = new THREE.Matrix4();
+        const meshMat = new THREE.Matrix4();
 
-        for (const spec of this.treeSpecs) {
-            const tree = new THREE.Group();
-            const gltf = useGlbTrees ? this.natureTemplates[spec.kind] : null;
-            if (gltf) {
-                const clone = gltf.scene.clone(true);
-                const box = new THREE.Box3().setFromObject(clone);
-                const h = Math.max(box.max.y - box.min.y, 0.5);
-                const targetH = (spec.kind === 'cypress_tree' || spec.kind === 'palm_tree') ? 4.2 * spec.scale : 3.1 * spec.scale;
-                const s = targetH / h;
-                clone.scale.setScalar(s);
-                clone.position.y = -box.min.y * s;
-                clone.traverse(n => {
-                    if (n.isMesh) {
-                        n.castShadow = true;
-                        n.receiveShadow = true;
-                    }
-                });
-                tree.add(clone);
-                this.swayingTrees.push({ canopy: clone, phase: spec.phase, amp: spec.amp });
-            } else {
-                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * spec.scale, 0.16 * spec.scale, 0.95 * spec.scale, 8), trunkMat);
-                trunk.position.y = 0.45 * spec.scale;
-                tree.add(trunk);
-                const canopyGroup = new THREE.Group();
-                canopyGroup.position.y = 0.85 * spec.scale;
-                const mat = spec.kind === 'cypress_tree' ? cypressMat : oliveLeafMat;
-                for (let c = 0; c < 3; c++) {
-                    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry((0.55 - c * 0.1) * spec.scale, 1), mat);
-                    puff.position.set((c - 1) * 0.25 * spec.scale, (0.3 + c * 0.28) * spec.scale, 0);
-                    puff.castShadow = true;
-                    canopyGroup.add(puff);
-                }
-                tree.add(canopyGroup);
-                this.swayingTrees.push({ canopy: canopyGroup, phase: spec.phase, amp: spec.amp });
+        if (useGlbTrees) {
+            const groupedSpecs = new Map();
+            for (const spec of this.treeSpecs) {
+                const gltf = this.natureTemplates[spec.kind];
+                if (!gltf) continue;
+                const bucket = groupedSpecs.get(spec.kind) || [];
+                bucket.push(spec);
+                groupedSpecs.set(spec.kind, bucket);
             }
-            tree.position.set(spec.x, spec.y, spec.z);
-            tree.rotation.y = spec.rotY;
-            this.treeGroup.add(tree);
+
+            for (const [kind, specs] of groupedSpecs.entries()) {
+                const gltf = this.natureTemplates[kind];
+                gltf.scene.updateMatrixWorld(true);
+                const box = new THREE.Box3().setFromObject(gltf.scene);
+                const h = Math.max(box.max.y - box.min.y, 0.5);
+                const baseTargetH = (kind === 'cypress_tree' || kind === 'palm_tree') ? 4.2 : 3.1;
+
+                const subMeshes = [];
+                gltf.scene.traverse(n => {
+                    if (n.isMesh && n.geometry) subMeshes.push(n);
+                });
+
+                for (const subMesh of subMeshes) {
+                    const instanced = new THREE.InstancedMesh(subMesh.geometry, subMesh.material, specs.length);
+                    instanced.castShadow = this.quality === 'high';
+                    instanced.receiveShadow = true;
+
+                    for (let i = 0; i < specs.length; i++) {
+                        const spec = specs[i];
+                        const s = (baseTargetH * spec.scale) / h;
+                        dummy.position.set(spec.x, spec.y - box.min.y * s, spec.z);
+                        dummy.rotation.set(0, spec.rotY, 0);
+                        dummy.scale.setScalar(s);
+                        dummy.updateMatrix();
+                        meshMat.multiplyMatrices(dummy.matrix, subMesh.matrixWorld);
+                        instanced.setMatrixAt(i, meshMat);
+                    }
+                    instanced.instanceMatrix.needsUpdate = true;
+                    instanced.computeBoundingSphere();
+                    this.treeGroup.add(instanced);
+                }
+            }
+        } else if (this.treeSpecs.length > 0) {
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6f4e37, roughness: 0.9 });
+            const oliveLeafMat = new THREE.MeshStandardMaterial({ color: 0x5f8545, roughness: 0.86 });
+            const cypressMat = new THREE.MeshStandardMaterial({ color: 0x3f6938, roughness: 0.85 });
+            const trunkGeo = new THREE.CylinderGeometry(0.11, 0.16, 0.95, 6);
+            const canopyGeo = new THREE.IcosahedronGeometry(0.52, 0);
+
+            const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, this.treeSpecs.length);
+            const oliveSpecs = this.treeSpecs.filter(s => s.kind !== 'cypress_tree');
+            const cypressSpecs = this.treeSpecs.filter(s => s.kind === 'cypress_tree');
+            const oliveInst = oliveSpecs.length > 0
+                ? new THREE.InstancedMesh(canopyGeo, oliveLeafMat, oliveSpecs.length * 3)
+                : null;
+            const cypressInst = cypressSpecs.length > 0
+                ? new THREE.InstancedMesh(canopyGeo, cypressMat, cypressSpecs.length * 3)
+                : null;
+
+            this.treeSpecs.forEach((spec, idx) => {
+                dummy.position.set(spec.x, spec.y + 0.45 * spec.scale, spec.z);
+                dummy.rotation.set(0, spec.rotY, 0);
+                dummy.scale.setScalar(spec.scale);
+                dummy.updateMatrix();
+                trunkInst.setMatrixAt(idx, dummy.matrix);
+            });
+            trunkInst.instanceMatrix.needsUpdate = true;
+            this.treeGroup.add(trunkInst);
+
+            const fillCanopies = (specs, inst) => {
+                if (!inst) return;
+                let ptr = 0;
+                for (const spec of specs) {
+                    const cosR = Math.cos(spec.rotY);
+                    const sinR = Math.sin(spec.rotY);
+                    for (let c = 0; c < 3; c++) {
+                        const lx = (c - 1) * 0.25 * spec.scale;
+                        const ly = (1.15 + c * 0.28) * spec.scale;
+                        const puffScale = (0.55 - c * 0.1) * spec.scale / 0.52;
+                        dummy.position.set(spec.x + lx * cosR, spec.y + ly, spec.z - lx * sinR);
+                        dummy.rotation.set(0, spec.rotY, 0);
+                        dummy.scale.setScalar(puffScale);
+                        dummy.updateMatrix();
+                        instanceMat.copy(dummy.matrix);
+                        inst.setMatrixAt(ptr++, instanceMat);
+                    }
+                }
+                inst.instanceMatrix.needsUpdate = true;
+                this.treeGroup.add(inst);
+            };
+            fillCanopies(oliveSpecs, oliveInst);
+            fillCanopies(cypressSpecs, cypressInst);
         }
         this.worldGroup.add(this.treeGroup);
     }
@@ -3253,13 +3580,13 @@ class Zion3DSceneController {
         } else {
             let targetCycleTime = this.cycleTime;
             if (mode === 'dawn') {
-                targetCycleTime = 0.24;
+                targetCycleTime = 0.12;
             } else if (mode === 'noon') {
-                targetCycleTime = 0.48;
+                targetCycleTime = 0.50;
             } else if (mode === 'sunset') {
-                targetCycleTime = 0.76;
+                targetCycleTime = 0.88;
             } else if (mode === 'night') {
-                targetCycleTime = 0.96;
+                targetCycleTime = 0.00;
             } else if (mode === 'rain') {
                 targetCycleTime = 0.42;
                 targetRain = 1.0;
@@ -3273,54 +3600,49 @@ class Zion3DSceneController {
         if (mode === 'rain') targetRain = 1.0;
         this.rainIntensity += (targetRain - this.rainIntensity) * Math.min(1, dt * 2.2);
 
-        // Sun elevation angle (-18 deg at midnight to +74 deg high overhead at noon)
-        const sunAngle = (this.cycleTime - 0.25) * Math.PI * 2;
-        const elevationDeg = Math.sin(sunAngle) * 64 + 12;
-        const azimuthDeg = 135 + this.cycleTime * 110;
-        const phi = THREE.MathUtils.degToRad(90 - clamp(elevationDeg, -14, 82));
-        const theta = THREE.MathUtils.degToRad(azimuthDeg);
-
-        const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
-        const dayFactor = smoothstep(-4, 16, elevationDeg);
-        const sunsetFactor = 1 - Math.abs(clamp((elevationDeg - 4) / 14, -1, 1));
-        const nightFactor = 1 - dayFactor;
+        // Continuous 360-degree tilted sun/moon orbit with zero-intensity horizon handoff
+        const {
+            sunDir,
+            moonDir,
+            elevationDeg,
+            dayFactor,
+            sunsetFactor,
+            nightFactor,
+            sunWeight,
+            moonWeight,
+            turbidityBoost
+        } = getCelestialState(this.cycleTime);
 
         if (this.sky) {
             const u = this.sky.material.uniforms;
-            u.sunPosition.value.copy(sunDir);
-            u.turbidity.value = 3.0 + this.rainIntensity * 6.5 + (elevationDeg < 14 ? 2.5 : 0);
-            u.rayleigh.value = clamp(0.85 + smoothstep(-5, 25, elevationDeg) * 0.65 - this.rainIntensity * 0.45, 0.3, 1.7);
+            u.sunPosition.value.set(sunDir.x, sunDir.y, sunDir.z);
+            u.turbidity.value = 3.0 + this.rainIntensity * 6.5 + turbidityBoost;
+            u.rayleigh.value = clamp(0.85 + smoothstep(-6, 26, elevationDeg) * 0.65 - this.rainIntensity * 0.45, 0.3, 1.7);
             u.mieCoefficient.value = 0.0012 + sunsetFactor * 0.0014;
             u.mieDirectionalG.value = 0.965;
         }
 
         if (this.sunLight) {
-            this.sunLight.position.copy(sunDir).multiplyScalar(260);
-            if (elevationDeg < 0) {
-                // Bright, clear silver moonlight so walls, hills & characters stay clearly visible at night
-                this.sunLight.position.set(-140, 190, -110);
-                this.sunLight.color.setHex(0xd2e4ff);
-                this.sunLight.intensity = 1.25;
-            } else {
-                const warmCol = new THREE.Color(0xffbd7a);
-                const noonCol = new THREE.Color(0xfff7e8);
+            if (elevationDeg >= 0) {
+                _atmoLightDir.set(sunDir.x, Math.max(sunDir.y, 0.08), sunDir.z).normalize().multiplyScalar(260);
+                this.sunLight.position.copy(_atmoLightDir);
                 const cloudMod = 0.94 + Math.sin(this.clockTime * 0.22) * 0.06;
-                this.sunLight.color.copy(noonCol).lerp(warmCol, sunsetFactor * 0.68);
-                this.sunLight.intensity = (0.55 + dayFactor * 0.85) * cloudMod * (1 - this.rainIntensity * 0.32);
+                this.sunLight.color.copy(ATMO_NOON_COL).lerp(ATMO_WARM_COL, sunsetFactor * 0.72);
+                this.sunLight.intensity = sunWeight * (0.55 + dayFactor * 0.85) * cloudMod * (1 - this.rainIntensity * 0.32);
+            } else {
+                _atmoLightDir.set(moonDir.x, Math.max(moonDir.y, 0.08), moonDir.z).normalize().multiplyScalar(260);
+                this.sunLight.position.copy(_atmoLightDir);
+                this.sunLight.color.copy(ATMO_MOON_COL);
+                this.sunLight.intensity = moonWeight * 1.15 * (1 - this.rainIntensity * 0.35);
             }
         }
 
-        // Disable bloom glare during bright daytime; keep subtle holy/torch glow at sunset & night
-        if (this.bloomPass) {
-            this.bloomPass.strength = clamp((nightFactor * 0.09 + sunsetFactor * 0.05), 0, 0.11);
-        }
-
         if (this.hemiLight) {
-            const skyCol = new THREE.Color(0x7c98cc).lerp(new THREE.Color(0xfff9ed), dayFactor);
-            const groundCol = new THREE.Color(0x526078).lerp(new THREE.Color(0x7d8c68), dayFactor);
-            if (this.rainIntensity > 0.1) skyCol.lerp(new THREE.Color(0x8899aa), this.rainIntensity * 0.5);
-            this.hemiLight.color.copy(skyCol);
-            this.hemiLight.groundColor.copy(groundCol);
+            _atmoColA.copy(ATMO_HEMI_NIGHT_COL).lerp(ATMO_HEMI_DAY_COL, dayFactor);
+            _atmoColB.copy(ATMO_GROUND_NIGHT_COL).lerp(ATMO_GROUND_DAY_COL, dayFactor);
+            if (this.rainIntensity > 0) _atmoColA.lerp(ATMO_HEMI_RAIN_COL, this.rainIntensity * 0.5);
+            this.hemiLight.color.copy(_atmoColA);
+            this.hemiLight.groundColor.copy(_atmoColB);
             this.hemiLight.intensity = 0.92 - dayFactor * 0.14;
         }
 
@@ -3328,25 +3650,32 @@ class Zion3DSceneController {
             this.fillLight.intensity = 0.72 - dayFactor * 0.28;
         }
         if (this.ambientLight) {
-            this.ambientLight.color.setHex(0x95b0e0).lerp(new THREE.Color(0xfff8eb), dayFactor);
+            this.ambientLight.color.copy(ATMO_AMBIENT_NIGHT_COL).lerp(ATMO_AMBIENT_DAY_COL, dayFactor);
             this.ambientLight.intensity = 0.88 * nightFactor + 0.32 * dayFactor;
         }
 
         if (this.scene.fog) {
-            const fogDay = new THREE.Color(0xd5ecf2);
-            const fogSunset = new THREE.Color(0xe6b992);
-            const fogNight = new THREE.Color(0x2d436a);
-            const fogRain = new THREE.Color(0x8fa3b3);
-            const fogCol = fogNight.clone().lerp(fogDay, dayFactor).lerp(fogSunset, sunsetFactor * 0.45);
-            fogCol.lerp(fogRain, this.rainIntensity * 0.65);
-            this.scene.fog.color.copy(fogCol);
+            _atmoFogCol
+                .copy(ATMO_FOG_NIGHT_COL)
+                .lerp(ATMO_FOG_DAY_COL, dayFactor)
+                .lerp(ATMO_FOG_SUNSET_COL, sunsetFactor * 0.45)
+                .lerp(ATMO_FOG_RAIN_COL, this.rainIntensity * 0.65);
+            this.scene.fog.color.copy(_atmoFogCol);
             this.scene.fog.density = HORIZON_FOG_DENSITY + this.rainIntensity * 0.003 + nightFactor * 0.0005;
         }
 
         // Keep Sky IBL subtle so noon limestone never clips while domes still reflect sky light
         this.scene.environmentIntensity = 0.06 + nightFactor * 0.14;
-        if (this.pmremGenerator && this.sky && this.quality !== 'low' && (this.clockTime - this.lastEnvUpdateTime > 3.5)) {
+        const pmremInterval = this.quality === 'high' ? 25 : Infinity;
+        const atmosphereSwitched = this.lastEnvAtmosphereId !== mode;
+        const shouldRefreshPmrem = this.pmremGenerator && this.sky && this.quality !== 'low' && (
+            !this.envTarget
+            || atmosphereSwitched
+            || (this.clockTime - this.lastEnvUpdateTime > pmremInterval)
+        );
+        if (shouldRefreshPmrem) {
             this.lastEnvUpdateTime = this.clockTime;
+            this.lastEnvAtmosphereId = mode;
             const oldTarget = this.envTarget;
             this.envTarget = this.pmremGenerator.fromScene(this.sky, 0.04);
             this.scene.environment = this.envTarget.texture;
@@ -3418,13 +3747,19 @@ class Zion3DSceneController {
         const snapshot = progress.getSnapshot?.() || { villagers: 1 };
 
         const unlockedIds = figures.filter(f => f.unlocked).map(f => f.id).sort();
+        const loadedGlbIds = unlockedIds.filter(id => Boolean(this.glbTemplates[FIGURE_MODEL_MAP[id]]));
         const sig = JSON.stringify({
             houseLevel: sanctuaryLevel,
             landmarks: landmarks.map(l => `${l.id}:${l.level}`),
             villagers: snapshot.villagers || 1,
             figures: unlockedIds,
-            glb: this.glbLoaded && this.quality !== 'low'
+            quality: this.quality,
+            glbs: this.quality !== 'low' ? loadedGlbIds : []
         });
+
+        if (this.quality !== 'low') {
+            void this.ensureCharacterModelsLoaded(this.getNeededCharacterKeys(figures));
+        }
 
         if (!force && sig === this.lastSignature) {
             this.updateUpgradeIndicators(sanctuary, landmarks);
@@ -3474,6 +3809,7 @@ class Zion3DSceneController {
     rebuildFacilities(sanctuaryLevel, landmarks) {
         for (const group of this.facilityGroups.values()) {
             this.worldGroup.remove(group);
+            this.disposeObjectSubtree(group);
         }
         this.facilityGroups.clear();
         this.facilityHitboxes = this.facilityHitboxes.filter(hitbox => !hitbox.userData.facilityId);
@@ -3520,6 +3856,7 @@ class Zion3DSceneController {
     rebuildCharacters(figures, villagerCount) {
         for (const actor of [...this.figureActors, ...this.villagerActors]) {
             this.worldGroup.remove(actor.rig.root);
+            this.disposeObjectSubtree(actor.rig.root);
             actor.bubbleEl?.remove();
         }
         this.figureActors = [];
@@ -3542,7 +3879,7 @@ class Zion3DSceneController {
             const startAngle = (index * 2.1) % (Math.PI * 2);
             const startX = home.x + Math.cos(startAngle) * patrolRadius;
             const startZ = home.z + Math.sin(startAngle) * patrolRadius;
-            rig.root.position.set(startX, getTerrainHeight(startX, startZ), startZ);
+            rig.root.position.set(startX, getTerrainSurfaceHeight(startX, startZ), startZ);
             this.worldGroup.add(rig.root);
 
             const bubbleEl = document.createElement('button');
@@ -3615,7 +3952,7 @@ class Zion3DSceneController {
 
     animateCharacterRig(rig, phase, isMoving = true) {
         if (rig.isGlb) {
-            const { bones, restQuat, localAxisX, localAxisY, hipsBaseY, normScale } = rig;
+            const { bones, restQuat, localAxisX, localAxisY, localAxisZ, hipsBaseY, normScale, hasCustomTexture } = rig;
             const swing = isMoving ? Math.sin(phase) : 0;
             const oppSwing = isMoving ? Math.sin(phase + Math.PI) : 0;
             const kneeL = isMoving ? Math.max(0, Math.cos(phase)) * 0.45 : 0;
@@ -3628,15 +3965,35 @@ class Zion3DSceneController {
                 _animDeltaQuat.setFromAxisAngle(axis, angle);
                 bone.quaternion.copy(baseQ).multiply(_animDeltaQuat);
             };
+            const applyArmPose = (key, pitchX, dropZ) => {
+                const bone = bones[key];
+                const baseQ = restQuat?.[key];
+                const axX = localAxisX?.[key];
+                const axZ = localAxisZ?.[key];
+                if (!bone || !baseQ || !axX) return;
+                _animDeltaQuat.setFromAxisAngle(axX, pitchX);
+                bone.quaternion.copy(baseQ).multiply(_animDeltaQuat);
+                if (axZ && dropZ) {
+                    _animDeltaQuat2.setFromAxisAngle(axZ, dropZ);
+                    bone.quaternion.multiply(_animDeltaQuat2);
+                }
+            };
+
+            if (hasCustomTexture) {
+                const targetDrop = isMoving ? 0.24 : 0.40;
+                rig.armDropAngle = (rig.armDropAngle ?? targetDrop) + (targetDrop - (rig.armDropAngle ?? targetDrop)) * 0.14;
+            }
+            const idleArmSway = hasCustomTexture && !isMoving ? Math.sin(this.clockTime * 1.8) * 0.025 : 0;
+            const armDrop = (hasCustomTexture ? (rig.armDropAngle ?? 0) : 0) + idleArmSway;
 
             applyAxis('UpperLeg.L', localAxisX, swing * 0.42);
             applyAxis('UpperLeg.R', localAxisX, oppSwing * 0.42);
             applyAxis('LowerLeg.L', localAxisX, kneeL);
             applyAxis('LowerLeg.R', localAxisX, kneeR);
-            applyAxis('UpperArm.L', localAxisX, oppSwing * 0.34);
-            applyAxis('UpperArm.R', localAxisX, swing * 0.30);
-            applyAxis('LowerArm.L', localAxisX, -(0.10 + (isMoving ? Math.max(0, -oppSwing) * 0.18 : 0)));
-            applyAxis('LowerArm.R', localAxisX, -(0.12 + (isMoving ? Math.max(0, -swing) * 0.16 : 0)));
+            applyArmPose('UpperArm.L', oppSwing * 0.34, -armDrop);
+            applyArmPose('UpperArm.R', swing * 0.30, armDrop);
+            applyAxis('LowerArm.L', localAxisX, -(isMoving ? 0.10 + Math.max(0, -oppSwing) * 0.18 : 0.06));
+            applyAxis('LowerArm.R', localAxisX, -(isMoving ? 0.12 + Math.max(0, -swing) * 0.16 : 0.06));
             if (bones.Hips) {
                 const invScale = 1 / (normScale || 1);
                 bones.Hips.position.y = hipsBaseY + (isMoving ? Math.abs(Math.sin(phase)) * 0.045 : Math.sin(this.clockTime * 2) * 0.015) * invScale;
@@ -3669,13 +4026,12 @@ class Zion3DSceneController {
         const color = getElementBurstColor(element);
         const worldOrigin = actor.rig.root.position.clone().add(new THREE.Vector3(0, 2.3, 0));
         const particles = [];
-        const geo = new THREE.SphereGeometry(0.14, 6, 6);
-        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 });
+        const baseMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 });
         const burstGroup = new THREE.Group();
         burstGroup.position.copy(worldOrigin);
 
         for (let i = 0; i < 6; i++) {
-            const m = new THREE.Mesh(geo, mat.clone());
+            const m = new THREE.Mesh(ELEMENT_BURST_GEOMETRY, i === 0 ? baseMat : baseMat.clone());
             const a = (i / 6) * Math.PI * 2 + Math.random() * 0.5;
             const speed = 0.8 + Math.random() * 1.1;
             particles.push({
@@ -3747,21 +4103,176 @@ class Zion3DSceneController {
         }
     }
 
+    onSettingsChanged(event) {
+        const nextQuality = event.detail?.effectiveGraphicsQuality || this.resolveQuality();
+        if (nextQuality !== this.quality) {
+            this.applyQualityProfile(nextQuality);
+        }
+        const nextFps = Number(event.detail?.graphicsFps);
+        if (Number.isFinite(nextFps) && nextFps > 0) this.targetFps = nextFps;
+    }
+
+    onProgressOpened() {
+        this.cancelIdleTeardown();
+        this.syncAnimationLoop();
+    }
+
+    onProgressClosed() {
+        this.syncAnimationLoop();
+        this.scheduleIdleTeardown();
+    }
+
+    onVisibilityChange() {
+        this.syncAnimationLoop();
+    }
+
+    onWindowPointerUp(event) {
+        this.finishGateNoticePress(event);
+    }
+
+    onWindowPointerCancel(event) {
+        this.finishGateNoticePress(event);
+    }
+
+    onProgressRendered() {
+        this.syncFromProgressState(false);
+    }
+
+    onContextLost(event) {
+        event.preventDefault();
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+    }
+
+    onContextRestored() {
+        this.lastEnvUpdateTime = -100;
+        this.lastEnvAtmosphereId = null;
+        this.syncAnimationLoop();
+    }
+
+    cancelIdleTeardown() {
+        if (this.idleDisposeTimer !== null) {
+            window.clearTimeout(this.idleDisposeTimer);
+            this.idleDisposeTimer = null;
+        }
+    }
+
+    scheduleIdleTeardown() {
+        if (typeof window === 'undefined') return;
+        const tier = window.mapBibleSettings?.detectDeviceTier?.();
+        if (tier === 'high') return;
+        this.cancelIdleTeardown();
+        this.idleDisposeTimer = window.setTimeout(() => {
+            this.idleDisposeTimer = null;
+            if (!this.isSceneVisible()) {
+                this.dispose();
+            }
+        }, 45_000);
+    }
+
+    dispose() {
+        this.cancelIdleTeardown();
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+
+        if (typeof window !== 'undefined') {
+            window.removeEventListener('resize', this.handleResize);
+            window.removeEventListener('mapbible:settings-changed', this.onSettingsChanged);
+            window.removeEventListener('mapbible:progress-mode-opened', this.onProgressOpened);
+            window.removeEventListener('mapbible:progress-mode-closed', this.onProgressClosed);
+            window.removeEventListener('pointerup', this.onWindowPointerUp);
+            window.removeEventListener('pointercancel', this.onWindowPointerCancel);
+            window.removeEventListener('mapbible:reading-progress-rendered', this.onProgressRendered);
+        }
+        if (typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', this.onVisibilityChange);
+        }
+        if (this.canvas) {
+            this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+            this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+            if (this.onCanvasPointerDown) this.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
+            if (this.onCanvasPointerUp) this.canvas.removeEventListener('pointerup', this.onCanvasPointerUp);
+        }
+
+        this.controls?.dispose?.();
+        this.controls = null;
+        this.envTarget?.dispose?.();
+        this.envTarget = null;
+        this.pmremGenerator?.dispose?.();
+        this.pmremGenerator = null;
+        this.waterFlowTex?.dispose?.();
+        this.waterFlowTex = null;
+
+        for (const pack of Object.values(this.pbrTextures || {})) {
+            pack?.diff?.dispose?.();
+            pack?.nor?.dispose?.();
+            pack?.rough?.dispose?.();
+        }
+        this.pbrTextures = {};
+
+        for (const tpl of [...Object.values(this.glbTemplates || {}), ...Object.values(this.natureTemplates || {})]) {
+            if (tpl?.scene) this.disposeObjectSubtree(tpl.scene, true);
+        }
+        this.glbTemplates = {};
+        this.natureTemplates = {};
+        this.glbLoadingPromises.clear();
+
+        if (this.worldGroup) {
+            this.disposeObjectSubtree(this.worldGroup, true);
+        }
+        if (this.sky) {
+            this.sky.geometry?.dispose?.();
+            this.sky.material?.dispose?.();
+        }
+        for (const mat of Object.values(this.sharedMats || {})) {
+            mat?.dispose?.();
+        }
+        this.sharedMats = {};
+        this.riverSurfaceMaterial?.dispose?.();
+        this.riverSurfaceMaterial = null;
+        this.windowGlowMat?.dispose?.();
+        this.windowGlowMat = null;
+
+        this.murmurLayer?.replaceChildren?.();
+        this.facilityGroups.clear();
+        this.facilityHitboxes = [];
+        this.redRoofHouses = [];
+        this.figureActors = [];
+        this.villagerActors = [];
+        this.donkeyActors = [];
+        this.pastureAnimals = [];
+        this.particleSystems = [];
+        this.swayingTrees = [];
+        this.birds = [];
+        this.nightLampSprites = [];
+
+        this.pbrLoaded = false;
+        this.pbrDetailLoaded = false;
+        this.glbLoaded = false;
+        this.natureLoaded = false;
+        this.lastSignature = '';
+
+        this.renderer?.dispose?.();
+        this.renderer = null;
+        this.scene = null;
+        this.camera = null;
+        this.worldGroup = null;
+        this.treeGroup = null;
+        this.sky = null;
+        this.disposed = true;
+        this.sceneEl?.classList.remove('has-zion-3d', 'is-3d-ready');
+    }
+
     bindCanvasEvents() {
         window.addEventListener('resize', this.handleResize);
-        window.addEventListener('mapbible:settings-changed', (event) => {
-            const nextQuality = event.detail?.effectiveGraphicsQuality || this.resolveQuality();
-            if (nextQuality !== this.quality) {
-                this.applyQualityProfile(nextQuality);
-            }
-            const nextFps = Number(event.detail?.graphicsFps);
-            if (Number.isFinite(nextFps) && nextFps > 0) this.targetFps = nextFps;
-        });
-        window.addEventListener('mapbible:progress-mode-opened', () => this.syncAnimationLoop());
-        window.addEventListener('mapbible:progress-mode-closed', () => this.syncAnimationLoop());
-        document.addEventListener('visibilitychange', () => this.syncAnimationLoop());
+        window.addEventListener('mapbible:settings-changed', this.onSettingsChanged);
+        window.addEventListener('mapbible:progress-mode-opened', this.onProgressOpened);
+        window.addEventListener('mapbible:progress-mode-closed', this.onProgressClosed);
+        document.addEventListener('visibilitychange', this.onVisibilityChange);
+        this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+        this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
-        this.canvas.addEventListener('pointerdown', (event) => {
+        this.onCanvasPointerDown = (event) => {
             this.pointerDownPos = { x: event.clientX, y: event.clientY };
             this.pointerDownTime = performance.now();
             if (!event.isPrimary || event.button !== 0) return;
@@ -3770,11 +4281,12 @@ class Zion3DSceneController {
                 this.gatePress = { pointerId: event.pointerId, target };
                 this.showGateNotice(target.gateInfo);
             }
-        });
-        window.addEventListener('pointerup', event => this.finishGateNoticePress(event));
-        window.addEventListener('pointercancel', event => this.finishGateNoticePress(event));
+        };
+        this.canvas.addEventListener('pointerdown', this.onCanvasPointerDown);
+        window.addEventListener('pointerup', this.onWindowPointerUp);
+        window.addEventListener('pointercancel', this.onWindowPointerCancel);
 
-        this.canvas.addEventListener('pointerup', (event) => {
+        this.onCanvasPointerUp = (event) => {
             const dist = Math.hypot(
                 event.clientX - this.pointerDownPos.x,
                 event.clientY - this.pointerDownPos.y
@@ -3867,11 +4379,10 @@ class Zion3DSceneController {
                     this.selectedFacilityId = null;
                 }
             }
-        });
+        };
+        this.canvas.addEventListener('pointerup', this.onCanvasPointerUp);
 
-        window.addEventListener('mapbible:reading-progress-rendered', () => {
-            this.syncFromProgressState(false);
-        });
+        window.addEventListener('mapbible:reading-progress-rendered', this.onProgressRendered);
     }
 
     isSceneVisible() {
@@ -3899,9 +4410,6 @@ class Zion3DSceneController {
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(width, height, false);
-        if (this.composer) {
-            this.composer.setSize(width, height);
-        }
     }
 
     resetNorth() {
@@ -4377,7 +4885,7 @@ class Zion3DSceneController {
 
         const dx = nx - actor.rig.root.position.x;
         const dz = nz - actor.rig.root.position.z;
-        actor.rig.root.position.set(nx, getTerrainHeight(nx, nz), nz);
+        actor.rig.root.position.set(nx, getTerrainSurfaceHeight(nx, nz), nz);
         if (Math.hypot(dx, dz) > 0.0001) {
             actor.rig.root.rotation.y = Math.atan2(dx, dz);
         }
@@ -4572,6 +5080,9 @@ class Zion3DSceneController {
             }
             if (sys.age >= sys.maxAge) {
                 this.worldGroup.remove(sys.group);
+                for (const p of sys.particles) {
+                    p.mesh.material?.dispose?.();
+                }
                 this.particleSystems.splice(i, 1);
             }
         }
@@ -4603,11 +5114,7 @@ class Zion3DSceneController {
         clampCameraPan(this.camera.position, this.controls.target);
         this.updateMurmursAndCompass(dt);
 
-        if (this.composer && this.quality === 'high') {
-            this.composer.render();
-        } else {
-            this.renderer.render(this.scene, this.camera);
-        }
+        this.renderer.render(this.scene, this.camera);
     }
 
     getDebugInfo() {
@@ -4626,6 +5133,7 @@ class Zion3DSceneController {
             quality: this.quality,
             pbrLoaded: this.pbrLoaded,
             glbLoaded: this.glbLoaded,
+            loadedCharacterModels: Object.keys(this.glbTemplates).length,
             natureLoaded: this.natureLoaded,
             atmosphereMode: ATMOSPHERE_MODES[this.atmosphereModeIndex]?.id || 'auto',
             cycleTime: this.cycleTime,
@@ -4691,13 +5199,8 @@ window.mapBibleZion3D = {
     setQuality: (tier) => controller.applyQualityProfile(tier),
     transitionToMap: () => controller.transitionToMap(),
     animateEnterFromTop: () => controller.animateEnterFromTop(),
+    dispose: () => controller.dispose(),
     latLngToZionXZ,
     getTerrainHeight,
     getDebugInfo: () => controller.getDebugInfo()
 };
-
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', ensureZion3DScene);
-} else {
-    ensureZion3DScene();
-}

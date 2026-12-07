@@ -34,6 +34,7 @@ let startupProgressStepTimings = {};
 let startupProgressTimer = null;
 let startupProgressDisplayedPercent = 0;
 let regionalBasemapLoad = null;
+let offlineBasemapLoad = null;
 
 // 定義每個模式的 UI 配置
 const MODE_SETTINGS = {
@@ -184,9 +185,29 @@ async function loadRegionalBasemap() {
 }
 
 async function loadOfflineBasemap() {
-    const data = await fetchGeoJson('/data/natural-earth-50m-countries.geojson');
-    offlineWorldCountriesLayer.addData(data);
-    performance.mark('mapbible:global-basemap-ready');
+    if (offlineBasemapLoad) return offlineBasemapLoad;
+    offlineBasemapLoad = fetchGeoJson('/data/natural-earth-50m-countries.geojson')
+        .then(data => {
+            offlineWorldCountriesLayer.addData(data);
+            performance.mark('mapbible:global-basemap-ready');
+        })
+        .catch(error => {
+            offlineBasemapLoad = null;
+            console.warn('Global offline map could not be loaded:', error);
+        });
+    return offlineBasemapLoad;
+}
+
+function scheduleOfflineBasemapLoad() {
+    if (offlineBasemapLoad) return;
+    const run = () => {
+        void loadOfflineBasemap();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(run, { timeout: 1500 });
+    } else {
+        window.setTimeout(run, 400);
+    }
 }
 
 function scheduleRegionalBasemapLoad() {
@@ -198,7 +219,10 @@ function scheduleRegionalBasemapLoad() {
 
 function getOfflineAccessEnabled() {
     try {
-        return localStorage.getItem(OFFLINE_ACCESS_STORAGE_KEY) !== 'false';
+        const stored = localStorage.getItem(OFFLINE_ACCESS_STORAGE_KEY);
+        if (stored === 'true') return true;
+        if (stored === 'false') return false;
+        return window.mapBibleSettings?.getRecommendedOfflineAccess?.() ?? true;
     } catch (error) {
         console.warn('Could not read offline access preference; keeping offline access enabled.', error);
         return true;
@@ -244,11 +268,16 @@ function initializeOfflineAccessControl() {
             if (event.data?.type !== 'OFFLINE_ACCESS_STATUS') return;
             const status = document.getElementById('offlineAccessStatus');
             if (!status) return;
+            const completed = Number(event.data.completed);
+            const total = Number(event.data.total);
+            const downloadingLabel = Number.isFinite(completed) && Number.isFinite(total) && total > 0
+                ? `正在下載離線資料（${completed}/${total}）…`
+                : '正在下載離線資料…';
             const messages = {
-                downloading: '正在下載離線資料…',
+                downloading: downloadingLabel,
                 ready: '地圖及和合本、KJV 可離線使用',
                 disabled: '已關閉並清除離線資料',
-                failed: '下載失敗，請檢查網路或儲存空間'
+                failed: event.data.error || '下載失敗，請檢查網路或儲存空間'
             };
             status.textContent = messages[event.data.status] || '狀態未知';
             if (typeof refreshOfflineVersionIndicators === 'function') {
@@ -366,7 +395,11 @@ function initApp() {
     const northEast = L.latLng(70, 500);
     const bounds = L.latLngBounds(southWest, northEast);
 
-    map = L.map('map', { attributionControl: false, zoomControl: false }).setView([31.5, 35], 5);
+    map = L.map('map', {
+        attributionControl: false,
+        zoomControl: false,
+        preferCanvas: true
+    }).setView([31.5, 35], 5);
     map.getContainer().style.backgroundColor = '#b8d3df';
 
     const offlineWorldPane = map.createPane('offlineWorldPane');
@@ -377,20 +410,30 @@ function initApp() {
     const offlineAttribution = 'Made with <a href="https://www.naturalearthdata.com/">Natural Earth</a>.';
     offlineWorldCountriesLayer = L.geoJSON(null, {
         pane: 'offlineWorldPane',
+        renderer: L.canvas({ pane: 'offlineWorldPane' }),
         style: getOfflineCountryStyle,
         interactive: false,
         attribution: offlineAttribution
     }).addTo(map);
     offlineRegionalCountriesLayer = L.geoJSON(null, {
         pane: 'offlineRegionalPane',
+        renderer: L.canvas({ pane: 'offlineRegionalPane' }),
         style: getOfflineCountryStyle,
         interactive: false
     });
 
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
-    window.OFFLINE_BASEMAP_READY = loadOfflineBasemap();
+    osmLayer.on('tileerror', () => {
+        void loadOfflineBasemap();
+    });
+    window.OFFLINE_BASEMAP_READY = navigator.onLine === false
+        ? loadOfflineBasemap()
+        : Promise.resolve();
+    if (navigator.onLine !== false) {
+        scheduleOfflineBasemapLoad();
+    }
     map.on('zoomend moveend', updateOfflineBasemapDetail);
     performance.mark('mapbible:map-created');
 
@@ -707,7 +750,11 @@ const modeConfigs = {
                         if (typeof window.changeMode === 'function') {
                             window.changeMode('progress');
                         }
-                        window.mapBibleZion3D?.animateEnterFromTop?.();
+                        if (window.mapBibleZion3D?.animateEnterFromTop) {
+                            window.mapBibleZion3D.animateEnterFromTop();
+                        } else {
+                            window.loadZion3DScene?.().then(api => api?.animateEnterFromTop?.());
+                        }
                     }, 360);
                 };
             }
@@ -862,6 +909,12 @@ const modeConfigs = {
             const progressContainer = document.getElementById('readingProgressContainer');
             if (progressContainer) progressContainer.classList.add('active');
             if (typeof window.renderReadingProgress === 'function') window.renderReadingProgress();
+            window.loadZion3DScene?.().then(api => {
+                api?.ensure?.();
+                api?.sync?.();
+            }).catch(error => {
+                console.warn('3D 聖城載入失敗：', error);
+            });
             window.dispatchEvent(new CustomEvent('mapbible:progress-mode-opened'));
         }
 	}
@@ -1243,9 +1296,13 @@ function initSearchLogic() {
 
         const allFamilyMembers = [];
 
+        const visited = new Set();
+
         // 遞迴收集所有成員，確保包含子孫
         function collect(nodes) {
             nodes.forEach(person => {
+                if (!person || visited.has(person)) return;
+                visited.add(person);
                 // 🌟 關鍵：對應 family.js 存入的名稱 personID
                 const currentID = person.personID || person.PersonID; 
 
@@ -2448,7 +2505,19 @@ window.addEventListener('load', async function() {
         }
         completeStartupProgressStep('landing');
         beginStartupProgressStep('ready');
-        if (initialLandingMode !== 'default') {
+        if (initialLandingMode === 'progress') {
+            const startupMsg = document.getElementById('startupMessage');
+            if (startupMsg) startupMsg.textContent = '3D 聖城載入中，請稍候…';
+            try {
+                await window.loadZion3DScene?.();
+                if (typeof window.requestAnimationFrame === 'function') {
+                    await new Promise(resolve => window.requestAnimationFrame(() => resolve()));
+                }
+            } catch (zionError) {
+                console.warn('3D 聖城初始載入失敗：', zionError);
+            }
+            hideStartupLoader();
+        } else if (initialLandingMode !== 'default') {
             hideStartupLoader();
         }
 

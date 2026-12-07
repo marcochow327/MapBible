@@ -38,7 +38,11 @@ function isMobileOrConstrainedDevice() {
     const isCoarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     const isNarrowViewport = typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth <= 768;
     const lowMemory = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
-    return isMobileUa || isCoarsePointer || isNarrowViewport || lowMemory;
+    const lowCores = typeof navigator.hardwareConcurrency === 'number'
+        && navigator.hardwareConcurrency > 0
+        && navigator.hardwareConcurrency <= 4;
+    const saveData = Boolean(navigator.connection?.saveData);
+    return isMobileUa || isCoarsePointer || isNarrowViewport || lowMemory || lowCores || saveData;
 }
 
 async function getExtractor() {
