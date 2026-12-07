@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    attack, attackRange, beginEnemyPhase, budget, canUse, createBattle, dangerRange, findPaths,
-    move, movementRange, resolveEnemyPhase, respond, useRoleSkill, useSkill, wait
+    advanceEnemyPhase, attack, attackRange, beginEnemyPhase, budget, canUse, createBattle,
+    dangerRange, endPlayerTurn, findPaths, hasAvailableAction, move, movementRange,
+    resolveEnemyPhase, respond, useRoleSkill, useSkill, wait
 } from '../src/exodus/battle.ts';
 import {
     CORRIDOR_WIDTH, EAST_SHORE_TILES, FAR_SHORE, HEIGHT, MAX_TURNS, SHORE, SINAI, START, WIDTH,
@@ -56,6 +57,10 @@ test('weighted movement cannot traverse occupied, impassable or out-of-bounds ti
     assert.equal(move(battle, moses.id, { x: WIDTH, y: HEIGHT }), false);
     assert.equal(move(battle, moses.id, { x: 0, y: 0 }), false);
     assert.equal(move(battle, moses.id, { x: 10, y: 7 }), true);
+    assert.equal(battle.autoWaitPending, moses.id);
+    assert.equal(hasAvailableAction(battle, moses), false);
+    battle.enemies.push(makeUnit('adjacent-enemy', '相鄰敵兵', 'egyptian-foot', { x: 11, y: 7 }));
+    assert.equal(hasAvailableAction(battle, moses), true);
     assert.equal(move(battle, moses.id, { x: 11, y: 7 }), false);
 
     const chariot = makeUnit('chariot', '戰車', 'chariot', { x: 15, y: 12 });
@@ -86,6 +91,7 @@ test('civilians attack in a cross, special characters attack diagonally, and eve
     const [supportMoses, supportAaron, supportMiriam] = support.units;
     supportAaron.hp = 50;
     support.selected = supportAaron.id;
+    assert.equal(hasAvailableAction(support, supportAaron), true);
     assert.equal(useRoleSkill(support, supportAaron.id), 'aaron-prayer');
     assert.equal(supportAaron.hp, 74);
     assert.equal(supportAaron.actionUsed, true);
@@ -100,6 +106,40 @@ test('civilians attack in a cross, special characters attack diagonally, and eve
     assert.equal(wait(support, supportMoses.id), false);
 });
 
+test('ending the player turn puts every living ally on defense', () => {
+    const battle = ready();
+    battle.units[2].hp = 0;
+    assert.equal(endPlayerTurn(battle), true);
+    assert.equal(battle.phase, 'enemy');
+    assert.ok(battle.units.filter(unit => unit.hp > 0).every(unit => unit.waited && unit.defending));
+    assert.equal(battle.units[2].waited, false);
+    assert.equal(endPlayerTurn(battle), false);
+});
+
+test('enemy phase advances one focused unit at a time and waits for its movement', () => {
+    const battle = ready();
+    battle.units.forEach(unit => { unit.hp = 5000; });
+    battle.turn = 4;
+    beginEnemyPhase(battle);
+    assert.equal(battle.enemyQueue.length, 3);
+    const first = battle.enemyQueue[0];
+    const second = battle.enemyQueue[1];
+
+    assert.equal(advanceEnemyPhase(battle), true);
+    assert.equal(battle.focusId, first);
+    assert.equal(battle.enemyIndex, 1);
+    if (!battle.motion) battle.motion = { id: first, path: [{ ...battle.enemies[0] }, { ...battle.enemies[0] }] };
+    assert.equal(advanceEnemyPhase(battle), false);
+    assert.equal(battle.focusId, first);
+
+    battle.motion = null;
+    assert.equal(advanceEnemyPhase(battle), true);
+    assert.equal(battle.focusId, second);
+    assert.equal(battle.enemyIndex, 2);
+    resolveEnemyPhase(battle);
+    assert.equal(battle.phase, 'player');
+});
+
 test('waiting reduces enemy contact damage by forty percent', () => {
     const battle = ready();
     const moses = battle.units[0];
@@ -107,7 +147,7 @@ test('waiting reduces enemy contact damage by forty percent', () => {
     Object.assign(moses, { x: 15, y: 15 });
     moses.defending = true;
     battle.enemies.push(makeUnit('adjacent-foot', '近身步兵', 'egyptian-foot', { x: 16, y: 15 }));
-    battle.phase = 'enemy';
+    beginEnemyPhase(battle);
     const expectedDamage = Math.round(12 * 100 / affinity(moses, terrainAt(moses, battle.split)) * .6);
 
     resolveEnemyPhase(battle);

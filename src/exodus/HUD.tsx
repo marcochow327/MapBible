@@ -37,7 +37,7 @@ type HUDProps = {
     state: Battle; selected?: Unit; opponent?: Unit;
     fast: boolean; grid: boolean; showDanger: boolean; toggleFast: () => void; toggleGrid: () => void; toggleDanger: () => void;
     select: (id: string) => void; inspect: (id: string) => void;
-    skill: (skill: Skill) => void; roleSkill: (id: string) => void; wait: (id: string) => void;
+    skill: (skill: Skill) => void; roleSkill: (id: string) => void; wait: (id: string) => void; endTurn: () => void;
     restart: () => void; back: () => void;
     preview: (skill: Skill | null) => void;
     children: ReactNode;
@@ -126,6 +126,8 @@ export function HUD(props: HUDProps) {
                         onClick={() => setSkillsOpen(value => !value)}>技能（神蹟）</button>
                     <button type="button" className="exodus-primary" disabled={locked || selected.waited}
                         onClick={() => { props.wait(selected.id); setSkillsOpen(false); }}>待命（防守）</button>
+                    <button type="button" className="exodus-end-turn" disabled={locked}
+                        onClick={() => { props.endTurn(); setSkillsOpen(false); }}>結束回合</button>
                 </div>
                 {skillsOpen && <div className="exodus-skill-menu">
                     {selected.role === 'moses' && ([

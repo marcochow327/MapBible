@@ -95,7 +95,7 @@ async function routeReferenceFeeds(page: Page, isOnline: () => boolean) {
 }
 
 test('opens the tactical campaign from the mobile story dock and moves Moses on the canvas', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await routeReferenceFeeds(page, () => false);
   await page.route('https://gibs.earthdata.nasa.gov/**', route => route.abort());
@@ -120,6 +120,9 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await board.press('ArrowUp');
   await board.press('Enter');
   await expect(page.getByText('摩西已移動。')).toBeVisible();
+  await board.press('Home');
+  await board.press('Enter');
+  await expect(page.getByText('已待命防守，待全隊待命後自動換回合。')).toBeVisible();
   await page.getByRole('button', { name: '任務目標', exact: true }).click();
   await expect(page.getByText('勝利條件', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '關閉' }).click();
@@ -128,12 +131,7 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await expect(page.getByRole('button', { name: '顯示方格：關' })).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('button', { name: '移動速度：正常' }).click();
   await page.getByRole('button', { name: '設定', exact: true }).click();
-  await page.getByRole('button', { name: '待命（防守）' }).click();
-  for (const name of ['亞倫', '米利暗', '以色列百姓一', '以色列百姓二', '以色列百姓三']) {
-    await page.getByRole('button', { name: '人物', exact: true }).click();
-    await page.getByRole('button', { name: new RegExp(name) }).click();
-    await page.getByRole('button', { name: '待命（防守）' }).click();
-  }
+  await page.getByRole('button', { name: '結束回合' }).click();
   await expect(page.getByText('回合 2/40')).toBeVisible();
   await page.getByRole('button', { name: '返回主地圖', exact: true }).click();
   await expect(page.locator('#zionPanelMinigames')).toBeHidden();

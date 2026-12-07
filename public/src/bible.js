@@ -1229,8 +1229,8 @@ function getBibleChapterCompletionMessages(versionTag) {
     if (['kjv', 'bbe'].includes(String(versionTag).toLowerCase())) {
         return {
             markRead: 'Mark chapter as read',
-            initial: '⬇ Scroll down / drag to complete chapter',
-            pulling: 'Keep pulling down to complete',
+            initial: '⬆ Swipe up / drag up to complete chapter',
+            pulling: 'Keep pulling up to complete',
             release: '✨ Release to mark chapter as read ✨',
             scrolling: 'Keep scrolling down to complete',
             pause: '✨ Pause scrolling to mark chapter as read ✨',
@@ -1240,8 +1240,8 @@ function getBibleChapterCompletionMessages(versionTag) {
 
     return {
         markRead: '標記本章已讀',
-        initial: '⬇ 向下捲動／拖曳完成本章',
-        pulling: '繼續下拉完成本章',
+        initial: '⬆ 向上拉／拖曳完成本章',
+        pulling: '繼續向上拉完成本章',
         release: '✨ 放開標記本章已讀 ✨',
         scrolling: '繼續向下捲動完成本章',
         pause: '✨ 停止捲動以標記本章已讀 ✨',
@@ -1285,13 +1285,13 @@ function setupChapterCompletionPull(scrollContainer) {
         indicator.classList.toggle('is-at-end', atChapterEnd() && canCompleteChapter());
     };
 
-    const updatePullDistance = deltaY => {
-        if (deltaY <= 0 || deltaY < 10) {
+    const updatePullDistance = distance => {
+        if (distance < 10) {
             if (pullDistance > 0) resetPull();
             return false;
         }
 
-        pullDistance = Math.min(maximumPull, deltaY * 0.58);
+        pullDistance = Math.min(maximumPull, distance * 0.58);
         indicator.style.height = `${pullDistance}px`;
         indicator.classList.add('is-pulling');
         const ready = pullDistance >= completionThreshold;
@@ -1335,13 +1335,13 @@ function setupChapterCompletionPull(scrollContainer) {
         const touch = event.touches[0];
         const deltaX = touch.clientX - startX;
         const deltaY = touch.clientY - startY;
-        if (deltaY <= Math.abs(deltaX)) {
+        if (deltaY >= -Math.abs(deltaX)) {
             if (pullDistance > 0) resetPull();
             return;
         }
 
         event.preventDefault();
-        updatePullDistance(deltaY);
+        updatePullDistance(-deltaY);
     }, { passive: false });
 
     indicator.addEventListener('pointerdown', event => {
@@ -1359,11 +1359,11 @@ function setupChapterCompletionPull(scrollContainer) {
         if (event.pointerType !== 'mouse' || event.pointerId !== mousePointerId || !canPull) return;
         const deltaX = event.clientX - startX;
         const deltaY = event.clientY - startY;
-        if (deltaY <= Math.abs(deltaX)) {
+        if (deltaY >= -Math.abs(deltaX)) {
             if (pullDistance > 0) resetPull();
             return;
         }
-        if (updatePullDistance(deltaY)) event.preventDefault();
+        if (updatePullDistance(-deltaY)) event.preventDefault();
     });
 
     const finishPull = cancelled => {
@@ -2466,7 +2466,7 @@ async function processBibleLinks() {
 
         return confirmed;
     };
-    const getCounterpartAliasesForRow = entry => isEnglishVersion(rowInfo.version)
+    const getCounterpartAliasesForRow = (entry, rowInfo) => isEnglishVersion(rowInfo.version)
         ? (entry.chineseCounterpartAliases || [])
         : (entry.counterpartAliases || []);
 
@@ -2489,11 +2489,11 @@ async function processBibleLinks() {
                         p,
                         cleanRef,
                         currentTestament,
-                        entry => isAliasConfirmedForRow(p, getCounterpartAliasesForRow(entry), rowInfo)
+                        entry => isAliasConfirmedForRow(p, getCounterpartAliasesForRow(entry, rowInfo), rowInfo)
                     );
                     if (!selectedEntry) continue;
                     if (isMatchExcluded(verseText, m.index, m.index + m[0].length, selectedEntry?.exclusions)) continue;
-                    const rowCounterparts = getCounterpartAliasesForRow(selectedEntry);
+                    const rowCounterparts = getCounterpartAliasesForRow(selectedEntry, rowInfo);
                     if (!isAliasConfirmedForRow(p, rowCounterparts, rowInfo)) continue;
 
                     allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: selectedEntry.personID, type: 'person' });

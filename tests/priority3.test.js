@@ -2399,6 +2399,32 @@ test('Bible matcher index compiles literal aliases and caches by source arrays',
     assert.notEqual(sandbox.testGetBibleLinkSearchIndex(), firstIndex);
 });
 
+test('counterpart aliases are resolved using the current Bible row version', () => {
+    const source = readProjectFile('src/bible.js');
+    const helperStart = source.indexOf('const getCounterpartAliasesForRow =');
+    const helperEnd = source.indexOf('rowInfos.forEach(rowInfo => {', helperStart);
+    assert.ok(helperStart >= 0 && helperEnd > helperStart, 'row counterpart helper should be present');
+
+    const sandbox = {
+        isEnglishVersion: version => version === 'kjv' || version === 'bbe'
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${source.slice(helperStart, helperEnd)}
+        globalThis.testGetCounterpartAliasesForRow = getCounterpartAliasesForRow;`,
+        sandbox
+    );
+
+    const entry = {
+        counterpartAliases: ['Dan'],
+        chineseCounterpartAliases: ['但']
+    };
+    assert.deepEqual(Array.from(sandbox.testGetCounterpartAliasesForRow(entry, { version: 'kjv' })), ['但']);
+    assert.deepEqual(Array.from(sandbox.testGetCounterpartAliasesForRow(entry, { version: 'cuv' })), ['Dan']);
+    assert.match(source, /getCounterpartAliasesForRow\(entry,\s*rowInfo\)/);
+    assert.match(source, /getCounterpartAliasesForRow\(selectedEntry,\s*rowInfo\)/);
+});
+
 test('single-character Han aliases require matching anchor aliases and aligned verses', () => {
     const sandbox = {
         console,
@@ -3119,7 +3145,11 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
         sandbox
     );
     const englishMessages = sandbox.testGetBibleChapterCompletionMessages('kjv');
-    assert.equal(englishMessages.initial, '⬇ Scroll down / drag to complete chapter');
+    assert.equal(englishMessages.initial, '⬆ Swipe up / drag up to complete chapter');
+    const chineseMessages = sandbox.testGetBibleChapterCompletionMessages('cuv');
+    assert.match(chineseMessages.initial, /⬆ 向上拉/);
+    assert.match(chineseMessages.pulling, /繼續向上拉/);
+    assert.match(chineseMessages.scrolling, /繼續向下捲動/);
     assert.equal(englishMessages.markRead, 'Mark chapter as read');
     assert.equal(englishMessages.completed, 'Chapter completed!');
     assert.equal(
@@ -3145,14 +3175,23 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
         preventDefault() { defaultPrevented = true; }
     });
     listeners.touchend();
+    assert.equal(defaultPrevented, false, 'downward swipes should not activate the pull gesture');
+    assert.equal(completed, 0, 'downward swipes should not complete the chapter');
+
+    listeners.touchstart({ touches: [{ clientX: 80, clientY: 200 }] });
+    listeners.touchmove({
+        touches: [{ clientX: 80, clientY: 130 }],
+        preventDefault() { defaultPrevented = true; }
+    });
+    assert.equal(defaultPrevented, true, 'upward swipes should activate the pull gesture');
+    listeners.touchend();
     assert.equal(completed, 0, 'releasing below the threshold should not complete the chapter');
 
     listeners.touchstart({ touches: [{ clientX: 80, clientY: 200 }] });
     listeners.touchmove({
-        touches: [{ clientX: 80, clientY: 320 }],
+        touches: [{ clientX: 80, clientY: 80 }],
         preventDefault() { defaultPrevented = true; }
     });
-    assert.equal(defaultPrevented, true);
     assert.match(indicator.style.height, /px$/);
     listeners.touchend();
 
@@ -3178,7 +3217,7 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
         pointerType: 'mouse',
         pointerId: 7,
         clientX: 80,
-        clientY: 320,
+        clientY: 80,
         preventDefault() {}
     });
     indicatorListeners.pointerup({ pointerType: 'mouse', pointerId: 7 });

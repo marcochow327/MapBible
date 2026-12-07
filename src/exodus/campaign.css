@@ -350,6 +350,7 @@
 .exodus-command-hint { color: #f3d695; }
 .exodus-action-buttons,
 .exodus-skill-menu { display: flex; flex-wrap: wrap; gap: .35rem; }
+.exodus-action-buttons .exodus-end-turn { border-color: #b98c4d; color: #f3d695; }
 .exodus-skill-menu { margin-top: .35rem; padding-top: .35rem; border-top: 1px solid #786b4e; }
 .exodus-skill-menu p { width: 100%; }
 

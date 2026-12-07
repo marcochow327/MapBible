@@ -75,6 +75,10 @@ export function GameCanvas(props: Props) {
         let height = 0;
         let dpr = 1;
         let zoom = 1;
+        let restoreZoom = 1;
+        let restoreTarget = { x: 0, y: 0 };
+        let focusedEnemy = false;
+        let focusedId = '';
         let last: Props | undefined;
         let lastFrame = -1;
         let lastTurn = 0;
@@ -323,6 +327,40 @@ export function GameCanvas(props: Props) {
                     facings.clear();
                 }
                 lastTurn = data.state.turn;
+            }
+            if (data.state.phase === 'enemy' && data.state.focusId) {
+                if (!focusedEnemy) {
+                    focusedEnemy = true;
+                    restoreZoom = zoom;
+                    restoreTarget = { ...target };
+                }
+                focusedId = data.state.focusId;
+                zoom = Math.max(zoom, 1.35);
+                const enemy = data.state.enemies.find(unit => unit.id === focusedId);
+                if (enemy) {
+                    let position: Point = enemy;
+                    if (motion?.id === focusedId) {
+                        const segment = (time - moveAt) / (data.fast ? 50 : 150);
+                        const index = Math.floor(segment);
+                        if (index + 1 < motion.path.length) {
+                            const from = motion.path[index];
+                            const to = motion.path[index + 1];
+                            position = {
+                                x: from.x + (to.x - from.x) * (segment - index),
+                                y: from.y + (to.y - from.y) * (segment - index)
+                            };
+                        }
+                    }
+                    target = bounded({
+                        x: position.x * TILE + TILE / 2 - width / zoom / 2,
+                        y: position.y * TILE + TILE / 2 - height / zoom / 2
+                    });
+                }
+            } else if (focusedEnemy && data.state.phase !== 'enemy') {
+                focusedEnemy = false;
+                focusedId = '';
+                zoom = restoreZoom;
+                target = bounded(restoreTarget);
             }
             const frame = motionPreference.matches ? 0 : Math.floor(time / 32);
             const moving = Math.abs(target.x - camera.x) > .1 || Math.abs(target.y - camera.y) > .1;

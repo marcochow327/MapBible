@@ -161,7 +161,10 @@ const CHARACTER_MODEL_PATHS = {
     villager_man: '/asset/zion3d/characters/villager_man.glb',
     villager_merchant: '/asset/zion3d/characters/villager_merchant.glb',
     villager_woman: '/asset/zion3d/characters/villager_woman.glb',
-    donkey: '/asset/zion3d/nature/donkey.glb'
+    cow: '/asset/zion3d/nature/cow.glb',
+    donkey: '/asset/zion3d/nature/donkey.glb',
+    dove: '/asset/zion3d/nature/dove.glb',
+    sheep: '/asset/zion3d/nature/sheep.glb'
 };
 
 const VILLAGER_MODEL_KEYS = [
@@ -2581,7 +2584,7 @@ class Zion3DSceneController {
     getNeededCharacterKeys(figures = null) {
         if (this.quality === 'low') return [];
         const activeFigures = figures || window.mapBibleProgress?.getBiblicalFigures?.() || [];
-        const keys = new Set(['donkey', ...VILLAGER_MODEL_KEYS]);
+        const keys = new Set(['donkey', 'cow', 'sheep', 'dove', ...VILLAGER_MODEL_KEYS]);
         for (const figure of activeFigures) {
             if (!figure?.unlocked) continue;
             const modelKey = FIGURE_MODEL_MAP[figure.id];
@@ -2619,6 +2622,10 @@ class Zion3DSceneController {
                     this.glbLoaded = true;
                     if (key === 'donkey') {
                         this.spawnAnimatedDonkeys();
+                    } else if (key === 'cow' || key === 'sheep') {
+                        this.rebuildPastureAnimalsWithGlb();
+                    } else if (key === 'dove') {
+                        this.rebuildBirdsWithGlb();
                     } else {
                         this.syncFromProgressState(true);
                     }
@@ -2679,7 +2686,8 @@ class Zion3DSceneController {
             const h = Math.max(box.max.y - box.min.y, 0.5);
             const s = 2.0 / h;
             model.scale.setScalar(s);
-            model.position.y = -box.min.y * s;
+            const baseY = -box.min.y * s;
+            model.position.y = baseY;
             model.traverse(n => {
                 if (n.isMesh) {
                     n.castShadow = true;
@@ -2694,12 +2702,13 @@ class Zion3DSceneController {
             const span = 13 + i * 2;
             const startPoint = { x: gate.x - dirX * span, z: gate.z - dirZ * span };
             const endPoint = { x: gate.x + dirX * span, z: gate.z + dirZ * span };
-            root.position.set(gate.x, getTerrainHeight(gate.x, gate.z), gate.z);
+            root.position.set(gate.x, getTerrainSurfaceHeight(gate.x, gate.z), gate.z);
             this.worldGroup.add(root);
 
-            const mixer = new THREE.AnimationMixer(model);
-            const walkClip = donkeyGltf.animations.find(c => /walk/i.test(c.name)) || donkeyGltf.animations[0];
+            let mixer = null;
+            const walkClip = donkeyGltf.animations?.find(c => /walk/i.test(c.name)) || donkeyGltf.animations?.[0];
             if (walkClip) {
+                mixer = new THREE.AnimationMixer(model);
                 const action = mixer.clipAction(walkClip);
                 action.timeScale = 0.85;
                 action.play();
@@ -2707,14 +2716,89 @@ class Zion3DSceneController {
 
             this.donkeyActors.push({
                 root,
+                model,
+                baseModelY: baseY,
                 mixer,
                 startPoint,
                 endPoint,
                 routeT: (i * 0.33 + 0.15) % 1,
                 routeDir: i % 2 === 0 ? 1 : -1,
-                speed: 0.055 + i * 0.01
+                speed: 0.055 + i * 0.01,
+                phase: i * 1.4
             });
         });
+    }
+
+    rebuildPastureAnimalsWithGlb() {
+        if (!this.worldGroup || this.quality === 'low') return;
+        const placements = getPastureAnimalPlacements();
+        const remaining = [];
+        for (let i = 0; i < this.pastureAnimals.length; i++) {
+            const animal = this.pastureAnimals[i];
+            const gltf = this.glbTemplates[animal.kind];
+            const placement = placements[i];
+            if (!gltf || !placement || animal.isGlb) {
+                remaining.push(animal);
+                continue;
+            }
+            this.worldGroup.remove(animal.root);
+            this.disposeObjectSubtree(animal.root);
+
+            const model = SkeletonUtils.clone(gltf.scene);
+            const box = new THREE.Box3().setFromObject(model);
+            const h = Math.max(box.max.y - box.min.y, 0.3);
+            const targetHeight = animal.kind === 'cow' ? 2.15 : 1.45;
+            const s = targetHeight / h;
+            model.scale.setScalar(s);
+            model.position.y = -box.min.y * s;
+            model.traverse(n => {
+                if (n.isMesh) {
+                    n.castShadow = true;
+                    n.receiveShadow = true;
+                }
+            });
+
+            const root = new THREE.Group();
+            root.add(model);
+            const baseY = getTerrainSurfaceHeight(placement.x, placement.z);
+            root.position.set(placement.x, baseY, placement.z);
+            alignToTerrainNormal(root, placement.x, placement.z, placement.heading);
+            this.worldGroup.add(root);
+
+            remaining.push({
+                root,
+                model,
+                isGlb: true,
+                baseY,
+                phase: placement.phase,
+                kind: placement.kind
+            });
+        }
+        this.pastureAnimals = remaining;
+    }
+
+    rebuildBirdsWithGlb() {
+        const doveGltf = this.glbTemplates.dove;
+        if (!doveGltf || !this.worldGroup || this.quality === 'low') return;
+        for (const b of this.birds) {
+            if (b.isGlb) continue;
+            if (b.leftWing) b.root.remove(b.leftWing);
+            if (b.rightWing) b.root.remove(b.rightWing);
+            const model = SkeletonUtils.clone(doveGltf.scene);
+            const box = new THREE.Box3().setFromObject(model);
+            const w = Math.max(box.max.x - box.min.x, 0.3);
+            const s = 1.6 / w;
+            model.scale.setScalar(s);
+            model.traverse(n => {
+                if (n.isMesh) {
+                    n.castShadow = true;
+                }
+            });
+            b.root.add(model);
+            b.model = model;
+            b.baseScale = s;
+            b.isGlb = true;
+        }
     }
 
     buildJerusalemTerrain() {
@@ -5082,7 +5166,13 @@ class Zion3DSceneController {
 
         // Animate donkeys walking through gates
         for (const d of this.donkeyActors) {
-            d.mixer.update(dt);
+            if (d.mixer) {
+                d.mixer.update(dt);
+            } else if (d.model) {
+                const trot = this.clockTime * 7.5 + (d.phase || 0);
+                d.model.position.y = (d.baseModelY || 0) + Math.abs(Math.sin(trot)) * 0.08;
+                d.model.rotation.z = Math.sin(trot) * 0.04;
+            }
             d.routeT += dt * d.speed * d.routeDir;
             if (d.routeT >= 1) {
                 d.routeT = 1;
@@ -5095,7 +5185,7 @@ class Zion3DSceneController {
             const nz = d.startPoint.z + (d.endPoint.z - d.startPoint.z) * d.routeT;
             const dx = nx - d.root.position.x;
             const dz = nz - d.root.position.z;
-            d.root.position.set(nx, getTerrainHeight(nx, nz), nz);
+            d.root.position.set(nx, getTerrainSurfaceHeight(nx, nz), nz);
             if (Math.hypot(dx, dz) > 0.0001) {
                 d.root.rotation.y = Math.atan2(dx, dz);
             }
@@ -5104,6 +5194,11 @@ class Zion3DSceneController {
         for (const animal of this.pastureAnimals) {
             const grazingPhase = this.clockTime * 0.7 + animal.phase;
             animal.root.position.y = animal.baseY + Math.sin(grazingPhase * 0.8) * 0.025;
+            if (animal.isGlb && animal.model) {
+                animal.model.rotation.x = Math.sin(grazingPhase) * 0.06;
+                animal.model.rotation.z = Math.cos(grazingPhase * 0.7) * 0.025;
+                continue;
+            }
             animal.headPivot.rotation.x = 0.08 + Math.sin(grazingPhase) * 0.12;
             animal.tail.rotation.x = Math.sin(grazingPhase * 1.4) * 0.18;
             animal.legs.forEach((leg, index) => {
@@ -5192,9 +5287,14 @@ class Zion3DSceneController {
             const dz = bz - b.root.position.z;
             b.root.position.set(bx, by, bz);
             if (Math.hypot(dx, dz) > 0.001) b.root.rotation.y = Math.atan2(dx, dz);
-            const flap = Math.sin(b.flapPhase) * 0.52;
-            b.leftWing.rotation.z = flap;
-            b.rightWing.rotation.z = -flap;
+            if (b.isGlb && b.model) {
+                b.root.rotation.z = Math.sin(b.flapPhase * 0.22) * 0.16;
+                b.model.scale.y = (b.baseScale || 1) * (1 + Math.sin(b.flapPhase) * 0.08);
+            } else if (b.leftWing && b.rightWing) {
+                const flap = Math.sin(b.flapPhase) * 0.52;
+                b.leftWing.rotation.z = flap;
+                b.rightWing.rotation.z = -flap;
+            }
         }
 
         // Gentle drifting sun-dust motes

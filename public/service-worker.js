@@ -13,7 +13,6 @@ const SATELLITE_TILE_URL_PREFIX = `${SATELLITE_TILE_ORIGIN}${SATELLITE_TILE_PATH
 const SATELLITE_BOUNDS = { west: -15, east: 65, south: 5, north: 52 };
 const SATELLITE_MIN_ZOOM = 0;
 const SATELLITE_MAX_ZOOM = 8;
-const PRE_CACHED_TRANSLATIONS = ['/json/cuv.json', '/json/kjv.json'];
 const CORE_INSTALL_DATA = ['/data/locations.csv'];
 const PRE_CACHED_REFERENCE_DATA = [
   '/data/locations.csv',

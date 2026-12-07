@@ -22,7 +22,8 @@ export function createBattle() {
         outcome: null as 'won' | 'lost' | null,
         event: 'intro' as EventId | null, seen: new Set<EventId>(['intro']),
         units: makeAllies(), enemies: [] as Unit[], spawned: 0,
-        selected: 'moses', opponent: '',
+        selected: 'moses', opponent: '', focusId: '', autoWaitPending: '',
+        enemyQueue: [] as string[], enemyIndex: 0, enemyAttackCounts: {} as Record<string, number>,
         status: '由蘭塞出發，護送百姓前往以倘。',
         motion: null as { id: string; path: Point[] } | null
     };
@@ -179,6 +180,7 @@ export function move(state: Battle, id: string, destination: Point) {
         return false;
     }
     state.motion = { id, path: route(paths, key(destination)) };
+    state.autoWaitPending = id;
     unit.x = destination.x;
     unit.y = destination.y;
     unit.moved = true;
@@ -213,6 +215,16 @@ export function canUse(state: Battle, skill: Skill) {
     if (skill === 'close') return state.split && !state.seaClosed && same(moses, FAR_SHORE) &&
         state.units.every(unit => unit === moses || unit.x > FAR_SHORE.x);
     return state.units.some(unit => distance(unit, moses) <= 3 && unit.morale < 100);
+}
+
+export function hasAvailableAction(state: Battle, unit: Unit) {
+    if (!active(state) || unit.hp <= 0 || unit.waited) return false;
+    if (attackRange(state, unit).size > 0) return true;
+    if (unit.actionUsed) return false;
+    if (unit.id === 'moses' && state.selected === unit.id) {
+        return (['split', 'fire', 'close', 'encourage'] as const).some(skill => canUse(state, skill));
+    }
+    return canUseRoleSkill(state, unit.id);
 }
 
 export function useSkill(state: Battle, skill: Skill) {
@@ -250,6 +262,7 @@ function closeSea(state: Battle) {
 export function wait(state: Battle, id: string) {
     const unit = state.units.find(candidate => candidate.id === id);
     if (!unit || !active(state) || unit.waited) return false;
+    if (state.autoWaitPending === id) state.autoWaitPending = '';
     unit.waited = true;
     unit.defending = true;
     state.status = `${unit.name}待命防守，受到的傷害降低 40%。`;
@@ -257,10 +270,45 @@ export function wait(state: Battle, id: string) {
     return true;
 }
 
+export function endPlayerTurn(state: Battle) {
+    if (!active(state)) return false;
+    state.autoWaitPending = '';
+    for (const unit of state.units) {
+        if (unit.hp <= 0) continue;
+        unit.waited = true;
+        unit.defending = true;
+    }
+    state.status = '我軍全體待命防守，敵軍階段開始。';
+    beginEnemyPhase(state);
+    return true;
+}
+
 export function beginEnemyPhase(state: Battle) {
     if (!active(state)) return;
     state.phase = 'enemy';
-    state.status = '敵軍階段：法老的戰車正在行動。';
+    state.focusId = '';
+    state.opponent = '';
+    state.enemyIndex = 0;
+    state.enemyAttackCounts = {};
+    if (state.turn >= 4 && state.turn <= 10 && (state.turn - 4) % 2 === 0 && state.spawned < ENEMY_COUNT) {
+        const role = Math.floor(state.spawned / COHORT_SIZE) % 2 === 0 ? 'egyptian-foot' : 'chariot';
+        const occupied = new Set(allUnits(state).map(key));
+        const spawnPoints = Array.from({ length: 10 * 10 }, (_, index) => ({
+            x: START.x - 5 + index % 10, y: START.y - 5 + Math.floor(index / 10)
+        })).filter(p => inside(p) && distance(p, START) <= 5 && !occupied.has(key(p)) &&
+            Number.isFinite(movementCost(makeUnit('preview', '', role, p), terrainAt(p))));
+        spawnPoints.sort((a, b) => distance(a, START) - distance(b, START) || a.y - b.y || a.x - b.x);
+        for (const p of spawnPoints.slice(0, COHORT_SIZE)) {
+            const number = ++state.spawned;
+            const isChariot = role === 'chariot';
+            const name = isChariot ? `法老戰車兵・${number}` : `埃及步兵・${number}`;
+            state.enemies.push(makeUnit(`${role}-${number}`, name, role, p));
+        }
+        state.status = '法老的步兵與戰車從蘭塞出發了！';
+    } else {
+        state.status = '敵軍階段：法老的戰車正在行動。';
+    }
+    state.enemyQueue = state.enemies.map(enemy => enemy.id);
 }
 
 export function respond(state: Battle, choice: 'continue' | 'rest' = 'continue') {
@@ -279,7 +327,7 @@ export function respond(state: Battle, choice: 'continue' | 'rest' = 'continue')
     }
 }
 
-function pursue(state: Battle, enemy: Unit, attacks: Map<string, number>) {
+function pursue(state: Battle, enemy: Unit, attacks: Record<string, number>) {
     const paths = findPaths(state, enemy, WIDTH * HEIGHT * 3);
     const limit = budget(state, enemy);
     let goal = key(enemy);
@@ -312,14 +360,14 @@ function pursue(state: Battle, enemy: Unit, attacks: Map<string, number>) {
         Object.assign(enemy, stop);
     }
     const target = state.units.filter(unit => canStrike(state, enemy, unit))
-        .sort((a, b) => (attacks.get(a.id) ?? 0) - (attacks.get(b.id) ?? 0) ||
+        .sort((a, b) => (attacks[a.id] ?? 0) - (attacks[b.id] ?? 0) ||
             distance(enemy, a) - distance(enemy, b))[0];
     if (!target) return;
     const contactDamage = enemy.role === 'chariot' ? CONTACT_DAMAGE.chariot : CONTACT_DAMAGE['egyptian-foot'];
     target.hp = Math.max(0, target.hp - Math.round(contactDamage *
         100 / affinity(target, terrainAt(target, state.split)) * (target.defending ? .6 : 1)));
     target.morale = Math.max(0, target.morale - 18);
-    attacks.set(target.id, (attacks.get(target.id) ?? 0) + 1);
+    attacks[target.id] = (attacks[target.id] ?? 0) + 1;
     state.opponent = enemy.id;
     state.selected = target.id;
     state.status = `${enemy.name}追上${target.name}！`;
@@ -329,32 +377,9 @@ function pursue(state: Battle, enemy: Unit, attacks: Map<string, number>) {
     }
 }
 
-export function resolveEnemyPhase(state: Battle) {
-    if (state.phase !== 'enemy' || state.outcome) return;
+function finishEnemyPhase(state: Battle) {
+    state.focusId = '';
     state.opponent = '';
-    if (state.turn >= 4 && state.turn <= 10 && (state.turn - 4) % 2 === 0 && state.spawned < ENEMY_COUNT) {
-        const role = Math.floor(state.spawned / COHORT_SIZE) % 2 === 0 ? 'egyptian-foot' : 'chariot';
-        const occupied = new Set(allUnits(state).map(key));
-        const spawnPoints = Array.from({ length: 10 * 10 }, (_, index) => ({
-            x: START.x - 5 + index % 10, y: START.y - 5 + Math.floor(index / 10)
-        })).filter(p => inside(p) && distance(p, START) <= 5 && !occupied.has(key(p)) &&
-            Number.isFinite(movementCost(makeUnit('preview', '', role, p), terrainAt(p))));
-        spawnPoints.sort((a, b) => distance(a, START) - distance(b, START) || a.y - b.y || a.x - b.x);
-        for (const p of spawnPoints.slice(0, COHORT_SIZE)) {
-            const number = ++state.spawned;
-            const isChariot = role === 'chariot';
-            const name = isChariot ? `法老戰車兵・${number}` : `埃及步兵・${number}`;
-            state.enemies.push(makeUnit(`${role}-${number}`, name, role, p));
-        }
-        state.status = '法老的步兵與戰車從蘭塞出發了！';
-    } else {
-        state.status = '我軍階段：繼續護送百姓。';
-    }
-    const attacks = new Map<string, number>();
-    for (const enemy of state.enemies) {
-        pursue(state, enemy, attacks);
-        if (state.outcome) return;
-    }
     if (state.turn >= MAX_TURNS) {
         state.outcome = 'lost';
         state.status = '第 40 回合已結束，未能抵達西奈山腳。';
@@ -365,6 +390,7 @@ export function resolveEnemyPhase(state: Battle) {
     state.turn++;
     state.phase = 'player';
     state.skillUsed = false;
+    state.status = '我軍階段：繼續護送百姓。';
     if (state.turn % 3 === 0) state.supplies = Math.max(0, state.supplies - 1);
     for (const unit of allUnits(state)) {
         unit.moved = false;
@@ -376,4 +402,27 @@ export function resolveEnemyPhase(state: Battle) {
         else if (!state.supplies && !isEnemy(unit)) unit.morale = Math.max(0, unit.morale - 5);
     }
     if (state.turn === 3 && !state.seen.has('fatigue')) trigger(state, 'fatigue');
+}
+
+export function advanceEnemyPhase(state: Battle) {
+    if (state.phase !== 'enemy' || state.outcome || state.motion) return false;
+    while (state.enemyIndex < state.enemyQueue.length) {
+        const id = state.enemyQueue[state.enemyIndex++];
+        const enemy = state.enemies.find(unit => unit.id === id && unit.hp > 0);
+        if (!enemy) continue;
+        state.focusId = enemy.id;
+        state.opponent = '';
+        pursue(state, enemy, state.enemyAttackCounts);
+        return true;
+    }
+    finishEnemyPhase(state);
+    return false;
+}
+
+export function resolveEnemyPhase(state: Battle) {
+    if (state.phase !== 'enemy' || state.outcome) return;
+    while (state.phase === 'enemy' && !state.outcome) {
+        state.motion = null;
+        advanceEnemyPhase(state);
+    }
 }
