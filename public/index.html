@@ -91,7 +91,7 @@
                 <div id="mainModeList" class="p-2 grid grid-cols-1 gap-1">
                     <button id="progressmode" onclick="changeMode('progress', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
                         <span class="w-8 text-xl">🏰</span>
-                        <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.zion">磐石聖城 3D</span>
+                        <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.zion">聖城 3D</span>
                     </button>
 
 					<button id="mapmode" onclick="changeMode('default', this)" class="menu-item flex items-center w-full p-4 text-left hover:bg-blue-50 rounded-xl transition-all group">
@@ -317,8 +317,8 @@
     </main>
 </div>
 
-<button id="mapEnterZion3DBtn" class="map-enter-zion-btn" type="button" hidden>🏰 進入 3D 聖城</button>
-<section id="readingProgressContainer" class="zion-fullscreen-shell" aria-label="磐石聖城 3D">
+<button id="mapEnterZion3DBtn" class="map-enter-zion-btn" type="button" hidden><span aria-hidden="true">🏰</span><span data-i18n="menu.zion">聖城 3D</span></button>
+<section id="readingProgressContainer" class="zion-fullscreen-shell" aria-label="聖城 3D">
     <div id="progressVillageScene" class="progress-village-scene" data-house-level="0" role="img" aria-label="磐石聖城：風雨棚屋，1 位村民">
         <div id="progressZion3DCanvas" class="zion-3d-canvas" aria-hidden="true"></div>
         <div id="zionMurmurLayer" class="zion-murmur-layer" aria-hidden="true"></div>
@@ -430,13 +430,21 @@
         </button>
         <button type="button" class="zion-dock-btn" data-zion-panel="minigames" aria-expanded="false" aria-controls="zionPanelMinigames">
             <span aria-hidden="true">🎮</span>
-            <span data-i18n="dock.minigames">小遊戲</span>
+            <span data-i18n="dock.minigames">故事模式</span>
+        </button>
+        <button id="zionMissionObjectivesBtn" type="button" class="zion-dock-btn" aria-expanded="false" aria-controls="zionMissionObjectives">
+            <span aria-hidden="true">🎯</span>
+            <span data-i18n="dock.objectives">任務目標</span>
+        </button>
+        <button type="button" class="zion-dock-btn" data-zion-panel="quiz" aria-expanded="false" aria-controls="zionPanelBibleQuiz">
+            <span aria-hidden="true">📖</span>
+            <span data-i18n="dock.quiz">聖經問答</span>
         </button>
         <button type="button" class="zion-dock-btn" data-zion-panel="achievements" aria-expanded="false" aria-controls="zionPanelAchievements">
             <span aria-hidden="true">🏆</span>
             <span data-i18n="dock.achievements">成就</span>
         </button>
-        <button type="button" class="zion-dock-btn" onclick="window.mapBibleZion3D?.transitionToMap ? window.mapBibleZion3D.transitionToMap() : changeMode('default')">
+        <button type="button" class="zion-dock-btn" onclick="window.closeZionPanels?.(); window.mapBibleZion3D?.transitionToMap ? window.mapBibleZion3D.transitionToMap() : changeMode('default')">
             <span aria-hidden="true">🌍</span>
             <span data-i18n="dock.map">地圖</span>
         </button>
@@ -509,25 +517,107 @@
 
     <section id="zionPanelMinigames" class="zion-modal-panel" role="dialog" aria-labelledby="progressMiniGamesTitle" hidden>
         <header class="zion-panel-header">
-            <h2 id="progressMiniGamesTitle">🎮 聖經挑戰小遊戲</h2>
+            <h2 id="progressMiniGamesTitle">📜 故事模式</h2>
             <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
         </header>
         <div id="progressMiniGamesCard" class="zion-panel-body">
-            <div class="progress-minigame-stats">
-                <span id="miniGameDailyCount" class="progress-minigame-badge">今日獎勵：0 / 10 題</span>
-                <span id="miniGameStreak" class="progress-minigame-badge is-streak">🔥 0 天連勝</span>
+            <div id="zionStoryMode">
+                <div class="zion-campaign-launch-card">
+                    <div>
+                        <strong>⚔️ 出埃及記戰役：過紅海</strong>
+                        <p>帶領摩西與以色列民穿越紅海，沿途重溫出埃及記的地點與經文。</p>
+                    </div>
+                    <button id="zionCampaignLaunch" type="button" class="progress-minigame-next">進入戰役</button>
+                </div>
             </div>
-            <div class="progress-minigame-tabs" role="tablist" aria-label="小遊戲模式">
-                <button type="button" class="progress-minigame-tab is-active" data-game-mode="scripture" role="tab" aria-selected="true">📖 經文</button>
-                <button type="button" class="progress-minigame-tab" data-game-mode="geo" role="tab" aria-selected="false">🗺️ 地理</button>
-                <button type="button" class="progress-minigame-tab" data-game-mode="figure" role="tab" aria-selected="false">👤 人物</button>
-            </div>
-            <p id="miniGamePrompt" class="progress-minigame-prompt">載入題目中…</p>
-            <div id="miniGameOptions" class="progress-minigame-options"></div>
-            <p id="miniGameFeedback" class="progress-minigame-feedback" hidden></p>
-            <div class="progress-minigame-footer">
-                <button id="miniGameDeepLink" type="button" class="progress-minigame-deeplink" hidden></button>
-                <button id="miniGameNext" type="button" class="progress-minigame-next">換一題</button>
+            <section id="zionExodusCampaign" class="zion-exodus-game" aria-label="過紅海回合制戰役" hidden>
+                <div class="zion-exodus-heading">
+                    <div>
+                        <span class="zion-exodus-eyebrow">第一關 · 出埃及記 14–17 章</span>
+                        <h3>摩西分開紅海</h3>
+                    </div>
+                    <div id="zionBattleTurn" class="zion-battle-turn" aria-live="polite">回合 1/40</div>
+                </div>
+                <p class="zion-exodus-objective">任務：分開紅海，帶領摩西與兩隊以色列民抵達西奈山腳。選取藍色部隊，再點擊相鄰格移動；每隊每回合可行動一次。</p>
+                <div class="zion-exodus-layout">
+                    <div class="zion-battle-map-frame">
+                        <div class="zion-battle-map-caption">
+                            <span>埃及 → 西奈半島</span>
+                            <span>示意戰略地圖 · 格距非比例</span>
+                        </div>
+                        <div id="zionBattleGrid" class="zion-battle-grid" role="grid" aria-label="出埃及記戰役地圖" aria-rowcount="9" aria-colcount="16"></div>
+                    </div>
+                    <aside class="zion-battle-sidebar">
+                        <div class="zion-battle-info-card">
+                            <h4>戰場命令</h4>
+                            <p id="zionBattleStatus" class="zion-battle-status" role="status" aria-live="polite">摩西已抵達以倘。分開紅海，為百姓開路。</p>
+                            <button id="zionSplitSea" type="button" class="zion-battle-action">🌊 分開紅海</button>
+                            <button id="zionEndTurn" type="button" class="zion-battle-end-turn">結束回合 →</button>
+                            <button id="zionBattleRestart" type="button" class="zion-battle-restart" hidden>重新開始</button>
+                        </div>
+                        <div class="zion-battle-minimap-card">
+                            <h4>戰術小地圖</h4>
+                            <div id="zionBattleMinimap" class="zion-battle-minimap" aria-label="地形與部隊位置小地圖"></div>
+                            <div class="zion-battle-legend"><span><i class="is-ally"></i>以色列民</span><span><i class="is-enemy"></i>埃及追兵</span></div>
+                        </div>
+                        <div class="zion-battle-scripture">
+                            <strong>📜 經文提示</strong>
+                            <p id="zionBattleVerse">「摩西向海伸杖，耶和華便用大東風使海水一夜退去。」（出埃及記 14:21）</p>
+                            <button id="zionBattleReadVerse" type="button">閱讀出埃及記 14 章</button>
+                        </div>
+                    </aside>
+                </div>
+                <div class="zion-exodus-footer">
+                    <span>地點依序：蘭塞 → 以倘 → 紅海 → 瑪拉 → 訊曠野 → 西奈山</span>
+                    <button id="zionCampaignBack" type="button">返回故事模式</button>
+                </div>
+            </section>
+            <aside id="zionMissionObjectives" class="zion-mission-objectives" aria-labelledby="zionMissionObjectivesTitle" hidden>
+                <header class="zion-mission-objectives-header">
+                    <h3 id="zionMissionObjectivesTitle">🎯 任務目標</h3>
+                    <button id="zionMissionObjectivesClose" type="button" aria-label="關閉任務目標">×</button>
+                </header>
+                <ol>
+                    <li id="zionObjectiveSplitSea">
+                        <span>分開紅海，為百姓開路</span>
+                        <strong id="zionObjectiveSplitSeaStatus" class="zion-mission-objective-status" aria-live="polite">待完成</strong>
+                    </li>
+                    <li id="zionObjectiveReachSinai">
+                        <span>帶領摩西與兩隊以色列民抵達西奈山腳</span>
+                        <strong id="zionObjectiveReachSinaiStatus" class="zion-mission-objective-status" aria-live="polite">0 / 3</strong>
+                    </li>
+                    <li id="zionObjectiveFinish">
+                        <span>保持士氣並於 40 回合內完成</span>
+                        <strong id="zionObjectiveFinishStatus" class="zion-mission-objective-status" aria-live="polite">待完成</strong>
+                    </li>
+                </ol>
+            </aside>
+        </div>
+    </section>
+
+    <section id="zionPanelBibleQuiz" class="zion-modal-panel" role="dialog" aria-labelledby="progressBibleQuizTitle" hidden>
+        <header class="zion-panel-header">
+            <h2 id="progressBibleQuizTitle">📖 聖經問答</h2>
+            <button type="button" class="zion-panel-close" aria-label="關閉視窗">×</button>
+        </header>
+        <div class="zion-panel-body">
+            <div id="zionBibleQuiz" class="zion-quiz-view">
+                <div class="progress-minigame-stats">
+                    <span id="miniGameDailyCount" class="progress-minigame-badge">今日獎勵：0 / 10 題</span>
+                    <span id="miniGameStreak" class="progress-minigame-badge is-streak">🔥 0 天連勝</span>
+                </div>
+                <div class="progress-minigame-tabs" role="tablist" aria-label="聖經問答類別">
+                    <button type="button" class="progress-minigame-tab is-active" data-game-mode="scripture" role="tab" aria-selected="true">📖 經文</button>
+                    <button type="button" class="progress-minigame-tab" data-game-mode="geo" role="tab" aria-selected="false">🗺️ 地理</button>
+                    <button type="button" class="progress-minigame-tab" data-game-mode="figure" role="tab" aria-selected="false">👤 人物</button>
+                </div>
+                <p id="miniGamePrompt" class="progress-minigame-prompt">載入題目中…</p>
+                <div id="miniGameOptions" class="progress-minigame-options"></div>
+                <p id="miniGameFeedback" class="progress-minigame-feedback" hidden></p>
+                <div class="progress-minigame-footer">
+                    <button id="miniGameDeepLink" type="button" class="progress-minigame-deeplink" hidden></button>
+                    <button id="miniGameNext" type="button" class="progress-minigame-next">換一題</button>
+                </div>
             </div>
         </div>
     </section>
@@ -743,7 +833,7 @@
             <label class="app-settings-field">
                 <span data-i18n="settings.landing">開啟應用程式時的預設頁面</span>
                 <select id="settingLandingMode">
-                    <option value="progress">🏰 磐石聖城 3D（預設）</option>
+                    <option value="progress">🏰 聖城 3D（預設）</option>
                     <option value="default">🌍 全地圖模式</option>
                     <option value="bible">📖 聖經研讀</option>
                     <option value="journey">🚶 旅程模式</option>
@@ -819,6 +909,7 @@
     <script type="module" src="/src/reading-progress.js"></script>
     <script type="module" src="/src/zion-3d-scene.js"></script>
     <script type="module" src="/src/bible-minigames.js"></script>
+    <script type="module" src="/src/zion-turnbased-game.js"></script>
     <script type="module" src="/src/firebase-progress-sync.js"></script>
     <script type="module" src="/src/bible-chat-model.js"></script>
     <script type="module" src="/src/bible-chat-persona.js"></script>

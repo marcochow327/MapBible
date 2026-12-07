@@ -2158,6 +2158,11 @@ function updateChatPanelKeyboardInset(panel, input) {
     panel.style.setProperty('--chat-keyboard-inset', `${keyboardInset}px`);
 }
 
+function normalizeSpeechRecognitionLanguage(language) {
+    const selectedLanguage = String(language || '').trim();
+    return ['zh-TW', 'zh-HK', 'en-US'].includes(selectedLanguage) ? selectedLanguage : 'zh-TW';
+}
+
 function formatVoiceRecognitionError(errorCode, { isIOS = false, isSecureContext = true } = {}) {
     if (!isSecureContext) {
         return '語音輸入需要 HTTPS 安全連線，或請直接使用手機鍵盤麥克風。';
@@ -2198,6 +2203,7 @@ function initializeBibleChatbot() {
     const form = document.getElementById('bibleChatForm');
     const input = document.getElementById('bibleChatInput');
     const voiceBtn = document.getElementById('bibleChatVoiceBtn');
+    const voiceLanguage = document.getElementById('bibleChatVoiceLanguage');
     const panel = document.getElementById('bibleChatPanel');
     const widget = document.getElementById('bibleChatWidget');
     const toggle = document.getElementById('bibleChatToggle');
@@ -2249,6 +2255,7 @@ function initializeBibleChatbot() {
 
         if (!SpeechRecognition) {
             voiceBtn.hidden = true;
+            if (voiceLanguage) voiceLanguage.hidden = true;
         } else {
             let recognition = null;
             let isListening = false;
@@ -2296,7 +2303,7 @@ function initializeBibleChatbot() {
 
                 userStopped = false;
                 recognition = new SpeechRecognition();
-                recognition.lang = 'zh-TW';
+                recognition.lang = normalizeSpeechRecognitionLanguage(voiceLanguage?.value);
                 recognition.interimResults = true;
                 recognition.continuous = false;
                 recognition.maxAlternatives = 1;

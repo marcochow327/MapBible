@@ -1,7 +1,7 @@
 const APP_SETTINGS_STORAGE_KEY = 'mapbible-app-settings';
 
 const DEFAULT_SETTINGS = {
-    landingMode: 'auto',
+    landingMode: 'default',
     language: 'zh-TW',
     sfxEnabled: true,
     sfxVolume: 0.7,
@@ -21,7 +21,7 @@ const VALID_LANDING_MODES = new Set([
 const I18N_DICTIONARY = {
     'zh-TW': {
         'menu.title': '📖 聖經地理導航',
-        'menu.zion': '磐石聖城 3D',
+        'menu.zion': '聖城 3D',
         'menu.map': '全地圖模式',
         'menu.journey': '旅程模式',
         'menu.geo': '勢力模式',
@@ -35,7 +35,9 @@ const I18N_DICTIONARY = {
         'hud.resetCamera': '↺ 重置視角',
         'hud.hint': '拖曳旋轉 · 滾輪縮放 · 點擊建築或人物查看升級',
         'dock.build': '建造',
-        'dock.minigames': '小遊戲',
+        'dock.minigames': '故事模式',
+        'dock.objectives': '任務目標',
+        'dock.quiz': '聖經問答',
         'dock.figures': '人物',
         'dock.achievements': '成就',
         'dock.map': '地圖',
@@ -64,7 +66,7 @@ const I18N_DICTIONARY = {
     },
     en: {
         'menu.title': '📖 MapBible Navigation',
-        'menu.zion': 'Zion 3D City',
+        'menu.zion': 'Holy City 3D',
         'menu.map': 'Full Map',
         'menu.journey': 'Journeys',
         'menu.geo': 'Empires & Eras',
@@ -78,7 +80,9 @@ const I18N_DICTIONARY = {
         'hud.resetCamera': '↺ Reset View',
         'hud.hint': 'Drag to orbit · Scroll to zoom · Tap figures to interact',
         'dock.build': 'Build',
-        'dock.minigames': 'Mini-Games',
+        'dock.minigames': 'Story Mode',
+        'dock.objectives': 'Objectives',
+        'dock.quiz': 'Bible Quiz',
         'dock.figures': 'Figures',
         'dock.achievements': 'Progress',
         'dock.map': 'Map',
@@ -176,7 +180,7 @@ function detectDeviceTier() {
 }
 
 function getRecommendedLandingMode() {
-    return detectDeviceTier() === 'high' ? 'progress' : 'default';
+    return 'default';
 }
 
 function getRecommendedOfflineAccess() {
@@ -355,6 +359,7 @@ function applyLanguage(lang = currentSettings.language) {
 const ZION_PANELS = {
     build: 'zionPanelBuild',
     minigames: 'zionPanelMinigames',
+    quiz: 'zionPanelBibleQuiz',
     figures: 'zionPanelFigures',
     achievements: 'zionPanelAchievements'
 };
@@ -365,8 +370,18 @@ function closeZionPanels() {
     activeZionPanel = null;
     Object.values(ZION_PANELS).forEach(id => {
         const panel = document.getElementById(id);
-        if (panel) panel.hidden = true;
+        if (panel) {
+            panel.hidden = true;
+            panel.classList.remove('is-story-mode-active');
+        }
     });
+    const objectives = document.getElementById('zionMissionObjectives');
+    if (objectives) objectives.hidden = true;
+    const objectivesButton = document.getElementById('zionMissionObjectivesBtn');
+    if (objectivesButton) {
+        objectivesButton.classList.remove('is-active');
+        objectivesButton.setAttribute('aria-expanded', 'false');
+    }
     const backdrop = document.getElementById('zionPanelBackdrop');
     if (backdrop) backdrop.hidden = true;
     document.querySelectorAll('[data-zion-panel]').forEach(btn => {
@@ -374,6 +389,7 @@ function closeZionPanels() {
         btn.setAttribute('aria-expanded', 'false');
     });
 }
+window.closeZionPanels = closeZionPanels;
 
 function openZionPanel(panelKey) {
     if (!ZION_PANELS[panelKey]) return;
@@ -386,8 +402,11 @@ function openZionPanel(panelKey) {
     activeZionPanel = panelKey;
     const panel = document.getElementById(ZION_PANELS[panelKey]);
     const backdrop = document.getElementById('zionPanelBackdrop');
-    if (panel) panel.hidden = false;
-    if (backdrop) backdrop.hidden = panelKey === 'build';
+    if (panel) {
+        panel.hidden = false;
+        panel.classList.toggle('is-story-mode-active', panelKey === 'minigames');
+    }
+    if (backdrop) backdrop.hidden = panelKey === 'build' || panelKey === 'minigames';
     document.querySelectorAll(`[data-zion-panel="${panelKey}"]`).forEach(btn => {
         btn.classList.add('is-active');
         btn.setAttribute('aria-expanded', 'true');

@@ -21,6 +21,8 @@ const MOBILE_CAMERA_MAX_DISTANCE = 300;
 const CAMERA_MAX_DISTANCE = MOBILE_CAMERA_MAX_DISTANCE;
 const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.36;
 const CAMERA_PAN_TARGET_LIMIT = TERRAIN_SKIRT_SIZE / 2 - CAMERA_FAR_PLANE - CAMERA_MAX_DISTANCE - 100;
+const TOUCH_ROTATE_ZONE_TOP_RATIO = 2 / 3;
+const TOUCH_GESTURE_THRESHOLD = 8;
 const KIDRON_RIVER_Z_START = -88;
 const KIDRON_RIVER_Z_END = 140;
 const KIDRON_WATER_LEVEL_OFFSET = 0.72;
@@ -66,6 +68,13 @@ export function getDefaultZionView(isDesktop = typeof window !== 'undefined' && 
 
 export function getCameraMaxDistance(isDesktop = typeof window !== 'undefined' && window.innerWidth > 760) {
     return isDesktop ? DESKTOP_CAMERA_MAX_DISTANCE : MOBILE_CAMERA_MAX_DISTANCE;
+}
+
+export function getZionTouchGestureAction(startY, canvasRect, deltaX, deltaY) {
+    const rotateZoneTop = canvasRect.top + canvasRect.height * TOUCH_ROTATE_ZONE_TOP_RATIO;
+    if (startY < rotateZoneTop) return 'pan';
+    if (Math.hypot(deltaX, deltaY) < TOUCH_GESTURE_THRESHOLD) return null;
+    return Math.abs(deltaX) > Math.abs(deltaY) ? 'rotate' : 'pan';
 }
 
 export function getNextMurmurDelay(random = Math.random) {
@@ -1918,6 +1927,7 @@ class Zion3DSceneController {
         this.raycaster = new THREE.Raycaster();
         this.pointerDownPos = { x: 0, y: 0 };
         this.pointer = new THREE.Vector2();
+        this.touchGesture = null;
 
         this.selectedFacilityId = null;
         this.murmurLayer = null;
@@ -1976,7 +1986,7 @@ class Zion3DSceneController {
         this.disposed = false;
 
         this.sceneEl = sceneEl;
-        this.sceneEl.classList.add('has-zion-3d', 'is-3d-ready');
+        this.sceneEl.classList.add('has-zion-3d');
         this.quality = this.resolveQuality();
         this.ensureOverlayElements();
 
@@ -2011,7 +2021,7 @@ class Zion3DSceneController {
         this.controls.enablePan = true;
         this.controls.screenSpacePanning = false;
         this.controls.touches = {
-            ONE: THREE.TOUCH.ROTATE,
+            ONE: THREE.TOUCH.PAN,
             TWO: THREE.TOUCH.DOLLY_ROTATE
         };
         if (this.canvas?.style) {
@@ -2060,6 +2070,7 @@ class Zion3DSceneController {
         this.handleResize();
         this.syncFromProgressState(true);
         this.renderer.render(this.scene, this.camera);
+        this.sceneEl.classList.add('is-3d-ready');
 
         this.syncAnimationLoop();
         return true;
@@ -4182,6 +4193,9 @@ class Zion3DSceneController {
             window.removeEventListener('mapbible:progress-mode-closed', this.onProgressClosed);
             window.removeEventListener('pointerup', this.onWindowPointerUp);
             window.removeEventListener('pointercancel', this.onWindowPointerCancel);
+            window.removeEventListener('pointermove', this.onZionTouchGesturePointerMove);
+            window.removeEventListener('pointerup', this.onZionTouchGesturePointerUp);
+            window.removeEventListener('pointercancel', this.onZionTouchGesturePointerUp);
             window.removeEventListener('mapbible:reading-progress-rendered', this.onProgressRendered);
         }
         if (typeof document !== 'undefined') {
@@ -4190,6 +4204,9 @@ class Zion3DSceneController {
         if (this.canvas) {
             this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
             this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+            if (this.onZionTouchGesturePointerDown) {
+                this.canvas.removeEventListener('pointerdown', this.onZionTouchGesturePointerDown, true);
+            }
             if (this.onCanvasPointerDown) this.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
             if (this.onCanvasPointerUp) this.canvas.removeEventListener('pointerup', this.onCanvasPointerUp);
         }
@@ -4271,6 +4288,81 @@ class Zion3DSceneController {
         document.addEventListener('visibilitychange', this.onVisibilityChange);
         this.canvas.addEventListener('webglcontextlost', this.onContextLost);
         this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+
+        this.onZionTouchGesturePointerDown = (event) => {
+            if (event.pointerType !== 'touch') return;
+            this.controls.touches.ONE = THREE.TOUCH.PAN;
+            if (!event.isPrimary) {
+                if (this.touchGesture) {
+                    this.touchGesture.multiTouch = true;
+                    this.touchGesture.action = 'pan';
+                }
+                return;
+            }
+            const rect = this.canvas.getBoundingClientRect();
+            this.touchGesture = {
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                lastX: event.clientX,
+                lastY: event.clientY,
+                action: getZionTouchGestureAction(event.clientY, rect, 0, 0),
+                multiTouch: false
+            };
+        };
+        this.onZionTouchGesturePointerMove = (event) => {
+            const gesture = this.touchGesture;
+            if (!gesture || gesture.multiTouch || gesture.pointerId !== event.pointerId) return;
+            const deltaX = event.clientX - gesture.lastX;
+            const deltaY = event.clientY - gesture.lastY;
+            gesture.lastX = event.clientX;
+            gesture.lastY = event.clientY;
+
+            const totalDeltaX = event.clientX - gesture.startX;
+            const totalDeltaY = event.clientY - gesture.startY;
+            if (gesture.action === null) {
+                gesture.action = getZionTouchGestureAction(
+                    gesture.startY,
+                    this.canvas.getBoundingClientRect(),
+                    totalDeltaX,
+                    totalDeltaY
+                );
+                if (gesture.action === 'pan') {
+                    this.controls.pan(
+                        (totalDeltaX - deltaX) * this.controls.panSpeed,
+                        (totalDeltaY - deltaY) * this.controls.panSpeed
+                    );
+                } else {
+                    this.controls.pan(
+                        -deltaX * this.controls.panSpeed,
+                        -deltaY * this.controls.panSpeed
+                    );
+                    if (gesture.action === 'rotate') {
+                        this.controls.rotateLeft(
+                            totalDeltaX * 2 * Math.PI * this.controls.rotateSpeed / this.canvas.clientHeight
+                        );
+                    }
+                }
+                return;
+            }
+            if (gesture.action !== 'rotate') return;
+            this.controls.pan(
+                -deltaX * this.controls.panSpeed,
+                -deltaY * this.controls.panSpeed
+            );
+            this.controls.rotateLeft(
+                deltaX * 2 * Math.PI * this.controls.rotateSpeed / this.canvas.clientHeight
+            );
+        };
+        this.onZionTouchGesturePointerUp = (event) => {
+            if (this.touchGesture?.pointerId === event.pointerId) {
+                this.touchGesture = null;
+            }
+        };
+        this.canvas.addEventListener('pointerdown', this.onZionTouchGesturePointerDown, true);
+        window.addEventListener('pointermove', this.onZionTouchGesturePointerMove);
+        window.addEventListener('pointerup', this.onZionTouchGesturePointerUp);
+        window.addEventListener('pointercancel', this.onZionTouchGesturePointerUp);
 
         this.onCanvasPointerDown = (event) => {
             this.pointerDownPos = { x: event.clientX, y: event.clientY };

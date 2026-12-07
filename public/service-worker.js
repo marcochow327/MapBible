@@ -20,6 +20,8 @@ const PRE_CACHED_REFERENCE_DATA = [
 const PRE_CACHED_MAP_DATA = [
   '/data/natural-earth-50m-countries.geojson',
   '/data/natural-earth-10m-biblical-region.geojson',
+  '/data/natural-earth-10m-biblical-details.geojson',
+  '/data/natural-earth-50m-biblical-relief.webp',
   '/data/geo-timeline.geojson',
 ];
 const PRE_CACHED_ZION3D_ASSETS = [

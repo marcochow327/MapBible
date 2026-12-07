@@ -1032,10 +1032,11 @@ async function loadBibleContent(targetVerse = null) {
 
     area.innerHTML = bibleState.activeVersions.map((v, index) => {
         const displayName = versionNames[v.toLowerCase()] || v.toUpperCase();
+        const completionMessages = getBibleChapterCompletionMessages(v);
         const progressCheck = index === 0 ? `
                     <label class="bible-progress-check" for="bibleChapterReadCheckbox">
                         <input id="bibleChapterReadCheckbox" type="checkbox" onchange="setBibleChapterRead(this.checked)">
-                        <span>標記本章已讀</span>
+                        <span>${completionMessages.markRead}</span>
                     </label>` : '';
         return `
             <div class="bible-column">
@@ -1043,6 +1044,9 @@ async function loadBibleContent(targetVerse = null) {
                     <span>${displayName}</span>${progressCheck}
                 </div>
                 <div id="col-${v}" class="p-5 space-y-5 flex-1 overflow-y-auto">讀取中...</div>
+                <div id="bibleChapterPull-${v}" class="bible-chapter-pull-indicator" aria-hidden="true">
+                    <span class="bible-chapter-pull-label">${completionMessages.initial}</span>
+                </div>
             </div>`;
     }).join('');
     if (typeof window.updateBibleChapterProgress === 'function') window.updateBibleChapterProgress();
@@ -1093,6 +1097,7 @@ async function loadBibleContent(targetVerse = null) {
                     fragment.appendChild(row);
                 });
                 col.replaceChildren(fragment);
+                setupChapterCompletionPull(col);
             }
         });
 
@@ -1158,20 +1163,38 @@ function setupVerseTextSelection(verseText) {
     let startX = 0;
     let startY = 0;
     let selectionStarted = false;
+    let lastTap = null;
 
     verseText.addEventListener('pointerdown', (event) => {
         if (event.pointerType !== 'touch' || event.button !== 0) return;
 
         const position = getBibleCaretPosition(event.clientX, event.clientY);
-        if (!isBibleVerseCaretPosition(position) || !verseText.contains(position.node)) return;
+        if (!isBibleVerseCaretPosition(position) || !verseText.contains(position.node)) {
+            lastTap = null;
+            return;
+        }
 
-        anchor = position;
+        const now = Date.now();
+        const isDoubleTap = lastTap &&
+            now - lastTap.time <= 450 &&
+            Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 24;
+        if (!isDoubleTap) {
+            lastTap = { x: event.clientX, y: event.clientY, time: now, position };
+            return;
+        }
+
+        anchor = lastTap.position;
+        lastTap = null;
         startX = event.clientX;
         startY = event.clientY;
         selectionStarted = false;
     });
 
     verseText.addEventListener('pointermove', (event) => {
+        if (!anchor && lastTap && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) >= 8) {
+            lastTap = null;
+            return;
+        }
         if (!anchor || Math.hypot(event.clientX - startX, event.clientY - startY) < 5) return;
 
         const focus = getBibleCaretPosition(event.clientX, event.clientY);
@@ -1183,7 +1206,10 @@ function setupVerseTextSelection(verseText) {
     });
 
     const finishSelection = (event) => {
-        if (!anchor) return;
+        if (!anchor) {
+            if (event.type === 'pointercancel') lastTap = null;
+            return;
+        }
 
         if (selectionStarted) {
             const focus = getBibleCaretPosition(event.clientX, event.clientY);
@@ -1197,6 +1223,238 @@ function setupVerseTextSelection(verseText) {
 
     verseText.addEventListener('pointerup', finishSelection);
     verseText.addEventListener('pointercancel', finishSelection);
+}
+
+function getBibleChapterCompletionMessages(versionTag) {
+    if (['kjv', 'bbe'].includes(String(versionTag).toLowerCase())) {
+        return {
+            markRead: 'Mark chapter as read',
+            initial: '⬇ Scroll down / drag to complete chapter',
+            pulling: 'Keep pulling down to complete',
+            release: '✨ Release to mark chapter as read ✨',
+            scrolling: 'Keep scrolling down to complete',
+            pause: '✨ Pause scrolling to mark chapter as read ✨',
+            completed: 'Chapter completed!'
+        };
+    }
+
+    return {
+        markRead: '標記本章已讀',
+        initial: '⬇ 向下捲動／拖曳完成本章',
+        pulling: '繼續下拉完成本章',
+        release: '✨ 放開標記本章已讀 ✨',
+        scrolling: '繼續向下捲動完成本章',
+        pause: '✨ 停止捲動以標記本章已讀 ✨',
+        completed: '本章已完成！'
+    };
+}
+
+function setupChapterCompletionPull(scrollContainer) {
+    const indicatorId = `bibleChapterPull-${scrollContainer.id.replace(/^col-/, '')}`;
+    const indicator = document.getElementById(indicatorId);
+    if (!indicator) return;
+
+    let startX = 0;
+    let startY = 0;
+    let canPull = false;
+    let pullDistance = 0;
+    let mousePointerId = null;
+    let wheelReleaseTimer = null;
+    const completionThreshold = 58;
+    const maximumPull = 88;
+    const messages = getBibleChapterCompletionMessages(scrollContainer.id.replace(/^col-/, ''));
+    const chapterKeyAtSetup = `${bibleState.CNname}:${bibleState.currentChapter}`;
+    const label = indicator.querySelector('.bible-chapter-pull-label');
+
+    const resetPull = () => {
+        pullDistance = 0;
+        indicator.style.height = '0px';
+        indicator.classList.remove('is-pulling', 'is-ready', 'is-celebrating');
+        if (label) label.textContent = messages.initial;
+    };
+
+    const atChapterEnd = () =>
+        scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight <= 3;
+
+    const canCompleteChapter = () => {
+        const checkbox = document.getElementById('bibleChapterReadCheckbox');
+        return Boolean(checkbox && !checkbox.disabled && !checkbox.checked);
+    };
+
+    const updateEndHint = () => {
+        indicator.classList.toggle('is-at-end', atChapterEnd() && canCompleteChapter());
+    };
+
+    const updatePullDistance = deltaY => {
+        if (deltaY <= 0 || deltaY < 10) {
+            if (pullDistance > 0) resetPull();
+            return false;
+        }
+
+        pullDistance = Math.min(maximumPull, deltaY * 0.58);
+        indicator.style.height = `${pullDistance}px`;
+        indicator.classList.add('is-pulling');
+        const ready = pullDistance >= completionThreshold;
+        indicator.classList.toggle('is-ready', ready);
+        if (label) label.textContent = ready ? messages.release : messages.pulling;
+        return true;
+    };
+
+    const addWheelPullDistance = deltaY => {
+        pullDistance = Math.min(maximumPull, pullDistance + deltaY * 0.58);
+        indicator.style.height = `${pullDistance}px`;
+        indicator.classList.add('is-pulling');
+        const ready = pullDistance >= completionThreshold;
+        indicator.classList.toggle('is-ready', ready);
+        if (label) {
+            label.textContent = ready
+                ? messages.pause
+                : messages.scrolling;
+        }
+    };
+
+    scrollContainer.addEventListener('scroll', updateEndHint, { passive: true });
+    document.getElementById('bibleChapterReadCheckbox')?.addEventListener('change', updateEndHint);
+    updateEndHint();
+
+    scrollContainer.addEventListener('touchstart', event => {
+        if (event.touches.length !== 1) {
+            canPull = false;
+            return;
+        }
+        const touch = event.touches[0];
+        startX = touch.clientX;
+        startY = touch.clientY;
+        const checkbox = document.getElementById('bibleChapterReadCheckbox');
+        canPull = atChapterEnd() && Boolean(checkbox && !checkbox.disabled && !checkbox.checked);
+        pullDistance = 0;
+    }, { passive: true });
+
+    scrollContainer.addEventListener('touchmove', event => {
+        if (!canPull || event.touches.length !== 1) return;
+        const touch = event.touches[0];
+        const deltaX = touch.clientX - startX;
+        const deltaY = touch.clientY - startY;
+        if (deltaY <= Math.abs(deltaX)) {
+            if (pullDistance > 0) resetPull();
+            return;
+        }
+
+        event.preventDefault();
+        updatePullDistance(deltaY);
+    }, { passive: false });
+
+    indicator.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'mouse' || event.button !== 0 || !atChapterEnd() || !canCompleteChapter()) return;
+        mousePointerId = event.pointerId;
+        startX = event.clientX;
+        startY = event.clientY;
+        canPull = true;
+        pullDistance = 0;
+        event.preventDefault();
+        indicator.setPointerCapture(event.pointerId);
+    });
+
+    indicator.addEventListener('pointermove', event => {
+        if (event.pointerType !== 'mouse' || event.pointerId !== mousePointerId || !canPull) return;
+        const deltaX = event.clientX - startX;
+        const deltaY = event.clientY - startY;
+        if (deltaY <= Math.abs(deltaX)) {
+            if (pullDistance > 0) resetPull();
+            return;
+        }
+        if (updatePullDistance(deltaY)) event.preventDefault();
+    });
+
+    const finishPull = cancelled => {
+        canPull = false;
+        const shouldComplete = !cancelled && pullDistance >= completionThreshold;
+        if (!shouldComplete) {
+            resetPull();
+            return;
+        }
+
+        const checkbox = document.getElementById('bibleChapterReadCheckbox');
+        const currentChapterKey = `${bibleState.CNname}:${bibleState.currentChapter}`;
+        if (currentChapterKey !== chapterKeyAtSetup || !checkbox || checkbox.disabled || checkbox.checked) {
+            resetPull();
+            return;
+        }
+        if (typeof window.setBibleChapterRead !== 'function') {
+            console.error('無法標記本章已讀：讀經進度功能尚未載入。');
+            resetPull();
+            return;
+        }
+
+        try {
+            window.setBibleChapterRead(true);
+            if (checkbox.checked) {
+                document.querySelectorAll?.('.bible-chapter-pull-indicator.is-at-end')
+                    .forEach(element => element.classList.remove('is-at-end'));
+                showChapterCompletionStars(indicator, messages.completed);
+            }
+            else resetPull();
+        } catch (error) {
+            console.error('標記本章已讀失敗:', error);
+            resetPull();
+        }
+    };
+
+    scrollContainer.addEventListener('wheel', event => {
+        if (event.deltaY <= 0 || !atChapterEnd() || !canCompleteChapter()) {
+            if (wheelReleaseTimer !== null) {
+                window.clearTimeout(wheelReleaseTimer);
+                wheelReleaseTimer = null;
+            }
+            if (pullDistance > 0) resetPull();
+            canPull = false;
+            return;
+        }
+
+        event.preventDefault();
+        canPull = true;
+        addWheelPullDistance(Math.min(event.deltaY, 120));
+        if (wheelReleaseTimer !== null) window.clearTimeout(wheelReleaseTimer);
+        wheelReleaseTimer = window.setTimeout(() => {
+            wheelReleaseTimer = null;
+            finishPull(false);
+        }, 260);
+    }, { passive: false });
+
+    scrollContainer.addEventListener('touchend', () => finishPull(false), { passive: true });
+    scrollContainer.addEventListener('touchcancel', () => finishPull(true), { passive: true });
+    indicator.addEventListener('pointerup', event => {
+        if (event.pointerType !== 'mouse' || event.pointerId !== mousePointerId) return;
+        mousePointerId = null;
+        finishPull(false);
+    });
+    indicator.addEventListener('pointercancel', event => {
+        if (event.pointerType !== 'mouse' || event.pointerId !== mousePointerId) return;
+        mousePointerId = null;
+        finishPull(true);
+    });
+}
+
+function showChapterCompletionStars(indicator, completedMessage) {
+    const label = indicator.querySelector('.bible-chapter-pull-label');
+    if (label) label.textContent = completedMessage;
+    indicator.classList.remove('is-pulling', 'is-ready');
+    indicator.classList.add('is-celebrating');
+
+    for (let index = 0; index < 8; index += 1) {
+        const star = document.createElement('span');
+        star.className = 'bible-chapter-completion-star';
+        star.textContent = '✦';
+        star.style.left = `${10 + index * 11}%`;
+        star.style.setProperty('--star-delay', `${(index % 4) * 55}ms`);
+        indicator.appendChild(star);
+    }
+
+    window.setTimeout(() => {
+        indicator.querySelectorAll('.bible-chapter-completion-star').forEach(star => star.remove());
+        indicator.classList.remove('is-celebrating');
+        indicator.style.height = '0px';
+    }, 1400);
 }
 
 function setupVerseCopyInteractions(row) {
@@ -2712,11 +2970,10 @@ if (typeof window !== 'undefined') {
 
 function executePersonLink(value) {
     console.log(`[Link] 準備跳轉人物族譜: ${value}`);
-    if (typeof changeMode === 'function') changeMode('family');
+    if (typeof changeMode === 'function') {
+        changeMode('family', undefined, { familyGenealogy: 'luke' });
+    }
     setTimeout(() => {
-        if (document.getElementById('familyTimelineView') && typeof window.setFamilyGenealogy === 'function') {
-            window.setFamilyGenealogy('luke');
-        }
         if (typeof window.forceExpandToNode === 'function') {
             window.forceExpandToNode(value);
         } else if (typeof window.highlightFamilyNode === 'function') {
@@ -2766,11 +3023,15 @@ function executeLocationLink(value) {
 
 // --- 左右滑動切換章節功能 (已匹配 BIBLE_BOOKS 命名) ---
 let touchstartX = 0;
+let touchstartY = 0;
 let touchendX = 0;
+let touchendY = 0;
 
 function handleGesture() {
     const swipeThreshold = 80;
     const swipeDistance = touchendX - touchstartX;
+    const verticalDistance = touchendY - touchstartY;
+    if (Math.abs(swipeDistance) <= Math.abs(verticalDistance)) return;
 
     if (swipeDistance > swipeThreshold) {
         changeChapterByOffset(-1);
@@ -2899,10 +3160,12 @@ function initSwipeFeature() {
     if (readerArea) {
         readerArea.addEventListener('touchstart', e => {
             touchstartX = e.changedTouches[0].screenX;
+            touchstartY = e.changedTouches[0].screenY;
         }, {passive: true});
 
         readerArea.addEventListener('touchend', e => {
             touchendX = e.changedTouches[0].screenX;
+            touchendY = e.changedTouches[0].screenY;
             if (hasSelectedBibleText(readerArea)) return;
             handleGesture();
         }, {passive: true});
@@ -2911,15 +3174,19 @@ function initSwipeFeature() {
     const informationArea = document.getElementById('bibleInformationArea');
     if (informationArea) {
         let informationTouchStartX = null;
+        let informationTouchStartY = null;
         informationArea.addEventListener('touchstart', e => {
             informationTouchStartX = e.changedTouches[0].screenX;
+            informationTouchStartY = e.changedTouches[0].screenY;
         }, {passive: true});
 
         informationArea.addEventListener('touchend', e => {
             if (informationTouchStartX === null) return;
             const swipeDistance = e.changedTouches[0].screenX - informationTouchStartX;
+            const verticalDistance = e.changedTouches[0].screenY - informationTouchStartY;
             informationTouchStartX = null;
-            if (Math.abs(swipeDistance) <= 80 || hasSelectedBibleText(informationArea)) return;
+            informationTouchStartY = null;
+            if (Math.abs(swipeDistance) <= 80 || Math.abs(swipeDistance) <= Math.abs(verticalDistance) || hasSelectedBibleText(informationArea)) return;
             changeBibleInformationByOffset(swipeDistance > 0 ? -1 : 1);
         }, {passive: true});
     }

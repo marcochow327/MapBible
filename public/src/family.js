@@ -2,6 +2,8 @@ let bibleFamilyTree = [];
 let nodePosCache = new Map();
 let familyDataRows = [];
 let activeFamilyGenealogy = 'luke';
+let activeLifespanLegendCorner = 'bottom-left';
+let activeLifespanLegendCollapsed = false;
 
 const TREE_CONFIG = {
     mainNodeWidth: 280,      // 主軸格仔闊度 (px)
@@ -213,6 +215,96 @@ function getKingdomRole(person) {
     return null;
 }
 
+function ensureLifespanTimelineStyles() {
+    if (document.getElementById('lifespanTimelineStyles')) return;
+    const styleEl = document.createElement('style');
+    styleEl.id = 'lifespanTimelineStyles';
+    styleEl.textContent = `
+        @keyframes lifespanGoldGlow {
+            0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.9), 0 0 10px 2px rgba(251, 191, 36, 0.75); }
+            50% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 1), 0 0 16px 4px rgba(245, 158, 11, 0.95); }
+        }
+        .lifespan-legend-filter {
+            position: fixed;
+            z-index: 30;
+            width: min(640px, 32vw);
+            max-width: calc(100vw - 32px);
+        }
+        .lifespan-legend-filter[data-corner="bottom-left"] { bottom: 16px; left: 16px; }
+        .lifespan-legend-filter[data-corner="bottom-right"] { bottom: 16px; right: 16px; }
+        .lifespan-legend-filter[data-collapsed="true"] { width: 42px; }
+        .lifespan-legend-filter[data-collapsed="true"] .lifespan-legend-filter-content { display: none; }
+        .lifespan-legend-filter[data-collapsed="true"] .lifespan-legend-expand-button { display: flex; }
+        .lifespan-legend-expand-button {
+            display: none;
+            width: 42px;
+            height: 42px;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #d6d3d1;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.96);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+            font-size: 19px;
+            cursor: pointer;
+        }
+        .lifespan-legend-drag-handle { cursor: grab; touch-action: none; user-select: none; }
+        .lifespan-legend-drag-handle:active { cursor: grabbing; }
+        .lifespan-legend-collapse-button {
+            margin-left: auto;
+            width: 24px;
+            height: 24px;
+            border: 1px solid #d6d3d1;
+            border-radius: 6px;
+            background: #fff;
+            color: #57534e;
+            font-size: 16px;
+            line-height: 1;
+            cursor: pointer;
+        }
+        .lifespan-chart-canvas { cursor: grab; touch-action: none; user-select: none; }
+        .lifespan-chart-canvas.is-panning,
+        .lifespan-chart-canvas.is-panning * { cursor: grabbing !important; }
+        .lifespan-bar-item:hover,
+        .lifespan-bar-item.is-focused {
+            border-color: #f59e0b !important;
+            animation: lifespanGoldGlow 1.1s ease-in-out infinite;
+            z-index: 30;
+        }
+        @media (max-width: 1279px) {
+            .lifespan-legend-filter {
+                width: min(640px, 32vw);
+                max-height: 44vh;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+            }
+            .lifespan-legend-filter[data-corner="bottom-left"] { bottom: 8px; left: 8px; }
+            .lifespan-legend-filter[data-corner="bottom-right"] { bottom: 8px; right: 8px; }
+            .lifespan-legend-filter-content { padding: 8px; }
+            .lifespan-legend-sections { gap: 6px; }
+            .lifespan-stage-filters,
+            .lifespan-group-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+            .lifespan-stage-filter { padding: 4px !important; font-size: 10px; line-height: 1.2; }
+            .lifespan-stage-desc { display: none; }
+            .lifespan-group-filter { padding: 4px !important; font-size: 10px; line-height: 1.2; }
+            .lifespan-legend-title { margin-bottom: 5px; font-size: 11px; }
+        }
+        @media (min-width: 768px) {
+            .lifespan-legend-filter[data-corner="bottom-left"],
+            .lifespan-legend-filter[data-corner="bottom-right"] { bottom: 40px; }
+        }
+        @media (max-width: 767px) {
+            .lifespan-legend-filter { width: min(250px, calc(100vw - 16px)); }
+            .lifespan-timeline-viewport {
+                scrollbar-width: none;
+                -ms-overflow-style: none;
+            }
+            .lifespan-timeline-viewport::-webkit-scrollbar { display: none; }
+        }
+    `;
+    document.head.appendChild(styleEl);
+}
+
 function renderTimelineView(rows = familyDataRows) {
     const container = document.getElementById('familyTreeContainer');
     if (!container) return;
@@ -225,23 +317,7 @@ function renderTimelineView(rows = familyDataRows) {
     if (svg) svg.innerHTML = '';
     if (nodesLayer) nodesLayer.innerHTML = '';
 
-    if (!document.getElementById('lifespanTimelineStyles')) {
-        const styleEl = document.createElement('style');
-        styleEl.id = 'lifespanTimelineStyles';
-        styleEl.textContent = `
-            @keyframes lifespanGoldGlow {
-                0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.9), 0 0 10px 2px rgba(251, 191, 36, 0.75); }
-                50% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 1), 0 0 16px 4px rgba(245, 158, 11, 0.95); }
-            }
-            .lifespan-bar-item:hover,
-            .lifespan-bar-item.is-focused {
-                border-color: #f59e0b !important;
-                animation: lifespanGoldGlow 1.1s ease-in-out infinite;
-                z-index: 30;
-            }
-        `;
-        document.head.appendChild(styleEl);
-    }
+    ensureLifespanTimelineStyles();
 
     let timelineEl = document.getElementById('familyTimelineView');
     if (!timelineEl) {
@@ -369,9 +445,10 @@ function renderTimelineView(rows = familyDataRows) {
 }
 
 let lifespanZoomMultiplier = 1.0;
-let activeLifespanStages = new Set(['s1', 's2', 's3', 's4', 's5', 's6']);
-let activeLifespanGroup = 'all';
+let activeLifespanStages = new Set(['s4', 's5']);
+let activeLifespanGroup = 'kings';
 let lifespanAnimFrameId = null;
+let lifespanPanInertiaFrameId = null;
 let lifespanViewportState = null;
 
 const LIFESPAN_ROLE_GROUPS = [
@@ -453,8 +530,8 @@ const LIFESPAN_STAGES = [
     { id: 's1', title: '1. 創造與洪水時期', desc: '亞當至挪亞（主前 ~4004–2348 年）', start: -4050, end: -2348, barCls: 'bg-emerald-500 border-emerald-700 text-white', bandCls: 'bg-emerald-100/80 text-emerald-900 border-emerald-400', btnCls: 'bg-emerald-100 border-emerald-400 text-emerald-900' },
     { id: 's2', title: '2. 列祖時期', desc: '亞伯拉罕至約瑟（主前 ~2348–1800 年）', start: -2348, end: -1800, barCls: 'bg-amber-500 border-amber-700 text-stone-950', bandCls: 'bg-amber-100/80 text-amber-900 border-amber-400', btnCls: 'bg-amber-100 border-amber-400 text-amber-900' },
     { id: 's3', title: '3. 出埃及與士師時期', desc: '摩西、約書亞與士師（主前 ~1800–1050 年）', start: -1800, end: -1050, barCls: 'bg-teal-500 border-teal-700 text-white', bandCls: 'bg-teal-100/80 text-teal-900 border-teal-400', btnCls: 'bg-teal-100 border-teal-400 text-teal-900' },
-    { id: 's4', title: '4. 統一王國與南國猶大王', desc: '掃羅、大衛、所羅門及南國猶大諸王', start: -1050, end: -586, barCls: 'bg-orange-500 border-orange-700 text-white', bandCls: 'bg-orange-100/80 text-orange-900 border-orange-400', btnCls: 'bg-orange-100 border-orange-400 text-orange-900' },
-    { id: 's5', title: '5. 北國以色列王', desc: '北國以色列諸王（主前 930–722 年）', start: -930, end: -722, barCls: 'bg-sky-500 border-sky-700 text-white', bandCls: 'bg-sky-100/80 text-sky-900 border-sky-400', btnCls: 'bg-sky-100 border-sky-400 text-sky-900' },
+    { id: 's4', title: '4. 建國與南國猶大', desc: '統一王國至南國猶大時期（主前 1050–586 年）', start: -1050, end: -586, barCls: 'bg-orange-500 border-orange-700 text-white', bandCls: 'bg-orange-100/80 text-orange-900 border-orange-400', btnCls: 'bg-orange-100 border-orange-400 text-orange-900' },
+    { id: 's5', title: '5. 北國以色列', desc: '北國以色列時期（主前 930–722 年）', start: -930, end: -722, barCls: 'bg-sky-500 border-sky-700 text-white', bandCls: 'bg-sky-100/80 text-sky-900 border-sky-400', btnCls: 'bg-sky-100 border-sky-400 text-sky-900' },
     { id: 's6', title: '6. 被擄歸回與新約', desc: '歸回重建至基督降生（主前 586–主後）', start: -586, end: 200, barCls: 'bg-purple-500 border-purple-700 text-white', bandCls: 'bg-purple-100/80 text-purple-900 border-purple-400', btnCls: 'bg-purple-100 border-purple-400 text-purple-900' }
 ];
 
@@ -470,6 +547,10 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
         cancelAnimationFrame(lifespanAnimFrameId);
         lifespanAnimFrameId = null;
     }
+    if (lifespanPanInertiaFrameId) {
+        cancelAnimationFrame(lifespanPanInertiaFrameId);
+        lifespanPanInertiaFrameId = null;
+    }
 
     const container = document.getElementById('familyTreeContainer');
     if (!container) return;
@@ -483,23 +564,7 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
     if (svg) svg.innerHTML = '';
     if (nodesLayer) nodesLayer.innerHTML = '';
 
-    if (!document.getElementById('lifespanTimelineStyles')) {
-        const styleEl = document.createElement('style');
-        styleEl.id = 'lifespanTimelineStyles';
-        styleEl.textContent = `
-            @keyframes lifespanGoldGlow {
-                0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.9), 0 0 10px 2px rgba(251, 191, 36, 0.75); }
-                50% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 1), 0 0 16px 4px rgba(245, 158, 11, 0.95); }
-            }
-            .lifespan-bar-item:hover,
-            .lifespan-bar-item.is-focused {
-                border-color: #f59e0b !important;
-                animation: lifespanGoldGlow 1.1s ease-in-out infinite;
-                z-index: 30;
-            }
-        `;
-        document.head.appendChild(styleEl);
-    }
+    ensureLifespanTimelineStyles();
 
     let timelineEl = document.getElementById('familyTimelineView');
     if (!timelineEl) {
@@ -644,36 +709,43 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
     }).join('');
 
     const headerEl = document.getElementById('familyHeader');
-    const headerHeight = headerEl ? headerEl.offsetHeight : 64;
-    timelineEl.className = 'absolute left-0 right-0 bottom-0 overflow-auto bg-stone-50 px-3 py-2 z-20';
-    timelineEl.style.top = `${headerHeight}px`;
+    const headerBottom = headerEl
+        ? headerEl.getBoundingClientRect().bottom - container.getBoundingClientRect().top
+        : 64;
+    timelineEl.className = 'absolute left-0 right-0 bottom-0 overflow-auto bg-stone-50 px-3 py-2 z-20 lifespan-timeline-viewport';
+    timelineEl.style.top = `${Math.max(0, headerBottom)}px`;
     timelineEl.innerHTML = `
         <div class="mb-2 flex items-center justify-end gap-1.5 text-xs sticky left-0">
             <button type="button" id="lifespanZoomOut" class="px-2.5 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 font-semibold">➖ 縮小</button>
             <button type="button" id="lifespanZoomReset" class="px-2.5 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 font-semibold">${Math.round(lifespanZoomMultiplier * 100)}%</button>
             <button type="button" id="lifespanZoomIn" class="px-2.5 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 font-semibold">➕ 放大</button>
         </div>
-        <div id="lifespanChartCanvas" class="relative bg-stone-50 border-t border-b border-stone-200" style="width:${chartWidth}px; height:${chartHeight}px;">
+        <div id="lifespanChartCanvas" class="relative bg-stone-50 border-t border-b border-stone-200 lifespan-chart-canvas" style="width:${chartWidth}px; height:${chartHeight}px;">
             ${topYearBarHtml}
             ${erasHtml}
             <div id="lifespanTicksLayer" class="pointer-events-none">${ticksHtml}</div>
             ${rowsHtml || '<div class="absolute inset-x-0 top-24 text-center text-sm text-stone-500">目前篩選條件下沒有符合的人物，請調整左下角時代或右側群組篩選。</div>'}
         </div>
-        <div class="fixed z-30" style="left:16px; bottom:16px; width:640px; max-width:calc(100vw - 32px);">
-            <div class="rounded-xl border border-stone-300 bg-white/95 backdrop-blur-sm p-3 shadow-md">
-                <div class="flex flex-col sm:flex-row gap-3">
+        <div id="lifespanLegendFilter" class="lifespan-legend-filter" data-corner="${activeLifespanLegendCorner}" data-collapsed="${activeLifespanLegendCollapsed}">
+            <button type="button" class="lifespan-legend-expand-button" aria-label="展開篩選面板" title="展開篩選面板">🎚️</button>
+            <div class="rounded-xl border border-stone-300 bg-white/95 backdrop-blur-sm p-3 shadow-md lifespan-legend-filter-content">
+                <div class="lifespan-legend-drag-handle mb-2 flex items-center gap-1 text-[11px] font-semibold text-stone-500">
+                    <span aria-hidden="true">⠿ 拖曳移動篩選面板</span>
+                    <button type="button" class="lifespan-legend-collapse-button" aria-label="收起篩選面板" title="收起篩選面板">−</button>
+                </div>
+                <div class="lifespan-legend-sections flex flex-row gap-2">
                     <div class="flex-1 min-w-0">
-                        <h4 class="text-xs font-bold text-stone-800 mb-2">📊 聖經歷史時代 Infographic（點擊篩選）</h4>
-                        <div class="space-y-1 text-[11px]">
+                        <h4 class="lifespan-legend-title text-xs font-bold text-stone-800 mb-2">📊 時代</h4>
+                        <div class="lifespan-stage-filters text-[11px]">
                             ${LIFESPAN_STAGES.map(s => {
                                 const active = activeLifespanStages.has(s.id);
-                                return `<button type="button" class="lifespan-stage-filter w-full text-left p-1.5 rounded border transition-opacity ${s.btnCls} ${active ? 'opacity-100 font-semibold' : 'opacity-40 line-through'}" data-stage-id="${s.id}"><strong>${s.title}</strong>：${s.desc}</button>`;
+                                return `<button type="button" class="lifespan-stage-filter w-full text-left p-1.5 rounded border transition-opacity ${s.btnCls} ${active ? 'opacity-100 font-semibold' : 'opacity-40 line-through'}" data-stage-id="${s.id}"><strong>${s.title}</strong><span class="lifespan-stage-desc">：${s.desc}</span></button>`;
                             }).join('')}
                         </div>
                     </div>
-                    <div class="sm:w-44 shrink-0 sm:border-l sm:border-stone-200 sm:pl-3">
-                        <h4 class="text-xs font-bold text-stone-800 mb-2">🏷️ 人物群組（只顯示）</h4>
-                        <div class="grid grid-cols-2 sm:grid-cols-1 gap-1 text-[11px]">
+                    <div class="flex-1 min-w-0 border-l border-stone-200 pl-2">
+                        <h4 class="lifespan-legend-title text-xs font-bold text-stone-800 mb-2">🏷️ 群組</h4>
+                        <div class="lifespan-group-filters grid grid-cols-1 gap-1 text-[11px]">
                             ${LIFESPAN_ROLE_GROUPS.map(g => {
                                 const active = activeLifespanGroup === g.id;
                                 return `<button type="button" class="lifespan-group-filter w-full text-left px-2 py-1.5 rounded border transition-colors ${active ? 'bg-amber-100 border-amber-500 text-amber-950 font-semibold' : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100'}" data-group-id="${g.id}">${g.label}</button>`;
@@ -684,6 +756,52 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
             </div>
         </div>
     `;
+
+    const legend = document.getElementById('lifespanLegendFilter');
+    const dragHandle = legend?.querySelector('.lifespan-legend-drag-handle');
+    legend?.querySelector('.lifespan-legend-collapse-button')?.addEventListener('click', () => {
+        activeLifespanLegendCollapsed = true;
+        legend.dataset.collapsed = 'true';
+    });
+    legend?.querySelector('.lifespan-legend-expand-button')?.addEventListener('click', () => {
+        activeLifespanLegendCollapsed = false;
+        legend.dataset.collapsed = 'false';
+    });
+    dragHandle?.addEventListener('pointerdown', event => {
+    if (event.target.closest('button')) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const rect = legend.getBoundingClientRect();
+    legend.style.left = `${rect.left}px`;
+    legend.style.top = `${rect.top}px`;
+    legend.style.right = 'auto';
+    legend.style.bottom = 'auto';
+    dragHandle.setPointerCapture(event.pointerId);
+    const offsetX = event.clientX - rect.left;
+    const offsetY = event.clientY - rect.top;
+
+    const onPointerMove = moveEvent => {
+        const maxLeft = Math.max(8, window.innerWidth - legend.offsetWidth - 8);
+        const maxTop = Math.max(8, window.innerHeight - legend.offsetHeight - 8);
+        legend.style.left = `${Math.max(8, Math.min(maxLeft, moveEvent.clientX - offsetX))}px`;
+        legend.style.top = `${Math.max(8, Math.min(maxTop, moveEvent.clientY - offsetY))}px`;
+    };
+    const onPointerUp = upEvent => {
+        const horizontal = upEvent.clientX < window.innerWidth / 2 ? 'left' : 'right';
+        activeLifespanLegendCorner = `bottom-${horizontal}`;
+        legend.dataset.corner = activeLifespanLegendCorner;
+        legend.style.left = '';
+        legend.style.top = '';
+        legend.style.right = '';
+        legend.style.bottom = '';
+        dragHandle.removeEventListener('pointermove', onPointerMove);
+        dragHandle.removeEventListener('pointerup', onPointerUp);
+        dragHandle.removeEventListener('pointercancel', onPointerUp);
+    };
+
+    dragHandle.addEventListener('pointermove', onPointerMove);
+    dragHandle.addEventListener('pointerup', onPointerUp);
+    dragHandle.addEventListener('pointercancel', onPointerUp);
+    });
 
     lifespanViewportState = { minYear, pxPerYear };
 
@@ -766,6 +884,112 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
     let pinchStartDist = null;
     let pinchStartMult = lifespanZoomMultiplier;
     const chartCanvas = document.getElementById('lifespanChartCanvas');
+    let chartPanState = null;
+    let draggedPersonTrigger = null;
+    let chartVelocityX = 0;
+    let chartVelocityY = 0;
+    const cancelChartInertia = () => {
+        if (lifespanPanInertiaFrameId) cancelAnimationFrame(lifespanPanInertiaFrameId);
+        lifespanPanInertiaFrameId = null;
+        chartVelocityX = 0;
+        chartVelocityY = 0;
+    };
+    const startChartInertia = () => {
+        if (Math.hypot(chartVelocityX, chartVelocityY) < 0.025) return;
+        let previousTime = performance.now();
+        const animate = now => {
+            const elapsed = Math.min(now - previousTime, 32);
+            previousTime = now;
+            const friction = Math.exp(-elapsed / 220);
+            chartVelocityX *= friction;
+            chartVelocityY *= friction;
+            const previousScrollLeft = timelineEl.scrollLeft;
+            const previousScrollTop = timelineEl.scrollTop;
+            timelineEl.scrollLeft += chartVelocityX * elapsed;
+            timelineEl.scrollTop += chartVelocityY * elapsed;
+            if (timelineEl.scrollLeft === previousScrollLeft) chartVelocityX = 0;
+            if (timelineEl.scrollTop === previousScrollTop) chartVelocityY = 0;
+
+            if (Math.hypot(chartVelocityX, chartVelocityY) < 0.025) {
+                lifespanPanInertiaFrameId = null;
+                chartVelocityX = 0;
+                chartVelocityY = 0;
+                return;
+            }
+            lifespanPanInertiaFrameId = requestAnimationFrame(animate);
+        };
+        lifespanPanInertiaFrameId = requestAnimationFrame(animate);
+    };
+    const moveChartPointer = event => {
+        if (!chartPanState || event.pointerId !== chartPanState.pointerId) return;
+        const deltaX = event.clientX - chartPanState.startX;
+        const deltaY = event.clientY - chartPanState.startY;
+        const now = performance.now();
+        const sampleElapsed = now - chartPanState.lastSample.time;
+        if (sampleElapsed > 0 && sampleElapsed <= 100) {
+            const sampleX = Math.max(-2, Math.min(2, (chartPanState.lastSample.x - event.clientX) / sampleElapsed));
+            const sampleY = Math.max(-2, Math.min(2, (chartPanState.lastSample.y - event.clientY) / sampleElapsed));
+            chartVelocityX = chartVelocityX * 0.65 + sampleX * 0.35;
+            chartVelocityY = chartVelocityY * 0.65 + sampleY * 0.35;
+        } else {
+            chartVelocityX = 0;
+            chartVelocityY = 0;
+        }
+        chartPanState.lastSample = { x: event.clientX, y: event.clientY, time: now };
+        if (!chartPanState.moved && Math.hypot(deltaX, deltaY) >= 6) {
+            chartPanState.moved = true;
+            chartCanvas.classList.add('is-panning');
+        }
+        if (!chartPanState.moved) return;
+        event.preventDefault();
+        timelineEl.scrollLeft = chartPanState.scrollLeft - deltaX;
+        timelineEl.scrollTop = chartPanState.scrollTop - deltaY;
+    };
+    const finishChartPointer = (event, suppressClick = true) => {
+        if (!chartPanState || (event && event.pointerId !== chartPanState.pointerId)) return;
+        const state = chartPanState;
+        document.removeEventListener('pointermove', moveChartPointer);
+        document.removeEventListener('pointerup', finishChartPointer);
+        document.removeEventListener('pointercancel', cancelChartPointer);
+        chartCanvas.classList.remove('is-panning');
+        chartPanState = null;
+        if (suppressClick && state.moved) {
+            const personTrigger = state.target.closest('.lifespan-person-trigger');
+            if (personTrigger) {
+                draggedPersonTrigger = personTrigger;
+                window.setTimeout(() => {
+                    if (draggedPersonTrigger === personTrigger) draggedPersonTrigger = null;
+                }, 500);
+            }
+            startChartInertia();
+        } else {
+            cancelChartInertia();
+        }
+    };
+    const cancelChartPointer = event => finishChartPointer(event, false);
+    chartCanvas?.addEventListener('pointerdown', event => {
+        if (event.pointerType === 'touch' && !event.isPrimary) {
+            finishChartPointer(null, false);
+            return;
+        }
+        if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+        cancelChartInertia();
+        if (event.target.closest('button, a, input, select, textarea')) return;
+
+        chartPanState = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            scrollLeft: timelineEl.scrollLeft,
+            scrollTop: timelineEl.scrollTop,
+            lastSample: { x: event.clientX, y: event.clientY, time: performance.now() },
+            target: event.target,
+            moved: false
+        };
+        document.addEventListener('pointermove', moveChartPointer);
+        document.addEventListener('pointerup', finishChartPointer);
+        document.addEventListener('pointercancel', cancelChartPointer);
+    });
     chartCanvas?.addEventListener('touchstart', (e) => {
         if (e.touches.length === 2) {
             pinchStartDist = Math.hypot(
@@ -816,6 +1040,11 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
     document.getElementById('lifespanChartCanvas')?.addEventListener('click', (e) => {
         const el = e.target.closest('.lifespan-person-trigger');
         if (!el) return;
+        if (el === draggedPersonTrigger) {
+            draggedPersonTrigger = null;
+            e.preventDefault();
+            return;
+        }
         const item = entryById.get(el.dataset.personId);
         if (!item) return;
 

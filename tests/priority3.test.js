@@ -280,6 +280,8 @@ test('the production service worker keeps offline downloads optional and precach
     assert.deepEqual(preCachedMapData, [
         '/data/natural-earth-50m-countries.geojson',
         '/data/natural-earth-10m-biblical-region.geojson',
+        '/data/natural-earth-10m-biblical-details.geojson',
+        '/data/natural-earth-50m-biblical-relief.webp',
         '/data/geo-timeline.geojson'
     ]);
     assert.ok(optionalOfflineAssets.includes('/json/cuv.json'));
@@ -292,6 +294,7 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(!requiredAssets.includes('/data/faq.csv'));
     assert.ok(!requiredAssets.includes('/data/natural-earth-50m-countries.geojson'));
     assert.ok(!requiredAssets.includes('/data/natural-earth-10m-biblical-region.geojson'));
+    assert.ok(!requiredAssets.includes('/data/natural-earth-10m-biblical-details.geojson'));
     assert.ok(worker.includes('PRE_CACHED_DATA.includes(asset) ? dataCache : appCache'));
     assert.ok(worker.includes('tile\\.openstreetmap'));
     assert.ok(worker.includes("const BUILD_ID = '__BUILD_ID__';"));
@@ -2699,11 +2702,11 @@ test('Bible verse text supports native selection without opening the custom copy
     assert.equal(sandbox.testHasSelectedVerseText(row), false);
     assert.match(
         readProjectFile('src/styles/main.css'),
-        /\.verse-text\s*\{[^}]*cursor:\s*text;[^}]*-webkit-user-select:\s*text;[^}]*user-select:\s*text;/s
+        /\.verse-text\s*\{[^}]*cursor:\s*text;[^}]*touch-action:\s*pan-y;[^}]*-webkit-user-select:\s*text;[^}]*user-select:\s*text;/s
     );
 });
 
-test('touch dragging selects Bible text without a long press', () => {
+test('touch dragging selects Bible text only after a same-position double tap', () => {
     const verseText = {};
     const anchorNode = { nodeType: 3, parentElement: { closest: () => verseText } };
     const focusNode = { nodeType: 3, parentElement: { closest: () => verseText } };
@@ -2745,7 +2748,6 @@ test('touch dragging selects Bible text without a long press', () => {
         clientX: 10,
         clientY: 10
     });
-    assert.equal(selections.length, 0, 'touching without moving should not select text');
 
     let defaultPrevented = false;
     listeners.pointermove({
@@ -2753,11 +2755,70 @@ test('touch dragging selects Bible text without a long press', () => {
         clientY: 10,
         preventDefault() { defaultPrevented = true; }
     });
+    assert.equal(defaultPrevented, false, 'a one-finger swipe should not start text selection');
+    assert.equal(selections.length, 0);
+
+    listeners.pointerdown({
+        pointerType: 'touch',
+        button: 0,
+        clientX: 10,
+        clientY: 10
+    });
+    listeners.pointerup({
+        clientX: 10,
+        clientY: 10,
+        preventDefault() {}
+    });
+    listeners.pointerdown({
+        pointerType: 'touch',
+        button: 0,
+        clientX: 50,
+        clientY: 10
+    });
+    listeners.pointermove({
+        clientX: 70,
+        clientY: 10,
+        preventDefault() { defaultPrevented = true; }
+    });
+    assert.equal(selections.length, 0, 'taps at different positions should not arm text selection');
+    listeners.pointerup({
+        clientX: 70,
+        clientY: 10,
+        preventDefault() {}
+    });
+
+    listeners.pointerdown({
+        pointerType: 'touch',
+        button: 0,
+        clientX: 10,
+        clientY: 10
+    });
+    listeners.pointerup({
+        clientX: 10,
+        clientY: 10,
+        preventDefault() {}
+    });
+    listeners.pointerdown({
+        pointerType: 'touch',
+        button: 0,
+        clientX: 10,
+        clientY: 10
+    });
+    listeners.pointermove({
+        clientX: 30,
+        clientY: 10,
+        preventDefault() { defaultPrevented = true; }
+    });
     assert.equal(defaultPrevented, true);
     assert.deepEqual(selections[0], [anchorNode, 1, focusNode, 3]);
+    listeners.pointerup({
+        clientX: 30,
+        clientY: 10,
+        preventDefault() {}
+    });
 });
 
-test('Bible chapter swipe is ignored while verse text is selected', () => {
+test('Bible chapter navigation only responds to horizontal swipes when text is unselected', () => {
     const listeners = {};
     const informationListeners = {};
     let selectionIsActive = true;
@@ -2808,14 +2869,187 @@ test('Bible chapter swipe is ignored while verse text is selected', () => {
     );
 
     sandbox.testInitSwipeFeature();
-    listeners.touchstart({ changedTouches: [{ screenX: 200 }] });
-    listeners.touchend({ changedTouches: [{ screenX: 50 }] });
+    listeners.touchstart({ changedTouches: [{ screenX: 200, screenY: 100 }] });
+    listeners.touchend({ changedTouches: [{ screenX: 50, screenY: 110 }] });
     assert.deepEqual(Array.from(sandbox.testSelectedOffsets), []);
 
     selectionIsActive = false;
-    listeners.touchstart({ changedTouches: [{ screenX: 200 }] });
-    listeners.touchend({ changedTouches: [{ screenX: 50 }] });
+    listeners.touchstart({ changedTouches: [{ screenX: 200, screenY: 100 }] });
+    listeners.touchend({ changedTouches: [{ screenX: 50, screenY: 110 }] });
     assert.deepEqual(Array.from(sandbox.testSelectedOffsets), [1]);
+
+    listeners.touchstart({ changedTouches: [{ screenX: 200, screenY: 100 }] });
+    listeners.touchend({ changedTouches: [{ screenX: 180, screenY: 220 }] });
+    assert.deepEqual(Array.from(sandbox.testSelectedOffsets), [1], 'vertical swipes should remain verse scrolling');
+});
+
+test('pulling, dragging, or wheeling at the final verse completes the chapter and celebrates', () => {
+    const listeners = {};
+    const indicatorListeners = {};
+    const classes = new Set();
+    const stars = [];
+    const label = { textContent: '' };
+    const indicator = {
+        style: {},
+        classList: {
+            add(...names) { names.forEach(name => classes.add(name)); },
+            remove(...names) { names.forEach(name => classes.delete(name)); },
+            toggle(name, force) {
+                if (force) classes.add(name);
+                else classes.delete(name);
+            }
+        },
+        querySelector(selector) { return selector === '.bible-chapter-pull-label' ? label : null; },
+        querySelectorAll() { return stars; },
+        appendChild(star) { stars.push(star); },
+        addEventListener(type, listener) { indicatorListeners[type] = listener; },
+        setPointerCapture() {}
+    };
+    const checkbox = {
+        checked: false,
+        disabled: false,
+        addEventListener() {}
+    };
+    const timers = new Map();
+    let nextTimerId = 0;
+    const scrollContainer = {
+        id: 'col-cuv',
+        scrollHeight: 500,
+        scrollTop: 400,
+        clientHeight: 100,
+        addEventListener(type, listener) { listeners[type] = listener; }
+    };
+    let completed = 0;
+    const sandbox = {
+        console,
+        navigator: {},
+        window: {
+            addEventListener() {},
+            setBibleChapterRead(value) {
+                assert.equal(value, true);
+                checkbox.checked = true;
+                completed += 1;
+            },
+            setTimeout(callback, delay) {
+                const id = ++nextTimerId;
+                timers.set(id, { callback, delay });
+                return id;
+            },
+            clearTimeout(id) { timers.delete(id); }
+        },
+        document: {
+            readyState: 'loading',
+            addEventListener() {},
+            getElementById(id) {
+                if (id === 'bibleChapterPull-cuv') return indicator;
+                if (id === 'bibleChapterReadCheckbox') return checkbox;
+                return null;
+            },
+            createElement() {
+                return { style: { setProperty() {} }, remove() {} };
+            }
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testSetupChapterCompletionPull = setupChapterCompletionPull;
+        globalThis.testGetBibleChapterCompletionMessages = getBibleChapterCompletionMessages;`,
+        sandbox
+    );
+    const englishMessages = sandbox.testGetBibleChapterCompletionMessages('kjv');
+    assert.equal(englishMessages.initial, '⬇ Scroll down / drag to complete chapter');
+    assert.equal(englishMessages.markRead, 'Mark chapter as read');
+    assert.equal(englishMessages.completed, 'Chapter completed!');
+    assert.equal(
+        sandbox.testGetBibleChapterCompletionMessages('bbe').initial,
+        englishMessages.initial,
+        'English translations should use the same English prompt'
+    );
+    sandbox.testSetupChapterCompletionPull(scrollContainer);
+
+    listeners.touchstart({ touches: [{ clientX: 80, clientY: 200 }] });
+    let defaultPrevented = false;
+    listeners.touchmove({
+        touches: [{ clientX: 200, clientY: 300 }],
+        preventDefault() { defaultPrevented = true; }
+    });
+    assert.equal(defaultPrevented, false, 'horizontal movement should not activate the pull gesture');
+    listeners.touchend();
+    assert.equal(completed, 0);
+
+    listeners.touchstart({ touches: [{ clientX: 80, clientY: 200 }] });
+    listeners.touchmove({
+        touches: [{ clientX: 80, clientY: 270 }],
+        preventDefault() { defaultPrevented = true; }
+    });
+    listeners.touchend();
+    assert.equal(completed, 0, 'releasing below the threshold should not complete the chapter');
+
+    listeners.touchstart({ touches: [{ clientX: 80, clientY: 200 }] });
+    listeners.touchmove({
+        touches: [{ clientX: 80, clientY: 320 }],
+        preventDefault() { defaultPrevented = true; }
+    });
+    assert.equal(defaultPrevented, true);
+    assert.match(indicator.style.height, /px$/);
+    listeners.touchend();
+
+    assert.equal(completed, 1);
+    assert.equal(checkbox.checked, true);
+    assert.equal(classes.has('is-celebrating'), true);
+    assert.equal(stars.length, 8);
+    assert.equal(label.textContent, '本章已完成！');
+
+    checkbox.checked = false;
+    classes.delete('is-celebrating');
+    stars.length = 0;
+    listeners.scroll();
+    indicatorListeners.pointerdown({
+        pointerType: 'mouse',
+        button: 0,
+        pointerId: 7,
+        clientX: 80,
+        clientY: 200,
+        preventDefault() {}
+    });
+    indicatorListeners.pointermove({
+        pointerType: 'mouse',
+        pointerId: 7,
+        clientX: 80,
+        clientY: 320,
+        preventDefault() {}
+    });
+    indicatorListeners.pointerup({ pointerType: 'mouse', pointerId: 7 });
+
+    assert.equal(completed, 2);
+    assert.equal(checkbox.checked, true);
+    assert.equal(classes.has('is-celebrating'), true);
+    assert.equal(stars.length, 8);
+
+    checkbox.checked = false;
+    classes.delete('is-celebrating');
+    stars.length = 0;
+    listeners.scroll();
+    let wheelPrevented = false;
+    listeners.wheel({
+        deltaY: 60,
+        preventDefault() { wheelPrevented = true; }
+    });
+    listeners.wheel({
+        deltaY: 60,
+        preventDefault() { wheelPrevented = true; }
+    });
+    assert.equal(wheelPrevented, true);
+    assert.equal(completed, 2, 'wheel input should wait for the user to pause');
+    const releaseTimer = Array.from(timers.values()).filter(timer => timer.delay === 260).pop();
+    assert.ok(releaseTimer, 'wheel input should have a release timer');
+    releaseTimer.callback();
+
+    assert.equal(completed, 3);
+    assert.equal(checkbox.checked, true);
+    assert.equal(classes.has('is-celebrating'), true);
+    assert.equal(stars.length, 8);
 });
 
 test('Bible information swipe navigates books and chapters in their respective tabs', () => {
@@ -3013,8 +3247,77 @@ test('family genealogy views select separate Luke and Matthew lines and reset Ma
     assert.deepEqual(resetTargets, ['Abraham001']);
 
     const html = readProjectFile('index.html');
+    const timelineOptionIdx = html.indexOf('data-family-genealogy="lifespan"');
+    const lukeOptionIdx = html.indexOf('data-family-genealogy="luke"');
+    const matthewOptionIdx = html.indexOf('data-family-genealogy="matthew"');
+    assert.ok(timelineOptionIdx >= 0 && timelineOptionIdx < lukeOptionIdx && lukeOptionIdx < matthewOptionIdx);
     assert.match(html, /data-family-genealogy="luke">路加福音的家譜/);
     assert.match(html, /data-family-genealogy="matthew">馬太福音家譜/);
+
+    const mainSource = readProjectFile('src/main.js');
+    const familySetupStart = mainSource.indexOf("'family': {");
+    const familySetupEnd = mainSource.indexOf("'bio': {", familySetupStart);
+    const familySetup = mainSource.slice(familySetupStart, familySetupEnd);
+    assert.match(familySetup, /window\.setFamilyGenealogy\('lifespan'\)/);
+    assert.match(familySetup, /options\.familyGenealogy === 'luke'/);
+
+    const bibleSource = readProjectFile('src/bible.js');
+    assert.match(bibleSource, /changeMode\('family', undefined, \{ familyGenealogy: 'luke' \}\)/);
+});
+
+test('mobile lifespan legend is compact and draggable to the two bottom corners', () => {
+    const familySource = readProjectFile('src/family.js');
+    assert.match(familySource, /let activeLifespanLegendCorner = 'bottom-left'/);
+    assert.match(familySource, /let activeLifespanLegendCollapsed = false/);
+    assert.match(familySource, /let activeLifespanStages = new Set\(\['s4', 's5'\]\)/);
+    assert.match(familySource, /let activeLifespanGroup = 'kings'/);
+    assert.match(familySource, /id: 's4', title: '4\. 建國與南國猶大', desc: '統一王國至南國猶大時期/);
+    assert.match(familySource, /id: 's5', title: '5\. 北國以色列', desc: '北國以色列時期/);
+    assert.match(familySource, /width: min\(640px, 32vw\)/);
+    assert.match(familySource, /@media \(max-width: 1279px\)[\s\S]*?max-height: 44vh/);
+    assert.match(familySource, /@media \(max-width: 767px\)[\s\S]*?width: min\(250px, calc\(100vw - 16px\)\)/);
+    assert.match(familySource, /lifespan-legend-sections flex flex-row gap-2/);
+    assert.match(
+        familySource,
+        /\.lifespan-stage-filters,\s*\.lifespan-group-filters\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(0, 1fr\)/
+    );
+    assert.equal((familySource.match(/ensureLifespanTimelineStyles\(\);/g) || []).length, 2);
+    assert.doesNotMatch(familySource, /\.lifespan-legend-filter\[data-corner="top-(left|right)"\]/);
+    assert.match(familySource, /\.lifespan-legend-filter\[data-corner="bottom-left"\]/);
+    assert.match(familySource, /\.lifespan-legend-filter\[data-corner="bottom-right"\]/);
+    assert.match(familySource, /@media \(min-width: 768px\)[\s\S]*?data-corner="bottom-right"\]\s*\{ bottom: 40px; \}/);
+    assert.match(familySource, /\.lifespan-legend-filter\[data-collapsed="true"\] \.lifespan-legend-filter-content \{ display: none; \}/);
+    assert.match(familySource, /class="lifespan-legend-expand-button" aria-label="展開篩選面板"/);
+    assert.match(familySource, /class="lifespan-legend-collapse-button" aria-label="收起篩選面板"/);
+    assert.match(familySource, /activeLifespanLegendCollapsed = true/);
+    assert.match(familySource, /activeLifespanLegendCollapsed = false/);
+    assert.match(familySource, /\.lifespan-stage-desc\s*\{\s*display:\s*none;/);
+    assert.match(familySource, /id="lifespanLegendFilter"[^>]*data-corner="\$\{activeLifespanLegendCorner\}"/);
+    assert.match(familySource, /dragHandle\.setPointerCapture\(event\.pointerId\)/);
+    assert.match(familySource, /activeLifespanLegendCorner = `bottom-\$\{horizontal\}`/);
+});
+
+test('lifespan timeline canvas sits below the family header and supports two-axis dragging', () => {
+    const familySource = readProjectFile('src/family.js');
+    assert.match(
+        familySource,
+        /const headerBottom = headerEl\s*\?\s*headerEl\.getBoundingClientRect\(\)\.bottom\s*-\s*container\.getBoundingClientRect\(\)\.top\s*:\s*64;/
+    );
+    assert.match(familySource, /timelineEl\.style\.top = `\$\{Math\.max\(0, headerBottom\)\}px`/);
+    assert.match(familySource, /\.lifespan-chart-canvas \{ cursor: grab; touch-action: none; user-select: none; \}/);
+    assert.match(familySource, /id="lifespanChartCanvas" class="[^"]*lifespan-chart-canvas"/);
+    assert.match(familySource, /chartCanvas\?\.addEventListener\('pointerdown'/);
+    assert.match(familySource, /timelineEl\.scrollLeft = chartPanState\.scrollLeft - deltaX/);
+    assert.match(familySource, /timelineEl\.scrollTop = chartPanState\.scrollTop - deltaY/);
+    assert.match(familySource, /if \(el === draggedPersonTrigger\)/);
+    assert.match(familySource, /@media \(max-width: 767px\)[\s\S]*?\.lifespan-timeline-viewport\s*\{[\s\S]*?scrollbar-width:\s*none;/);
+    assert.match(familySource, /\.lifespan-timeline-viewport::-webkit-scrollbar\s*\{\s*display:\s*none;/);
+    assert.match(familySource, /lifespan-timeline-viewport/);
+    assert.match(familySource, /const friction = Math\.exp\(-elapsed \/ 220\)/);
+    assert.match(familySource, /chartVelocityX = chartVelocityX \* 0\.65 \+ sampleX \* 0\.35/);
+    assert.match(familySource, /chartVelocityY = chartVelocityY \* 0\.65 \+ sampleY \* 0\.35/);
+    assert.match(familySource, /if \(suppressClick && state\.moved\) \{[\s\S]*?startChartInertia\(\)/);
+    assert.match(familySource, /lifespanPanInertiaFrameId = requestAnimationFrame\(animate\)/);
 });
 
 test('Bio mode searches Family rows by Chinese name, English name, and stable ID', () => {
@@ -3380,6 +3683,285 @@ test('startup loader waits for slow loads and only reloads when requested', () =
     assert.equal(reloadCount, 1, 'the user can still manually retry');
 });
 
+test('optional offline cache waits for idle and cancels when a preference changes', () => {
+    const main = readProjectFile('src/main.js');
+    const functionStart = main.indexOf('function cancelScheduledOfflineAccessPreference()');
+    const functionEnd = main.indexOf('\nwindow.setOfflineAccess', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'offline cache scheduler should be present');
+    const schedulerSource = main.slice(functionStart, functionEnd);
+
+    function createSchedulerHarness({ supportsIdleCallback = true } = {}) {
+        const sentPreferences = [];
+        let idleCallback = null;
+        let timeoutCallback = null;
+        let timeoutDelay = null;
+        const sandbox = {
+            offlineAccessIdleCallbackId: null,
+            offlineAccessFallbackTimerId: null,
+            offlineAccessPreferenceGeneration: 0,
+            offlineAccessPreferenceSent: false,
+            offlineAccessPreferenceLastSent: null,
+            sendOfflineAccessPreference(enabled) {
+                sentPreferences.push(enabled);
+            },
+            window: {
+                cancelIdleCallback() {},
+                clearTimeout() {},
+                requestIdleCallback: supportsIdleCallback
+                    ? (callback, options) => {
+                        idleCallback = callback;
+                        sandbox.idleTimeout = options.timeout;
+                        return 1;
+                    }
+                    : undefined,
+                setTimeout(callback, delay) {
+                    timeoutCallback = callback;
+                    timeoutDelay = delay;
+                    return 2;
+                }
+            }
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(
+            `${schedulerSource}
+            globalThis.testScheduleOfflineAccessPreference = scheduleOfflineAccessPreference;
+            globalThis.testCancelScheduledOfflineAccessPreference = cancelScheduledOfflineAccessPreference;`,
+            sandbox
+        );
+        return {
+            sandbox,
+            sentPreferences,
+            getIdleCallback: () => idleCallback,
+            getTimeoutCallback: () => timeoutCallback,
+            getTimeoutDelay: () => timeoutDelay
+        };
+    }
+
+    const idleHarness = createSchedulerHarness();
+    idleHarness.sandbox.testScheduleOfflineAccessPreference(true);
+    assert.deepEqual(idleHarness.sentPreferences, [], 'automatic preparation should wait for idle');
+    assert.equal(idleHarness.sandbox.idleTimeout, 5000);
+    const staleIdleCallback = idleHarness.getIdleCallback();
+    idleHarness.sandbox.testCancelScheduledOfflineAccessPreference();
+    staleIdleCallback();
+    assert.deepEqual(idleHarness.sentPreferences, [], 'a cancelled idle callback must not re-enable caching');
+
+    idleHarness.sandbox.testScheduleOfflineAccessPreference(true);
+    idleHarness.getIdleCallback()();
+    idleHarness.sandbox.testScheduleOfflineAccessPreference(true);
+    assert.deepEqual(idleHarness.sentPreferences, [true], 'a repeated startup-ready signal must not restart caching');
+    idleHarness.sandbox.testScheduleOfflineAccessPreference(false);
+    assert.deepEqual(idleHarness.sentPreferences, [true, false], 'disabling remains immediate');
+
+    const fallbackHarness = createSchedulerHarness({ supportsIdleCallback: false });
+    fallbackHarness.sandbox.testScheduleOfflineAccessPreference(true);
+    assert.equal(fallbackHarness.getTimeoutDelay(), 3000);
+    assert.deepEqual(fallbackHarness.sentPreferences, []);
+    fallbackHarness.getTimeoutCallback()();
+    assert.deepEqual(fallbackHarness.sentPreferences, [true]);
+});
+
+test('map tiles and offline detail layers follow map visibility', () => {
+    const main = readProjectFile('src/main.js');
+    const functionStart = main.indexOf('function setMapLayersVisible(visible)');
+    const functionEnd = main.indexOf('\nfunction getOfflineAccessEnabled', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'map layer visibility helper should be present');
+
+    let invalidateCount = 0;
+    let offlineBasemapLoads = 0;
+    let scheduledBasemapLoads = 0;
+    let detailUpdates = 0;
+    const visibleLayers = new Set();
+    const map = {
+        hasLayer(layer) { return visibleLayers.has(layer); },
+        removeLayer(layer) { visibleLayers.delete(layer); },
+        invalidateSize() { invalidateCount += 1; }
+    };
+    const mapTypeLayers = Object.fromEntries(
+        ['street', 'satellite'].map(type => [type, {
+            addTo(targetMap) {
+                visibleLayers.add(this);
+                assert.equal(targetMap, map);
+            }
+        }])
+    );
+    const sandbox = {
+        map,
+        mapTypeLayers,
+        selectedMapType: 'offline',
+        offlineRegionalTerrainLayer: null,
+        offlineRegionalTerrainVisible: false,
+        offlineRegionalCountriesLayer: null,
+        offlineRegionalDetailsLayer: null,
+        navigator: { onLine: false },
+        loadOfflineBasemap() { offlineBasemapLoads += 1; },
+        scheduleOfflineBasemapLoad() { scheduledBasemapLoads += 1; },
+        updateOfflineBasemapDetail() { detailUpdates += 1; }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${main.slice(functionStart, functionEnd)}
+        globalThis.testSetMapLayersVisible = setMapLayersVisible;`,
+        sandbox
+    );
+
+    sandbox.testSetMapLayersVisible(false);
+    assert.equal(visibleLayers.size, 0, 'hidden modes remove all online tile layers');
+    assert.equal(invalidateCount, 0);
+
+    sandbox.testSetMapLayersVisible(true);
+    assert.equal(visibleLayers.size, 0, 'the offline atlas does not add online tiles');
+    assert.equal(invalidateCount, 1);
+    assert.equal(offlineBasemapLoads, 1, 'offline maps load when the map becomes visible offline');
+    assert.equal(detailUpdates, 1);
+
+    sandbox.navigator.onLine = true;
+    sandbox.selectedMapType = 'satellite';
+    sandbox.testSetMapLayersVisible(false);
+    sandbox.testSetMapLayersVisible(true);
+    assert.ok(visibleLayers.has(mapTypeLayers.satellite), 'satellite mode should display its online imagery tiles');
+    assert.equal(scheduledBasemapLoads, 1, 'online base data is scheduled only after showing the map');
+    assert.equal(detailUpdates, 2);
+
+    assert.ok(main.includes('setMapLayersVisible(cfg.showMap)'));
+    assert.ok(main.includes('initApp(initialLandingMode)'));
+    assert.match(
+        main,
+        /\(selectedMapType === 'offline' \|\| navigator\.onLine === false\)\s*&& MODE_SETTINGS\[initialLandingMode\]\?\.showMap/
+    );
+    assert.match(main, /maxZoom:\s*19/);
+});
+
+test('map type control disables unavailable sources and starts collapsed in the bottom-left', () => {
+    const main = readProjectFile('src/main.js');
+    const styles = readProjectFile('src/styles/main.css');
+    const functionStart = main.indexOf('function isMapTypeAvailable(type)');
+    const functionEnd = main.indexOf('\nfunction updateMapTypeControl', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'map type availability helper should be present');
+
+    const sandbox = {
+        navigator: { onLine: true },
+        offlineBasemapUnavailable: false
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${main.slice(functionStart, functionEnd)}
+        globalThis.testIsMapTypeAvailable = isMapTypeAvailable;`,
+        sandbox
+    );
+    for (const type of ['street', 'satellite']) {
+        assert.equal(sandbox.testIsMapTypeAvailable(type), true);
+    }
+    for (const type of ['terrain', 'dark']) {
+        assert.equal(sandbox.testIsMapTypeAvailable(type), false);
+    }
+    assert.equal(sandbox.testIsMapTypeAvailable('offline'), true);
+    sandbox.navigator.onLine = false;
+    for (const type of ['street', 'satellite']) {
+        assert.equal(sandbox.testIsMapTypeAvailable(type), false);
+    }
+    assert.equal(sandbox.testIsMapTypeAvailable('offline'), true);
+    sandbox.offlineBasemapUnavailable = true;
+    assert.equal(sandbox.testIsMapTypeAvailable('offline'), false);
+
+    assert.match(main, /L\.control\(\{ position: 'bottomleft' \}\)/);
+    assert.match(main, /panel\.hidden = true/);
+    assert.match(main, /option\.button\.disabled = !available/);
+    assert.match(main, /classList\.toggle\('is-unavailable', !available\)/);
+    assert.match(main, /selectedMapType = 'offline'/);
+    assert.match(main, /mapTypeControlOptions = \['satellite', 'offline', 'street'\]/);
+    assert.match(main, /offline: 'Terrain map'[\s\S]*satellite: 'Satellite map'/);
+    assert.match(main, /offline: '地形地圖'[\s\S]*satellite: '衛星地圖'/);
+    assert.match(main, /tile\.openstreetmap\.org/);
+    assert.match(main, /World_Imagery/);
+    assert.doesNotMatch(main, /tile\.opentopomap\.org|basemaps\.cartocdn\.com/);
+    assert.match(main, /attributionControl: true/);
+    assert.match(styles, /\.map-type-control__option\.is-unavailable/);
+
+    const selectStart = main.indexOf('function selectMapType(type)');
+    const selectEnd = main.indexOf('\nfunction handleMapConnectivityChange', selectStart);
+    assert.ok(selectStart >= 0 && selectEnd > selectStart, 'map type selection helper should be present');
+    const visibleLayers = new Set();
+    const mapTypeLayers = Object.fromEntries(
+        ['street', 'satellite'].map(type => [type, {
+            addTo(targetMap) {
+                assert.equal(targetMap, map);
+                visibleLayers.add(this);
+            }
+        }])
+    );
+    const map = {
+        hasLayer(layer) { return visibleLayers.has(layer); },
+        removeLayer(layer) { visibleLayers.delete(layer); },
+        invalidateSize() {}
+    };
+    const selectionCalls = [];
+    const selectSandbox = {
+        map,
+        mapTypeLayers,
+        selectedMapType: 'offline',
+        isMapTypeAvailable(type) { return ['offline', 'street', 'satellite'].includes(type); },
+        loadOfflineBasemap() { selectionCalls.push('offline'); },
+        updateOfflineBasemapDetail() {},
+        updateMapTypeControl() { selectionCalls.push('updated'); }
+    };
+    vm.createContext(selectSandbox);
+    vm.runInContext(
+        `${main.slice(selectStart, selectEnd)}
+        globalThis.testSelectMapType = selectMapType;`,
+        selectSandbox
+    );
+    selectSandbox.testSelectMapType('satellite');
+    assert.ok(visibleLayers.has(mapTypeLayers.satellite));
+    selectSandbox.testSelectMapType('street');
+    assert.ok(!visibleLayers.has(mapTypeLayers.satellite));
+    assert.ok(visibleLayers.has(mapTypeLayers.street));
+    selectSandbox.testSelectMapType('offline');
+    assert.ok(!visibleLayers.has(mapTypeLayers.street));
+    assert.deepEqual(selectionCalls, ['updated', 'updated', 'offline', 'updated']);
+});
+
+test('default map always offers the Holy City 3D button regardless of zoom', () => {
+    const main = readProjectFile('src/main.js');
+    const html = readProjectFile('index.html');
+    const publicHtml = readProjectFile('public/index.html');
+    const styles = readProjectFile('src/styles/main.css');
+    const functionStart = main.indexOf('window.updateMapEnterZionButton = () => {');
+    const functionEnd = main.indexOf('\n                };', functionStart) + '\n                };'.length;
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'map entry visibility updater should be present');
+
+    const enterButton = { hidden: true };
+    const sandbox = {
+        window: { _zionEntering3D: false },
+        document: { getElementById: () => enterButton },
+        map: {},
+        mode: 'default'
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${main.slice(functionStart, functionEnd)}
+        globalThis.testUpdateMapEnterZionButton = window.updateMapEnterZionButton;`,
+        sandbox
+    );
+
+    sandbox.testUpdateMapEnterZionButton();
+    assert.equal(enterButton.hidden, false, 'default map mode keeps the entry visible at any zoom');
+    sandbox.mode = 'journey';
+    sandbox.testUpdateMapEnterZionButton();
+    assert.equal(enterButton.hidden, true, 'other map modes hide the entry');
+    sandbox.mode = 'default';
+    sandbox.window._zionEntering3D = true;
+    sandbox.testUpdateMapEnterZionButton();
+    assert.equal(enterButton.hidden, true, 'the entry hides while transitioning into 3D');
+
+    for (const source of [html, publicHtml]) {
+        assert.match(source, /data-i18n="menu\.zion">聖城 3D<\/span>/);
+        assert.match(source, /id="mapEnterZion3DBtn"[^>]*><span aria-hidden="true">🏰<\/span><span data-i18n="menu\.zion">聖城 3D<\/span><\/button>/);
+        assert.match(source, /aria-label="聖城 3D"/);
+    }
+    assert.match(styles, /\.map-enter-zion-btn\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*24px;/s);
+});
+
 test('main startup has one load initializer and no eager Bible prefetch', () => {
     const main = readProjectFile('src/main.js');
     const vendor = readProjectFile('src/vendor.js');
@@ -3405,6 +3987,7 @@ test('main menu puts 3D progress mode first and includes Settings modal', () => 
     assert.ok(html.includes('id="appSettingsDialog"'), '#appSettingsDialog must exist');
     assert.ok(html.includes('id="zionPanelBuild"'), 'Zion build drawer must exist');
     assert.ok(html.includes('id="zionPanelMinigames"'), 'Zion minigames modal must exist');
+    assert.ok(html.includes('id="zionPanelBibleQuiz"'), 'Zion Bible Quiz panel must exist');
     assert.ok(html.includes('id="zionPanelFigures"'), 'Zion figures modal must exist');
     assert.ok(html.includes('id="zionPanelAchievements"'), 'Zion achievements modal must exist');
 });
@@ -3413,22 +3996,62 @@ test('mobile Zion panels and System settings use the dock-clearing window layout
     const html = readProjectFile('index.html');
     const styles = readProjectFile('src/styles/main.css');
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 760px)'));
-    const minigameMarkup = html.slice(
+    const storyPanelMarkup = html.slice(
         html.indexOf('id="zionPanelMinigames"'),
+        html.indexOf('id="zionPanelBibleQuiz"')
+    );
+    const quizPanelMarkup = html.slice(
+        html.indexOf('id="zionPanelBibleQuiz"'),
         html.indexOf('id="zionPanelFigures"')
     );
 
-    assert.match(minigameMarkup, /data-game-mode="scripture"[^>]*>📖 經文<\/button>/);
-    assert.match(minigameMarkup, /data-game-mode="geo"[^>]*>🗺️ 地理<\/button>/);
-    assert.match(minigameMarkup, /data-game-mode="figure"[^>]*>👤 人物<\/button>/);
+    assert.match(storyPanelMarkup, /<h2 id="progressMiniGamesTitle">📜 故事模式<\/h2>/);
+    assert.match(storyPanelMarkup, /id="zionStoryMode"[^>]*>[\s\S]*?id="zionCampaignLaunch"/);
+    assert.match(quizPanelMarkup, /<h2 id="progressBibleQuizTitle">📖 聖經問答<\/h2>/);
+    assert.match(quizPanelMarkup, /id="zionBibleQuiz"[^>]*>[\s\S]*?id="miniGamePrompt"/);
+    assert.match(quizPanelMarkup, /data-game-mode="scripture"[^>]*>📖 經文<\/button>/);
+    assert.match(quizPanelMarkup, /data-game-mode="geo"[^>]*>🗺️ 地理<\/button>/);
+    assert.match(quizPanelMarkup, /data-game-mode="figure"[^>]*>👤 人物<\/button>/);
+    assert.ok(mobileStyles.includes('#readingProgressContainer:has(#zionPanelBibleQuiz:not([hidden]))'));
+    assert.ok(mobileStyles.includes('#readingProgressContainer:has(#zionPanelBibleQuiz:not([hidden])) .zion-side-dock'));
     assert.match(mobileStyles, /#readingProgressContainer:has\(#zionPanelFigures:not\(\[hidden\]\)\),[\s\S]*?#readingProgressContainer:has\(#zionPanelAchievements:not\(\[hidden\]\)\)\s*\{[^}]*z-index:\s*5002;/);
     assert.match(mobileStyles, /#readingProgressContainer:has\(#zionPanelFigures:not\(\[hidden\]\)\) \.zion-side-dock,[\s\S]*?#readingProgressContainer:has\(#zionPanelAchievements:not\(\[hidden\]\)\) \.zion-side-dock\s*\{[^}]*z-index:\s*29;/);
-    assert.match(mobileStyles, /#zionPanelFigures,\s*#zionPanelMinigames,\s*#zionPanelAchievements\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);[^}]*left:\s*0\.5rem;[^}]*width:\s*auto;[^}]*transform:\s*none;/s);
+    assert.match(mobileStyles, /#zionPanelFigures,\s*#zionPanelMinigames,\s*#zionPanelBibleQuiz,\s*#zionPanelAchievements\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);[^}]*left:\s*0\.5rem;[^}]*width:\s*auto;[^}]*transform:\s*none;/s);
     assert.match(mobileStyles, /\.bible-chat-panel\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*max\([^}]*var\(--chat-keyboard-inset,\s*0px\)[^}]*\);[^}]*left:\s*0\.5rem;[^}]*width:\s*auto;[^}]*height:\s*auto;/s);
     assert.match(mobileStyles, /\.app-settings-dialog\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(5\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(0\.5rem \+ env\(safe-area-inset-bottom\)\);[^}]*left:\s*0\.5rem;[^}]*max-height:\s*none;[^}]*overflow-y:\s*auto;/s);
     assert.match(mobileStyles, /body\.progress-active \.app-settings-dialog\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
-    assert.match(mobileStyles, /#zionPanelMinigames \.progress-minigame-tabs\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*margin:\s*0\.45rem 0;/s);
-    assert.match(mobileStyles, /#zionPanelMinigames \.zion-panel-body\s*\{[^}]*gap:\s*0\.6rem;[^}]*padding:\s*0\.65rem 0\.8rem;/s);
+    assert.match(mobileStyles, /#zionPanelBibleQuiz \.progress-minigame-tabs\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*margin:\s*0\.45rem 0;/s);
+    assert.match(mobileStyles, /#zionPanelBibleQuiz \.zion-panel-body\s*\{[^}]*gap:\s*0\.6rem;[^}]*padding:\s*0\.65rem 0\.8rem;/s);
+});
+
+test('Story Mode fills the screen and swaps quiz and achievements for live objectives', () => {
+    const html = readProjectFile('index.html');
+    const publicHtml = readProjectFile('public/index.html');
+    const settings = readProjectFile('src/app-settings.js');
+    const game = readProjectFile('src/zion-turnbased-game.js');
+    const styles = readProjectFile('src/styles/main.css');
+
+    for (const source of [html, publicHtml]) {
+        const dockStart = source.indexOf('<nav class="zion-side-dock"');
+        const dockEnd = source.indexOf('</nav>', dockStart);
+        assert.ok(dockStart >= 0 && dockEnd > dockStart, 'the existing sidebar should remain present');
+        const dock = source.slice(dockStart, dockEnd);
+        assert.match(dock, /id="zionMissionObjectivesBtn"[^>]*aria-controls="zionMissionObjectives"/);
+        assert.match(source, /id="zionMissionObjectives"[^>]*aria-labelledby="zionMissionObjectivesTitle"/);
+        assert.match(source, /id="zionObjectiveSplitSea"/);
+        assert.match(source, /id="zionObjectiveReachSinai"/);
+        assert.match(source, /id="zionObjectiveFinish"/);
+    }
+
+    assert.match(settings, /panel\.classList\.toggle\('is-story-mode-active', panelKey === 'minigames'\)/);
+    assert.match(settings, /backdrop\.hidden = panelKey === 'build' \|\| panelKey === 'minigames'/);
+    assert.match(settings, /window\.closeZionPanels = closeZionPanels/);
+    assert.match(styles, /#zionPanelMinigames\.is-story-mode-active\s*\{[^}]*inset:\s*0;[^}]*width:\s*auto;[^}]*height:\s*100%;[^}]*z-index:\s*20;/s);
+    assert.match(styles, /#readingProgressContainer:has\(#zionPanelMinigames\.is-story-mode-active\) \.zion-dock-btn\[data-zion-panel="quiz"\],[\s\S]*?data-zion-panel="achievements"[\s\S]*?display:\s*none;/);
+    assert.match(styles, /#readingProgressContainer:has\(#zionPanelMinigames\.is-story-mode-active\) #zionMissionObjectivesBtn\s*\{\s*display:\s*flex;/);
+    assert.match(styles, /\.zion-mission-objectives\s*\{[^}]*pointer-events:\s*none;/s);
+    assert.match(styles, /\.zion-mission-objectives-header button\s*\{[^}]*pointer-events:\s*auto;/s);
+    assert.match(game, /getZionMissionObjectiveProgress\(state\)/);
 });
 
 test('HUD compass replaces the reset-view button and stays clickable', () => {
@@ -3508,13 +4131,18 @@ test('mobile dock hides Build and adds AI immediately before Settings', () => {
     const settings = readProjectFile('src/app-settings.js');
 
     assert.doesNotMatch(nav, /data-zion-panel="build"|dock\.build/);
+    assert.match(nav, /data-zion-panel="quiz"[^>]*aria-controls="zionPanelBibleQuiz"/);
     assert.ok(nav.indexOf('data-zion-panel="figures"') < nav.indexOf('data-zion-panel="minigames"'));
+    assert.ok(nav.indexOf('data-zion-panel="minigames"') < nav.indexOf('data-zion-panel="quiz"'));
+    assert.ok(nav.indexOf('data-zion-panel="quiz"') < nav.indexOf('data-zion-panel="achievements"'));
     assert.ok(nav.indexOf('id="zionHudAiBtn"') < nav.indexOf('id="zionHudSettingsBtn"'));
     assert.match(nav, /class="zion-dock-ai-icon" src="\/asset\/chatbot-icon\.png"/);
+    assert.match(mobileStyles, /grid-template-columns:\s*repeat\(7,\s*minmax\(0,\s*1fr\)\);/);
     assert.match(html, /id="bibleChatToggle"[\s\S]*?src="\/asset\/bible-chatbot-icon\.png"/);
     assert.match(styles, /\.zion-dock-ai-btn\s*\{\s*display:\s*none;/);
     assert.match(mobileStyles, /\.zion-dock-ai-btn\s*\{\s*display:\s*flex;/);
     assert.match(mobileStyles, /\.zion-dock-ai-icon\s*\{\s*width:\s*1\.05rem;\s*height:\s*1\.05rem;/);
+    assert.match(settings, /quiz:\s*'zionPanelBibleQuiz'/);
     assert.match(mobileStyles, /body\.progress-active #bibleChatToggle\s*\{[^}]*visibility:\s*hidden;[^}]*pointer-events:\s*none;/s);
     assert.match(settings, /document\.getElementById\('bibleChatToggle'\)\?\.click\(\)/);
 });
@@ -3633,9 +4261,9 @@ test('Bible chat launcher can be dragged, clamped to the viewport, and persisted
     assert.deepEqual(removedStyles, ['top', 'bottom']);
 });
 
-test('app-settings defaults to adaptive auto landing page, zh-TW, and audio preferences', () => {
+test('app-settings defaults to map-first landing page, zh-TW, and audio preferences', () => {
     const settingsSrc = readProjectFile('src/app-settings.js');
-    assert.match(settingsSrc, /landingMode:\s*'auto'/);
+    assert.match(settingsSrc, /landingMode:\s*'default'/);
     assert.match(settingsSrc, /graphicsQuality:\s*'auto'/);
     assert.match(settingsSrc, /language:\s*'zh-TW'/);
     assert.match(settingsSrc, /sfxEnabled:\s*true/);
@@ -3777,6 +4405,7 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
             getPastureAnimalPlacements,
             getDefaultZionView,
             getCameraMaxDistance,
+            getZionTouchGestureAction,
             getAutoRainSchedule,
             getAutoDayCycleTime,
             getNextMurmurDelay,
@@ -3786,6 +4415,11 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
         const THREE = await import('three');
         const debugInfo = globalThis.window.mapBibleZion3D.getDebugInfo();
         assert.equal(debugInfo.atmosphereMode, 'auto');
+        const gestureCanvasRect = { top: 100, height: 600 };
+        assert.equal(getZionTouchGestureAction(400, gestureCanvasRect, 30, 2), 'pan');
+        assert.equal(getZionTouchGestureAction(500, gestureCanvasRect, 30, 2), 'rotate');
+        assert.equal(getZionTouchGestureAction(500, gestureCanvasRect, 2, 30), 'pan');
+        assert.equal(getZionTouchGestureAction(500, gestureCanvasRect, 7, 1), null);
         assert.deepEqual(
             getAutoRainSchedule(() => 0),
             { shouldRain: true, duration: 18, interval: 160 }
@@ -4051,7 +4685,7 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
     }
 });
 
-test('device-tier detection defaults constrained and standard mobile devices to 2D Map', () => {
+test('device tiers keep adaptive graphics quality while defaulting to 2D Map', () => {
     const { settings: lowMobile } = createAppSettingsSandbox(null, {
         userAgent: 'Mozilla/5.0 (Linux; Android 12; Moto G) AppleWebKit/537.36 Mobile',
         hardwareConcurrency: 4,
@@ -4077,9 +4711,112 @@ test('device-tier detection defaults constrained and standard mobile devices to 
         deviceMemory: 8
     });
     assert.equal(highDesktop.detectDeviceTier(), 'high');
-    assert.equal(highDesktop.getInitialLandingMode(), 'progress');
+    assert.equal(highDesktop.getInitialLandingMode(), 'default');
     assert.equal(highDesktop.getEffectiveGraphicsQuality(), 'high');
     assert.equal(highDesktop.getRecommendedOfflineAccess(), true);
+
+    const savedAuto = createAppSettingsSandbox({ landingMode: 'auto' }).settings;
+    assert.equal(savedAuto.getInitialLandingMode(), 'default');
+    const explicitZion = createAppSettingsSandbox({ landingMode: 'progress' }).settings;
+    assert.equal(explicitZion.getInitialLandingMode(), 'progress');
+});
+
+test('map-first startup delays Zion preload until idle and schedules hidden-scene teardown', async () => {
+    const main = readProjectFile('src/main.js');
+    const functionStart = main.indexOf('function scheduleZion3DPreload()');
+    const functionEnd = main.indexOf('\nfunction hideStartupLoader()', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'Zion preload scheduler should be present');
+    const schedulerSource = main.slice(functionStart, functionEnd);
+    assert.match(
+        main.slice(main.indexOf('function hideStartupLoader()'), main.indexOf('\nfunction showStartupError')),
+        /if \(mode === 'default'\) scheduleZion3DPreload\(\);/
+    );
+
+    let delayCallback = null;
+    let idleCallback = null;
+    let delayMs = null;
+    let timeoutCount = 0;
+    let idleTimeoutMs = null;
+    let preloadCount = 0;
+    let visibilityListener = null;
+    const dispatchedEvents = [];
+    const sandbox = {
+        mode: 'default',
+        zion3DPreloadScheduled: false,
+        zion3DPreloadTimerId: null,
+        ZION_3D_PRELOAD_DELAY_MS: 4000,
+        ZION_3D_PRELOAD_IDLE_TIMEOUT_MS: 8000,
+        document: {
+            visibilityState: 'visible',
+            addEventListener(type, listener) {
+                if (type === 'visibilitychange') visibilityListener = listener;
+            },
+            removeEventListener(type, listener) {
+                if (type === 'visibilitychange' && visibilityListener === listener) {
+                    visibilityListener = null;
+                }
+            }
+        },
+        CustomEvent: class {
+            constructor(type) { this.type = type; }
+        },
+        window: {
+            setTimeout(callback, delay) {
+                delayCallback = callback;
+                delayMs = delay;
+                timeoutCount++;
+                return 1;
+            },
+            requestIdleCallback(callback, options) {
+                idleCallback = callback;
+                idleTimeoutMs = options.timeout;
+                return 2;
+            },
+            loadZion3DScene() {
+                preloadCount++;
+                return Promise.resolve();
+            },
+            dispatchEvent(event) {
+                dispatchedEvents.push(event.type);
+            }
+        },
+        console: { warn() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${schedulerSource}
+        globalThis.testScheduleZion3DPreload = scheduleZion3DPreload;`,
+        sandbox
+    );
+
+    sandbox.testScheduleZion3DPreload();
+    assert.equal(delayMs, 4000);
+    assert.equal(preloadCount, 0, 'preload should wait until the map has been visible for a while');
+    delayCallback();
+    assert.equal(idleTimeoutMs, 8000);
+    assert.equal(preloadCount, 0, 'preload should wait for browser idle');
+    idleCallback();
+    await Promise.resolve();
+    assert.equal(preloadCount, 1);
+    assert.deepEqual(dispatchedEvents, ['mapbible:progress-mode-closed']);
+
+    sandbox.mode = 'default';
+    sandbox.document.visibilityState = 'hidden';
+    sandbox.zion3DPreloadScheduled = false;
+    sandbox.testScheduleZion3DPreload();
+    delayCallback();
+    idleCallback();
+    assert.equal(preloadCount, 1, 'hidden tabs should defer the preload');
+    assert.equal(typeof visibilityListener, 'function');
+    sandbox.document.visibilityState = 'visible';
+    visibilityListener();
+    assert.equal(timeoutCount, 3, 'preload should be rescheduled when the tab becomes visible');
+
+    const timerCountBeforeNonMap = timeoutCount;
+    sandbox.mode = 'progress';
+    sandbox.zion3DPreloadScheduled = false;
+    sandbox.testScheduleZion3DPreload();
+    assert.equal(timeoutCount, timerCountBeforeNonMap, 'non-map modes should not start a preload timer');
 });
 
 test('lazy 3D loader, draw-call batching, instancing, and WebGL disposal follow performance SOP', () => {
@@ -4304,7 +5041,7 @@ test('standardized 4-button entity action popup enforces family.csv rules and wi
 
 test('voice recognition helpers provide iPhone guidance and rebuild transcripts without duplicating iOS interim results', () => {
     const chatbotSource = readProjectFile('src/bible-chatbot.js');
-    const fnStart = chatbotSource.indexOf('function formatVoiceRecognitionError(');
+    const fnStart = chatbotSource.indexOf('function normalizeSpeechRecognitionLanguage(');
     const fnEnd = chatbotSource.indexOf('function initializeBibleChatbot(', fnStart);
     assert.ok(fnStart >= 0 && fnEnd > fnStart, 'voice recognition helpers must exist in src/bible-chatbot.js');
 
@@ -4312,10 +5049,20 @@ test('voice recognition helpers provide iPhone guidance and rebuild transcripts 
     vm.createContext(sandbox);
     vm.runInContext(
         `${chatbotSource.slice(fnStart, fnEnd)}
+        globalThis.testNormalizeSpeechLanguage = normalizeSpeechRecognitionLanguage;
         globalThis.testFormatVoiceError = formatVoiceRecognitionError;
         globalThis.testExtractTranscript = extractSpeechRecognitionTranscript;`,
         sandbox
     );
+
+    assert.equal(sandbox.testNormalizeSpeechLanguage('zh-TW'), 'zh-TW');
+    assert.equal(sandbox.testNormalizeSpeechLanguage('zh-HK'), 'zh-HK');
+    assert.equal(sandbox.testNormalizeSpeechLanguage('en-US'), 'en-US');
+    assert.equal(sandbox.testNormalizeSpeechLanguage('unsupported'), 'zh-TW');
+    assert.match(chatbotSource, /recognition\.lang = normalizeSpeechRecognitionLanguage\(voiceLanguage\?\.value\)/);
+    const chatbotHtml = readProjectFile('index.html');
+    assert.match(chatbotHtml, /id="bibleChatVoiceLanguage"/);
+    assert.match(chatbotHtml, /value="zh-HK">廣東話/);
 
     const iosDenied = sandbox.testFormatVoiceError('service-not-allowed', { isIOS: true, isSecureContext: true });
     assert.match(iosDenied, /Safari/);
@@ -4356,7 +5103,14 @@ test('startup and 3D loader keep loading overlay visible until Zion 3D is ready'
     assert.ok(html.includes('id="zion3DLoadingOverlay"'));
     assert.match(
         main,
-        /if \(initialLandingMode === 'progress'\) \{[\s\S]*await window\.loadZion3DScene\?\.\(\);[\s\S]*hideStartupLoader\(\);/
+        /if \(initialLandingMode === 'progress'\) \{[\s\S]*typeof window\.loadZion3DScene !== 'function'[\s\S]*await window\.loadZion3DScene\(\);[\s\S]*is-3d-ready[\s\S]*showStartupError\([\s\S]*return;[\s\S]*hideStartupLoader\(\);/
+    );
+    assert.match(loader, /loaded\.ensure\(\) !== true/);
+    assert.match(loader, /setZion3DLoadingState\(!sceneReady\)/);
+    assert.ok(
+        scene.indexOf('this.renderer.render(this.scene, this.camera);') <
+            scene.indexOf("this.sceneEl.classList.add('is-3d-ready')"),
+        'the ready state should only be set after the first scene frame renders'
     );
     assert.ok(loader.includes('is-loading-3d'));
     assert.ok(loader.includes('zion3DLoadingOverlay'));

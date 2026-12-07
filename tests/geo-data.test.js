@@ -6,6 +6,14 @@ import test from 'node:test';
 
 const geoTimelineUrl = new URL('../public/data/geo-timeline.geojson', import.meta.url);
 const geoTimeline = JSON.parse(await readFile(geoTimelineUrl, 'utf8'));
+const offlineMapDetailsSource = await readFile(
+    new URL('../public/data/natural-earth-10m-biblical-details.geojson', import.meta.url),
+    'utf8'
+);
+const offlineMapDetails = JSON.parse(offlineMapDetailsSource);
+const offlineTerrainImage = await readFile(
+    new URL('../public/data/natural-earth-50m-biblical-relief.webp', import.meta.url)
+);
 const geoSnapshot = Papa.parse(await readFile(new URL('../public/data/geo.csv', import.meta.url), 'utf8'), {
     header: true,
     skipEmptyLines: true,
@@ -22,12 +30,64 @@ const countPositions = coordinates =>
         ? 1
         : coordinates.reduce((total, child) => total + countPositions(child), 0);
 
+function forEachPosition(coordinates, callback) {
+    if (typeof coordinates[0] === 'number') {
+        callback(coordinates);
+        return;
+    }
+
+    coordinates.forEach(child => forEachPosition(child, callback));
+}
+
 const stringsIn = value => {
     if (typeof value === 'string') return [value];
     if (Array.isArray(value)) return value.flatMap(stringsIn);
     if (value && typeof value === 'object') return Object.values(value).flatMap(stringsIn);
     return [];
 };
+
+test('offline biblical-region details contain compact, named water and city features', () => {
+    assert.equal(offlineMapDetails.type, 'FeatureCollection');
+    assert.ok(Buffer.byteLength(offlineMapDetailsSource) < 600 * 1024);
+
+    const featuresByKind = new Map();
+    for (const feature of offlineMapDetails.features) {
+        const { kind, name, rank } = feature.properties;
+        assert.ok(['river', 'lake', 'place'].includes(kind));
+        assert.ok(typeof name === 'string' && name.trim().length > 0);
+        assert.ok(Number.isFinite(rank));
+        assert.ok(feature.geometry);
+
+        const allowedGeometryTypes = {
+            river: ['LineString', 'MultiLineString'],
+            lake: ['Polygon', 'MultiPolygon'],
+            place: ['Point'],
+        };
+        assert.ok(allowedGeometryTypes[kind].includes(feature.geometry.type));
+        if (!featuresByKind.has(kind)) featuresByKind.set(kind, []);
+        featuresByKind.get(kind).push(feature);
+
+        forEachPosition(feature.geometry.coordinates, coordinate => {
+            assert.equal(coordinate.length, 2);
+            assert.ok(Number.isFinite(coordinate[0]) && coordinate[0] >= -180 && coordinate[0] <= 180);
+            assert.ok(Number.isFinite(coordinate[1]) && coordinate[1] >= -90 && coordinate[1] <= 90);
+        });
+    }
+
+    for (const kind of ['river', 'lake', 'place']) {
+        assert.ok(featuresByKind.get(kind)?.length > 0, `offline map details should include ${kind} features`);
+    }
+    const riverNames = new Set(featuresByKind.get('river').map(feature => feature.properties.name));
+    for (const riverName of ['Jordan', 'Tigris', 'Euphrates', 'Nile']) {
+        assert.ok(riverNames.has(riverName), `offline map details should include the ${riverName} river`);
+    }
+});
+
+test('offline biblical-region relief is a compact WebP image', () => {
+    assert.equal(offlineTerrainImage.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(offlineTerrainImage.toString('ascii', 8, 12), 'WEBP');
+    assert.ok(offlineTerrainImage.byteLength < 3 * 1024 * 1024);
+});
 
 test('Geo timeline is a valid, consistently grouped GeoJSON FeatureCollection', () => {
     assert.equal(geoTimeline.type, 'FeatureCollection');

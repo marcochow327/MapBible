@@ -18,3 +18,8 @@ dist/
 
 # Local 3D asset generation tools, venvs, weights & intermediates (never commit or deploy)
 .local-tools/
+
+# Brag / agent skills & launch video outputs (never commit or deploy)
+.agents/
+brag-output/
+brag-output-*/

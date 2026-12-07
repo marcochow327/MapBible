@@ -3,9 +3,18 @@ let buildLocationsDataMap= [];
 let map;
 let marker;
 let markerCluster;
+let mapTypeLayers = {};
+let selectedMapType = 'offline';
+let offlineBasemapUnavailable = false;
+let mapTypeControlRoot = null;
+let mapTypeControlOptions = [];
 let layers = {}; // 解決 ReferenceError: layers is not defined
 let offlineWorldCountriesLayer;
 let offlineRegionalCountriesLayer;
+let offlineRegionalDetailsLayer;
+let offlineRegionalTerrainLayer;
+let offlineRegionalTerrainUnavailable = false;
+let offlineRegionalTerrainVisible = false;
 let mode = 'default';
 let allMarkers = []; // 存放所有 marker 對象，方便搜尋時 flyTo 和 openPopup
 let bibleLocations = []; // 聖經地點數據，於同步完成後賦值
@@ -18,12 +27,16 @@ const STARTUP_TIMEOUT_DELAY_MS = 15000;
 const STARTUP_PROGRESS_STORAGE_KEY = 'mapbible-startup-step-timings-v1';
 const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
 const STARTUP_PROGRESS_FALLBACK_ESTIMATE_MS = 1000;
+const ZION_3D_PRELOAD_DELAY_MS = 4000;
+const ZION_3D_PRELOAD_IDLE_TIMEOUT_MS = 8000;
 const OFFLINE_ACCESS_STORAGE_KEY = 'mapbible-offline-access';
 const OFFLINE_ACCESS_ASSETS = [
     '/json/cuv.json',
     '/json/kjv.json',
     '/data/natural-earth-50m-countries.geojson',
-    '/data/natural-earth-10m-biblical-region.geojson'
+    '/data/natural-earth-10m-biblical-region.geojson',
+    '/data/natural-earth-10m-biblical-details.geojson',
+    '/data/natural-earth-50m-biblical-relief.webp'
 ];
 let startupTimeoutTimer = null;
 let startupProgressStepsCompleted = 0;
@@ -34,7 +47,15 @@ let startupProgressStepTimings = {};
 let startupProgressTimer = null;
 let startupProgressDisplayedPercent = 0;
 let regionalBasemapLoad = null;
+let regionalDetailsLoad = null;
 let offlineBasemapLoad = null;
+let offlineAccessIdleCallbackId = null;
+let offlineAccessFallbackTimerId = null;
+let offlineAccessPreferenceGeneration = 0;
+let offlineAccessPreferenceSent = false;
+let offlineAccessPreferenceLastSent = null;
+let zion3DPreloadTimerId = null;
+let zion3DPreloadScheduled = false;
 
 // 定義每個模式的 UI 配置
 const MODE_SETTINGS = {
@@ -148,16 +169,89 @@ function getOfflineCountryStyle(feature) {
     };
 }
 
-function updateOfflineBasemapDetail() {
-    if (!map || !offlineRegionalCountriesLayer) return;
+function getOfflineRegionalCountryStyle(feature) {
+    const style = getOfflineCountryStyle(feature);
+    return {
+        ...style,
+        fillOpacity: offlineRegionalTerrainLayer
+            && !offlineRegionalTerrainUnavailable
+            && map?.hasLayer(offlineRegionalTerrainLayer)
+            ? 0.18
+            : style.fillOpacity
+    };
+}
 
-    if (map.getZoom() >= 4) {
+function getOfflineMapDetailStyle(feature) {
+    if (feature?.properties?.kind === 'lake') {
+        return {
+            color: '#6097a8',
+            weight: 0.8,
+            opacity: 0.9,
+            fillColor: '#a9ced9',
+            fillOpacity: 0.82
+        };
+    }
+
+    return {
+        color: '#397f9a',
+        weight: 1.6,
+        opacity: 0.92,
+        lineCap: 'round',
+        lineJoin: 'round'
+    };
+}
+
+function createOfflinePlaceLabel(feature, latlng) {
+    const iconElement = document.createElement('span');
+    const dotElement = document.createElement('span');
+    dotElement.className = 'offline-place-label__dot';
+    const nameElement = document.createElement('span');
+    nameElement.className = 'offline-place-label__text';
+    nameElement.textContent = feature.properties.name;
+    iconElement.appendChild(dotElement);
+    iconElement.appendChild(nameElement);
+
+    return L.marker(latlng, {
+        pane: 'offlinePlaceLabelPane',
+        interactive: false,
+        icon: L.divIcon({
+            className: 'offline-place-label-icon',
+            html: iconElement,
+            iconSize: null,
+            iconAnchor: [0, 7]
+        })
+    });
+}
+
+function updateOfflineBasemapDetail() {
+    if (!map || !offlineRegionalCountriesLayer || !MODE_SETTINGS[mode]?.showMap) return;
+
+    const regionalZoom = map.getZoom() >= 4;
+    const showTerrain = regionalZoom && map.getZoom() <= 9 && !offlineRegionalTerrainUnavailable;
+    if (showTerrain && !map.hasLayer(offlineRegionalTerrainLayer)) {
+        offlineRegionalTerrainLayer.addTo(map);
+    } else if (!showTerrain && map.hasLayer(offlineRegionalTerrainLayer)) {
+        map.removeLayer(offlineRegionalTerrainLayer);
+    }
+
+    const terrainVisible = map.hasLayer(offlineRegionalTerrainLayer);
+    if (terrainVisible !== offlineRegionalTerrainVisible) {
+        offlineRegionalTerrainVisible = terrainVisible;
+        offlineRegionalCountriesLayer.setStyle(getOfflineRegionalCountryStyle);
+    }
+
+    if (regionalZoom) {
         if (offlineRegionalCountriesLayer.getLayers().length > 0 && !map.hasLayer(offlineRegionalCountriesLayer)) {
             offlineRegionalCountriesLayer.addTo(map);
         }
+        if (offlineRegionalDetailsLayer.getLayers().length > 0 && !map.hasLayer(offlineRegionalDetailsLayer)) {
+            offlineRegionalDetailsLayer.addTo(map);
+        }
         loadRegionalBasemap();
-    } else if (map.hasLayer(offlineRegionalCountriesLayer)) {
-        map.removeLayer(offlineRegionalCountriesLayer);
+        loadRegionalMapDetails();
+    } else {
+        if (map.hasLayer(offlineRegionalCountriesLayer)) map.removeLayer(offlineRegionalCountriesLayer);
+        if (map.hasLayer(offlineRegionalDetailsLayer)) map.removeLayer(offlineRegionalDetailsLayer);
     }
 }
 
@@ -184,15 +278,39 @@ async function loadRegionalBasemap() {
     return regionalBasemapLoad;
 }
 
+async function loadRegionalMapDetails() {
+    if (regionalDetailsLoad) return regionalDetailsLoad;
+
+    regionalDetailsLoad = fetchGeoJson('/data/natural-earth-10m-biblical-details.geojson')
+        .then(data => {
+            offlineRegionalDetailsLayer.addData(data);
+            if (map.getZoom() >= 4) offlineRegionalDetailsLayer.addTo(map);
+            performance.mark('mapbible:regional-map-details-ready');
+        })
+        .catch(error => {
+            regionalDetailsLoad = null;
+            console.warn('Offline river and place details could not be loaded:', error);
+        });
+
+    return regionalDetailsLoad;
+}
+
 async function loadOfflineBasemap() {
     if (offlineBasemapLoad) return offlineBasemapLoad;
     offlineBasemapLoad = fetchGeoJson('/data/natural-earth-50m-countries.geojson')
         .then(data => {
             offlineWorldCountriesLayer.addData(data);
+            offlineBasemapUnavailable = false;
+            updateMapTypeControl();
             performance.mark('mapbible:global-basemap-ready');
         })
         .catch(error => {
             offlineBasemapLoad = null;
+            offlineBasemapUnavailable = true;
+            updateMapTypeControl();
+            if (selectedMapType === 'offline' && navigator.onLine !== false) {
+                selectMapType('terrain');
+            }
             console.warn('Global offline map could not be loaded:', error);
         });
     return offlineBasemapLoad;
@@ -211,10 +329,156 @@ function scheduleOfflineBasemapLoad() {
 }
 
 function scheduleRegionalBasemapLoad() {
-    if (!map || map.getZoom() < 4 || regionalBasemapLoad) return;
+    if (!map || !MODE_SETTINGS[mode]?.showMap || map.getZoom() < 4 || regionalBasemapLoad) return;
     window.setTimeout(() => {
-        if (map?.getZoom() >= 4) loadRegionalBasemap();
+        if (map && MODE_SETTINGS[mode]?.showMap && map.getZoom() >= 4) {
+            updateOfflineBasemapDetail();
+        }
     }, 1200);
+}
+
+function isMapTypeAvailable(type) {
+    if (type === 'offline') return !offlineBasemapUnavailable;
+    return ['street', 'satellite'].includes(type) && navigator.onLine !== false;
+}
+
+function updateMapTypeControl() {
+    if (!mapTypeControlRoot) return;
+
+    const english = document.documentElement.lang === 'en';
+    const labels = english
+        ? {
+            title: 'Map type',
+            offline: 'Terrain map',
+            street: 'Street map',
+            satellite: 'Satellite map'
+        }
+        : {
+            title: '地圖類型',
+            offline: '地形地圖',
+            street: '街道地圖',
+            satellite: '衛星地圖'
+        };
+    const toggle = mapTypeControlRoot.querySelector('.map-type-control__toggle');
+    const panel = mapTypeControlRoot.querySelector('.map-type-control__panel');
+    toggle.setAttribute('aria-label', labels.title);
+    toggle.title = labels.title;
+    panel.setAttribute('aria-label', labels.title);
+    mapTypeControlRoot.querySelector('.map-type-control__heading').textContent = labels.title;
+
+    for (const option of mapTypeControlOptions) {
+        const available = isMapTypeAvailable(option.type);
+        option.button.textContent = labels[option.type];
+        option.button.disabled = !available;
+        option.button.classList.toggle('is-unavailable', !available);
+        option.button.setAttribute('aria-pressed', String(selectedMapType === option.type));
+        option.button.title = available
+            ? labels[option.type]
+            : (english ? 'Unavailable' : '目前無法使用');
+    }
+}
+
+function selectMapType(type) {
+    if (!map || !isMapTypeAvailable(type)) return;
+
+    selectedMapType = type;
+    for (const layer of Object.values(mapTypeLayers)) {
+        if (map.hasLayer(layer)) map.removeLayer(layer);
+    }
+    if (type === 'offline') {
+        void loadOfflineBasemap();
+    } else {
+        mapTypeLayers[type].addTo(map);
+    }
+
+    if (typeof map.invalidateSize === 'function') map.invalidateSize(false);
+    updateOfflineBasemapDetail();
+    updateMapTypeControl();
+}
+
+function handleMapConnectivityChange() {
+    updateMapTypeControl();
+    if (navigator.onLine === false) {
+        if (selectedMapType !== 'offline' && !offlineBasemapUnavailable) {
+            selectMapType('offline');
+        }
+        return;
+    }
+    if (navigator.onLine !== false && offlineBasemapUnavailable && MODE_SETTINGS[mode]?.showMap) {
+        void loadOfflineBasemap();
+    }
+}
+
+function createMapTypeControl() {
+    const control = L.control({ position: 'bottomleft' });
+    control.onAdd = () => {
+        const root = L.DomUtil.create('div', 'map-type-control');
+        const panel = L.DomUtil.create('div', 'map-type-control__panel', root);
+        panel.hidden = true;
+        panel.setAttribute('role', 'group');
+        panel.innerHTML = '<span class="map-type-control__heading"></span>';
+
+        mapTypeControlOptions = ['satellite', 'offline', 'street'].map(type => {
+            const button = L.DomUtil.create('button', 'map-type-control__option', panel);
+            button.type = 'button';
+            button.addEventListener('click', () => selectMapType(type));
+            return { type, button };
+        });
+
+        const toggle = L.DomUtil.create('button', 'map-type-control__toggle', root);
+        toggle.type = 'button';
+        toggle.textContent = '🗺️';
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.setAttribute('aria-controls', 'mapTypeOptions');
+        panel.id = 'mapTypeOptions';
+        toggle.addEventListener('click', () => {
+            panel.hidden = !panel.hidden;
+            toggle.setAttribute('aria-expanded', String(!panel.hidden));
+        });
+
+        mapTypeControlRoot = root;
+        L.DomEvent.disableClickPropagation(root);
+        L.DomEvent.disableScrollPropagation(root);
+        updateMapTypeControl();
+        return root;
+    };
+    control.addTo(map);
+}
+
+function setMapLayersVisible(visible) {
+    if (!map) return;
+
+    if (!visible) {
+        for (const layer of Object.values(mapTypeLayers)) {
+            if (map.hasLayer(layer)) map.removeLayer(layer);
+        }
+        if (offlineRegionalTerrainLayer && map.hasLayer(offlineRegionalTerrainLayer)) {
+            map.removeLayer(offlineRegionalTerrainLayer);
+            offlineRegionalTerrainVisible = false;
+        }
+        if (offlineRegionalCountriesLayer && map.hasLayer(offlineRegionalCountriesLayer)) {
+            map.removeLayer(offlineRegionalCountriesLayer);
+        }
+        if (offlineRegionalDetailsLayer && map.hasLayer(offlineRegionalDetailsLayer)) {
+            map.removeLayer(offlineRegionalDetailsLayer);
+        }
+        return;
+    }
+
+    for (const [type, layer] of Object.entries(mapTypeLayers)) {
+        if (type === selectedMapType && !map.hasLayer(layer)) {
+            layer.addTo(map);
+        } else if (type !== selectedMapType && map.hasLayer(layer)) {
+            map.removeLayer(layer);
+        }
+    }
+    if (typeof map.invalidateSize === 'function') map.invalidateSize(false);
+    if (selectedMapType === 'offline' || navigator.onLine === false) {
+        void loadOfflineBasemap();
+    } else {
+        scheduleOfflineBasemapLoad();
+    }
+    updateOfflineBasemapDetail();
 }
 
 function getOfflineAccessEnabled() {
@@ -240,6 +504,42 @@ function sendOfflineAccessPreference(enabled) {
     });
 }
 
+function cancelScheduledOfflineAccessPreference() {
+    offlineAccessPreferenceGeneration++;
+    if (offlineAccessIdleCallbackId !== null) {
+        window.cancelIdleCallback?.(offlineAccessIdleCallbackId);
+        offlineAccessIdleCallbackId = null;
+    }
+    if (offlineAccessFallbackTimerId !== null) {
+        window.clearTimeout(offlineAccessFallbackTimerId);
+        offlineAccessFallbackTimerId = null;
+    }
+}
+
+function scheduleOfflineAccessPreference(enabled) {
+    const preference = Boolean(enabled);
+    if (offlineAccessPreferenceSent && offlineAccessPreferenceLastSent === preference) return;
+
+    cancelScheduledOfflineAccessPreference();
+    const scheduleGeneration = offlineAccessPreferenceGeneration;
+    const sendPreference = () => {
+        if (scheduleGeneration !== offlineAccessPreferenceGeneration) return;
+        offlineAccessIdleCallbackId = null;
+        offlineAccessFallbackTimerId = null;
+        offlineAccessPreferenceSent = true;
+        offlineAccessPreferenceLastSent = preference;
+        sendOfflineAccessPreference(preference);
+    };
+
+    if (!preference) {
+        sendPreference();
+    } else if (typeof window.requestIdleCallback === 'function') {
+        offlineAccessIdleCallbackId = window.requestIdleCallback(sendPreference, { timeout: 5000 });
+    } else {
+        offlineAccessFallbackTimerId = window.setTimeout(sendPreference, 3000);
+    }
+}
+
 window.setOfflineAccess = function(enabled) {
     const checkbox = document.getElementById('offlineAccessCheckbox');
     if (checkbox) checkbox.checked = Boolean(enabled);
@@ -252,6 +552,9 @@ window.setOfflineAccess = function(enabled) {
         return;
     }
 
+    cancelScheduledOfflineAccessPreference();
+    offlineAccessPreferenceSent = true;
+    offlineAccessPreferenceLastSent = Boolean(enabled);
     const status = document.getElementById('offlineAccessStatus');
     if (status) status.textContent = enabled ? '準備離線資料…' : '已關閉離線下載';
     sendOfflineAccessPreference(Boolean(enabled));
@@ -388,7 +691,7 @@ async function syncFamilyData(url) {
     return window.bibleFamilyTree;
 }
 // 2. 初始化地圖 (只執行一次)
-function initApp() {    
+function initApp(initialLandingMode) {    
     if (map) return; // 防止重複初始化
 
     const southWest = L.latLng(-30, -500); 
@@ -396,16 +699,24 @@ function initApp() {
     const bounds = L.latLngBounds(southWest, northEast);
 
     map = L.map('map', {
-        attributionControl: false,
+        attributionControl: true,
         zoomControl: false,
+        maxZoom: 19,
         preferCanvas: true
     }).setView([31.5, 35], 5);
     map.getContainer().style.backgroundColor = '#b8d3df';
 
     const offlineWorldPane = map.createPane('offlineWorldPane');
     offlineWorldPane.style.zIndex = '190';
+    const offlineTerrainPane = map.createPane('offlineTerrainPane');
+    offlineTerrainPane.style.zIndex = '191';
     const offlineRegionalPane = map.createPane('offlineRegionalPane');
-    offlineRegionalPane.style.zIndex = '191';
+    offlineRegionalPane.style.zIndex = '192';
+    const offlineDetailPane = map.createPane('offlineDetailPane');
+    offlineDetailPane.style.zIndex = '193';
+    const offlinePlaceLabelPane = map.createPane('offlinePlaceLabelPane');
+    offlinePlaceLabelPane.style.zIndex = '194';
+    offlinePlaceLabelPane.style.pointerEvents = 'none';
 
     const offlineAttribution = 'Made with <a href="https://www.naturalearthdata.com/">Natural Earth</a>.';
     offlineWorldCountriesLayer = L.geoJSON(null, {
@@ -415,25 +726,70 @@ function initApp() {
         interactive: false,
         attribution: offlineAttribution
     }).addTo(map);
+    offlineRegionalTerrainLayer = L.imageOverlay(
+        '/data/natural-earth-50m-biblical-relief.webp',
+        [[5, -15], [52, 65]],
+        {
+            pane: 'offlineTerrainPane',
+            interactive: false,
+            alt: 'Natural Earth shaded relief with relative-elevation colors',
+            attribution: offlineAttribution
+        }
+    );
+    offlineRegionalTerrainLayer.on('load', () => performance.mark('mapbible:regional-terrain-ready'));
+    offlineRegionalTerrainLayer.on('error', event => {
+        console.warn('Offline terrain relief could not be loaded; keeping the base offline map.', event.error || event);
+        offlineRegionalTerrainUnavailable = true;
+        if (map.hasLayer(offlineRegionalTerrainLayer)) map.removeLayer(offlineRegionalTerrainLayer);
+        offlineRegionalTerrainVisible = false;
+        offlineRegionalCountriesLayer.setStyle(getOfflineCountryStyle);
+    });
     offlineRegionalCountriesLayer = L.geoJSON(null, {
         pane: 'offlineRegionalPane',
         renderer: L.canvas({ pane: 'offlineRegionalPane' }),
-        style: getOfflineCountryStyle,
+        style: getOfflineRegionalCountryStyle,
         interactive: false
     });
-
-    const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    }).addTo(map);
-    osmLayer.on('tileerror', () => {
-        void loadOfflineBasemap();
+    offlineRegionalDetailsLayer = L.geoJSON(null, {
+        pane: 'offlineDetailPane',
+        renderer: L.canvas({ pane: 'offlineDetailPane' }),
+        style: getOfflineMapDetailStyle,
+        pointToLayer: createOfflinePlaceLabel,
+        onEachFeature: (feature, layer) => {
+            if (feature.properties?.kind !== 'place' && feature.properties?.name) {
+                layer.bindTooltip(feature.properties.name, {
+                    sticky: true,
+                    className: 'offline-map-feature-tooltip'
+                });
+            }
+        },
+        attribution: offlineAttribution
     });
-    window.OFFLINE_BASEMAP_READY = navigator.onLine === false
+
+    const openStreetMapAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+    mapTypeLayers = {
+        satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Community'
+        }),
+        street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: openStreetMapAttribution
+        })
+    };
+    for (const [type, layer] of Object.entries(mapTypeLayers)) {
+        layer.on('tileerror', () => {
+            if (navigator.onLine === false && selectedMapType === type) handleMapConnectivityChange();
+        });
+    }
+    createMapTypeControl();
+    window.addEventListener('online', handleMapConnectivityChange);
+    window.addEventListener('offline', handleMapConnectivityChange);
+    window.addEventListener('mapbible:settings-changed', updateMapTypeControl);
+    window.OFFLINE_BASEMAP_READY = (selectedMapType === 'offline' || navigator.onLine === false)
+        && MODE_SETTINGS[initialLandingMode]?.showMap
         ? loadOfflineBasemap()
         : Promise.resolve();
-    if (navigator.onLine !== false) {
-        scheduleOfflineBasemapLoad();
-    }
     map.on('zoomend moveend', updateOfflineBasemapDetail);
     performance.mark('mapbible:map-created');
 
@@ -724,16 +1080,7 @@ const modeConfigs = {
                 window.updateMapEnterZionButton = () => {
                     const enterBtn = document.getElementById('mapEnterZion3DBtn');
                     if (!enterBtn || !map) return;
-                    if (mode !== 'default') {
-                        enterBtn.hidden = true;
-                        return;
-                    }
-                    const z = map.getZoom();
-                    const c = map.getCenter();
-                    const dist = typeof c?.distanceTo === 'function'
-                        ? c.distanceTo([31.7767, 35.2345])
-                        : Infinity;
-                    enterBtn.hidden = !(z >= 14 && dist <= 3500);
+                    enterBtn.hidden = mode !== 'default' || Boolean(window._zionEntering3D);
                 };
 
                 window.enterZion3DFromMap = () => {
@@ -773,19 +1120,6 @@ const modeConfigs = {
                 });
             }
 
-            if (typeof window.changeMode === 'function' && !window.changeMode._zionEnterBtnWrapped) {
-                const origChangeMode = window.changeMode;
-                const wrapped = function (nextMode, btnEl, opts) {
-                    if (nextMode !== 'default') {
-                        const btn = document.getElementById('mapEnterZion3DBtn');
-                        if (btn) btn.hidden = true;
-                    }
-                    return origChangeMode.call(this, nextMode, btnEl, opts);
-                };
-                wrapped._zionEnterBtnWrapped = true;
-                window.changeMode = wrapped;
-            }
-
             window.setTimeout(renderUnlockedFiguresOnMap, 0);
             window.setTimeout(() => {
                 if (map && typeof map.invalidateSize === 'function') map.invalidateSize(false);
@@ -813,7 +1147,7 @@ const modeConfigs = {
         }
     },
 	'family': {
-        setup: () => {
+        setup: (options = {}) => {
             if (markerCluster && map) map.removeLayer(markerCluster);
             document.body.style.overflow = 'hidden';
             
@@ -834,7 +1168,7 @@ const modeConfigs = {
                     const loader = document.getElementById('family-loading-msg');
                     if (loader) loader.remove(); 
 
-                    if (typeof renderTree === 'function') {
+                    if (options.familyGenealogy === 'luke' && typeof renderTree === 'function') {
                         // ✅ 修正點 2：在執行 renderTree 之前，
                         // 確保你的啡色 Bar 是存在的（通常 initFamilyMode 會幫你建好）
                         renderTree();
@@ -844,6 +1178,8 @@ const modeConfigs = {
                         setTimeout(() => {
                             if (typeof initSearchLogic === 'function') initSearchLogic();
                         }, 600);
+                    } else if (typeof window.setFamilyGenealogy === 'function') {
+                        window.setFamilyGenealogy('lifespan');
                     }
                 } else if (attempts < maxAttempts) {
                     attempts++;
@@ -985,6 +1321,8 @@ function changeMode(newMode, btnEl, options = {}) {
     } else {
         modeConfigs['default'].setup(options);
     }
+    setMapLayersVisible(cfg.showMap);
+    window.updateMapEnterZionButton?.();
     
 	updateSearchPlaceholder();
 	initSearchLogic();   // 重新初始化搜尋邏輯
@@ -2392,6 +2730,51 @@ function clearStartupTimeout() {
     startupTimeoutTimer = null;
 }
 
+function scheduleZion3DPreload() {
+    if (zion3DPreloadScheduled || mode !== 'default') return;
+    zion3DPreloadScheduled = true;
+    zion3DPreloadTimerId = window.setTimeout(() => {
+        zion3DPreloadTimerId = null;
+        const preload = () => {
+            if (mode !== 'default') {
+                zion3DPreloadScheduled = false;
+                return;
+            }
+            if (document.visibilityState === 'hidden') {
+                zion3DPreloadScheduled = false;
+                const resumeWhenVisible = () => {
+                    if (document.visibilityState !== 'visible') return;
+                    document.removeEventListener('visibilitychange', resumeWhenVisible);
+                    if (mode === 'default') scheduleZion3DPreload();
+                };
+                document.addEventListener('visibilitychange', resumeWhenVisible);
+                return;
+            }
+            if (typeof window.loadZion3DScene !== 'function') {
+                zion3DPreloadScheduled = false;
+                console.warn('背景預載聖城 3D 略過：載入器尚未就緒。');
+                return;
+            }
+            window.loadZion3DScene().then(() => {
+                if (mode !== 'progress') {
+                    window.dispatchEvent(new CustomEvent('mapbible:progress-mode-closed'));
+                }
+            }).catch(error => {
+                console.warn('背景預載聖城 3D 失敗，進入時將重新載入。', error);
+            });
+        };
+        if (mode !== 'default') {
+            zion3DPreloadScheduled = false;
+            return;
+        }
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(preload, { timeout: ZION_3D_PRELOAD_IDLE_TIMEOUT_MS });
+        } else {
+            preload();
+        }
+    }, ZION_3D_PRELOAD_DELAY_MS);
+}
+
 function hideStartupLoader() {
     const loader = document.getElementById('startupLoader');
     completeStartupProgressStep('ready');
@@ -2400,7 +2783,8 @@ function hideStartupLoader() {
         performance.mark('mapbible:app-ready');
     }
     scheduleRegionalBasemapLoad();
-    sendOfflineAccessPreference(getOfflineAccessEnabled());
+    scheduleOfflineAccessPreference(getOfflineAccessEnabled());
+    if (mode === 'default') scheduleZion3DPreload();
     clearStartupTimeout();
 }
 
@@ -2459,12 +2843,13 @@ window.addEventListener('load', async function() {
         }
         completeStartupProgressStep('vendor');
 
+        const initialLandingMode = window.mapBibleSettings?.getInitialLandingMode?.() || 'default';
         beginStartupProgressStep('appMap');
         initializeOfflineAccessControl();
         initializeAcknowledgements();
 
         // 1. 基礎 UI/地圖初始化
-        if (typeof initApp === 'function') initApp();
+        if (typeof initApp === 'function') initApp(initialLandingMode);
         completeStartupProgressStep('appMap');
         beginStartupProgressStep('basemap');
         await window.OFFLINE_BASEMAP_READY;
@@ -2496,7 +2881,6 @@ window.addEventListener('load', async function() {
                 window.mapBibleSettings?.openSettingsModal?.();
             };
         }
-        const initialLandingMode = window.mapBibleSettings?.getInitialLandingMode?.() || 'progress';
         if (initialLandingMode === 'journey') {
             changeMode('default');
             if (typeof showJourneyList === 'function') showJourneyList();
@@ -2509,12 +2893,21 @@ window.addEventListener('load', async function() {
             const startupMsg = document.getElementById('startupMessage');
             if (startupMsg) startupMsg.textContent = '3D 聖城載入中，請稍候…';
             try {
-                await window.loadZion3DScene?.();
+                if (typeof window.loadZion3DScene !== 'function') {
+                    throw new Error('3D 聖城載入器尚未就緒');
+                }
+                await window.loadZion3DScene();
+                const sceneEl = document.getElementById('progressVillageScene');
+                if (!sceneEl?.classList.contains('is-3d-ready')) {
+                    throw new Error('3D 聖城尚未完成首幀繪製');
+                }
                 if (typeof window.requestAnimationFrame === 'function') {
                     await new Promise(resolve => window.requestAnimationFrame(() => resolve()));
                 }
             } catch (zionError) {
-                console.warn('3D 聖城初始載入失敗：', zionError);
+                console.error('3D 聖城初始載入失敗：', zionError);
+                showStartupError('3D 聖城載入失敗，請按重新載入。');
+                return;
             }
             hideStartupLoader();
         } else if (initialLandingMode !== 'default') {

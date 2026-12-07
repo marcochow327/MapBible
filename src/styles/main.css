@@ -25,6 +25,114 @@ body {
     cursor: auto !important;
 }
 
+.offline-place-label-icon {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    width: max-content;
+    height: 14px;
+    overflow: visible;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.offline-place-label__dot {
+    width: 5px;
+    height: 5px;
+    margin-left: -3px;
+    flex: 0 0 5px;
+    border: 1px solid #fff;
+    border-radius: 50%;
+    background: #397f9a;
+    box-shadow: 0 0 2px rgba(27, 55, 64, 0.8);
+}
+
+.offline-place-label__text {
+    color: #233d46;
+    font: 600 10px/1.1 Arial, sans-serif;
+    text-shadow: -1px -1px 0 #fdfcf7, 1px -1px 0 #fdfcf7, -1px 1px 0 #fdfcf7, 1px 1px 0 #fdfcf7;
+}
+
+.leaflet-tooltip.offline-map-feature-tooltip {
+    border: 1px solid #6097a8;
+    border-radius: 3px;
+    background: #fdfcf7;
+    color: #233d46;
+    box-shadow: 0 1px 4px rgba(27, 55, 64, 0.2);
+}
+
+.map-type-control {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 10px 10px !important;
+}
+
+.map-type-control__toggle,
+.map-type-control__option {
+    border: 1px solid #c8c0b4;
+    color: #3d342d;
+    font: 600 13px/1.2 Arial, sans-serif;
+    cursor: pointer;
+}
+
+.map-type-control__toggle {
+    display: grid;
+    width: 40px;
+    height: 38px;
+    place-items: center;
+    padding: 0;
+    border-radius: 9px;
+    background: #fffdf9;
+    box-shadow: 0 1px 5px rgba(39, 31, 24, 0.28);
+    font-size: 19px;
+}
+
+.map-type-control__panel {
+    display: flex;
+    min-width: 148px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px;
+    border: 1px solid #c8c0b4;
+    border-radius: 9px;
+    background: rgba(255, 253, 249, 0.97);
+    box-shadow: 0 2px 8px rgba(39, 31, 24, 0.24);
+}
+
+.map-type-control__panel[hidden] {
+    display: none;
+}
+
+.map-type-control__heading {
+    padding: 1px 4px 3px;
+    color: #756b61;
+    font: 600 11px/1.2 Arial, sans-serif;
+}
+
+.map-type-control__option {
+    min-height: 34px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: #fff;
+    text-align: left;
+}
+
+.map-type-control__option[aria-pressed="true"] {
+    border-color: #9c7658;
+    background: #eee3d7;
+    color: #4a3324;
+}
+
+.map-type-control__option.is-unavailable,
+.map-type-control__option:disabled {
+    border-color: #dedbd6;
+    background: #f1f0ee;
+    color: #a4a19c;
+    cursor: not-allowed;
+}
+
 .bible-marker-wrapper {
     border: none !important;
     background: none !important;
@@ -3511,7 +3619,27 @@ ol.bible-chat-list {
 
 .bible-chat-input-wrap input {
     width: 100%;
-    padding-right: 2.55rem;
+    padding-right: 7.8rem;
+}
+
+.bible-chat-voice-language {
+    position: absolute;
+    right: 2.65rem;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    max-width: 5rem;
+    height: 1.8rem;
+    padding: 0 0.2rem;
+    border: 1px solid #dfe5d6;
+    border-radius: 0.45rem;
+    background: #fff;
+    color: #456348;
+    font-size: 0.72rem;
+}
+
+.bible-chat-voice-language[hidden] {
+    display: none;
 }
 
 .bible-chat-voice-btn {
@@ -3842,7 +3970,7 @@ ol.bible-chat-list {
         bottom: calc(0.5rem + env(safe-area-inset-bottom));
         transform: none;
         display: grid;
-        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-columns: repeat(7, minmax(0, 1fr));
         gap: 0.1rem;
         padding: 0.25rem;
         border-radius: 1rem;
@@ -4230,10 +4358,72 @@ ol.bible-chat-list {
 
 .verse-text {
     cursor: text;
-    touch-action: none;
+    touch-action: pan-y;
     -webkit-touch-callout: default;
     -webkit-user-select: text;
     user-select: text;
+}
+
+.bible-column {
+    position: relative;
+}
+
+.bible-chapter-pull-indicator {
+    position: absolute;
+    z-index: 25;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    overflow: visible;
+    padding-top: 0.6rem;
+    border-bottom: 4px solid rgba(217, 168, 54, 0.72);
+    background: linear-gradient(to top, rgba(251, 191, 36, 0.28), rgba(255, 251, 235, 0.92));
+    color: #854d0e;
+    font-size: 0.8rem;
+    font-weight: 700;
+    pointer-events: none;
+    transition: height 0.08s ease-out, opacity 0.16s ease-out;
+}
+
+.bible-chapter-pull-indicator.is-pulling,
+.bible-chapter-pull-indicator.is-celebrating {
+    display: flex;
+}
+
+.bible-chapter-pull-indicator.is-at-end {
+    display: flex;
+    height: 26px;
+    align-items: center;
+    padding-top: 0;
+    opacity: 0.78;
+    pointer-events: auto;
+    cursor: ns-resize;
+}
+
+.bible-chapter-pull-indicator.is-at-end:hover {
+    opacity: 1;
+}
+
+.bible-chapter-pull-indicator.is-ready {
+    border-bottom-color: #eab308;
+    box-shadow: 0 -8px 24px rgba(234, 179, 8, 0.28);
+}
+
+.bible-chapter-completion-star {
+    position: absolute;
+    bottom: 0;
+    color: #f5b82e;
+    font-size: 1.15rem;
+    text-shadow: 0 0 8px rgba(251, 191, 36, 0.9);
+    animation: bibleChapterStarBurst 1s ease-out var(--star-delay, 0ms) forwards;
+}
+
+@keyframes bibleChapterStarBurst {
+    from { opacity: 1; transform: translateY(0) scale(0.65) rotate(0deg); }
+    to { opacity: 0; transform: translateY(-78px) scale(1.35) rotate(70deg); }
 }
 
 #verseCopyMenu {
@@ -4355,6 +4545,11 @@ ol.bible-chat-list {
 }
 
 @media (max-width: 767px) {
+    .bible-chapter-pull-indicator.is-at-end:not(.is-pulling):not(.is-celebrating) {
+        display: none;
+        pointer-events: none;
+    }
+
     #menuBookSelection button {
         font-size: 13.5px;
     }
@@ -4394,6 +4589,7 @@ ol.bible-chat-list {
     .bible-column [id^="col-"] {
         flex: 1 1 auto !important;
         overflow-y: auto !important;
+        overscroll-behavior-y: contain;
         /* 基礎 Padding + 自動偵測設備安全區域 (針對 iPhone 全螢幕/PWA) */
         /* 這樣在一般手機會有 60px，在 iPhone PWA 模式會自動再增加幾像素 */
         padding-bottom: calc(60px + env(safe-area-inset-bottom)) !important; 
@@ -5062,6 +5258,615 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     gap: 0.45rem;
 }
 
+.zion-campaign-launch-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid #c9a45b;
+    border-radius: 0.9rem;
+    background:
+        linear-gradient(115deg, rgba(48, 65, 47, 0.94), rgba(92, 82, 50, 0.9)),
+        #394b36;
+    color: #fff8df;
+}
+
+#zionBibleQuiz {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.zion-campaign-launch-card strong {
+    font-size: 0.98rem;
+}
+
+.zion-campaign-launch-card p {
+    margin: 0.25rem 0 0;
+    color: #e7dfc3;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.zion-campaign-launch-card .progress-minigame-next {
+    flex: 0 0 auto;
+    border: 1px solid #e8c66f;
+    background: #ad6b25;
+}
+
+#zionPanelMinigames.is-campaign-active {
+    width: min(76rem, calc(100vw - 1.5rem));
+    max-height: min(91dvh, 58rem);
+}
+
+#zionPanelMinigames.is-campaign-active .zion-panel-body {
+    overflow: hidden;
+}
+
+#zionPanelMinigames.is-story-mode-active {
+    inset: 0;
+    width: auto;
+    height: 100%;
+    max-height: none;
+    transform: none;
+    z-index: 20;
+    border: 0;
+    border-radius: 0;
+}
+
+#zionPanelMinigames.is-story-mode-active .zion-panel-header,
+#zionPanelMinigames.is-story-mode-active .zion-panel-body {
+    padding-left: 6rem;
+}
+
+#readingProgressContainer:has(#zionPanelMinigames.is-story-mode-active) .zion-hud-top {
+    display: none;
+}
+
+#readingProgressContainer:has(#zionPanelMinigames.is-story-mode-active) .zion-dock-btn[data-zion-panel="quiz"],
+#readingProgressContainer:has(#zionPanelMinigames.is-story-mode-active) .zion-dock-btn[data-zion-panel="achievements"] {
+    display: none;
+}
+
+#zionMissionObjectivesBtn {
+    display: none;
+}
+
+#readingProgressContainer:has(#zionPanelMinigames.is-story-mode-active) #zionMissionObjectivesBtn {
+    display: flex;
+}
+
+.zion-mission-objectives {
+    position: absolute;
+    top: 4.5rem;
+    right: 1rem;
+    z-index: 21;
+    display: flex;
+    width: min(22rem, calc(100vw - 7rem));
+    max-height: min(62dvh, 30rem);
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid rgba(219, 194, 139, 0.8);
+    border-radius: 0.9rem;
+    background: rgba(255, 253, 246, 0.98);
+    color: #344a3b;
+    box-shadow: 0 16px 38px rgba(20, 31, 25, 0.3);
+    pointer-events: none;
+}
+
+.zion-mission-objectives[hidden] {
+    display: none;
+}
+
+.zion-mission-objectives-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    border-bottom: 1px solid #e7ebde;
+    background: #f5f7ee;
+}
+
+.zion-mission-objectives-header h3 {
+    margin: 0;
+    font-size: 0.95rem;
+}
+
+.zion-mission-objectives-header button {
+    width: 1.8rem;
+    height: 1.8rem;
+    border: 0;
+    border-radius: 50%;
+    background: #e3eadc;
+    color: #344a3b;
+    font-size: 1.25rem;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.zion-mission-objectives ol {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.75rem;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.zion-mission-objectives li {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem;
+    border: 1px solid #e0e5d8;
+    border-radius: 0.65rem;
+    background: #fff;
+    font-size: 0.78rem;
+    line-height: 1.45;
+}
+
+.zion-mission-objective-status {
+    flex: 0 0 auto;
+    color: #7a6130;
+    font-size: 0.7rem;
+    white-space: nowrap;
+}
+
+.zion-mission-objectives li.is-complete {
+    border-color: #9cbe99;
+    background: #f0f7ec;
+}
+
+.zion-mission-objectives li.is-complete .zion-mission-objective-status {
+    color: #32703c;
+}
+
+.zion-mission-objectives li.is-failed {
+    border-color: #d7a09a;
+    background: #fff3f0;
+}
+
+.zion-mission-objectives li.is-failed .zion-mission-objective-status {
+    color: #a33b2c;
+}
+
+.zion-exodus-game {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    gap: 0.65rem;
+    overflow: hidden;
+    padding: 0.75rem;
+    border: 1px solid rgba(219, 194, 139, 0.42);
+    border-radius: 0.85rem;
+    background: linear-gradient(145deg, #34443b, #283630 62%, #222e2b);
+    color: #f6ecd1;
+}
+
+.zion-exodus-game[hidden] {
+    display: none;
+}
+
+.zion-exodus-heading,
+.zion-battle-map-caption,
+.zion-exodus-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+}
+
+.zion-exodus-heading {
+    flex: 0 0 auto;
+}
+
+.zion-exodus-eyebrow {
+    color: #d7be82;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.zion-exodus-heading h3 {
+    margin: 0.1rem 0 0;
+    color: #fff8e4;
+    font-size: 1.25rem;
+}
+
+.zion-battle-turn {
+    flex: 0 0 auto;
+    padding: 0.45rem 0.85rem;
+    border: 1px solid rgba(222, 189, 111, 0.7);
+    border-radius: 0.45rem;
+    background: #263b32;
+    color: #fff4d2;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+
+.zion-exodus-objective {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0.5rem 0.7rem;
+    border-left: 3px solid #d7ad55;
+    background: rgba(235, 222, 185, 0.1);
+    color: #e7dcc0;
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+.zion-exodus-layout {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1.8fr) minmax(13rem, 0.8fr);
+    gap: 0.75rem;
+}
+
+.zion-battle-map-frame,
+.zion-battle-info-card,
+.zion-battle-minimap-card,
+.zion-battle-scripture {
+    border: 1px solid rgba(219, 194, 139, 0.38);
+    border-radius: 0.7rem;
+    background: rgba(24, 37, 32, 0.88);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.06), 0 5px 16px rgba(0, 0, 0, 0.16);
+}
+
+.zion-battle-map-frame {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.zion-battle-map-caption {
+    flex: 0 0 auto;
+    padding: 0.5rem 0.7rem;
+    border-bottom: 1px solid rgba(219, 194, 139, 0.26);
+    color: #e8d8ae;
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.zion-battle-map-caption span:last-child {
+    color: #b6b9a2;
+    font-weight: 500;
+}
+
+.zion-battle-grid {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    grid-template-rows: repeat(9, minmax(0, 1fr));
+    gap: 2px;
+    padding: 0.35rem;
+    overflow: auto;
+    background-color: #222f2b;
+    background-image:
+        linear-gradient(rgba(220, 202, 156, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(220, 202, 156, 0.08) 1px, transparent 1px);
+}
+
+.zion-battle-cell {
+    position: relative;
+    display: grid;
+    min-width: 0;
+    min-height: 2rem;
+    place-items: center;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid rgba(32, 39, 31, 0.44);
+    border-radius: 2px;
+    color: #fff;
+    cursor: pointer;
+    isolation: isolate;
+}
+
+.zion-battle-cell:focus-visible {
+    z-index: 4;
+    outline: 2px solid #fff3b5;
+    outline-offset: -2px;
+}
+
+.terrain-desert {
+    background:
+        radial-gradient(ellipse at 30% 30%, rgba(245, 196, 114, 0.44) 0 5%, transparent 6%),
+        radial-gradient(ellipse at 76% 74%, rgba(110, 63, 35, 0.25) 0 8%, transparent 9%),
+        linear-gradient(145deg, #a46c3e, #c08a51 52%, #8a5938);
+}
+
+.terrain-delta {
+    background:
+        radial-gradient(circle at 30% 60%, rgba(198, 185, 99, 0.45) 0 6%, transparent 7%),
+        linear-gradient(135deg, #71844a, #9a9a54 50%, #667445);
+}
+
+.terrain-river {
+    background: linear-gradient(135deg, #356e76, #6ea3a0 45%, #376c76);
+}
+
+.terrain-sea {
+    background:
+        repeating-linear-gradient(165deg, transparent 0 7px, rgba(147, 195, 190, 0.16) 8px 9px),
+        linear-gradient(135deg, #173b53, #285b70 52%, #102e47);
+}
+
+.terrain-crossing {
+    background:
+        radial-gradient(circle at 24% 72%, rgba(237, 191, 110, 0.5) 0 5%, transparent 6%),
+        linear-gradient(135deg, #a87542, #d0a260 50%, #94633d);
+    cursor: pointer;
+}
+
+.terrain-flame {
+    border-color: rgba(245, 177, 68, 0.62);
+    background: linear-gradient(180deg, #803c28, #d56f2d 52%, #77422d);
+}
+
+.terrain-path {
+    background:
+        radial-gradient(circle, rgba(244, 215, 152, 0.74) 0 1px, transparent 1.5px) 50% 50% / 8px 8px,
+        linear-gradient(140deg, #9a7046, #bd935d 50%, #8e633f);
+}
+
+.terrain-town {
+    background:
+        linear-gradient(90deg, transparent 46%, rgba(82, 53, 38, 0.48) 47% 54%, transparent 55%),
+        linear-gradient(0deg, transparent 44%, rgba(82, 53, 38, 0.44) 45% 53%, transparent 54%),
+        linear-gradient(145deg, #9d714c, #c0915c);
+}
+
+.terrain-mountain {
+    background: linear-gradient(145deg, #3e3b35, #77715e 48%, #353b35);
+}
+
+.zion-battle-terrain-label {
+    position: absolute;
+    z-index: 2;
+    top: 1px;
+    left: 1px;
+    max-width: none;
+    padding: 1px 3px;
+    overflow: visible;
+    border-radius: 2px;
+    background: rgba(25, 30, 26, 0.78);
+    color: #fff3cb;
+    font-size: clamp(0.35rem, 0.65vw, 0.55rem);
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.zion-battle-cell:has(> .zion-battle-terrain-label) {
+    z-index: 3;
+    overflow: visible;
+}
+
+.terrain-sea .zion-battle-terrain-label {
+    background: rgba(8, 31, 49, 0.8);
+}
+
+.zion-battle-unit {
+    position: relative;
+    z-index: 3;
+    display: grid;
+    width: min(72%, 2rem);
+    aspect-ratio: 1;
+    place-items: center;
+    border: 1px solid rgba(248, 232, 179, 0.8);
+    border-radius: 50%;
+    background: #4a80b8;
+    box-shadow: 0 2px 6px rgba(12, 21, 20, 0.55);
+    font-size: clamp(0.7rem, 1.25vw, 1rem);
+}
+
+.zion-battle-unit.is-selected {
+    outline: 2px solid #fff1a8;
+    box-shadow: 0 0 0 3px rgba(247, 211, 101, 0.36), 0 2px 7px rgba(0, 0, 0, 0.6);
+}
+
+.zion-battle-unit.is-enemy {
+    background: #a44736;
+}
+
+.zion-battle-cell.is-reachable {
+    outline: 2px dashed rgba(255, 238, 166, 0.85);
+    outline-offset: -3px;
+}
+
+.zion-battle-cell.is-selected-cell {
+    box-shadow: inset 0 0 0 2px #f4d36f;
+}
+
+.zion-battle-fire {
+    position: absolute;
+    z-index: 1;
+    bottom: 1px;
+    animation: zion-battle-flicker 0.8s ease-in-out infinite alternate;
+    font-size: clamp(0.65rem, 1.3vw, 1rem);
+    filter: drop-shadow(0 0 4px #ffb13c);
+    pointer-events: none;
+}
+
+.zion-battle-cell:nth-child(odd) .zion-battle-fire {
+    animation-delay: -0.35s;
+}
+
+.zion-battle-peak {
+    color: #d6c9a8;
+    font-size: clamp(0.75rem, 1.6vw, 1.25rem);
+    text-shadow: 1px 2px 2px #252a26;
+}
+
+@keyframes zion-battle-flicker {
+    from { transform: translateY(2px) scale(0.9); opacity: 0.72; }
+    to { transform: translateY(-2px) scale(1.08); opacity: 1; }
+}
+
+.zion-battle-sidebar {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: 0.55rem;
+    overflow-y: auto;
+}
+
+.zion-battle-info-card,
+.zion-battle-minimap-card,
+.zion-battle-scripture {
+    padding: 0.65rem;
+}
+
+.zion-battle-sidebar h4 {
+    margin: 0 0 0.4rem;
+    color: #f4e3b6;
+    font-size: 0.79rem;
+}
+
+.zion-battle-status {
+    min-height: 2.5em;
+    margin: 0 0 0.55rem;
+    color: #e1dfc9;
+    font-size: 0.73rem;
+    line-height: 1.45;
+}
+
+.zion-battle-action,
+.zion-battle-end-turn,
+.zion-battle-restart {
+    width: 100%;
+    margin-top: 0.35rem;
+    padding: 0.5rem 0.55rem;
+    border: 1px solid #d7b863;
+    border-radius: 0.4rem;
+    background: #9c672d;
+    color: #fff8e6;
+    font-size: 0.75rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.zion-battle-end-turn {
+    border-color: #738c71;
+    background: #48604a;
+}
+
+.zion-battle-action:disabled,
+.zion-battle-end-turn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
+.zion-battle-restart {
+    background: #695b3a;
+}
+
+.zion-battle-minimap {
+    display: grid;
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid rgba(225, 203, 150, 0.3);
+    background: #111f20;
+}
+
+.zion-minimap-cell {
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 1px;
+    background: #986a43;
+}
+
+.zion-minimap-cell.terrain-delta { background: #81914f; }
+.zion-minimap-cell.terrain-river,
+.zion-minimap-cell.terrain-sea { background: #285d70; }
+.zion-minimap-cell.terrain-crossing { background: #c99a55; }
+.zion-minimap-cell.terrain-flame { background: #d96f31; }
+.zion-minimap-cell.terrain-mountain { background: #514f46; }
+
+.zion-minimap-cell.is-ally::after,
+.zion-minimap-cell.is-enemy::after {
+    position: absolute;
+    inset: 15%;
+    border-radius: 50%;
+    background: #75b7f5;
+    content: "";
+}
+
+.zion-minimap-cell.is-enemy::after {
+    background: #ed6951;
+}
+
+.zion-battle-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-top: 0.4rem;
+    color: #d3d2c1;
+    font-size: 0.65rem;
+}
+
+.zion-battle-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.zion-battle-legend i {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: #75b7f5;
+}
+
+.zion-battle-legend i.is-enemy { background: #ed6951; }
+
+.zion-battle-scripture {
+    margin-top: auto;
+    color: #d8d1b9;
+    font-size: 0.69rem;
+    line-height: 1.45;
+}
+
+.zion-battle-scripture strong {
+    color: #f4e3b6;
+}
+
+.zion-battle-scripture p {
+    margin: 0.35rem 0;
+}
+
+.zion-battle-scripture button,
+.zion-exodus-footer button {
+    padding: 0.35rem 0.55rem;
+    border: 1px solid rgba(212, 192, 139, 0.5);
+    border-radius: 0.35rem;
+    background: rgba(232, 219, 182, 0.12);
+    color: #fff1ca;
+    font-size: 0.68rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.zion-exodus-footer {
+    flex: 0 0 auto;
+    color: #c7c1ad;
+    font-size: 0.67rem;
+}
+
+.zion-exodus-game.has-result .zion-exodus-objective {
+    border-color: #e9ca76;
+}
+
 .progress-minigame-badge {
     padding: 0.3rem 0.7rem;
     border-radius: 99px;
@@ -5334,18 +6139,21 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 @media (max-width: 760px) {
     #readingProgressContainer:has(#zionPanelFigures:not([hidden])),
     #readingProgressContainer:has(#zionPanelMinigames:not([hidden])),
+    #readingProgressContainer:has(#zionPanelBibleQuiz:not([hidden])),
     #readingProgressContainer:has(#zionPanelAchievements:not([hidden])) {
         z-index: 5002;
     }
 
     #readingProgressContainer:has(#zionPanelFigures:not([hidden])) .zion-side-dock,
     #readingProgressContainer:has(#zionPanelMinigames:not([hidden])) .zion-side-dock,
+    #readingProgressContainer:has(#zionPanelBibleQuiz:not([hidden])) .zion-side-dock,
     #readingProgressContainer:has(#zionPanelAchievements:not([hidden])) .zion-side-dock {
         z-index: 29;
     }
 
     #zionPanelFigures,
     #zionPanelMinigames,
+    #zionPanelBibleQuiz,
     #zionPanelAchievements {
         top: calc(0.5rem + env(safe-area-inset-top));
         right: 0.5rem;
@@ -5439,30 +6247,124 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
         flex: 0 0 auto;
     }
 
-    #zionPanelMinigames .zion-panel-header {
+    #zionPanelMinigames .zion-panel-header,
+    #zionPanelBibleQuiz .zion-panel-header {
         padding: 0.6rem 0.8rem;
     }
 
-    #zionPanelMinigames .zion-panel-body {
+    #zionPanelMinigames .zion-panel-body,
+    #zionPanelBibleQuiz .zion-panel-body {
         gap: 0.6rem;
         padding: 0.65rem 0.8rem;
     }
 
-    #zionPanelMinigames .progress-minigame-stats {
+    #zionPanelMinigames.is-campaign-active {
+        width: auto;
+    }
+
+    #zionPanelMinigames.is-story-mode-active .zion-panel-header {
+        padding: calc(0.6rem + env(safe-area-inset-top)) 0.8rem 0.6rem;
+    }
+
+    #zionPanelMinigames.is-story-mode-active .zion-panel-body {
+        padding: 0.65rem 0.8rem calc(4.5rem + env(safe-area-inset-bottom));
+    }
+
+    #readingProgressContainer:has(#zionPanelMinigames.is-story-mode-active) .zion-side-dock {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    #zionMissionObjectives {
+        top: auto;
+        right: 0.5rem;
+        bottom: calc(4.3rem + env(safe-area-inset-bottom));
+        left: 0.5rem;
+        width: auto;
+        max-height: min(56dvh, 26rem);
+    }
+
+    #zionPanelBibleQuiz .progress-minigame-stats {
         gap: 0.35rem;
     }
 
-    #zionPanelMinigames .progress-minigame-badge {
+    #zionPanelMinigames.is-campaign-active .zion-panel-body {
+        padding: 0.65rem;
+    }
+
+    #zionPanelMinigames.is-story-mode-active.is-campaign-active .zion-panel-body {
+        padding: 0.65rem 0.8rem calc(4.5rem + env(safe-area-inset-bottom));
+    }
+
+    .zion-campaign-launch-card {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 0.6rem;
+        padding: 0.75rem;
+    }
+
+    .zion-exodus-game {
+        gap: 0.5rem;
+    }
+
+    .zion-exodus-heading h3 {
+        font-size: 1.05rem;
+    }
+
+    .zion-exodus-objective {
+        font-size: 0.69rem;
+    }
+
+    .zion-exodus-layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(13rem, 1.25fr) minmax(8rem, 0.9fr);
+        gap: 0.5rem;
+        overflow: auto;
+    }
+
+    .zion-battle-grid {
+        min-height: 13rem;
+    }
+
+    #zionBibleQuiz {
+        gap: 0.6rem;
+    }
+
+    .zion-battle-cell {
+        min-height: 1rem;
+    }
+
+    .zion-battle-sidebar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        align-content: start;
+        overflow: visible;
+    }
+
+    .zion-battle-scripture {
+        grid-column: 1 / -1;
+        margin-top: 0;
+    }
+
+    .zion-battle-map-caption {
+        padding: 0.4rem;
+        font-size: 0.62rem;
+    }
+
+    .zion-exodus-footer {
+        font-size: 0.58rem;
+    }
+
+    #zionPanelBibleQuiz .progress-minigame-badge {
         padding: 0.25rem 0.55rem;
     }
 
-    #zionPanelMinigames .progress-minigame-tabs {
+    #zionPanelBibleQuiz .progress-minigame-tabs {
         flex-wrap: nowrap;
         gap: 0.25rem;
         margin: 0.45rem 0;
     }
 
-    #zionPanelMinigames .progress-minigame-tab {
+    #zionPanelBibleQuiz .progress-minigame-tab {
         flex: 1 1 0;
         min-width: 0;
         padding: 0.38rem 0.4rem;
@@ -5470,17 +6372,17 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
         white-space: nowrap;
     }
 
-    #zionPanelMinigames .progress-minigame-prompt {
+    #zionPanelBibleQuiz .progress-minigame-prompt {
         margin: 0;
         padding: 0.75rem;
         line-height: 1.5;
     }
 
-    #zionPanelMinigames .progress-minigame-options {
+    #zionPanelBibleQuiz .progress-minigame-options {
         gap: 0.4rem;
     }
 
-    #zionPanelMinigames .progress-minigame-option {
+    #zionPanelBibleQuiz .progress-minigame-option {
         padding: 0.55rem 0.7rem;
     }
 

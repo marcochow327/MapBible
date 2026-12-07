@@ -35,26 +35,34 @@ export async function loadZion3DScene() {
         if (!zion3DModulePromise) {
             zion3DModulePromise = import('./zion-3d-scene.js')
                 .then((mod) => {
-                    mod.ensureZion3DScene?.();
-                    return window.mapBibleZion3D || mod;
+                    if (typeof mod.ensureZion3DScene !== 'function') {
+                        throw new Error('Zion 3D scene initializer is unavailable');
+                    }
+                    return {
+                        api: window.mapBibleZion3D || mod,
+                        ensure: mod.ensureZion3DScene
+                    };
                 })
                 .catch((error) => {
                     zion3DModulePromise = null;
                     console.error('無法載入 3D 聖城模組：', error);
                     throw error;
                 });
-            const api = await zion3DModulePromise;
-            await waitForNextFrame();
-            return api;
         }
-        const api = await zion3DModulePromise;
-        api?.ensure?.();
+        const loaded = await zion3DModulePromise;
+        if (loaded.ensure() !== true) {
+            throw new Error('Zion 3D scene initialization did not complete');
+        }
         await waitForNextFrame();
-        return api;
+        if (sceneEl && !sceneEl.classList.contains('is-3d-ready')) {
+            throw new Error('Zion 3D scene has not rendered its first frame');
+        }
+        return loaded.api;
     } finally {
         activeZionLoadCount = Math.max(0, activeZionLoadCount - 1);
         if (activeZionLoadCount === 0) {
-            setZion3DLoadingState(false);
+            const sceneReady = Boolean(sceneEl?.classList.contains('is-3d-ready'));
+            setZion3DLoadingState(!sceneReady);
         }
     }
 }
