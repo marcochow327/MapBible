@@ -116,25 +116,61 @@ const TEXTURE_PATHS = {
 };
 
 const CHARACTER_MODEL_PATHS = {
+    aaron: '/asset/zion3d/characters/aaron.glb',
     abraham: '/asset/zion3d/characters/abraham.glb',
+    adam: '/asset/zion3d/characters/adam.glb',
     daniel: '/asset/zion3d/characters/daniel.glb',
     david: '/asset/zion3d/characters/david.glb',
+    deborah: '/asset/zion3d/characters/deborah.glb',
     elijah: '/asset/zion3d/characters/elijah.glb',
+    elisha: '/asset/zion3d/characters/elisha.glb',
     esther: '/asset/zion3d/characters/esther.glb',
+    eve: '/asset/zion3d/characters/eve.glb',
+    ezekiel: '/asset/zion3d/characters/ezekiel.glb',
+    ezra: '/asset/zion3d/characters/ezra.glb',
+    gideon: '/asset/zion3d/characters/gideon.glb',
+    isaac: '/asset/zion3d/characters/isaac.glb',
     isaiah: '/asset/zion3d/characters/isaiah.glb',
+    jacob: '/asset/zion3d/characters/jacob.glb',
+    jeremiah: '/asset/zion3d/characters/jeremiah.glb',
+    job: '/asset/zion3d/characters/job.glb',
     john: '/asset/zion3d/characters/john.glb',
+    john_baptist: '/asset/zion3d/characters/john_baptist.glb',
     jonah: '/asset/zion3d/characters/jonah.glb',
+    joseph: '/asset/zion3d/characters/joseph.glb',
+    joseph_carpenter: '/asset/zion3d/characters/joseph_carpenter.glb',
     joshua: '/asset/zion3d/characters/joshua.glb',
+    luke: '/asset/zion3d/characters/luke.glb',
     mary: '/asset/zion3d/characters/mary.glb',
+    mary_magdalene: '/asset/zion3d/characters/mary_magdalene.glb',
+    matthew: '/asset/zion3d/characters/matthew.glb',
+    miriam: '/asset/zion3d/characters/miriam.glb',
     moses: '/asset/zion3d/characters/moses.glb',
     nehemiah: '/asset/zion3d/characters/nehemiah.glb',
     noah: '/asset/zion3d/characters/noah.glb',
     paul: '/asset/zion3d/characters/paul.glb',
     peter: '/asset/zion3d/characters/peter.glb',
     ruth: '/asset/zion3d/characters/ruth.glb',
+    samson: '/asset/zion3d/characters/samson.glb',
+    samuel: '/asset/zion3d/characters/samuel.glb',
+    sarah: '/asset/zion3d/characters/sarah.glb',
     solomon: '/asset/zion3d/characters/solomon.glb',
+    timothy: '/asset/zion3d/characters/timothy.glb',
+    villager_child: '/asset/zion3d/characters/villager_child.glb',
+    villager_elder: '/asset/zion3d/characters/villager_elder.glb',
+    villager_man: '/asset/zion3d/characters/villager_man.glb',
+    villager_merchant: '/asset/zion3d/characters/villager_merchant.glb',
+    villager_woman: '/asset/zion3d/characters/villager_woman.glb',
     donkey: '/asset/zion3d/nature/donkey.glb'
 };
+
+const VILLAGER_MODEL_KEYS = [
+    'villager_man',
+    'villager_woman',
+    'villager_elder',
+    'villager_child',
+    'villager_merchant'
+];
 
 const NATURE_MODEL_PATHS = {
     olive_tree: '/asset/zion3d/nature/olive_tree.glb',
@@ -144,44 +180,49 @@ const NATURE_MODEL_PATHS = {
 };
 
 const FIGURE_MODEL_MAP = {
-    david: 'david',
-    solomon: 'solomon',
-    esther: 'esther',
-    mary: 'mary',
-    ruth: 'ruth',
-    moses: 'moses',
-    elijah: 'elijah',
-    joshua: 'joshua',
-    nehemiah: 'nehemiah',
-    paul: 'paul',
-    isaiah: 'isaiah',
-    daniel: 'daniel',
+    aaron: 'aaron',
     abraham: 'abraham',
-    noah: 'noah',
-    peter: 'peter',
+    adam: 'adam',
+    daniel: 'daniel',
+    david: 'david',
+    deborah: 'deborah',
+    elijah: 'elijah',
+    elisha: 'elisha',
+    esther: 'esther',
+    eve: 'eve',
+    ezekiel: 'ezekiel',
+    ezra: 'ezra',
+    gideon: 'gideon',
+    isaac: 'isaac',
+    isaiah: 'isaiah',
+    jacob: 'jacob',
+    jeremiah: 'jeremiah',
+    job: 'job',
     john: 'john',
-    jonah: 'jonah'
+    john_baptist: 'john_baptist',
+    jonah: 'jonah',
+    joseph: 'joseph',
+    joseph_carpenter: 'joseph_carpenter',
+    joshua: 'joshua',
+    luke: 'luke',
+    mary: 'mary',
+    mary_magdalene: 'mary_magdalene',
+    matthew: 'matthew',
+    miriam: 'miriam',
+    moses: 'moses',
+    nehemiah: 'nehemiah',
+    noah: 'noah',
+    paul: 'paul',
+    peter: 'peter',
+    ruth: 'ruth',
+    samson: 'samson',
+    samuel: 'samuel',
+    sarah: 'sarah',
+    solomon: 'solomon',
+    timothy: 'timothy'
 };
 
-const CUSTOM_GLB_FIGURES = new Set([
-    'abraham',
-    'daniel',
-    'david',
-    'elijah',
-    'esther',
-    'isaiah',
-    'john',
-    'jonah',
-    'joshua',
-    'mary',
-    'moses',
-    'nehemiah',
-    'noah',
-    'paul',
-    'peter',
-    'ruth',
-    'solomon'
-]);
+const CUSTOM_GLB_FIGURES = new Set(Object.keys(FIGURE_MODEL_MAP));
 const _animDeltaQuat = new THREE.Quaternion();
 const _animDeltaQuat2 = new THREE.Quaternion();
 
@@ -2540,7 +2581,7 @@ class Zion3DSceneController {
     getNeededCharacterKeys(figures = null) {
         if (this.quality === 'low') return [];
         const activeFigures = figures || window.mapBibleProgress?.getBiblicalFigures?.() || [];
-        const keys = new Set(['donkey']);
+        const keys = new Set(['donkey', ...VILLAGER_MODEL_KEYS]);
         for (const figure of activeFigures) {
             if (!figure?.unlocked) continue;
             const modelKey = FIGURE_MODEL_MAP[figure.id];
@@ -3934,7 +3975,11 @@ class Zion3DSceneController {
         const totalWalkers = Math.max(count, OPEN_GATES.length);
         for (let i = 0; i < totalWalkers; i++) {
             const gate = OPEN_GATES[i % OPEN_GATES.length];
-            const rig = buildProceduralCharacterRig(null, true, i);
+            const villagerKey = VILLAGER_MODEL_KEYS[i % VILLAGER_MODEL_KEYS.length];
+            const villagerGltf = this.quality !== 'low' ? this.glbTemplates[villagerKey] : null;
+            const rig = villagerGltf
+                ? buildGlbCharacterRig(villagerGltf, null, true, i)
+                : buildProceduralCharacterRig(null, true, i);
 
             const dirX = Math.sin(gate.rotY);
             const dirZ = Math.cos(gate.rotY);
@@ -4183,6 +4228,7 @@ class Zion3DSceneController {
 
     dispose() {
         this.cancelIdleTeardown();
+        this.storyVisibilityObserver?.disconnect();
         if (this.rafId) cancelAnimationFrame(this.rafId);
         this.rafId = 0;
 
@@ -4286,6 +4332,11 @@ class Zion3DSceneController {
         window.addEventListener('mapbible:progress-mode-opened', this.onProgressOpened);
         window.addEventListener('mapbible:progress-mode-closed', this.onProgressClosed);
         document.addEventListener('visibilitychange', this.onVisibilityChange);
+        this.storyPanel = document.getElementById('zionPanelMinigames');
+        if (this.storyPanel) {
+            this.storyVisibilityObserver = new MutationObserver(() => this.syncAnimationLoop());
+            this.storyVisibilityObserver.observe(this.storyPanel, { attributeFilter: ['hidden'] });
+        }
         this.canvas.addEventListener('webglcontextlost', this.onContextLost);
         this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
@@ -4479,7 +4530,8 @@ class Zion3DSceneController {
 
     isSceneVisible() {
         const container = document.getElementById('readingProgressContainer');
-        return document.visibilityState !== 'hidden' && Boolean(container?.classList.contains('active'));
+        return document.visibilityState !== 'hidden' && this.storyPanel?.hidden !== false &&
+            Boolean(container?.classList.contains('active'));
     }
 
     syncAnimationLoop() {

@@ -7,6 +7,12 @@ const OFFLINE_CACHE = `${CACHE_PREFIX}offline-v1`;
 const OFFLINE_SETTINGS_CACHE = `${CACHE_PREFIX}settings-v1`;
 const OFFLINE_SETTINGS_URL = '/__mapbible_offline_access__';
 const OFFLINE_BUILD_MARKER_URL = '/__mapbible_offline_build__';
+const SATELLITE_TILE_ORIGIN = 'https://gibs.earthdata.nasa.gov';
+const SATELLITE_TILE_PATH_PREFIX = '/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/';
+const SATELLITE_TILE_URL_PREFIX = `${SATELLITE_TILE_ORIGIN}${SATELLITE_TILE_PATH_PREFIX}default/2026-11-20/GoogleMapsCompatible_Level9`;
+const SATELLITE_BOUNDS = { west: -15, east: 65, south: 5, north: 52 };
+const SATELLITE_MIN_ZOOM = 0;
+const SATELLITE_MAX_ZOOM = 8;
 const PRE_CACHED_TRANSLATIONS = ['/json/cuv.json', '/json/kjv.json'];
 const CORE_INSTALL_DATA = ['/data/locations.csv'];
 const PRE_CACHED_REFERENCE_DATA = [
@@ -46,6 +52,7 @@ const PRE_CACHED_ZION3D_ASSETS = [
 const PRE_CACHED_OFFLINE_ASSETS = [
   '/json/cuv.json',
   '/json/kjv.json',
+  '/assets/maps/exodus_hd_map.jpg',
   ...PRE_CACHED_MAP_DATA,
   ...PRE_CACHED_ZION3D_ASSETS,
 ];
@@ -55,6 +62,33 @@ const OFFLINE_ACCESS_ASSETS = [
   '/json/bbe.json',
 ];
 const PRE_CACHED_DATA = [...CORE_INSTALL_DATA];
+
+function getOfflineSatelliteTileUrls() {
+  const tileX = (longitude, zoom) =>
+    Math.floor(((longitude + 180) / 360) * (2 ** zoom));
+  const tileY = (latitude, zoom) => {
+    const radians = latitude * Math.PI / 180;
+    return Math.floor(
+      ((1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2) * (2 ** zoom)
+    );
+  };
+  const urls = [];
+
+  for (let zoom = SATELLITE_MIN_ZOOM; zoom <= SATELLITE_MAX_ZOOM; zoom++) {
+    const minX = tileX(SATELLITE_BOUNDS.west, zoom);
+    const maxX = tileX(SATELLITE_BOUNDS.east, zoom);
+    const minY = tileY(SATELLITE_BOUNDS.north, zoom);
+    const maxY = tileY(SATELLITE_BOUNDS.south, zoom);
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        urls.push(`${SATELLITE_TILE_URL_PREFIX}/${zoom}/${y}/${x}.jpeg`);
+      }
+    }
+  }
+
+  return urls;
+}
+
 const REQUIRED_ASSETS = [
   '/',
   '/index.html',
@@ -130,41 +164,77 @@ async function hasEnoughStorageQuota(minBytes = 25 * 1024 * 1024) {
 async function cacheOfflineAccessAssets(requestId, signal, source) {
   const cache = await caches.open(OFFLINE_CACHE);
   const marker = await cache.match(OFFLINE_BUILD_MARKER_URL);
-  const allOfflineAssets = [...PRE_CACHED_OFFLINE_ASSETS, ...PRE_CACHED_REFERENCE_DATA.filter(a => !CORE_INSTALL_DATA.includes(a))];
+  const satelliteTiles = getOfflineSatelliteTileUrls();
+  const satelliteTileSet = new Set(satelliteTiles);
+  const allOfflineAssets = [
+    ...PRE_CACHED_OFFLINE_ASSETS,
+    ...PRE_CACHED_REFERENCE_DATA.filter(a => !CORE_INSTALL_DATA.includes(a)),
+    ...satelliteTiles
+  ];
   const buildMatches = marker && (await marker.text()) === BUILD_ID;
   const cachedChecks = await Promise.all(allOfflineAssets.map(asset => cache.match(asset)));
   if (buildMatches && cachedChecks.every(Boolean)) return;
 
-  if (!(await hasEnoughStorageQuota())) {
-    throw new Error('瀏覽器剩餘儲存空間不足（需約 25 MB 以上）');
-  }
-
   const total = allOfflineAssets.length;
-  let completed = 0;
+  const satelliteAssetStart = total - satelliteTiles.length;
+  const missingSatelliteTiles = cachedChecks
+    .slice(satelliteAssetStart)
+    .filter(response => !response).length;
+  const estimatedRequiredBytes = 25 * 1024 * 1024 + missingSatelliteTiles * 12000;
+  const estimatedRequiredMb = Math.ceil(estimatedRequiredBytes / (1024 * 1024));
+  if (!(await hasEnoughStorageQuota(estimatedRequiredBytes))) {
+    throw new Error(`瀏覽器剩餘儲存空間不足（需約 ${estimatedRequiredMb} MB 以上，含聖經地區衛星圖磚）`);
+  }
 
-  for (let index = 0; index < allOfflineAssets.length; index++) {
-    const asset = allOfflineAssets[index];
-    if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
-    if (cachedChecks[index] && buildMatches) {
-      completed++;
-      continue;
-    }
-    const existing = cachedChecks[index] || await cache.match(asset);
-    if (existing && !marker) {
-      completed++;
-      continue;
-    }
-    const response = await fetch(asset, { signal });
-    if (!response.ok) {
-      throw new Error(`Failed to cache offline asset ${asset}: ${response.status}`);
-    }
-    if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
-    await cache.put(asset, response);
-    completed++;
-    if (completed === total || completed % 5 === 0) {
-      await sendOfflineStatus(source, 'downloading', null, { completed, total });
+  let completed = 0;
+  let nextIndex = 0;
+  let downloadError = null;
+
+  async function downloadAssets() {
+    while (requestId === offlineAccessRequestId && offlineAccessEnabled && !downloadError) {
+      const index = nextIndex++;
+      if (index >= allOfflineAssets.length) return;
+      const asset = allOfflineAssets[index];
+      if (cachedChecks[index] && buildMatches) {
+        completed++;
+        continue;
+      }
+      const existing = cachedChecks[index] || await cache.match(asset);
+      if (existing && (!marker || satelliteTileSet.has(asset))) {
+        completed++;
+        continue;
+      }
+      try {
+        const response = await fetch(asset, { mode: 'cors', signal });
+        if (!response.ok) {
+          throw new Error(`Failed to cache offline asset ${asset}: ${response.status}`);
+        }
+        if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
+        await cache.put(asset, response);
+        completed++;
+        if (completed === total || completed % 25 === 0) {
+          await sendOfflineStatus(source, 'downloading', null, { completed, total });
+        }
+      } catch (error) {
+        downloadError = error;
+      }
     }
   }
+
+  await Promise.all(Array.from({ length: Math.min(6, total) }, downloadAssets));
+  if (downloadError) throw downloadError;
+  if (requestId !== offlineAccessRequestId || !offlineAccessEnabled) return;
+
+  const cachedRequests = await cache.keys();
+  await Promise.all(cachedRequests.map(request => {
+    const url = new URL(request.url);
+    return url.origin === SATELLITE_TILE_ORIGIN
+      && url.pathname.startsWith(SATELLITE_TILE_PATH_PREFIX)
+      && !satelliteTileSet.has(request.url)
+      ? cache.delete(request)
+      : Promise.resolve(false);
+  }));
+
   if (requestId === offlineAccessRequestId && offlineAccessEnabled) {
     await cache.put(OFFLINE_BUILD_MARKER_URL, new Response(BUILD_ID));
   }
@@ -386,10 +456,19 @@ async function networkFirst(event, cacheName) {
 
 function staleWhileRevalidate(event, cacheName) {
   const cachePromise = caches.open(cacheName);
+  const ignoreVary = new URL(event.request.url).origin === self.location.origin;
   const cachedPromise = cachePromise.then((cache) =>
-    cache.match(event.request, { ignoreVary: new URL(event.request.url).origin === self.location.origin })
+    cache.match(event.request, { ignoreVary })
   );
-  const updatePromise = cachePromise.then((cache) => fetchAndCache(cache, event.request));
+  const updatePromise = cachePromise.then(async (cache) => {
+    try {
+      return await fetchAndCache(cache, event.request);
+    } catch (error) {
+      const cached = await cache.match(event.request, { ignoreVary });
+      if (cached) return cached;
+      throw error;
+    }
+  });
 
   event.waitUntil(updatePromise.catch((error) => {
     console.warn(`Could not refresh cached resource: ${event.request.url}`, error);
@@ -404,6 +483,31 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (/^(?:[a-z0-9-]+\.)?tile\.openstreetmap\.org$/i.test(url.hostname)) return;
+
+  const isSatelliteTile = url.origin === SATELLITE_TILE_ORIGIN
+    && url.pathname.startsWith(SATELLITE_TILE_PATH_PREFIX);
+  if (isSatelliteTile) {
+    event.respondWith((async () => {
+      const enabled = await loadOfflineAccessPreference();
+      if (!enabled) return fetch(request);
+
+      const offlineCache = await caches.open(OFFLINE_CACHE);
+      const cached = await offlineCache.match(request, { ignoreVary: true });
+      if (cached && self.navigator?.onLine === false) return cached;
+      try {
+        const response = await fetch(request);
+        if (response.ok || response.type === 'opaque') {
+          await offlineCache.put(request, response.clone());
+          return response;
+        }
+        return cached || response;
+      } catch (error) {
+        if (cached) return cached;
+        throw error;
+      }
+    })());
+    return;
+  }
 
   if (request.mode === 'navigate') {
     event.respondWith(networkFirst(event, APP_CACHE));

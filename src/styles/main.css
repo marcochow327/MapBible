@@ -69,6 +69,10 @@ body {
     margin: 0 10px 10px !important;
 }
 
+#map .leaflet-bottom.leaflet-left {
+    z-index: 1101;
+}
+
 .map-type-control__toggle,
 .map-type-control__option {
     border: 1px solid #c8c0b4;
@@ -86,7 +90,7 @@ body {
     border-radius: 9px;
     background: #fffdf9;
     box-shadow: 0 1px 5px rgba(39, 31, 24, 0.28);
-    font-size: 19px;
+    font-size: 28.5px;
 }
 
 .map-type-control__panel {
@@ -203,10 +207,60 @@ body {
 
 /* 側邊欄：手機版 (Mobile) */
 @media (max-width: 767px) {
+    #searchContainer {
+        width: calc(100vw - 234px) !important;
+    }
+
     #menuDropdown {
         top: 4.75rem !important;
         width: 18rem;
         max-width: calc(100vw - 2rem);
+    }
+
+    .leaflet-control-attribution {
+        font-size: 8px;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+
+    .map-type-control {
+        margin-bottom: 30px !important;
+    }
+
+    #menuDropdown:not(.hidden) {
+        display: flex;
+        flex-direction: column;
+        height: min(80vh, 37rem);
+        height: min(80dvh, 37rem);
+    }
+
+    #menuContent {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    #mainModeList:not(.hidden),
+    #journeySubList:not(.hidden) {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-color: rgba(120, 113, 108, 0.55) transparent;
+        scrollbar-width: thin;
+    }
+
+    #mainModeList:not(.hidden)::-webkit-scrollbar,
+    #journeySubList:not(.hidden)::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    #mainModeList:not(.hidden)::-webkit-scrollbar-thumb,
+    #journeySubList:not(.hidden)::-webkit-scrollbar-thumb {
+        background-color: rgba(120, 113, 108, 0.55);
+        border-radius: 999px;
     }
 
     #sidebar {
@@ -3999,7 +4053,7 @@ ol.bible-chat-list {
 
     .bible-chat-widget {
         right: 0.65rem;
-        bottom: calc(0.65rem + env(safe-area-inset-bottom));
+        bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom));
     }
 
     body.progress-active .bible-chat-widget {
@@ -5301,7 +5355,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 }
 
 #zionPanelMinigames.is-campaign-active .zion-panel-body {
-    overflow: hidden;
+    overflow: auto;
 }
 
 #zionPanelMinigames.is-story-mode-active {
@@ -5436,7 +5490,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .zion-exodus-game {
     display: flex;
     flex: 1;
-    min-height: 0;
+    min-height: min-content;
     flex-direction: column;
     gap: 0.65rem;
     overflow: hidden;
@@ -6737,7 +6791,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     left: 50%;
     bottom: 24px;
     transform: translateX(-50%);
-    z-index: 950;
+    z-index: 1101;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -6819,3 +6873,53 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 /* =========================================================== */
 /* =========================== 完 ============================ */
 /* =========================================================== */
+
+#zionPanelMinigames.is-story-mode-active.is-campaign-active {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    transform: none;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: #17201c;
+}
+
+#zionPanelMinigames.is-story-mode-active.is-campaign-active .zion-panel-header {
+    display: none;
+}
+
+#zionPanelMinigames.is-story-mode-active.is-campaign-active .zion-panel-body {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0 !important;
+    overflow: hidden;
+}
+
+#zionPanelMinigames.is-story-mode-active.is-campaign-active .zion-exodus-game {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+}
+
+#readingProgressContainer:has(#zionPanelMinigames.is-story-mode-active.is-campaign-active) .zion-side-dock,
+#readingProgressContainer:has(#zionPanelMinigames.is-story-mode-active.is-campaign-active) #zionMissionObjectives {
+    display: none !important;
+}

@@ -24,7 +24,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 
 ### 架構與離線支援
 
-Vite 將 `index.html` 建置為靜態網站。現行瀏覽器功能仍由傳統 JavaScript 模組執行；`src/` 是執行程式的來源，`json/` 是譯本資料的來源。`prebuild` 和 `pretest` 會透過 `scripts/sync-static-assets.js` 將這些檔案同步至 `public/`。TypeScript 模組可由型別檢查，但尚未取代現行瀏覽器執行入口。
+Vite 將 `index.html` 建置為靜態網站。`src/` 是執行程式的來源，`json/` 是譯本資料的來源。`prebuild` 和 `pretest` 會透過 `scripts/sync-static-assets.js` 將既有靜態腳本與譯本同步至 `public/`；故事模式的 React／TypeScript 戰役則由 Vite 打包。
 
 正式 Service Worker 位於 `public/service-worker.js`，採四階段漸進快取：安裝時僅預先快取應用程式外殼與 `locations.csv`；其餘參照資料（旅程、族譜、地理勢力、聖經書卷信息與 FAQ CSV）於首次使用時按需快取，並依以下備援順序運作：
 
@@ -40,7 +40,7 @@ Vite 將 `index.html` 建置為靜態網站。現行瀏覽器功能仍由傳統 
 
 新增地點資料採用 [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data)，依 CC BY 4.0 授權並附來源標示；本專案只採用該資料集標示為 Wikidata 來源的點座標。該資料集另含 ODbL 1.0 的 OpenStreetMap 衍生資料，本次未採用其座標。 [聖經地理資訊網－聖經地名簡介](https://biblegeography.holylight.org.tw/index/condensedbible_list)僅作地名及座標交叉查核，不批次複製其內容。3D 聖城之 PBR 材質貼圖採用 [Poly Haven](https://polyhaven.com/)（CC0-1.0），3D 骨架人物與毛驢模型採用 [Quaternius](https://quaternius.com/)（CC0-1.0），於啟用離線存取時於背景自動快取。
 
-地圖類型選單只保留三種樣式，依序為「衛星地圖」（Esri）、「地形地圖」（離線 Natural Earth）及「街道地圖」（OpenStreetMap）。地形地圖的 50m 全球國界在地圖顯示時載入；聖經地區的 50m 地形陰影與相對高度色彩、10m 國界、主要河流／湖泊及城市標籤則延遲載入並在區域縮放時顯示。地形陰影不是航空／衛星照片。衛星與街道圖磚僅在連線時按需載入、不批次下載或加入離線快取；離線模式使用 Natural Earth 地形地圖。各圖層會標示 Natural Earth、Esri 或 OpenStreetMap 等來源。執行 `npm run sync:map` 可更新 Natural Earth 向量資料；執行 `npm run sync:map-relief` 可更新區域地形圖（需要 Python 與 Pillow）。Natural Earth 資料屬公有領域。譯本及其他資料集的來源與再散布條件尚待確認，請勿據此推定其授權。更多來源與授權資訊請見應用程式選單中的「致謝與授權」。
+地圖類型選單只保留三種樣式，依序為「衛星地圖」（線上 Esri World Imagery；離線使用快取的 NASA GIBS MODIS Terra）、「地形地圖」（Natural Earth）及「街道地圖」（OpenStreetMap）。衛星地圖是預設底圖；啟用離線存取時會下載聖經地區 NASA GIBS 0–8 級圖磚作離線備援。線上衛星圖層保留精簡 Esri 來源署名，離線 NASA GIBS 與街道 OpenStreetMap 也依目前圖層顯示來源；Natural Earth 與 Leaflet 授權列於「設定 → 鳴謝」。離線備援固定使用 2026-11-20 快照；街道圖磚僅在連線時載入。地形地圖仍可手動選擇；其 50m 全球國界在地圖顯示時載入，區域地形陰影、10m 國界、主要河流／湖泊及城市標籤則延遲載入。執行 `npm run sync:map` 可更新 Natural Earth 向量資料；執行 `npm run sync:map-relief` 可更新區域地形圖（需要 Python 與 Pillow）。Natural Earth 資料屬公有領域。譯本及其他資料集的來源與再散布條件尚待確認，請勿據此推定其授權。更多來源與授權資訊請見應用程式選單中的「致謝與授權」。
 
 ```text
 GitHub 原始碼、譯本與參照資料
@@ -92,7 +92,7 @@ GitHub 原始碼、譯本與參照資料
 
 ### 開始使用與檢查
 
-需要 Node.js。在專案根目錄執行：
+需要 Node.js 22.18 或更新版本。在專案根目錄執行：
 
 ```bash
 npm install
@@ -149,7 +149,7 @@ MapBible is a web application that supports Bible reading with an interactive ma
 
 ### Architecture and Offline Support
 
-Vite builds `index.html` into a static website. The active browser features still run through legacy JavaScript modules; `src/` is the runtime source and `json/` is the translation-data source. The `prebuild` and `pretest` hooks use `scripts/sync-static-assets.js` to synchronize these files into `public/`. The TypeScript modules are type-checked but have not replaced the active browser entry point.
+Vite builds `index.html` into a static website. `src/` is the runtime source and `json/` is the translation-data source. The `prebuild` and `pretest` hooks synchronize legacy scripts and translation files into `public/`; Vite bundles Story Mode's React and TypeScript campaign.
 
 The production Service Worker is `public/service-worker.js`, using staged caching: installation precaches only the app shell and `locations.csv`, while remaining CSV datasets and unlocked 3D character `.glb` assets cache on demand at runtime. Reference data follows this fallback order:
 
@@ -159,13 +159,13 @@ The production Service Worker is `public/service-worker.js`, using staged cachin
 
 Run `npm run sync:data` to refresh the CSV snapshots. The command downloads and validates the configured spreadsheet data; the build does not download new snapshots automatically. Service Worker updates preserve the reference-data cache. If an update installation fails, the existing version remains available. The browser must reconnect to receive a new site version and refresh its caches.
 
-The **Offline Access** checkbox defaults on for desktop broadband and opt-in on mobile/constrained networks. When enabled, the Service Worker checks storage quota and downloads CUV, KJV, simplified offline basemaps, remaining CSVs, and 3D world textures/nature models; NCV, BBE, and unlocked 3D character `.glb` files cache automatically when opened. See the [offline resource loading plan](docs/0.%20offline.md) for measured file sizes and staged-loading priorities, and [Performance & Asset SOP](docs/0.%20Optimization.md) for asset budgets and export standards.
+The **Offline Access** checkbox defaults on for desktop broadband and opt-in on mobile/constrained networks. When enabled, the Service Worker checks storage quota and downloads CUV, KJV, Natural Earth basemaps, 3,244 NASA GIBS offline satellite fallback tiles for the biblical region (zoom 0–8; about 29 MB), remaining CSVs, and 3D world textures/nature models; NCV, BBE, and unlocked 3D character `.glb` files cache automatically when opened. Online satellite imagery uses Esri World Imagery; the offline fallback uses a pinned NASA GIBS snapshot dated 2026-11-20. See the [offline resource loading plan](docs/0.%20offline.md) for estimated file sizes and staged-loading priorities, and [Performance & Asset SOP](docs/0.%20Optimization.md) for asset budgets and export standards.
 
 Reading progress and rewards are stored in origin-scoped browser `localStorage` under the stable key `mapbible-reading-progress`, with a schema version. They are separate from Service Worker CacheStorage, so normal app deployments and Service Worker cache updates do not remove them. After Firebase is configured, players can optionally sign in with Google to sync progress through Firestore; guest mode and local saves remain available. Divergent local and cloud progress prompts the player to choose, with a backup of the other copy. See [Google sign-in and progress sync](docs/2.%20firebase-setup.md) for setup. Local data remains tied to the current browser profile and site origin; a signed-in cloud copy can be used after clearing site data or switching browsers/devices/domains.
 
 New place records use [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data), licensed under CC BY 4.0 with attribution. This project uses only point coordinates marked as Wikidata-sourced; the dataset also contains OpenStreetMap-derived data under ODbL 1.0, whose coordinates are not used here. [Bible Geography — Condensed Bible Place List](https://biblegeography.holylight.org.tw/index/condensedbible_list) is used only for cross-checking names and coordinates, not for bulk copying. 3D Zion PBR material textures are sourced from [Poly Haven](https://polyhaven.com/) (CC0-1.0) and rigged 3D character/donkey models from [Quaternius](https://quaternius.com/) (CC0-1.0), cached in the background when Offline Access is enabled.
 
-The map-type selector keeps three styles, in this order: Satellite map (Esri), Terrain map (offline Natural Earth), and Street map (OpenStreetMap). The Terrain map loads its 50m global country layer when shown, while shaded relief, 10m biblical-region boundaries, major rivers/lakes, and city labels load later at regional zoom levels. The relief image communicates relative terrain, not aerial imagery, exact elevations, or contour lines. These Natural Earth datasets are cached for offline use when Offline Access is enabled. Satellite and street tiles load on demand when online and are not bulk-downloaded or included in the offline cache; the Terrain map remains available offline. Attribution is displayed for Natural Earth, Esri, and OpenStreetMap contributors as applicable. Run `npm run sync:map` to refresh Natural Earth vector data, or `npm run sync:map-relief` to regenerate the regional terrain image (requires Python and Pillow). Sources and licensing notes are available in the app’s **Acknowledgements & Licenses** menu item. The sources and redistribution terms for Bible translations still need confirmation; do not infer their licenses from this repository.
+The map-type selector keeps three styles, in this order: Satellite map (Esri World Imagery online; NASA GIBS MODIS Terra offline fallback), Terrain map (Natural Earth), and Street map (OpenStreetMap). Satellite is the default basemap; Offline Access downloads 3,244 NASA GIBS tiles for the biblical region at zoom levels 0–8 (about 29 MB) and serves them offline. The offline imagery uses a pinned 2026-11-20 snapshot; online satellite tiles use Esri. The Terrain map remains a selectable Natural Earth option; its 50m global country layer loads when shown, while shaded relief, 10m biblical-region boundaries, major rivers/lakes, and city labels load later at regional zoom levels. The relief image communicates relative terrain, not aerial imagery, exact elevations, or contour lines. These Natural Earth datasets are also cached for offline use when Offline Access is enabled. The compact Esri credit remains on the online map, while Natural Earth and Leaflet licensing details are in the app’s **Acknowledgements & Licenses**; NASA GIBS and OpenStreetMap credits remain with their active layers. Run `npm run sync:map` to refresh Natural Earth vector data, or `npm run sync:map-relief` to regenerate the regional terrain image (requires Python and Pillow). The sources and redistribution terms for Bible translations still need confirmation; do not infer their licenses from this repository.
 
 ```text
 GitHub source, translations, and reference data
@@ -217,7 +217,7 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
 
 ### Getting Started and Checks
 
-Install Node.js, then run these commands from the project root:
+Install Node.js 22.18 or later, then run these commands from the project root:
 
 ```bash
 npm install

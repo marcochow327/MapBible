@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const runtimeFiles = ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'Bio.js', 'main.js', 'bible-chatbot.js', 'zion-turnbased-game.js'];
+const runtimeFiles = ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'Bio.js', 'main.js', 'bible-chatbot.js', 'register-service-worker.js'];
 const translationFiles = ['bbe.json', 'cuv.json', 'kjv.json', 'ncv.json'];
 const markerFiles = ['marker-icon.png', 'marker-icon-2x.png', 'marker-shadow.png'];
 

@@ -4,7 +4,7 @@ let map;
 let marker;
 let markerCluster;
 let mapTypeLayers = {};
-let selectedMapType = 'offline';
+let selectedMapType = 'satellite';
 let offlineBasemapUnavailable = false;
 let mapTypeControlRoot = null;
 let mapTypeControlOptions = [];
@@ -308,8 +308,8 @@ async function loadOfflineBasemap() {
             offlineBasemapLoad = null;
             offlineBasemapUnavailable = true;
             updateMapTypeControl();
-            if (selectedMapType === 'offline' && navigator.onLine !== false) {
-                selectMapType('terrain');
+            if (selectedMapType === 'terrain' && navigator.onLine !== false) {
+                selectMapType('satellite');
             }
             console.warn('Global offline map could not be loaded:', error);
         });
@@ -338,8 +338,9 @@ function scheduleRegionalBasemapLoad() {
 }
 
 function isMapTypeAvailable(type) {
-    if (type === 'offline') return !offlineBasemapUnavailable;
-    return ['street', 'satellite'].includes(type) && navigator.onLine !== false;
+    if (type === 'terrain') return !offlineBasemapUnavailable;
+    if (type === 'satellite') return true;
+    return type === 'street' && navigator.onLine !== false;
 }
 
 function updateMapTypeControl() {
@@ -349,13 +350,13 @@ function updateMapTypeControl() {
     const labels = english
         ? {
             title: 'Map type',
-            offline: 'Terrain map',
+            terrain: 'Terrain map',
             street: 'Street map',
             satellite: 'Satellite map'
         }
         : {
             title: '地圖類型',
-            offline: '地形地圖',
+            terrain: '地形地圖',
             street: '街道地圖',
             satellite: '衛星地圖'
         };
@@ -378,6 +379,13 @@ function updateMapTypeControl() {
     }
 }
 
+function getMapTypeLayer(type) {
+    if (type !== 'satellite') return mapTypeLayers[type];
+    return navigator.onLine === false
+        ? mapTypeLayers.satelliteOffline
+        : mapTypeLayers.satellite;
+}
+
 function selectMapType(type) {
     if (!map || !isMapTypeAvailable(type)) return;
 
@@ -385,10 +393,10 @@ function selectMapType(type) {
     for (const layer of Object.values(mapTypeLayers)) {
         if (map.hasLayer(layer)) map.removeLayer(layer);
     }
-    if (type === 'offline') {
+    if (type === 'terrain') {
         void loadOfflineBasemap();
     } else {
-        mapTypeLayers[type].addTo(map);
+        getMapTypeLayer(type).addTo(map);
     }
 
     if (typeof map.invalidateSize === 'function') map.invalidateSize(false);
@@ -399,10 +407,15 @@ function selectMapType(type) {
 function handleMapConnectivityChange() {
     updateMapTypeControl();
     if (navigator.onLine === false) {
-        if (selectedMapType !== 'offline' && !offlineBasemapUnavailable) {
-            selectMapType('offline');
+        if (selectedMapType === 'street') {
+            selectMapType('satellite');
+        } else if (selectedMapType === 'satellite') {
+            selectMapType('satellite');
         }
         return;
+    }
+    if (selectedMapType === 'satellite') {
+        selectMapType('satellite');
     }
     if (navigator.onLine !== false && offlineBasemapUnavailable && MODE_SETTINGS[mode]?.showMap) {
         void loadOfflineBasemap();
@@ -418,7 +431,7 @@ function createMapTypeControl() {
         panel.setAttribute('role', 'group');
         panel.innerHTML = '<span class="map-type-control__heading"></span>';
 
-        mapTypeControlOptions = ['satellite', 'offline', 'street'].map(type => {
+        mapTypeControlOptions = ['satellite', 'terrain', 'street'].map(type => {
             const button = L.DomUtil.create('button', 'map-type-control__option', panel);
             button.type = 'button';
             button.addEventListener('click', () => selectMapType(type));
@@ -465,15 +478,16 @@ function setMapLayersVisible(visible) {
         return;
     }
 
-    for (const [type, layer] of Object.entries(mapTypeLayers)) {
-        if (type === selectedMapType && !map.hasLayer(layer)) {
+    const selectedLayer = getMapTypeLayer(selectedMapType);
+    for (const layer of Object.values(mapTypeLayers)) {
+        if (layer === selectedLayer && !map.hasLayer(layer)) {
             layer.addTo(map);
-        } else if (type !== selectedMapType && map.hasLayer(layer)) {
+        } else if (layer !== selectedLayer && map.hasLayer(layer)) {
             map.removeLayer(layer);
         }
     }
     if (typeof map.invalidateSize === 'function') map.invalidateSize(false);
-    if (selectedMapType === 'offline' || navigator.onLine === false) {
+    if (selectedMapType === 'terrain' || navigator.onLine === false) {
         void loadOfflineBasemap();
     } else {
         scheduleOfflineBasemapLoad();
@@ -578,7 +592,7 @@ function initializeOfflineAccessControl() {
                 : '正在下載離線資料…';
             const messages = {
                 downloading: downloadingLabel,
-                ready: '地圖及和合本、KJV 可離線使用',
+                ready: '衛星及地形地圖、和合本、KJV 可離線使用',
                 disabled: '已關閉並清除離線資料',
                 failed: event.data.error || '下載失敗，請檢查網路或儲存空間'
             };
@@ -704,6 +718,7 @@ function initApp(initialLandingMode) {
         maxZoom: 19,
         preferCanvas: true
     }).setView([31.5, 35], 5);
+    map.attributionControl.setPrefix(false);
     map.getContainer().style.backgroundColor = '#b8d3df';
 
     const offlineWorldPane = map.createPane('offlineWorldPane');
@@ -718,13 +733,11 @@ function initApp(initialLandingMode) {
     offlinePlaceLabelPane.style.zIndex = '194';
     offlinePlaceLabelPane.style.pointerEvents = 'none';
 
-    const offlineAttribution = 'Made with <a href="https://www.naturalearthdata.com/">Natural Earth</a>.';
     offlineWorldCountriesLayer = L.geoJSON(null, {
         pane: 'offlineWorldPane',
         renderer: L.canvas({ pane: 'offlineWorldPane' }),
         style: getOfflineCountryStyle,
-        interactive: false,
-        attribution: offlineAttribution
+        interactive: false
     }).addTo(map);
     offlineRegionalTerrainLayer = L.imageOverlay(
         '/data/natural-earth-50m-biblical-relief.webp',
@@ -732,8 +745,7 @@ function initApp(initialLandingMode) {
         {
             pane: 'offlineTerrainPane',
             interactive: false,
-            alt: 'Natural Earth shaded relief with relative-elevation colors',
-            attribution: offlineAttribution
+            alt: 'Natural Earth shaded relief with relative-elevation colors'
         }
     );
     offlineRegionalTerrainLayer.on('load', () => performance.mark('mapbible:regional-terrain-ready'));
@@ -762,15 +774,22 @@ function initApp(initialLandingMode) {
                     className: 'offline-map-feature-tooltip'
                 });
             }
-        },
-        attribution: offlineAttribution
+        }
     });
 
     const openStreetMapAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     mapTypeLayers = {
         satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
             maxZoom: 19,
-            attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Community'
+            attribution: 'Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community'
+        }),
+        satelliteOffline: L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2026-11-20/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpeg', {
+            maxZoom: 19,
+            maxNativeZoom: 8,
+            minZoom: 0,
+            bounds: [[5, -15], [52, 65]],
+            noWrap: true,
+            attribution: 'Imagery &copy; <a href="https://earthdata.nasa.gov/gibs">NASA GIBS</a> (MODIS Terra)'
         }),
         street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
@@ -779,14 +798,19 @@ function initApp(initialLandingMode) {
     };
     for (const [type, layer] of Object.entries(mapTypeLayers)) {
         layer.on('tileerror', () => {
-            if (navigator.onLine === false && selectedMapType === type) handleMapConnectivityChange();
+            const isSatelliteLayer = type === 'satellite' || type === 'satelliteOffline';
+            const isSelectedLayer = selectedMapType === type
+                || (selectedMapType === 'satellite' && isSatelliteLayer);
+            if (navigator.onLine === false && isSelectedLayer && map.hasLayer(layer)) {
+                selectMapType('terrain');
+            }
         });
     }
     createMapTypeControl();
     window.addEventListener('online', handleMapConnectivityChange);
     window.addEventListener('offline', handleMapConnectivityChange);
     window.addEventListener('mapbible:settings-changed', updateMapTypeControl);
-    window.OFFLINE_BASEMAP_READY = (selectedMapType === 'offline' || navigator.onLine === false)
+    window.OFFLINE_BASEMAP_READY = (selectedMapType === 'terrain' || navigator.onLine === false)
         && MODE_SETTINGS[initialLandingMode]?.showMap
         ? loadOfflineBasemap()
         : Promise.resolve();
@@ -2861,6 +2885,7 @@ window.addEventListener('load', async function() {
         if (menuBtn && menuDropdown) {
             menuBtn.onclick = event => {
                 event.stopPropagation();
+                if (menuDropdown.classList.contains('hidden')) resetMenu();
                 menuDropdown.classList.toggle('hidden');
             };
             menuDropdown.onclick = event => event.stopPropagation();

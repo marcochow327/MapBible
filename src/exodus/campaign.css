@@ -1,0 +1,424 @@
+.exodus-tactics {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    min-height: min-content;
+    gap: .5rem;
+    grid-template-rows: auto minmax(17rem, 1fr) auto auto;
+    color: #f2e8d1;
+}
+
+.exodus-hud-top, .exodus-hud-bottom, .exodus-footer {
+    border: 1px solid #786b4e;
+    background: #282d26;
+    padding: .45rem .65rem;
+}
+
+.exodus-hud-top h3, .exodus-dialog h4 {
+    margin: .08rem 0 .28rem;
+    color: #f3d695;
+    font-size: 1.22rem;
+    font-weight: 700;
+}
+
+.exodus-hud-top p, .exodus-footer {
+    font-size: .77rem;
+}
+
+.exodus-kicker, .exodus-reference {
+    color: #e1c68b;
+    font-size: .74rem;
+}
+
+.exodus-tools { margin-top: .35rem; }
+
+.exodus-tactics button, .exodus-dialog button {
+    padding: .25rem .52rem;
+    border: 1px solid #89794f;
+    border-radius: .15rem;
+    background: #3e4439;
+    color: #f3e7cb;
+    font-size: .76rem;
+    cursor: pointer;
+}
+
+.exodus-tactics button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+.exodus-tactics button[aria-pressed="true"], .exodus-tactics .exodus-primary, .exodus-dialog .exodus-primary {
+    border-color: #d9b773;
+    color: #fff0c5;
+    background: #6f512d;
+}
+
+.exodus-tactics button:focus-visible, .exodus-board:focus-visible, .exodus-dialog button:focus-visible {
+    outline: 2px solid #f8d886;
+    outline-offset: 2px;
+}
+
+.exodus-turn-card {
+    display: grid;
+    align-content: start;
+    justify-items: end;
+    margin-left: auto;
+    border-left: 1px solid #786b4e;
+    padding-left: .7rem;
+    font-size: .76rem;
+}
+
+.exodus-turn-card strong { color: #fff7e4; font-size: 1.2rem; }
+
+.exodus-field {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    isolation: isolate;
+}
+
+.exodus-board {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-shadow: inset 0 0 0 1px #8f7d56;
+    background: #1b292b;
+    touch-action: none;
+    cursor: grab;
+}
+
+.exodus-board:active { cursor: grabbing; }
+.exodus-board.is-painting { cursor: crosshair; }
+
+.exodus-minimap {
+    position: absolute;
+    right: .45rem;
+    bottom: .45rem;
+    width: clamp(6.25rem, 16vw, 12rem);
+    padding: .26rem;
+    border: 1px solid #9d8960;
+    background: #222620ef;
+    font-size: .67rem;
+}
+
+.exodus-minimap canvas { width: 100%; height: auto; cursor: crosshair; }
+
+.exodus-terrain-painter, .exodus-map-error {
+    position: absolute;
+    top: .35rem;
+    right: .35rem;
+    z-index: 1;
+    max-width: calc(100% - .7rem);
+    padding: .24rem .4rem;
+    background: #282d26f5;
+    color: #f2e8d1;
+    font-size: .72rem;
+}
+
+.exodus-terrain-painter select {
+    margin-inline: .22rem;
+    border: 1px solid #89794f;
+    background: #3e4439;
+}
+
+.exodus-terrain-painter button + button { margin-left: .22rem; }
+.exodus-terrain-painter p { margin: .22rem 0 0; }
+.exodus-map-error { top: 2.5rem; }
+
+.exodus-map-key {
+    position: absolute;
+    left: .35rem;
+    top: .35rem;
+    padding: .18rem .35rem;
+    background: #262724e8;
+    font-size: .66rem;
+    pointer-events: none;
+}
+
+.exodus-map-key span { color: #f3d695; }
+
+.exodus-hud-bottom {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+    gap: .55rem;
+}
+
+.exodus-inspector {
+    display: flex;
+    align-items: start;
+    gap: .4rem;
+    font-size: .78rem;
+}
+
+.exodus-inspector.is-enemy { grid-column: 3; }
+.exodus-inspector small, .exodus-inspector label { display: block; font-size: .66rem; }
+.exodus-inspector meter { width: 3rem; height: .58rem; }
+
+.exodus-portrait {
+    flex: none;
+    width: 3.1rem;
+    height: auto;
+    border: 1px solid #a28b60;
+    image-rendering: pixelated;
+}
+
+.exodus-orders p { margin-bottom: .32rem; min-height: 1.2rem; font-size: .78rem; }
+.exodus-footer { align-items: center; }
+
+.exodus-dialog {
+    width: min(35rem, calc(100% - 2rem));
+    max-height: calc(100% - 2rem);
+    margin: auto;
+    padding: .9rem;
+    border: 2px solid #a38b58;
+    border-radius: .3rem;
+    background: #282d26;
+    color: #f2e8d1;
+    box-shadow: 0 .6rem 3rem #111b;
+}
+
+.exodus-dialog::backdrop { background: #14181775; }
+.exodus-dialog-body { line-height: 1.55; }
+.exodus-reference { margin-top: .38rem; }
+.exodus-dialog-actions { justify-content: end; margin-top: .8rem; }
+
+@media (max-width: 900px) {
+    .exodus-hud-bottom { grid-template-columns: 1fr 1fr; }
+    .exodus-orders { grid-column: 1 / -1; grid-row: 1; }
+    .exodus-inspector.is-enemy { grid-column: 2; }
+}
+
+@media (max-width: 540px) {
+    .exodus-tactics { grid-template-rows: auto minmax(14rem, 37dvh) auto auto; }
+    .exodus-hud-top { position: relative; padding-right: .5rem; }
+    .exodus-hud-top h3 { margin-right: 6rem; }
+    .exodus-turn-card { position: absolute; top: .35rem; right: .4rem; background: #282d26; font-size: .64rem; }
+    .exodus-turn-card strong { font-size: .9rem; }
+    .exodus-hud-top .exodus-kicker { margin-right: 7rem; }
+}
+
+.exodus-tactics {
+    position: relative;
+    display: block;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.exodus-field {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+}
+
+.exodus-board { z-index: 0; }
+.exodus-minimap { z-index: 2; bottom: .7rem; }
+.exodus-map-key { z-index: 2; }
+
+.exodus-turn-card {
+    position: absolute;
+    top: calc(.55rem + env(safe-area-inset-top));
+    right: .65rem;
+    z-index: 3;
+    justify-items: end;
+    margin: 0;
+    border: 1px solid #b59c69;
+    border-radius: .35rem;
+    padding: .4rem .6rem;
+    background: #202720eF;
+    color: #fff7e4;
+    font-size: .72rem;
+    text-shadow: 0 1px 2px #000;
+}
+
+.exodus-turn-card strong { font-size: 1.15rem; }
+
+.exodus-campaign-dock {
+    position: absolute;
+    top: 50%;
+    left: .65rem;
+    z-index: 8;
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+    padding: .35rem;
+    border: 1px solid #cfb981;
+    border-radius: .6rem;
+    background: #202720ed;
+    box-shadow: 0 5px 18px #0008;
+    transform: translateY(-50%);
+}
+
+.exodus-campaign-dock button {
+    display: grid;
+    justify-items: center;
+    gap: .12rem;
+    min-width: 4.25rem;
+    padding: .45rem .3rem;
+    border: 1px solid transparent;
+    border-radius: .35rem;
+    background: transparent;
+    color: #f5e9c9;
+    font-size: .68rem;
+    font-weight: 700;
+}
+
+.exodus-campaign-dock button span:first-child { font-size: 1.2rem; }
+.exodus-campaign-dock button:hover,
+.exodus-campaign-dock button[aria-expanded="true"] { border-color: #d8bc86; background: #526047; }
+
+.exodus-side-panel,
+.exodus-command-panel,
+.exodus-outcome {
+    position: absolute;
+    z-index: 5;
+    border: 1px solid #b59c69;
+    border-radius: .45rem;
+    background: #202720f2;
+    color: #f2e8d1;
+    box-shadow: 0 8px 26px #0008;
+}
+
+.exodus-side-panel {
+    top: calc(.6rem + env(safe-area-inset-top));
+    bottom: calc(.6rem + env(safe-area-inset-bottom));
+    left: 5.4rem;
+    z-index: 6;
+    display: flex;
+    width: min(21rem, calc(100vw - 6rem));
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.exodus-side-panel > header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    padding: .5rem .65rem;
+    border-bottom: 1px solid #796b4f;
+}
+
+.exodus-side-panel h3,
+.exodus-side-panel h4 { margin: 0; color: #f3d695; }
+.exodus-side-panel h3 { font-size: 1rem; }
+.exodus-side-panel h4 { margin-bottom: .35rem; font-size: .82rem; }
+.exodus-side-panel > header button { padding: .1rem .5rem; font-size: 1.2rem; }
+.exodus-roster { padding: .5rem; }
+.exodus-roster + .exodus-roster { border-top: 1px solid #655b46; }
+.exodus-roster button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: .45rem;
+    margin-top: .25rem;
+    padding: .3rem;
+    text-align: left;
+}
+.exodus-allies button { border-color: #4b8ac6; background: #173c59; }
+.exodus-enemies button { border-color: #a64e43; background: #572a27; }
+.exodus-roster button.is-selected { outline: 2px solid #f3d695; }
+.exodus-roster button span { display: grid; min-width: 0; }
+.exodus-roster button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exodus-roster button small { font-size: .65rem; }
+.exodus-roster .exodus-portrait { width: 2rem; }
+
+.exodus-objectives,
+.exodus-settings { padding: .75rem; overflow: auto; }
+.exodus-objectives h4:not(:first-child) { margin-top: .8rem; }
+.exodus-objectives p { margin: .35rem 0; font-size: .78rem; line-height: 1.5; }
+.exodus-settings { display: grid; align-content: start; gap: .45rem; }
+
+.exodus-command-panel {
+    bottom: calc(.7rem + env(safe-area-inset-bottom));
+    left: 5.4rem;
+    width: min(25rem, calc(100vw - 6.2rem));
+    padding: .5rem;
+}
+
+.exodus-command-panel .exodus-inspector { align-items: center; }
+.exodus-command-panel .exodus-inspector small,
+.exodus-command-panel .exodus-inspector label { font-size: .63rem; }
+.exodus-command-panel .exodus-portrait { width: 2.45rem; }
+.exodus-command-panel p { margin: .3rem 0; font-size: .72rem; line-height: 1.35; }
+.exodus-command-hint { color: #f3d695; }
+.exodus-action-buttons,
+.exodus-skill-menu { display: flex; flex-wrap: wrap; gap: .35rem; }
+.exodus-skill-menu { margin-top: .35rem; padding-top: .35rem; border-top: 1px solid #786b4e; }
+.exodus-skill-menu p { width: 100%; }
+
+.exodus-outcome {
+    top: 50%;
+    left: 50%;
+    z-index: 9;
+    min-width: 14rem;
+    padding: 1rem;
+    text-align: center;
+    transform: translate(-50%, -50%);
+}
+.exodus-outcome strong { display: block; color: #f3d695; font-size: 1.25rem; }
+.exodus-outcome p { margin: .4rem 0; }
+.exodus-dialog-text { white-space: pre-line; }
+
+@media (max-width: 760px) {
+    .exodus-turn-card {
+        top: calc(.35rem + env(safe-area-inset-top));
+        right: .35rem;
+        padding: .3rem .42rem;
+        font-size: .64rem;
+    }
+
+    .exodus-turn-card strong { font-size: .96rem; }
+    .exodus-campaign-dock {
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0;
+        padding: .2rem .25rem calc(.2rem + env(safe-area-inset-bottom));
+        border-radius: .55rem .55rem 0 0;
+        transform: none;
+    }
+
+    .exodus-campaign-dock button {
+        min-width: 0;
+        padding: .25rem .1rem;
+        font-size: .62rem;
+    }
+
+    .exodus-campaign-dock button span:first-child { font-size: 1.05rem; }
+    .exodus-side-panel {
+        top: auto;
+        right: .4rem;
+        bottom: calc(4.2rem + env(safe-area-inset-bottom));
+        left: .4rem;
+        width: auto;
+        max-height: min(62dvh, 32rem);
+    }
+
+    .exodus-roster { overflow: auto; }
+    .exodus-command-panel {
+        right: min(5.45rem, 26vw);
+        bottom: calc(4.2rem + env(safe-area-inset-bottom));
+        left: .4rem;
+        width: auto;
+        max-height: 34dvh;
+        overflow: auto;
+        padding: .35rem;
+    }
+
+    .exodus-command-panel .exodus-inspector small:nth-of-type(2),
+    .exodus-command-panel .exodus-inspector label { display: none; }
+    .exodus-command-panel .exodus-portrait { width: 2rem; }
+    .exodus-command-panel p { font-size: .65rem; }
+    .exodus-minimap { right: .3rem; bottom: calc(4.35rem + env(safe-area-inset-bottom)); width: 5rem; }
+    .exodus-map-key { top: calc(.35rem + env(safe-area-inset-top)); }
+}

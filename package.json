@@ -34,6 +34,9 @@
   },
   "homepage": "https://github.com/marcochow327/MapBible#readme",
   "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.187.0",
     "@playwright/test": "^1.65.1",
     "@types/leaflet": "^1.9.23",
     "@types/node": "^26.6.11",
@@ -58,6 +61,8 @@
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^1.5.3",
     "papaparse": "^5.7.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "three": "^0.187.0",
     "zod": "^4.6.7"
   },

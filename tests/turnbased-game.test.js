@@ -1,155 +1,240 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    createZionBattleState,
-    endZionBattleTurn,
-    getZionBattleTerrain,
-    getZionMissionObjectiveProgress,
-    moveZionBattleUnit,
-    splitZionBattleSea,
-    ZION_BATTLE_MAX_TURNS
-} from '../src/zion-turnbased-game.js';
+    attack, attackRange, beginEnemyPhase, budget, canUse, createBattle, dangerRange, findPaths,
+    move, movementRange, resolveEnemyPhase, respond, useRoleSkill, useSkill, wait
+} from '../src/exodus/battle.ts';
+import {
+    CORRIDOR_WIDTH, EAST_SHORE_TILES, FAR_SHORE, HEIGHT, MAX_TURNS, SHORE, SINAI, START, WIDTH,
+    atSinai,
+    key, terrainAt
+} from '../src/exodus/mapData.ts';
+import { affinity, isEnemy, makeUnit, movementCost } from '../src/exodus/units.ts';
+import { exportTerrain } from '../src/exodus/terrainPainter.ts';
 
-test('Exodus battle opens a traversable sea corridor only after Moses splits the sea', () => {
-    const state = createZionBattleState();
-    assert.equal(getZionBattleTerrain(8, 4, state.seaSplit), 'sea');
-    assert.equal(splitZionBattleSea(state).ok, true);
-    assert.equal(getZionBattleTerrain(8, 4, state.seaSplit), 'crossing');
-    assert.equal(getZionBattleTerrain(9, 3, state.seaSplit), 'flame');
-    assert.equal(moveZionBattleUnit(state, 'moses', 7, 4).ok, false);
+function ready() {
+    const battle = createBattle();
+    respond(battle);
+    return battle;
+}
 
-    endZionBattleTurn(state);
-    assert.equal(moveZionBattleUnit(state, 'israelites-two', 8, 4).ok, true);
+function end(battle) {
+    beginEnemyPhase(battle);
+    resolveEnemyPhase(battle);
+}
+
+test('terrain painter exports a row-major grid without changing the live terrain or miracle', () => {
+    const edit = { x: 40, y: 27 };
+    const crossing = { x: 28, y: 13 };
+    const before = terrainAt(edit);
+    const { width, height, tiles } = JSON.parse(exportTerrain(new Map([[key(edit), 'oasis']])));
+    assert.equal(width, 48);
+    assert.equal(height, 32);
+    assert.equal(tiles.length, height);
+    assert.ok(tiles.every(row => row.length === width));
+    assert.deepEqual(tiles[edit.y][edit.x], { terrainType: 'oasis' });
+    assert.deepEqual(tiles[crossing.y][crossing.x], { terrainType: 'parted_sea' });
+    assert.equal(terrainAt(edit), before);
+    assert.equal(terrainAt(crossing), 'water');
+    assert.equal(terrainAt(crossing, true), 'seabed');
+    assert.equal(CORRIDOR_WIDTH, 8);
 });
 
-test('mission objectives track sea passage, Sinai arrivals, and the final outcome', () => {
-    const state = createZionBattleState();
-    assert.deepEqual(getZionMissionObjectiveProgress(state), {
-        seaSplit: false,
-        arrivedUnits: 0,
-        completed: false,
-        failed: false
-    });
-
-    splitZionBattleSea(state);
-    state.units[0].x = 13;
-    state.units[0].y = 6;
-    assert.deepEqual(getZionMissionObjectiveProgress(state), {
-        seaSplit: true,
-        arrivedUnits: 1,
-        completed: false,
-        failed: false
-    });
-
-    state.outcome = 'won';
-    assert.equal(getZionMissionObjectiveProgress(state).completed, true);
+test('stage one starts with Moses, Aaron, Miriam and three separate Israelite units', () => {
+    const battle = createBattle();
+    assert.deepEqual(battle.units.map(unit => unit.role),
+        ['moses', 'aaron', 'miriam', 'civilian', 'civilian', 'civilian']);
+    assert.equal(new Set(battle.units.map(key)).size, 6);
+    assert.equal(atSinai({ x: SINAI.x + 2, y: SINAI.y }), true);
 });
 
-test('battle units can only move to an unoccupied adjacent walkable cell once per turn', () => {
-    const state = createZionBattleState();
-    assert.equal(moveZionBattleUnit(state, 'moses', 6, 2).ok, false);
-    assert.equal(moveZionBattleUnit(state, 'moses', 6, 3).ok, true);
-    assert.equal(moveZionBattleUnit(state, 'moses', 7, 4).ok, false);
-    assert.equal(moveZionBattleUnit(state, 'israelites-one', 3, 4).ok, true);
+test('weighted movement cannot traverse occupied, impassable or out-of-bounds tiles', () => {
+    const battle = ready();
+    const [moses, front] = battle.units;
+    assert.equal(movementRange(battle, moses).get(key({ x: 10, y: 7 }))?.cost, 4);
+    assert.equal(move(battle, moses.id, front), false);
+    assert.equal(move(battle, moses.id, { x: WIDTH, y: HEIGHT }), false);
+    assert.equal(move(battle, moses.id, { x: 0, y: 0 }), false);
+    assert.equal(move(battle, moses.id, { x: 10, y: 7 }), true);
+    assert.equal(move(battle, moses.id, { x: 11, y: 7 }), false);
+
+    const chariot = makeUnit('chariot', '戰車', 'chariot', { x: 15, y: 12 });
+    const foot = makeUnit('foot', '步兵', 'egyptian-foot', { x: 16, y: 12 });
+    battle.enemies.push(chariot);
+    assert.equal(isEnemy(foot), true);
+    assert.equal(findPaths(battle, chariot, 6).get(key({ x: 17, y: 12 }))?.cost, 6);
+    assert.equal(movementCost(chariot, 'road'), 1);
+    assert.equal(movementCost(foot, 'sand'), 2);
 });
 
-test('all three units can finish in separate Sinai foothill cells', () => {
-    const state = createZionBattleState();
-    state.units[0].x = 13;
-    state.units[0].y = 5;
-    state.units[1].x = 13;
-    state.units[1].y = 7;
-    state.units[2].x = 13;
-    state.units[2].y = 8;
+test('civilians attack in a cross, special characters attack diagonally, and every ally can wait', () => {
+    const battle = ready();
+    const [moses, aaron, miriam, civilian] = battle.units;
+    Object.assign(aaron, { x: 10, y: 10, moved: true });
+    Object.assign(civilian, { x: 8, y: 7, moved: true });
+    const diagonal = makeUnit('diagonal', '斜角敵兵', 'egyptian-foot', { x: 11, y: 11 });
+    const civilianDiagonal = makeUnit('civilian-diagonal', '斜角敵兵二', 'egyptian-foot', { x: 9, y: 8 });
+    battle.enemies.push(diagonal, civilianDiagonal);
+    battle.selected = aaron.id;
+    assert.equal(attackRange(battle, aaron).has(key(diagonal)), true);
+    assert.equal(attackRange(battle, civilian).has(key(civilianDiagonal)), false);
+    assert.equal(attack(battle, aaron.id, diagonal.id), true);
+    assert.ok(diagonal.hp < 90);
+    assert.equal(attack(battle, aaron.id, civilianDiagonal.id), false);
 
-    const result = moveZionBattleUnit(state, 'moses', 13, 6);
-    assert.equal(result.ok, true);
-    assert.equal(state.outcome, 'won');
+    const support = ready();
+    const [supportMoses, supportAaron, supportMiriam] = support.units;
+    supportAaron.hp = 50;
+    support.selected = supportAaron.id;
+    assert.equal(useRoleSkill(support, supportAaron.id), 'aaron-prayer');
+    assert.equal(supportAaron.hp, 74);
+    assert.equal(supportAaron.actionUsed, true);
+
+    supportMiriam.morale = 60;
+    support.selected = supportMiriam.id;
+    assert.equal(useRoleSkill(support, supportMiriam.id), 'miriam-song');
+    assert.equal(supportMiriam.morale, 85);
+    for (const unit of support.units) assert.equal(wait(support, unit.id), true);
+    assert.equal(support.phase, 'enemy');
+    assert.ok(support.units.every(unit => unit.waited && unit.defending));
+    assert.equal(wait(support, supportMoses.id), false);
 });
 
-test('a complete route to Sinai is achievable while the pursuit alternates movement turns', () => {
-    const state = createZionBattleState();
-    const itinerary = [
-        [
-            { id: 'israelites-one', x: 3, y: 4 },
-            { id: 'israelites-two', x: 8, y: 4 }
-        ],
-        [
-            { id: 'moses', x: 7, y: 4 },
-            { id: 'israelites-one', x: 4, y: 4 },
-            { id: 'israelites-two', x: 9, y: 4 }
-        ],
-        [
-            { id: 'moses', x: 8, y: 4 },
-            { id: 'israelites-one', x: 5, y: 4 },
-            { id: 'israelites-two', x: 10, y: 4 }
-        ],
-        [
-            { id: 'moses', x: 9, y: 4 },
-            { id: 'israelites-one', x: 6, y: 4 },
-            { id: 'israelites-two', x: 11, y: 4 }
-        ],
-        [
-            { id: 'moses', x: 10, y: 4 },
-            { id: 'israelites-one', x: 7, y: 4 },
-            { id: 'israelites-two', x: 12, y: 4 }
-        ],
-        [
-            { id: 'moses', x: 11, y: 4 },
-            { id: 'israelites-one', x: 8, y: 4 },
-            { id: 'israelites-two', x: 13, y: 4 }
-        ],
-        [
-            { id: 'moses', x: 12, y: 4 },
-            { id: 'israelites-one', x: 9, y: 4 },
-            { id: 'israelites-two', x: 13, y: 5 }
-        ],
-        [
-            { id: 'moses', x: 13, y: 4 },
-            { id: 'israelites-one', x: 10, y: 4 },
-            { id: 'israelites-two', x: 13, y: 6 }
-        ],
-        [
-            { id: 'moses', x: 13, y: 5 },
-            { id: 'israelites-one', x: 11, y: 4 },
-            { id: 'israelites-two', x: 13, y: 7 }
-        ],
-        [
-            { id: 'moses', x: 13, y: 6 },
-            { id: 'israelites-one', x: 12, y: 4 },
-            { id: 'israelites-two', x: 13, y: 8 }
-        ],
-        [
-            { id: 'moses', x: 13, y: 7 },
-            { id: 'israelites-one', x: 13, y: 4 }
-        ],
-        [
-            { id: 'israelites-one', x: 13, y: 5 }
-        ],
-        [
-            { id: 'israelites-one', x: 13, y: 6 }
-        ]
-    ];
+test('waiting reduces enemy contact damage by forty percent', () => {
+    const battle = ready();
+    const moses = battle.units[0];
+    battle.units.slice(1).forEach((unit, index) => Object.assign(unit, { hp: 0, x: 30 + index, y: 25 }));
+    Object.assign(moses, { x: 15, y: 15 });
+    moses.defending = true;
+    battle.enemies.push(makeUnit('adjacent-foot', '近身步兵', 'egyptian-foot', { x: 16, y: 15 }));
+    battle.phase = 'enemy';
+    const expectedDamage = Math.round(12 * 100 / affinity(moses, terrainAt(moses, battle.split)) * .6);
 
-    assert.equal(splitZionBattleSea(state).ok, true);
-    for (const actions of itinerary) {
-        for (const action of actions) {
-            assert.equal(moveZionBattleUnit(state, action.id, action.x, action.y).ok, true);
-        }
-        endZionBattleTurn(state);
+    resolveEnemyPhase(battle);
+    assert.equal(moses.hp, 100 - expectedDamage);
+});
+
+test('Moses opens an eight-tile crossing and fire blocks pursuers for two enemy phases', () => {
+    const battle = ready();
+    const [moses] = battle.units;
+    assert.equal(useSkill(battle, 'split'), false);
+    Object.assign(moses, SHORE);
+    const firstSeabed = { x: 21, y: 12 };
+    assert.equal(movementRange(battle, moses).has(key(firstSeabed)), false);
+    assert.equal(useSkill(battle, 'split'), true);
+    assert.equal(battle.event, 'sea');
+    respond(battle);
+    assert.equal(movementRange(battle, moses).has(key(firstSeabed)), true);
+    assert.deepEqual([11, 12, 13, 14].map(y => terrainAt({ x: 23, y }, battle.split)), ['water', 'seabed', 'seabed', 'water']);
+    assert.equal(useSkill(battle, 'fire'), false);
+
+    end(battle);
+    const enemy = makeUnit('chariot', '戰車', 'chariot', { x: 19, y: 12 });
+    battle.enemies.push(enemy);
+    assert.equal(useSkill(battle, 'fire'), true);
+    assert.equal(dangerRange(battle).has(key(SHORE)), false);
+    assert.equal(findPaths(battle, enemy, 6).has(key(firstSeabed)), false);
+    end(battle);
+    assert.equal(battle.fireTurns, 1);
+    assert.equal(moses.hp, 100);
+    respond(battle);
+    end(battle);
+    assert.equal(battle.fireTurns, 0);
+});
+
+test('the Red Sea closes only from the far shore after the whole party crosses, drowning soldiers on the seabed', () => {
+    const battle = ready();
+    const moses = battle.units[0];
+    Object.assign(moses, SHORE);
+    assert.equal(useSkill(battle, 'split'), true);
+    respond(battle);
+    Object.assign(moses, FAR_SHORE);
+    end(battle);
+    assert.equal(canUse(battle, 'close'), false);
+
+    battle.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 30 + index, y: 15 }));
+    battle.enemies.push(
+        makeUnit('foot-sea', '埃及步兵', 'egyptian-foot', { x: 24, y: 12 }),
+        makeUnit('chariot-sea', '埃及戰車', 'chariot', { x: 28, y: 13 }),
+        makeUnit('foot-land', '岸上步兵', 'egyptian-foot', { x: 30, y: 16 })
+    );
+    assert.equal(canUse(battle, 'close'), true);
+    assert.equal(useSkill(battle, 'close'), true);
+    assert.equal(battle.event, 'sea-close');
+    assert.equal(battle.drowned, 2);
+    assert.deepEqual(battle.enemies.map(unit => unit.id), ['foot-land']);
+    assert.equal(battle.split, false);
+    assert.equal(battle.seaClosed, true);
+    assert.equal(terrainAt({ x: 24, y: 12 }, battle.split), 'water');
+    assert.equal(useSkill(battle, 'split'), false);
+    assert.ok(EAST_SHORE_TILES.every(tile => tile.x === FAR_SHORE.x));
+});
+
+test('the Red Sea closes automatically when Moses waits at the marked east-bank tile for the last escort', () => {
+    const battle = ready();
+    const moses = battle.units[0];
+    battle.split = true;
+    Object.assign(moses, FAR_SHORE);
+    battle.units.slice(1, 5).forEach((unit, index) => Object.assign(unit, { x: 31 + index, y: 15 }));
+    Object.assign(battle.units[5], { x: 28, y: 12 });
+    battle.enemies.push(makeUnit('sea-foot', '海床步兵', 'egyptian-foot', { x: 24, y: 12 }));
+
+    assert.equal(move(battle, battle.units[5].id, { x: 30, y: 12 }), true);
+    assert.equal(battle.event, 'sea-close');
+    assert.equal(battle.seaClosed, true);
+    assert.equal(battle.drowned, 1);
+    assert.equal(battle.enemies.length, 0);
+});
+
+test('fatigue choice either commits the turn or lowers civilian morale; Moses can rally nearby units', () => {
+    const battle = ready();
+    end(battle);
+    end(battle);
+    assert.equal(battle.event, 'fatigue');
+    const rest = structuredClone(battle);
+    const person = rest.units.find(unit => unit.role === 'civilian');
+    person.morale = 40;
+    respond(rest, 'rest');
+    assert.equal(rest.phase, 'enemy');
+    assert.equal(person.morale, 75);
+    resolveEnemyPhase(rest);
+    assert.equal(rest.turn, 4);
+
+    respond(battle, 'continue');
+    assert.equal(battle.phase, 'player');
+    assert.equal(battle.units.find(unit => unit.role === 'civilian').morale, 85);
+    assert.equal(budget(battle, battle.units.find(unit => unit.role === 'civilian')), 5);
+    assert.equal(useSkill(battle, 'encourage'), true);
+    assert.equal(battle.units.find(unit => unit.role === 'civilian').morale, 100);
+});
+
+test('Egypt sends twelve reinforcements in mixed foot-soldier and chariot cohorts after turn three', () => {
+    const battle = ready();
+    battle.units.forEach(unit => { unit.hp = 5000; });
+    battle.turn = 4;
+    for (let phase = 0; phase < 7; phase++) {
+        end(battle);
     }
-    assert.equal(state.outcome, 'won');
-    assert.equal(state.turn, 13);
+    assert.equal(battle.spawned, 12);
+    assert.equal(battle.enemies.length, 12);
+    assert.equal(battle.enemies.filter(unit => unit.role === 'egyptian-foot').length, 6);
+    assert.equal(battle.enemies.filter(unit => unit.role === 'chariot').length, 6);
+    assert.equal(battle.enemies.every(unit => isEnemy(unit)), true);
 });
 
-test('the campaign ends at the advertised 40-turn limit', () => {
-    const state = createZionBattleState();
-    state.enemies = [];
-    for (let turn = 0; turn < ZION_BATTLE_MAX_TURNS; turn += 1) {
-        endZionBattleTurn(state);
-    }
-    assert.equal(state.turn, ZION_BATTLE_MAX_TURNS);
-    assert.equal(state.outcome, 'lost');
-    assert.match(state.status, /第 40 回合/);
-});
+test('a fallen escort unit or the end of turn 40 ends the mission', () => {
+    const battle = ready();
+    const [moses] = battle.units;
+    moses.hp = 1;
+    battle.enemies.push(makeUnit('chariot', '戰車', 'chariot', { x: START.x, y: START.y + 1 }));
+    end(battle);
+    assert.equal(battle.outcome, 'lost');
+    assert.equal(moses.hp, 0);
 
+    const timed = ready();
+    timed.turn = MAX_TURNS;
+    end(timed);
+    assert.equal(timed.turn, MAX_TURNS);
+    assert.equal(timed.outcome, 'lost');
+    assert.match(timed.status, /第 40 回合/);
+});

@@ -227,9 +227,11 @@ test('local script references resolve with exact filename casing', () => {
     assert.doesNotMatch(html, /cdnjs\.cloudflare\.com\/ajax\/libs\/PapaParse/);
     assert.ok(html.includes('src="/src/register-service-worker.js"'));
     const serviceWorkerRegistration = readProjectFile('src/register-service-worker.js');
-    assert.ok(serviceWorkerRegistration.includes('import.meta.env?.PROD === true'));
+    assert.ok(serviceWorkerRegistration.includes('import.meta.env?.DEV === true'));
     assert.ok(serviceWorkerRegistration.includes("register('/service-worker.js', { scope: '/' })"));
     assert.ok(serviceWorkerRegistration.includes("getRegistration('/')"));
+    assert.ok(serviceWorkerRegistration.includes('window.location.reload()'));
+    assert.ok(readProjectFile('scripts/sync-static-assets.js').includes("'register-service-worker.js'"));
     assert.equal(fs.existsSync(path.join(projectRoot, 'public', 'service-worker.js')), true);
     assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'service-worker.js')), false);
     assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'sw', 'service-worker.ts')), false);
@@ -303,6 +305,41 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(worker.includes("event.data?.type !== 'SET_OFFLINE_ACCESS'"));
     assert.ok(worker.includes('.then(removeOfflineAccessAssets)'));
     assert.ok(worker.includes('/asset/zion3d/characters/'));
+    assert.ok(worker.includes('SATELLITE_TILE_URL_PREFIX'));
+    assert.ok(worker.includes('SATELLITE_TILE_PATH_PREFIX'));
+});
+
+test('online satellite uses Esri while offline satellite tiles cover the region through zoom eight', () => {
+    const worker = readProjectFile('public/service-worker.js');
+    const main = readProjectFile('src/main.js');
+    const functionStart = worker.indexOf('function getOfflineSatelliteTileUrls()');
+    const functionEnd = worker.indexOf('\nconst REQUIRED_ASSETS', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'satellite tile generator should be present');
+    assert.match(worker, /SATELLITE_BOUNDS = \{ west: -15, east: 65, south: 5, north: 52 \}/);
+    assert.match(worker, /SATELLITE_MIN_ZOOM = 0/);
+    assert.match(worker, /SATELLITE_MAX_ZOOM = 8/);
+
+    const sandbox = {
+        SATELLITE_BOUNDS: { west: -15, east: 65, south: 5, north: 52 },
+        SATELLITE_MIN_ZOOM: 0,
+        SATELLITE_MAX_ZOOM: 8,
+        SATELLITE_TILE_URL_PREFIX: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2026-11-20/GoogleMapsCompatible_Level9'
+    };
+    vm.runInNewContext(
+        `${worker.slice(functionStart, functionEnd)}
+        globalThis.testGetOfflineSatelliteTileUrls = getOfflineSatelliteTileUrls;`,
+        sandbox
+    );
+    const urls = sandbox.testGetOfflineSatelliteTileUrls();
+    assert.equal(urls.length, 3244);
+    assert.equal(urls[0], `${sandbox.SATELLITE_TILE_URL_PREFIX}/0/0/0.jpeg`);
+    assert.ok(urls.includes(`${sandbox.SATELLITE_TILE_URL_PREFIX}/8/104/153.jpeg`));
+    assert.match(main, /satellite:\s*L\.tileLayer\('https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/tile\/\{z\}\/\{y\}\/\{x\}'/);
+    assert.match(main, /satelliteOffline:\s*L\.tileLayer\('https:\/\/gibs\.earthdata\.nasa\.gov\/wmts\/epsg3857\/best\/MODIS_Terra_CorrectedReflectance_TrueColor\/default\/2026-11-20\/GoogleMapsCompatible_Level9\/\{z\}\/\{y\}\/\{x\}\.jpeg/);
+    assert.match(main, /maxNativeZoom:\s*8/);
+    assert.match(main, /NASA GIBS/);
+    assert.match(main, /Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community/);
+    assert.doesNotMatch(main, /attribution:\s*offlineAttribution/);
 });
 
 test('a failed Service Worker update leaves the previous build cache untouched', async () => {
@@ -382,6 +419,55 @@ test('a failed Service Worker update leaves the previous build cache untouched',
     await assert.rejects(install(failedUpdate), /Failed to precache \/data\/locations\.csv/);
     assert.equal(await stores.get(oldAppCache).get('/index.html').clone().text(), oldHtml);
     assert.ok(stores.has(oldDataCache), 'the active build data cache should remain available');
+});
+
+test('stale-while-revalidate falls back to cached assets quietly when the network is unavailable', async () => {
+    const workerSource = readProjectFile('public/service-worker.js');
+    const fetchStart = workerSource.indexOf('async function fetchAndCache(');
+    const fetchEnd = workerSource.indexOf('\nfunction getPageAssets', fetchStart);
+    const refreshStart = workerSource.indexOf('function staleWhileRevalidate(');
+    const refreshEnd = workerSource.indexOf('\nself.addEventListener(\'fetch\'', refreshStart);
+    assert.ok(fetchStart >= 0 && fetchEnd > fetchStart);
+    assert.ok(refreshStart >= 0 && refreshEnd > refreshStart);
+    const functions = `${workerSource.slice(fetchStart, fetchEnd)}\n${workerSource.slice(refreshStart, refreshEnd)}`;
+
+    async function requestCachedAsset(cachedBody) {
+        const warnings = [];
+        let update;
+        const cache = {
+            async match() {
+                return cachedBody === null ? null : new Response(cachedBody);
+            },
+            async put() {}
+        };
+        const sandbox = {
+            URL,
+            Response,
+            caches: { async open() { return cache; } },
+            console: { warn(...args) { warnings.push(args); } },
+            fetch: async () => { throw new TypeError('Failed to fetch'); },
+            self: { location: { origin: 'https://mapbible.test' } }
+        };
+        vm.runInNewContext(
+            `${functions}\nglobalThis.testStaleWhileRevalidate = staleWhileRevalidate;`,
+            sandbox
+        );
+        const event = {
+            request: new Request('https://mapbible.test/assets/app.css'),
+            waitUntil(promise) { update = promise; }
+        };
+        return { response: sandbox.testStaleWhileRevalidate(event, 'app-cache'), warnings, update: () => update };
+    }
+
+    const cached = await requestCachedAsset('previous stylesheet');
+    assert.equal(await (await cached.response).text(), 'previous stylesheet');
+    await cached.update();
+    assert.equal(cached.warnings.length, 0);
+
+    const uncached = await requestCachedAsset(null);
+    await assert.rejects(uncached.response, /Failed to fetch/);
+    await uncached.update();
+    assert.equal(uncached.warnings.length, 1);
 });
 
 test('all packaged Bible translations parse and contain 66 books', () => {
@@ -2180,7 +2266,7 @@ test('Firebase sign-in falls back to redirect when the popup is unavailable', as
 });
 
 test('production runtime and Bible files stay synchronized from canonical sources', () => {
-    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'main.js', 'bible-chatbot.js']) {
+    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'main.js', 'bible-chatbot.js', 'register-service-worker.js']) {
         assert.equal(
             readProjectFile(`public/src/${file}`),
             readProjectFile(`src/${file}`),
@@ -2404,6 +2490,81 @@ test('single-character Han aliases require matching anchor aliases and aligned v
     assert.equal(Object.hasOwn(danPerson, 'exclusions'), false);
     assert.equal(sandbox.testAreVerseCountsAligned(42, Array(42)), true);
     assert.equal(sandbox.testAreVerseCountsAligned(42, Array(43)), false);
+});
+
+test('duplicate person aliases resolve to the unique aligned English counterpart', () => {
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testBuildBibleLinkSearchIndex = buildBibleLinkSearchIndex;
+        globalThis.testIsAliasConfirmed = isAliasConfirmed;
+        globalThis.testAreVerseCountsAligned = areVerseCountsAligned;
+        globalThis.testSelectPersonEntryForVerse = selectPersonEntryForVerse;`,
+        sandbox
+    );
+
+    const familyTree = [
+        { personID: 'Shaul001', name: '掃羅', en: 'Shaul', verse_ref: '創世記36:37', OT_NT: 'OT' },
+        { personID: 'Shaul002', name: '掃羅', en: 'Shaul', verse_ref: '創世記46:10', OT_NT: 'OT' },
+        { personID: 'Saul001', name: '掃羅', en: 'Saul', verse_ref: '撒母耳記上9:2', OT_NT: 'OT' }
+    ].map(person => ({ ...person, children: [], olderSiblings: [], youngerSiblings: [] }));
+    const personAlias = sandbox.testBuildBibleLinkSearchIndex(familyTree, []).people
+        .find(alias => alias.name === '掃羅');
+    const cuvBooks = JSON.parse(readProjectFile('json/cuv.json'));
+    const kjvBooks = JSON.parse(readProjectFile('json/kjv.json'));
+    const cuvChapter = cuvBooks.find(book => book.id === '1sm').chapters[21];
+    const kjvChapter = kjvBooks.find(book => book.id === '1sm').chapters[21];
+    const cuvVerse = cuvChapter[20];
+    const kjvVerse = kjvChapter[20];
+    const aligned = sandbox.testAreVerseCountsAligned(cuvChapter.length, kjvChapter);
+    const confirmEntry = entry => sandbox.testIsAliasConfirmed({
+        requiresCrossVersionConfirmation: personAlias.requiresCrossVersionConfirmation,
+        counterpartAliases: entry.counterpartAliases
+    }, kjvVerse, aligned);
+
+    assert.match(cuvVerse, /掃羅/);
+    assert.match(kjvVerse, /\bSaul\b/);
+    assert.equal(aligned, true);
+    assert.equal(personAlias.entries.find(entry => entry.otNtType === 'OT').personID, 'Shaul001');
+    assert.equal(confirmEntry(personAlias.entries.find(entry => entry.personID === 'Shaul001')), false);
+    assert.equal(
+        sandbox.testSelectPersonEntryForVerse(personAlias, '撒母耳記上22:21', 'OT', confirmEntry).personID,
+        'Saul001'
+    );
+});
+
+test('unaligned Bible chapter warnings are emitted once per chapter', () => {
+    const warnings = [];
+    const sandbox = {
+        console: { warn: (...args) => warnings.push(args), error() {} },
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testWarnAboutUnalignedBibleChapter = warnAboutUnalignedBibleChapter;`,
+        sandbox
+    );
+
+    sandbox.testWarnAboutUnalignedBibleChapter('1kgs', 22);
+    sandbox.testWarnAboutUnalignedBibleChapter('1kgs', 22);
+    sandbox.testWarnAboutUnalignedBibleChapter('1sm', 20);
+
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0][0], /1kgs 22/);
+    assert.match(warnings[1][0], /1sm 20/);
 });
 
 test('first-appearance search skips unconfirmed single-Han aliases and returns a Bible reference', async () => {
@@ -3788,7 +3949,7 @@ test('map tiles and offline detail layers follow map visibility', () => {
     const sandbox = {
         map,
         mapTypeLayers,
-        selectedMapType: 'offline',
+        selectedMapType: 'terrain',
         offlineRegionalTerrainLayer: null,
         offlineRegionalTerrainVisible: false,
         offlineRegionalCountriesLayer: null,
@@ -3810,9 +3971,9 @@ test('map tiles and offline detail layers follow map visibility', () => {
     assert.equal(invalidateCount, 0);
 
     sandbox.testSetMapLayersVisible(true);
-    assert.equal(visibleLayers.size, 0, 'the offline atlas does not add online tiles');
+    assert.equal(visibleLayers.size, 0, 'the terrain option does not add online tiles');
     assert.equal(invalidateCount, 1);
-    assert.equal(offlineBasemapLoads, 1, 'offline maps load when the map becomes visible offline');
+    assert.equal(offlineBasemapLoads, 1, 'the terrain option loads when shown offline');
     assert.equal(detailUpdates, 1);
 
     sandbox.navigator.onLine = true;
@@ -3827,13 +3988,14 @@ test('map tiles and offline detail layers follow map visibility', () => {
     assert.ok(main.includes('initApp(initialLandingMode)'));
     assert.match(
         main,
-        /\(selectedMapType === 'offline' \|\| navigator\.onLine === false\)\s*&& MODE_SETTINGS\[initialLandingMode\]\?\.showMap/
+        /\(selectedMapType === 'terrain' \|\| navigator\.onLine === false\)\s*&& MODE_SETTINGS\[initialLandingMode\]\?\.showMap/
     );
     assert.match(main, /maxZoom:\s*19/);
 });
 
 test('map type control disables unavailable sources and starts collapsed in the bottom-left', () => {
     const main = readProjectFile('src/main.js');
+    const html = readProjectFile('index.html');
     const styles = readProjectFile('src/styles/main.css');
     const functionStart = main.indexOf('function isMapTypeAvailable(type)');
     const functionEnd = main.indexOf('\nfunction updateMapTypeControl', functionStart);
@@ -3852,38 +4014,45 @@ test('map type control disables unavailable sources and starts collapsed in the 
     for (const type of ['street', 'satellite']) {
         assert.equal(sandbox.testIsMapTypeAvailable(type), true);
     }
-    for (const type of ['terrain', 'dark']) {
+    for (const type of ['offline', 'dark']) {
         assert.equal(sandbox.testIsMapTypeAvailable(type), false);
     }
-    assert.equal(sandbox.testIsMapTypeAvailable('offline'), true);
+    assert.equal(sandbox.testIsMapTypeAvailable('terrain'), true);
     sandbox.navigator.onLine = false;
-    for (const type of ['street', 'satellite']) {
-        assert.equal(sandbox.testIsMapTypeAvailable(type), false);
-    }
-    assert.equal(sandbox.testIsMapTypeAvailable('offline'), true);
+    assert.equal(sandbox.testIsMapTypeAvailable('street'), false);
+    assert.equal(sandbox.testIsMapTypeAvailable('satellite'), true);
+    assert.equal(sandbox.testIsMapTypeAvailable('terrain'), true);
     sandbox.offlineBasemapUnavailable = true;
-    assert.equal(sandbox.testIsMapTypeAvailable('offline'), false);
+    assert.equal(sandbox.testIsMapTypeAvailable('terrain'), false);
 
     assert.match(main, /L\.control\(\{ position: 'bottomleft' \}\)/);
     assert.match(main, /panel\.hidden = true/);
     assert.match(main, /option\.button\.disabled = !available/);
     assert.match(main, /classList\.toggle\('is-unavailable', !available\)/);
-    assert.match(main, /selectedMapType = 'offline'/);
-    assert.match(main, /mapTypeControlOptions = \['satellite', 'offline', 'street'\]/);
-    assert.match(main, /offline: 'Terrain map'[\s\S]*satellite: 'Satellite map'/);
-    assert.match(main, /offline: '地形地圖'[\s\S]*satellite: '衛星地圖'/);
+    assert.match(main, /selectedMapType = 'satellite'/);
+    assert.match(main, /mapTypeControlOptions = \['satellite', 'terrain', 'street'\]/);
+    assert.match(main, /terrain: 'Terrain map'[\s\S]*satellite: 'Satellite map'/);
+    assert.match(main, /terrain: '地形地圖'[\s\S]*satellite: '衛星地圖'/);
     assert.match(main, /tile\.openstreetmap\.org/);
-    assert.match(main, /World_Imagery/);
     assert.doesNotMatch(main, /tile\.opentopomap\.org|basemaps\.cartocdn\.com/);
     assert.match(main, /attributionControl: true/);
+    assert.match(main, /map\.attributionControl\.setPrefix\(false\)/);
+    assert.match(html, /<a href="https:\/\/leafletjs\.com\/"[^>]*>Leaflet<\/a> 採 BSD-2-Clause/);
+    assert.match(html, /Esri World Imagery/);
     assert.match(styles, /\.map-type-control__option\.is-unavailable/);
+    assert.match(styles, /\.map-type-control__toggle\s*\{[^}]*font-size:\s*28\.5px;/);
+    assert.match(styles, /#map \.leaflet-bottom\.leaflet-left\s*\{[^}]*z-index:\s*1101;/s);
+    assert.match(styles, /\.map-enter-zion-btn\s*\{[^}]*z-index:\s*1101;/s);
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
+    assert.match(mobileStyles, /\.leaflet-control-attribution\s*\{[^}]*font-size:\s*8px;[^}]*white-space:\s*nowrap;/s);
+    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*30px\s*!important;/s);
 
-    const selectStart = main.indexOf('function selectMapType(type)');
+    const selectStart = main.indexOf('function getMapTypeLayer(type)');
     const selectEnd = main.indexOf('\nfunction handleMapConnectivityChange', selectStart);
     assert.ok(selectStart >= 0 && selectEnd > selectStart, 'map type selection helper should be present');
     const visibleLayers = new Set();
     const mapTypeLayers = Object.fromEntries(
-        ['street', 'satellite'].map(type => [type, {
+        ['street', 'satellite', 'satelliteOffline'].map(type => [type, {
             addTo(targetMap) {
                 assert.equal(targetMap, map);
                 visibleLayers.add(this);
@@ -3899,8 +4068,9 @@ test('map type control disables unavailable sources and starts collapsed in the 
     const selectSandbox = {
         map,
         mapTypeLayers,
-        selectedMapType: 'offline',
-        isMapTypeAvailable(type) { return ['offline', 'street', 'satellite'].includes(type); },
+        navigator: { onLine: true },
+        selectedMapType: 'terrain',
+        isMapTypeAvailable(type) { return ['terrain', 'street', 'satellite'].includes(type); },
         loadOfflineBasemap() { selectionCalls.push('offline'); },
         updateOfflineBasemapDetail() {},
         updateMapTypeControl() { selectionCalls.push('updated'); }
@@ -3916,9 +4086,42 @@ test('map type control disables unavailable sources and starts collapsed in the 
     selectSandbox.testSelectMapType('street');
     assert.ok(!visibleLayers.has(mapTypeLayers.satellite));
     assert.ok(visibleLayers.has(mapTypeLayers.street));
-    selectSandbox.testSelectMapType('offline');
+    selectSandbox.navigator.onLine = false;
+    selectSandbox.testSelectMapType('satellite');
     assert.ok(!visibleLayers.has(mapTypeLayers.street));
-    assert.deepEqual(selectionCalls, ['updated', 'updated', 'offline', 'updated']);
+    assert.ok(visibleLayers.has(mapTypeLayers.satelliteOffline));
+    assert.ok(!visibleLayers.has(mapTypeLayers.satellite));
+    selectSandbox.navigator.onLine = true;
+    selectSandbox.testSelectMapType('satellite');
+    assert.ok(visibleLayers.has(mapTypeLayers.satellite));
+    assert.ok(!visibleLayers.has(mapTypeLayers.satelliteOffline));
+    selectSandbox.testSelectMapType('terrain');
+    assert.ok(!visibleLayers.has(mapTypeLayers.street));
+    assert.deepEqual(selectionCalls, ['updated', 'updated', 'updated', 'updated', 'offline', 'updated']);
+
+    const connectivityStart = main.indexOf('function handleMapConnectivityChange()');
+    const connectivityEnd = main.indexOf('\nfunction createMapTypeControl', connectivityStart);
+    const connectivityCalls = [];
+    const connectivitySandbox = {
+        navigator: { onLine: false },
+        selectedMapType: 'satellite',
+        offlineBasemapUnavailable: false,
+        updateMapTypeControl() {},
+        selectMapType(type) { connectivityCalls.push(type); }
+    };
+    vm.createContext(connectivitySandbox);
+    vm.runInContext(
+        `${main.slice(connectivityStart, connectivityEnd)}
+        globalThis.testHandleMapConnectivityChange = handleMapConnectivityChange;`,
+        connectivitySandbox
+    );
+    connectivitySandbox.testHandleMapConnectivityChange();
+    connectivitySandbox.navigator.onLine = true;
+    connectivitySandbox.testHandleMapConnectivityChange();
+    connectivitySandbox.navigator.onLine = false;
+    connectivitySandbox.selectedMapType = 'street';
+    connectivitySandbox.testHandleMapConnectivityChange();
+    assert.deepEqual(connectivityCalls, ['satellite', 'satellite', 'satellite']);
 });
 
 test('default map always offers the Holy City 3D button regardless of zoom', () => {
@@ -3992,6 +4195,24 @@ test('main menu puts 3D progress mode first and includes Settings modal', () => 
     assert.ok(html.includes('id="zionPanelAchievements"'), 'Zion achievements modal must exist');
 });
 
+test('mobile journey menu scrolls within the main menu panel and reopens at the main list', () => {
+    const main = readProjectFile('src/main.js');
+    const styles = readProjectFile('src/styles/main.css');
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
+
+    assert.match(main, /if \(menuDropdown\.classList\.contains\('hidden'\)\) resetMenu\(\);/);
+    assert.match(mobileStyles, /#menuDropdown:not\(\.hidden\)\s*\{[^}]*height:\s*min\(80vh,\s*37rem\);[^}]*height:\s*min\(80dvh,\s*37rem\);/s);
+    assert.match(mobileStyles, /#menuContent\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s);
+    assert.match(mobileStyles, /#journeySubList:not\(\.hidden\)\s*\{[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/s);
+});
+
+test('mobile search field leaves room for the top-right mode buttons', () => {
+    const styles = readProjectFile('src/styles/main.css');
+    const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
+
+    assert.match(mobileStyles, /#searchContainer\s*\{\s*width:\s*calc\(100vw - 234px\)\s*!important;/);
+});
+
 test('mobile Zion panels and System settings use the dock-clearing window layout', () => {
     const html = readProjectFile('index.html');
     const styles = readProjectFile('src/styles/main.css');
@@ -4028,7 +4249,7 @@ test('Story Mode fills the screen and swaps quiz and achievements for live objec
     const html = readProjectFile('index.html');
     const publicHtml = readProjectFile('public/index.html');
     const settings = readProjectFile('src/app-settings.js');
-    const game = readProjectFile('src/zion-turnbased-game.js');
+    const game = readProjectFile('src/exodus/Campaign.tsx');
     const styles = readProjectFile('src/styles/main.css');
 
     for (const source of [html, publicHtml]) {
@@ -4235,7 +4456,7 @@ test('Bible chat launcher can be dragged, clamped to the viewport, and persisted
     assert.match(styles, /@media \(min-width:\s*481px\)\s*\{[^}]*\.bible-chat-widget:not\(\.is-panel-left\) \.bible-chat-panel\s*\{[^}]*right:\s*calc\(100% \+ 0\.5rem\);/s);
     assert.match(styles, /@media \(min-width:\s*481px\)\s*\{[\s\S]*?\.bible-chat-widget\.is-panel-left \.bible-chat-panel\s*\{[^}]*left:\s*calc\(100% \+ 0\.5rem\);/s);
     assert.match(styles, /@media \(min-width:\s*761px\)\s*\{[^}]*\.bible-chat-panel,\s*\.bible-chat-panel\[hidden\]\s*\{[^}]*width:\s*min\(31\.2rem,\s*calc\(100vw - 6rem\)\);/s);
-    assert.match(styles, /@media \(max-width:\s*760px\) \{[\s\S]*?\.bible-chat-widget\s*\{[^}]*right:\s*0\.65rem;[^}]*bottom:\s*calc\(0\.65rem \+ env\(safe-area-inset-bottom\)\);[\s\S]*?body\.progress-active \.bible-chat-widget\s*\{[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
+    assert.match(styles, /@media \(max-width:\s*760px\) \{[\s\S]*?\.bible-chat-widget\s*\{[^}]*right:\s*0\.65rem;[^}]*bottom:\s*calc\(0\.65rem \+ 15px \+ env\(safe-area-inset-bottom\)\);[\s\S]*?body\.progress-active \.bible-chat-widget\s*\{[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
 
     const positionStart = chatbot.indexOf('function positionChatPanel(');
     const positionEnd = chatbot.indexOf('\nfunction initializeBibleChatbot', positionStart);

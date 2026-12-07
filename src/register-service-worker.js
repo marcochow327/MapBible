@@ -1,7 +1,8 @@
-const isProduction = import.meta.env?.PROD === true;
+const isDevelopment = import.meta.env?.DEV === true;
+const developmentReloadKey = 'mapbible-development-sw-cleanup';
 
 if ('serviceWorker' in navigator) {
-  if (isProduction) {
+  if (!isDevelopment) {
     navigator.serviceWorker
       .register('/service-worker.js', { scope: '/' })
       .then((registration) => {
@@ -13,9 +14,15 @@ if ('serviceWorker' in navigator) {
   } else {
     navigator.serviceWorker
       .getRegistration('/')
-      .then((registration) => {
-        if (registration) return registration.unregister();
-        return false;
+      .then(async (registration) => {
+        if (registration) await registration.unregister();
+        if (!navigator.serviceWorker.controller) {
+          sessionStorage.removeItem(developmentReloadKey);
+          return;
+        }
+        if (sessionStorage.getItem(developmentReloadKey)) return;
+        sessionStorage.setItem(developmentReloadKey, '1');
+        window.location.reload();
       })
       .catch((err) => {
         console.warn('SW cleanup failed: ', err);

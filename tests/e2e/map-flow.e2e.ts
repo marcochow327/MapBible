@@ -94,6 +94,55 @@ async function routeReferenceFeeds(page: Page, isOnline: () => boolean) {
   });
 }
 
+test('opens the tactical campaign from the mobile story dock and moves Moses on the canvas', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.route('https://gibs.earthdata.nasa.gov/**', route => route.abort());
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  await page.getByRole('button', { name: '故事模式', exact: true }).click();
+  const atlas = page.waitForResponse('**/assets/maps/exodus_hd_map.jpg');
+  await page.getByRole('button', { name: '進入戰役' }).click();
+  expect((await atlas).ok()).toBe(true);
+  await expect(page.getByRole('dialog', { name: '離開蘭塞' })).toBeVisible();
+  await expect(page.locator('#zionPanelMinigames > .zion-panel-header')).toBeHidden();
+  await page.getByRole('button', { name: '繼續戰役' }).click();
+  const board = page.locator('#zionBattleGrid');
+  await expect.poll(() => board.evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext('2d')?.getImageData(16, 16, 1, 1).data[3]
+  )).toBe(255);
+  const boardHeight = (await board.boundingBox())?.height ?? 0;
+  expect(boardHeight).toBeGreaterThan(650);
+  await board.press('+');
+  await board.press('Home');
+  await board.press('ArrowUp');
+  await board.press('Enter');
+  await expect(page.getByText('摩西已移動。')).toBeVisible();
+  await page.getByRole('button', { name: '任務目標', exact: true }).click();
+  await expect(page.getByText('勝利條件', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '關閉' }).click();
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await page.getByRole('button', { name: '顯示方格：開' }).click();
+  await expect(page.getByRole('button', { name: '顯示方格：關' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: '移動速度：正常' }).click();
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await page.getByRole('button', { name: '待命（防守）' }).click();
+  for (const name of ['亞倫', '米利暗', '以色列百姓一', '以色列百姓二', '以色列百姓三']) {
+    await page.getByRole('button', { name: '人物', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(name) }).click();
+    await page.getByRole('button', { name: '待命（防守）' }).click();
+  }
+  await expect(page.getByText('回合 2/40')).toBeVisible();
+  await page.getByRole('button', { name: '返回主地圖', exact: true }).click();
+  await expect(page.locator('#zionPanelMinigames')).toBeHidden();
+  await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  await page.getByRole('button', { name: '故事模式', exact: true }).click();
+  await page.getByRole('button', { name: '進入戰役' }).click();
+  await expect(page.getByText('回合 2/40')).toBeVisible();
+});
+
 test('loads all bundled reference datasets when Google Sheets are unavailable', async ({ page }) => {
   await routeReferenceFeeds(page, () => false);
   await page.goto('/');

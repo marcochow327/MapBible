@@ -2028,6 +2028,7 @@ function flattenTree(nodes) {
 let bibleLinkSearchIndex = null;
 let bibleLinkProcessingRevision = 0;
 const anchorBibleDataPromises = new Map();
+const unalignedBibleChapterWarnings = new Set();
 
 function escapeRegex(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -2071,10 +2072,31 @@ function areVerseCountsAligned(currentVerseCount, anchorVerses) {
         currentVerseCount === anchorVerses.length;
 }
 
+function warnAboutUnalignedBibleChapter(bookId, chapter) {
+    const chapterKey = `${bookId}:${chapter}`;
+    if (unalignedBibleChapterWarnings.has(chapterKey)) return;
+
+    console.warn(`Skipping ambiguous name matches because CUV/KJV verse counts differ in ${bookId} ${chapter}`);
+    unalignedBibleChapterWarnings.add(chapterKey);
+}
+
 function isAliasConfirmed(alias, anchorText, verseCountsAligned) {
     if (!alias.requiresCrossVersionConfirmation) return true;
     if (!verseCountsAligned || typeof anchorText !== 'string') return false;
     return alias.counterpartAliases.some(counterpart => nameAliasMatches(anchorText, counterpart));
+}
+
+function selectPersonEntryForVerse(personAlias, currentReference, testament, isEntryConfirmed) {
+    const referenceEntries = personAlias.entries.filter(entry =>
+        entry.refs.some(ref => ref.replace(/\s+/g, '') === currentReference)
+    );
+    const testamentEntries = personAlias.entries.filter(entry => entry.otNtType === testament);
+    const fallbackEntry = personAlias.entries.find(entry => entry.isDefault) || personAlias.entries[0];
+    let candidates = referenceEntries.length ? referenceEntries : testamentEntries;
+    if (!candidates.length && fallbackEntry) candidates = [fallbackEntry];
+
+    const confirmedEntries = candidates.filter(isEntryConfirmed);
+    return confirmedEntries.length === 1 ? confirmedEntries[0] : candidates[0] || null;
 }
 
 function buildBibleLinkSearchIndex(familyTree, locations) {
@@ -2426,7 +2448,6 @@ async function processBibleLinks() {
     }
 
     if (processingRevision !== bibleLinkProcessingRevision) return;
-    const unalignedChaptersLogged = new Set();
     const isAliasConfirmedForRow = (alias, counterpartAliases, rowInfo) => {
         if (!alias.requiresCrossVersionConfirmation) return true;
 
@@ -2440,15 +2461,14 @@ async function processBibleLinks() {
         );
 
         if (!confirmed && anchorVerses && !verseCountsAligned) {
-            const chapterKey = `${anchorVersion}:${currentBookId}:${currentChapter}`;
-            if (!unalignedChaptersLogged.has(chapterKey)) {
-                console.warn(`Skipping ambiguous name matches because CUV/KJV verse counts differ in ${currentBookId} ${currentChapter}`);
-                unalignedChaptersLogged.add(chapterKey);
-            }
+            warnAboutUnalignedBibleChapter(currentBookId, currentChapter);
         }
 
         return confirmed;
     };
+    const getCounterpartAliasesForRow = entry => isEnglishVersion(rowInfo.version)
+        ? (entry.chineseCounterpartAliases || [])
+        : (entry.counterpartAliases || []);
 
     // --- 3. 執行匹配 ---
     rowInfos.forEach(rowInfo => {
@@ -2465,15 +2485,15 @@ async function processBibleLinks() {
                 regex.lastIndex = 0;
                 let m;
                 while ((m = regex.exec(verseText)) !== null) {
-                    const selectedEntry =
-                        p.entries.find(e => e.refs.some(r => r.replace(/\s+/g, '') === cleanRef)) ||
-                        p.entries.find(e => e.otNtType === currentTestament) ||
-                        p.entries.find(e => e.isDefault) ||
-                        p.entries[0];
+                    const selectedEntry = selectPersonEntryForVerse(
+                        p,
+                        cleanRef,
+                        currentTestament,
+                        entry => isAliasConfirmedForRow(p, getCounterpartAliasesForRow(entry), rowInfo)
+                    );
+                    if (!selectedEntry) continue;
                     if (isMatchExcluded(verseText, m.index, m.index + m[0].length, selectedEntry?.exclusions)) continue;
-                    const rowCounterparts = isEnglishVersion(rowInfo.version)
-                        ? (selectedEntry.chineseCounterpartAliases || [])
-                        : selectedEntry.counterpartAliases;
+                    const rowCounterparts = getCounterpartAliasesForRow(selectedEntry);
                     if (!isAliasConfirmedForRow(p, rowCounterparts, rowInfo)) continue;
 
                     allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: selectedEntry.personID, type: 'person' });
