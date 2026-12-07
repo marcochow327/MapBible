@@ -5424,11 +5424,13 @@ test('voice recognition helpers provide iPhone guidance and rebuild transcripts 
     assert.equal(sandbox.testNormalizeSpeechLanguage('zh-TW'), 'zh-TW');
     assert.equal(sandbox.testNormalizeSpeechLanguage('zh-HK'), 'zh-HK');
     assert.equal(sandbox.testNormalizeSpeechLanguage('en-US'), 'en-US');
-    assert.equal(sandbox.testNormalizeSpeechLanguage('unsupported'), 'zh-TW');
+    assert.equal(sandbox.testNormalizeSpeechLanguage(''), 'zh-HK');
+    assert.equal(sandbox.testNormalizeSpeechLanguage('unsupported'), 'zh-HK');
     assert.match(chatbotSource, /recognition\.lang = normalizeSpeechRecognitionLanguage\(voiceLanguage\?\.value\)/);
     const chatbotHtml = readProjectFile('index.html');
     assert.match(chatbotHtml, /id="bibleChatVoiceLanguage"/);
-    assert.match(chatbotHtml, /value="zh-HK">廣東話/);
+    assert.match(chatbotHtml, /<option value="zh-HK" selected>廣東話<\/option>/);
+    assert.match(chatbotHtml, /<option value="zh-TW">普通話<\/option>/);
 
     const iosDenied = sandbox.testFormatVoiceError('service-not-allowed', { isIOS: true, isSecureContext: true });
     assert.match(iosDenied, /Safari/);

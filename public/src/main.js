@@ -1217,6 +1217,7 @@ const modeConfigs = {
                         setTimeout(() => {
                             if (typeof initSearchLogic === 'function') initSearchLogic();
                         }, 600);
+                        if (mode === 'family') offerPageTour('family');
                     } else if (typeof window.setFamilyGenealogy === 'function') {
                         window.setFamilyGenealogy('lifespan');
                     }
@@ -1287,6 +1288,7 @@ const modeConfigs = {
             window.loadZion3DScene?.().then(api => {
                 api?.ensure?.();
                 api?.sync?.();
+                if (mode === 'progress') offerPageTour('progress');
             }).catch(error => {
                 console.warn('3D 聖城載入失敗：', error);
             });
@@ -1294,6 +1296,12 @@ const modeConfigs = {
         }
 	}
 };
+
+function offerPageTour(page) {
+    if (document.getElementById('startupLoader')?.classList.contains('hidden')) {
+        window.dispatchEvent(new CustomEvent('mapbible:page-tour-ready', { detail: page }));
+    }
+}
 
 /**
  * 核心切換函數
@@ -1365,6 +1373,7 @@ function changeMode(newMode, btnEl, options = {}) {
     
 	updateSearchPlaceholder();
 	initSearchLogic();   // 重新初始化搜尋邏輯
+    if (newMode !== 'progress') offerPageTour(newMode);
 }
 
 /**
@@ -2231,6 +2240,8 @@ function showJourneyList() {
         }
     };
 
+    offerPageTour('journey');
+
     // 如果已經有資料，就直接渲染（避免重複解析）
     if (subList.innerHTML.trim() !== '') return;
 
@@ -2820,6 +2831,7 @@ function hideStartupLoader() {
     if (loader) loader.classList.add('hidden');
     if (!performance.getEntriesByName('mapbible:app-ready').length) {
         performance.mark('mapbible:app-ready');
+        offerPageTour(mode);
     }
     scheduleRegionalBasemapLoad();
     scheduleOfflineAccessPreference(getOfflineAccessEnabled());

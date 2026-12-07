@@ -1,6 +1,24 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
 import Papa from 'papaparse';
+
+const test = base.extend<{ firstVisit: boolean; firstVisitProgress: boolean }>({
+  firstVisit: [false, { option: true }],
+  firstVisitProgress: [false, { option: true }],
+});
+
+test.beforeEach(async ({ page, firstVisit, firstVisitProgress }) => {
+  if (!firstVisitProgress) {
+    await page.addInitScript(() => localStorage.setItem('mapbible-progress-onboarding-seen', '1'));
+  }
+  if (!firstVisit) {
+    await page.addInitScript(() => {
+      for (const mode of ['default', 'progress', 'journey', 'geo', 'family', 'family-timeline', 'bio', 'bible']) {
+        localStorage.setItem(`mapbible-page-tour-seen:${mode}`, '1');
+      }
+    });
+  }
+});
 
 declare const bibleLocations: unknown[] | undefined;
 declare const journeyDataMap: Record<string, unknown> | undefined;
@@ -94,6 +112,239 @@ async function routeReferenceFeeds(page: Page, isOnline: () => boolean) {
   });
 }
 
+test.describe('first visit reading progress', () => {
+  test.use({ firstVisit: true, firstVisitProgress: true });
+
+  test('saves questionnaire progress locally and offers Google sync before the page tour', async ({ page }) => {
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
+    const sync = page.getByRole('dialog', { name: '登入以同步讀經進度' });
+    const tour = page.locator('#mapTour');
+    await expect(checklist).toBeVisible();
+    await expect(sync).toBeHidden();
+    await expect(tour).toBeHidden();
+
+    await checklist.getByRole('button', { name: /^創世記，/ }).press('Shift+Enter');
+    const editor = page.getByRole('dialog', { name: '創世記 章節進度' });
+    await editor.getByRole('checkbox', { name: '1', exact: true }).check();
+    await editor.getByRole('button', { name: '儲存進度' }).click();
+    await checklist.getByRole('button', { name: '儲存進度' }).click();
+    await expect(sync).toBeVisible();
+    await expect(tour).toBeHidden();
+    await expect(sync.getByRole('button', { name: '使用 Google 登入' })).toBeVisible();
+    await sync.getByRole('button', { name: '以訪客模式繼續' }).click();
+    await expect(sync).toBeHidden();
+    await expect(tour).toBeVisible();
+    await tour.getByRole('button', { name: '跳過導覽' }).click();
+
+    await page.reload();
+    await expect(page.locator('#startupLoader')).toBeHidden();
+    await expect(checklist).toBeHidden();
+    await expect(sync).toBeHidden();
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('mapbible-reading-progress') || '{}').completed
+    )).toEqual(['創世記:1']);
+  });
+});
+
+test.describe('first visit page tours', () => {
+  test.use({ firstVisit: true });
+
+  test('highlights each mobile control and remembers completion', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    const tour = page.locator('#mapTour');
+    const next = tour.locator('#mapTourNext');
+    const previous = tour.getByRole('button', { name: '上一步' });
+    await expect(tour).toBeVisible();
+    await expect(page.locator('#startupLoader')).toBeHidden();
+    await expect(next).toBeFocused();
+    await expect(previous).toBeDisabled();
+
+    const targets = [
+      ['主選單', '#menuBtn'],
+      ['搜尋聖經地點', '#searchInputShell'],
+      ['切換地圖圖層', '.map-type-control__toggle'],
+      ['聖城 3D', '#mapEnterZion3DBtn'],
+      ['聖經小幫手', '#bibleChatToggle'],
+    ];
+    for (const [index, [title, selector]] of targets.entries()) {
+      await expect(tour.getByRole('heading', { name: title })).toBeVisible();
+      await expect(tour.locator('#mapTourProgress')).toHaveText(`步驟 ${index + 1} / 5`);
+      const target = page.locator(selector);
+      await expect.poll(async () => {
+        const [anchor, spotlight, card] = await Promise.all([
+          target.boundingBox(),
+          tour.locator('.map-tour-spotlight').boundingBox(),
+          tour.locator('.map-tour-card').boundingBox(),
+        ]);
+        if (!anchor || !spotlight || !card) return false;
+        return spotlight.x <= anchor.x && spotlight.y <= anchor.y
+          && spotlight.x + spotlight.width >= anchor.x + anchor.width - 1
+          && spotlight.y + spotlight.height >= anchor.y + anchor.height - 1
+          && (card.y >= spotlight.y + spotlight.height || card.y + card.height <= spotlight.y);
+      }).toBe(true);
+      if (index === 1) {
+        await previous.click();
+        await expect(tour.getByRole('heading', { name: '主選單' })).toBeVisible();
+        await next.click();
+      }
+      await next.click();
+    }
+    await expect(tour).toBeHidden();
+    await expect(page.locator('#menuBtn')).toBeFocused();
+    await page.reload();
+    await expect(page.locator('#startupLoader')).toBeHidden();
+    await expect(tour).toBeHidden();
+  });
+
+  test('remembers skipping and can replay in English from settings', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('mapbible-app-settings', '{"language":"en"}'));
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    const tour = page.locator('#mapTour');
+    await expect(tour.getByRole('heading', { name: 'Main menu' })).toBeVisible();
+    await tour.getByRole('button', { name: 'Skip tour' }).click();
+    await page.reload();
+    await expect(page.locator('#startupLoader')).toBeHidden();
+    await expect(tour).toBeHidden();
+    await page.locator('#menuBtn').click();
+    await page.locator('#settingsmode').click();
+    await page.getByRole('button', { name: 'Replay this page’s tour' }).click();
+    await expect(tour.getByText('Step 1 of 5')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tour).toBeHidden();
+  });
+
+  test('offers a separate guide in every mode and replays the current page', async ({ page }) => {
+    test.setTimeout(90_000);
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    const tour = page.locator('#mapTour');
+    const skip = tour.getByRole('button', { name: '跳過導覽' });
+    const openMode = async (selector: string) => {
+      await page.locator('#menuBtn').click();
+      await page.locator(selector).click();
+    };
+    await skip.click();
+    await openMode('#journeymode');
+    await expect(tour.getByRole('heading', { name: '探索聖經旅程' })).toBeVisible();
+    await skip.click();
+    await expect(page.locator('#journeySubList')).toBeVisible();
+    await page.locator('#backToMain').click();
+    await page.locator('#geomode').click();
+    await expect(tour.getByRole('heading', { name: '歷史時間軸' })).toBeVisible();
+    await skip.click();
+
+    for (const [selector, title, target] of [
+      ['#familymode', '選擇族譜檢視', '#familyGenealogySelect'],
+      ['#biomode', '選擇人物', '#bioPersonSelect'],
+      ['#biblemode', '選擇書卷與章節', '#bibleSelectorGroup'],
+    ]) {
+      await openMode(selector);
+      await expect(tour.getByRole('heading', { name: title })).toBeVisible();
+      await expect(page.locator(target)).toBeVisible();
+      await skip.click();
+    }
+
+    await openMode('#settingsmode');
+    await page.getByRole('button', { name: '重看本頁導覽' }).click();
+    await expect(tour.getByRole('heading', { name: '選擇書卷與章節' })).toBeVisible();
+    await skip.click();
+    await openMode('#mapmode');
+    await expect(tour).toBeHidden();
+    await openMode('#progressmode');
+    await expect(tour.getByRole('heading', { name: '聖城資源' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('#progressVillageScene')).toHaveClass(/is-3d-ready/);
+    await skip.click();
+  });
+
+  test('teaches timeline filters, person bars, and the bloodline branch arrow in the right views', async ({ page }) => {
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    const tour = page.locator('#mapTour');
+    const next = tour.getByRole('button', { name: '下一步' });
+    const spotlight = tour.locator('.map-tour-spotlight');
+    await tour.getByRole('button', { name: '跳過導覽' }).click();
+    await waitForReferenceData(page);
+    await page.locator('#menuBtn').click();
+    await page.locator('#familymode').click();
+    await next.click();
+    await next.click();
+    await expect(tour.getByRole('heading', { name: '用圖例篩選人物' })).toBeVisible();
+    const legend = page.locator('#lifespanLegendFilter');
+    await expect(spotlight).toBeVisible();
+    const legendBox = await legend.boundingBox();
+    const spotlightBox = await spotlight.boundingBox();
+    expect(spotlightBox?.x).toBeCloseTo((legendBox?.x ?? 0) - 4, 0);
+    await next.click();
+    await expect(tour.getByRole('heading', { name: '點選人物長條' })).toBeVisible();
+    await expect(spotlight).toBeVisible();
+    await tour.getByRole('button', { name: '完成導覽' }).click();
+
+    await page.locator('.lifespan-bar-item').first().click();
+    await expect(page.locator('#lifespanPersonModal')).toBeVisible();
+    await page.locator('#closeLifespanPersonModal').click();
+    const allPeople = legend.getByRole('button', { name: /全部人物/ });
+    await allPeople.click();
+    await expect(allPeople).toHaveClass(/font-semibold/);
+
+    await page.locator('#familyGenealogySelect').selectOption('luke');
+    await next.click();
+    await next.click();
+    await expect(tour.getByRole('heading', { name: '展開或收起後代' })).toBeVisible();
+    await expect(spotlight).toBeVisible();
+    const arrowBox = await spotlight.boundingBox();
+    await tour.getByRole('button', { name: '完成導覽' }).click();
+    if (!arrowBox) throw new Error('Missing spotlight on the branch arrow.');
+    await page.mouse.click(arrowBox.x + arrowBox.width / 2, arrowBox.y + arrowBox.height / 2);
+    const expanded = page.locator('.toggle-arrow.open');
+    await expect(expanded).toHaveCount(1);
+    await expanded.click();
+    await expect(expanded).toHaveCount(0);
+  });
+
+  test('opens the Genesis 2:11 link menu and resumes at Genesis 1:1 after the Bible practice', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    const tour = page.locator('#mapTour');
+    await tour.getByRole('button', { name: '跳過導覽' }).click();
+    await page.locator('#menuBtn').click();
+    await page.locator('#biblemode').click();
+    for (let step = 0; step < 2; step++) {
+      await tour.getByRole('button', { name: '下一步' }).click();
+    }
+    await tour.getByRole('button', { name: '開始練習' }).click();
+    const practice = page.locator('#bibleTourPractice');
+    await expect(tour).toBeHidden();
+    await expect(practice.getByRole('status')).toContainText('請開啟創世記第 2 章');
+    await page.locator('#btnSelectChapter').click();
+    await page.locator('#menuChapterSelection').getByRole('button', { name: '2', exact: true }).click();
+    await expect(practice.getByRole('button', { name: '跳過練習' })).toBeVisible();
+    await page.locator('#menuVerseSelection').getByRole('button', { name: '1', exact: true }).click();
+    const exampleLink = page.locator('#col-cuv .verse-line-11').getByRole('button', { name: '哈腓拉', exact: true });
+    await expect(exampleLink).toBeInViewport();
+    await expect(practice.getByRole('status')).toContainText('創世記 2:11');
+    const finish = practice.getByRole('button', { name: '完成並返回創世記 1:1' });
+    await expect(finish).toBeHidden();
+    await exampleLink.press('Enter');
+    const actions = page.locator('#dualMatchPopup');
+    await expect(actions.getByRole('button', { name: /地點/ })).toBeVisible();
+    await expect(practice.getByRole('status')).toContainText('不同連結提供的選項可能不同');
+    await finish.click();
+    await expect(practice).toBeHidden();
+    await expect(actions).toBeHidden();
+    await expect(page.locator('#btnSelectBook')).toContainText('創世記');
+    await expect(page.locator('#btnSelectChapter')).toContainText('第 1 章');
+    await expect(page.locator('#col-cuv .verse-line-1')).toBeInViewport();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('mapbible-page-tour-seen:bible'))).toBe('1');
+  });
+});
+
 test('opens the tactical campaign from the mobile story dock and moves Moses on the canvas', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -176,23 +427,21 @@ test('switches between the Luke and Matthew genealogy routes', async ({ page }) 
   await waitForReferenceData(page);
   await page.evaluate(() => window.changeMode?.('family'));
 
-  const lukeTab = page.locator('[data-family-genealogy="luke"]');
-  const matthewTab = page.locator('[data-family-genealogy="matthew"]');
-  await expect(lukeTab).toHaveAttribute('aria-selected', 'true');
-  await expect(matthewTab).toBeEnabled();
+  const genealogy = page.locator('#familyGenealogySelect');
+  await expect(genealogy).toHaveValue('lifespan');
 
-  await matthewTab.click();
-  await expect(matthewTab).toHaveAttribute('aria-selected', 'true');
+  await genealogy.selectOption('matthew');
+  await expect(genealogy).toHaveValue('matthew');
   await page.waitForFunction(() => (
     window.bibleFamilyTree?.[0]?.personID === 'Abraham001'
-      && window.bibleFamilyTree?.[window.bibleFamilyTree.length - 1]?.personID === 'Jesus002'
+      && window.bibleFamilyTree?.[window.bibleFamilyTree.length - 1]?.personID === 'Jesus001'
   ));
 
-  await lukeTab.click();
-  await expect(lukeTab).toHaveAttribute('aria-selected', 'true');
+  await genealogy.selectOption('luke');
+  await expect(genealogy).toHaveValue('luke');
   await page.waitForFunction(() => (
     window.bibleFamilyTree?.[0]?.personID === 'Adam001'
-      && window.bibleFamilyTree?.[window.bibleFamilyTree.length - 1]?.personID === 'Jesus001'
+      && window.bibleFamilyTree?.[window.bibleFamilyTree.length - 1]?.personID === 'Jesus002'
   ));
 });
 

@@ -532,6 +532,12 @@ function setBibleViewMode(viewMode, { reloadScripture = true } = {}) {
     }
 }
 
+function notifyBibleChapterOpened() {
+    window.dispatchEvent(new CustomEvent('mapbible:bible-chapter-opened', {
+        detail: { book: bibleState.currentBook, chapter: bibleState.currentChapter, view: bibleViewMode }
+    }));
+}
+
 function refreshBibleReaderContent() {
     document.body.classList.toggle('bible-information-active', bibleViewMode === 'information');
     if (bibleViewMode === 'information') {
@@ -828,6 +834,7 @@ async function renderBibleInformation() {
         }
 
         panel.replaceChildren(content);
+        if (bibleViewMode === 'information') notifyBibleChapterOpened();
     } catch (error) {
         panel.replaceChildren();
         const message = document.createElement('p');
@@ -1060,6 +1067,7 @@ async function loadBibleContent(targetVerse = null) {
             bibleState.activeVersions.map(v => loadBibleVersionData(v))
         );
 
+        let renderedChapter = false;
         responses.forEach((data, index) => {
             const vTag = bibleState.activeVersions[index];
             const col = document.getElementById(`col-${vTag}`);
@@ -1098,22 +1106,27 @@ async function loadBibleContent(targetVerse = null) {
                 });
                 col.replaceChildren(fragment);
                 setupChapterCompletionPull(col);
+                renderedChapter = true;
             }
         });
 
         // UI 同步
-        processBibleLinks().catch(error => {
+        const linksReady = processBibleLinks().catch(error => {
             console.error('Failed to process Bible links', error);
         });
         if (document.getElementById('btnSelectBook')) document.getElementById('btnSelectBook').innerText = `${bibleState.CNname} ▼`;
         if (document.getElementById('btnSelectChapter')) document.getElementById('btnSelectChapter').innerText = `第 ${bibleState.currentChapter} 章 ▼`;
         if (typeof window.updateBibleChapterProgress === 'function') window.updateBibleChapterProgress();
-
         // --- 滾動到記憶的位置 ---
-        setTimeout(() => {
+        setTimeout(async () => {
             scrollToVerse(finalScrollVerse);
             enableSyncScroll();
             enableVerseHoverSync();
+            await linksReady;
+            if (renderedChapter && bibleViewMode === 'scripture'
+                && bookId === bibleState.currentBook && chapterIdx + 1 === bibleState.currentChapter) {
+                notifyBibleChapterOpened();
+            }
         }, 500);
 
     } catch (err) {

@@ -2160,7 +2160,7 @@ function updateChatPanelKeyboardInset(panel, input) {
 
 function normalizeSpeechRecognitionLanguage(language) {
     const selectedLanguage = String(language || '').trim();
-    return ['zh-TW', 'zh-HK', 'en-US'].includes(selectedLanguage) ? selectedLanguage : 'zh-TW';
+    return ['zh-TW', 'zh-HK', 'en-US'].includes(selectedLanguage) ? selectedLanguage : 'zh-HK';
 }
 
 function formatVoiceRecognitionError(errorCode, { isIOS = false, isSecureContext = true } = {}) {

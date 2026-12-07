@@ -2264,12 +2264,16 @@ function setProgressChecklistFeedback(message, isError = false) {
     feedback.classList.toggle('is-error', isError);
 }
 
-function openProgressChecklist() {
+function openProgressChecklist({ firstVisit = false } = {}) {
     const dialog = document.getElementById('progressChecklistDialog');
+    const title = firstVisit ? '設定讀經進度' : '修改進度';
+    const cancel = document.getElementById('progressChecklistCancel');
+    document.getElementById('progressChecklistFirstVisitIntro').hidden = !firstVisit;
+    cancel.textContent = firstVisit ? '稍後設定' : '關閉';
     try {
         progressChecklistDraft = new Set(readingProgress.completed);
         progressChecklistActiveBook = '';
-        document.getElementById('progressChecklistTitle').textContent = '修改進度';
+        document.getElementById('progressChecklistTitle').textContent = title;
         document.getElementById('progressBookListView').hidden = false;
         document.getElementById('progressChapterEditorView').hidden = true;
         document.getElementById('progressChecklistSave').disabled = Boolean(readingProgressStorageError);
@@ -2314,7 +2318,8 @@ function openProgressChapterEditor(bookName) {
 
 function returnToProgressBookList() {
     progressChecklistActiveBook = '';
-    document.getElementById('progressChecklistTitle').textContent = '修改進度';
+    const firstVisit = !document.getElementById('progressChecklistFirstVisitIntro').hidden;
+    document.getElementById('progressChecklistTitle').textContent = firstVisit ? '設定讀經進度' : '修改進度';
     document.getElementById('progressBookListView').hidden = false;
     document.getElementById('progressChapterEditorView').hidden = true;
     renderProgressBookList();
@@ -2354,7 +2359,7 @@ function saveProgressChecklist() {
 }
 
 function initializeProgressChecklist() {
-    document.getElementById('openProgressChecklist').addEventListener('click', openProgressChecklist);
+    document.getElementById('openProgressChecklist').addEventListener('click', () => openProgressChecklist());
     document.getElementById('progressChecklistSave').addEventListener('click', saveProgressChecklist);
     document.getElementById('progressChecklistCancel').addEventListener('click', () => {
         document.getElementById('progressChecklistDialog').close();
@@ -2391,6 +2396,7 @@ function collectActiveTime() {
 }
 
 window.mapBibleProgress = {
+    openProgressChecklist,
     getSnapshot() {
         if (readingProgressStorageError) return null;
         return JSON.parse(JSON.stringify(readingProgress));

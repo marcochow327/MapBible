@@ -130,6 +130,9 @@ function setFamilyGenealogy(genealogy) {
         activeFamilyGenealogy = 'lifespan';
         updateFamilyGenealogySelect(familyDataRows, 'lifespan');
         renderLifespanTimelineView(familyDataRows);
+        if (document.getElementById('familyTreeContainer')?.classList.contains('active')) {
+            window.offerPageTour?.('family');
+        }
         return [];
     }
 
@@ -146,6 +149,9 @@ function setFamilyGenealogy(genealogy) {
     renderTree();
     resetToAdam(tree[0]?.personID || null);
     if (typeof initSearchLogic === 'function') initSearchLogic();
+    if (document.getElementById('familyTreeContainer')?.classList.contains('active')) {
+        window.offerPageTour?.('family');
+    }
     return tree;
 }
 

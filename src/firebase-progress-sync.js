@@ -95,6 +95,7 @@ const cloudStatus = document.getElementById('progressCloudStatus');
 const signInDialog = document.getElementById('progressSignInDialog');
 const entrySignInButton = document.getElementById('progressEntrySignIn');
 const entryGuestButton = document.getElementById('progressEntryGuest');
+const entryStatus = document.getElementById('progressEntryStatus');
 
 let auth;
 let database;
@@ -343,17 +344,27 @@ function clearPendingWrite() {
     }
 }
 
+function updateEntryDialog() {
+    if (!signInDialog?.open) return;
+    entrySignInButton.disabled = !auth;
+    const { configured, statusText } = getCloudSyncState();
+    entryStatus.textContent = !configured
+        ? '此網站尚未設定雲端同步。你仍可將進度保存在此裝置。'
+        : statusText || (!auth ? '正在準備 Google 登入…' : '');
+}
+
 function showEntryDialog() {
-    if (!signInDialog || signInDialog.open) {
-        return;
-    }
+    if (!signInDialog || signInDialog.open || signedInUser) return;
     try {
-        if (localStorage.getItem(AUTH_CHOICE_STORAGE_KEY) === 'guest') return;
+        if (localStorage.getItem(AUTH_CHOICE_STORAGE_KEY)) return;
     } catch (error) {
         reportFirebaseError('無法讀取登入偏好：', error);
-        return;
     }
-    if (typeof signInDialog.showModal === 'function') signInDialog.showModal();
+    return new Promise(resolve => {
+        signInDialog.addEventListener('close', resolve, { once: true });
+        signInDialog.showModal();
+        updateEntryDialog();
+    });
 }
 
 function closeEntryDialog() {
@@ -510,6 +521,10 @@ function updateAuthControls(user) {
 }
 
 async function beginGoogleSignIn() {
+    if (!auth) {
+        setCloudStatus('Google 登入尚未就緒；進度仍保存在此裝置。', 'error');
+        return;
+    }
     const provider = new firebaseAuthSdk.GoogleAuthProvider();
     try {
         setCloudStatus('正在開啟 Google 登入…');
@@ -537,11 +552,13 @@ async function beginGoogleSignIn() {
 function continueAsGuest() {
     try {
         localStorage.setItem(AUTH_CHOICE_STORAGE_KEY, 'guest');
-        closeEntryDialog();
-        setCloudStatus('');
     } catch (error) {
         reportFirebaseError('無法儲存訪客模式選擇：', error);
+        closeEntryDialog();
+        return;
     }
+    closeEntryDialog();
+    if (auth) setCloudStatus('');
 }
 
 async function signOutOfGoogle() {
@@ -571,11 +588,10 @@ async function initializeCloudSync() {
         firebaseApp = firebaseAppSdk.getApps().find(existingApp => existingApp.name === 'mapbible-progress') ||
             firebaseAppSdk.initializeApp(firebaseConfig, 'mapbible-progress');
         auth = firebaseAuthSdk.getAuth(firebaseApp);
+        notifyCloudSyncState();
 
         signInButton?.addEventListener('click', beginGoogleSignIn);
-        entrySignInButton?.addEventListener('click', beginGoogleSignIn);
         signOutButton?.addEventListener('click', signOutOfGoogle);
-        entryGuestButton?.addEventListener('click', continueAsGuest);
         let redirectError = null;
         try {
             await firebaseAuthSdk.getRedirectResult(auth);
@@ -629,7 +645,17 @@ async function initializeCloudSync() {
 window.mapBibleCloudSync = {
     signIn: beginGoogleSignIn,
     signOut: signOutOfGoogle,
-    getState: getCloudSyncState
+    getState: getCloudSyncState,
+    showEntryDialog
 };
 
-document.addEventListener('DOMContentLoaded', initializeCloudSync);
+document.addEventListener('DOMContentLoaded', () => {
+    entrySignInButton?.addEventListener('click', beginGoogleSignIn);
+    entryGuestButton?.addEventListener('click', continueAsGuest);
+    signInDialog?.addEventListener('cancel', event => {
+        event.preventDefault();
+        continueAsGuest();
+    });
+    window.addEventListener('mapbible:cloud-sync-state', updateEntryDialog);
+    initializeCloudSync();
+});

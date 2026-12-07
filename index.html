@@ -678,8 +678,8 @@
                 <input id="bibleChatInput" type="text" autocomplete="off" placeholder="問聖經問題，或輸入介面指令…">
                 <label class="sr-only" for="bibleChatVoiceLanguage">語音辨識語言</label>
                 <select id="bibleChatVoiceLanguage" class="bible-chat-voice-language" aria-label="語音辨識語言" title="語音辨識語言">
-                    <option value="zh-TW">中文</option>
-                    <option value="zh-HK">廣東話</option>
+                    <option value="zh-HK" selected>廣東話</option>
+                    <option value="zh-TW">普通話</option>
                     <option value="en-US">English</option>
                 </select>
                 <button id="bibleChatVoiceBtn" type="button" class="bible-chat-voice-btn" aria-label="語音輸入" title="語音輸入">
@@ -699,17 +699,19 @@
     </button>
 </div>
 
-<dialog id="progressSignInDialog" class="progress-sync-dialog" aria-labelledby="progressSignInTitle">
+<dialog id="progressSignInDialog" class="progress-sync-dialog" aria-labelledby="progressSignInTitle" aria-describedby="progressEntryIntro">
     <h2 id="progressSignInTitle">登入以同步讀經進度</h2>
-    <p>使用 Google 帳戶備份進度並在不同裝置同步；也可以繼續以訪客模式使用，資料只會儲存在此裝置。</p>
+    <p id="progressEntryIntro">使用 Google 帳戶備份進度並在不同裝置同步；也可以繼續以訪客模式使用，資料只會儲存在此裝置。</p>
+    <p id="progressEntryStatus" role="status"></p>
     <div class="progress-sync-dialog-actions">
-        <button id="progressEntrySignIn" type="button">使用 Google 登入</button>
-        <button id="progressEntryGuest" type="button" class="is-secondary">以訪客模式繼續</button>
+        <button id="progressEntrySignIn" type="button" disabled>使用 Google 登入</button>
+        <button id="progressEntryGuest" type="button" class="is-secondary" autofocus>以訪客模式繼續</button>
     </div>
 </dialog>
 
 <dialog id="progressChecklistDialog" class="progress-sync-dialog progress-checklist-dialog" aria-labelledby="progressChecklistTitle">
     <h2 id="progressChecklistTitle">修改進度</h2>
+    <p id="progressChecklistFirstVisitIntro" hidden>你已經讀過哪些書卷或章節？可以現在登記，也可以稍後在「讀經進度與成就」修改。</p>
     <section id="progressBookListView">
         <p class="progress-checklist-intro">點一下書卷標記整卷已讀；整卷已讀時再點可取消。長按書卷，或按 Shift+Enter，可逐章修正。完成後按右下「儲存進度」套用；「關閉」會放棄修改。每章獎勵只領取一次，取消勾選不會扣回已領取的獎勵。</p>
         <div id="progressBookChecklist" class="progress-book-groups"></div>
@@ -789,6 +791,9 @@
             </span>
             <input id="offlineAccessCheckbox" type="checkbox" checked>
         </label>
+    </div>
+    <div class="app-settings-group">
+        <button id="settingsStartPageTour" class="app-settings-mini-btn" type="button" data-i18n="settings.pageTour">重看本頁導覽</button>
     </div>
     </div>
 
@@ -873,6 +878,27 @@
 </dialog>
 
 	<script src="/reference-data-config.js"></script>
+    <dialog id="mapTour" class="map-tour" aria-labelledby="mapTourTitle" aria-describedby="mapTourDescription">
+        <div class="map-tour-spotlight" aria-hidden="true" hidden></div>
+        <section class="map-tour-card">
+            <div aria-live="polite" aria-atomic="true">
+                <p id="mapTourProgress" class="map-tour-progress"></p>
+                <h2 id="mapTourTitle"></h2>
+                <p id="mapTourDescription"></p>
+            </div>
+            <div class="map-tour-actions">
+                <button id="mapTourSkip" type="button"></button>
+                <button id="mapTourPrevious" type="button"></button>
+                <button id="mapTourNext" type="button" autofocus></button>
+            </div>
+        </section>
+    </dialog>
+
+    <aside id="bibleTourPractice" class="bible-tour-practice" hidden>
+        <p id="bibleTourPracticeMessage" role="status"></p>
+        <button id="bibleTourPracticeDismiss" type="button" class="app-settings-mini-btn"></button>
+    </aside>
+
 	<script type="module" src="/src/vendor.js"></script>
     <script type="module" src="/src/utils.js"></script>
     <script src="/src/bible.js"></script>
@@ -881,6 +907,7 @@
     <script src="/src/family.js"></script>
     <script src="/src/Bio.js"></script>
     <script type="module" src="/src/app-settings.js"></script>
+    <script type="module" src="/src/page-tour.js"></script>
     <script type="module" src="/src/reading-progress.js"></script>
     <script type="module" src="/src/zion-3d-loader.js"></script>
     <script type="module" src="/src/bible-minigames.js"></script>
