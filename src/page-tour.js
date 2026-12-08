@@ -178,10 +178,7 @@ function positionSpotlight() {
     spotlight.hidden = !bounds || !bounds.width || !bounds.height
         || getComputedStyle(target).visibility !== 'visible' || target.closest('.opacity-0')
         || bounds.right <= 0 || bounds.bottom <= 0 || bounds.left >= width || bounds.top >= height;
-    if (spotlight.hidden) {
-        dialog.removeAttribute('data-card-position');
-        return;
-    }
+    if (spotlight.hidden) return;
 
     const left = Math.max(0, bounds.left - 4);
     const top = Math.max(0, bounds.top - 4);
@@ -191,7 +188,6 @@ function positionSpotlight() {
         width: `${Math.min(width, bounds.right + 4) - left}px`,
         height: `${Math.min(height, bounds.bottom + 4) - top}px`
     });
-    dialog.dataset.cardPosition = bounds.top + bounds.height / 2 < height / 2 ? 'bottom' : 'top';
 }
 
 function showStep(index) {

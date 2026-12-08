@@ -122,6 +122,7 @@ test.describe('first visit reading progress', () => {
     const sync = page.getByRole('dialog', { name: '登入以同步讀經進度' });
     const tour = page.locator('#mapTour');
     await expect(checklist).toBeVisible();
+    await expect(checklist.getByRole('status')).toContainText('長按或按 Shift+Enter 可編輯個別章節。');
     await expect(sync).toBeHidden();
     await expect(tour).toBeHidden();
 
@@ -148,10 +149,35 @@ test.describe('first visit reading progress', () => {
   });
 });
 
+test.describe('touch reading progress', () => {
+  test.use({ firstVisit: true, firstVisitProgress: true, hasTouch: true, isMobile: true });
+
+  test('shows the touch-only book checklist hint', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
+    await expect(checklist.getByRole('status')).toHaveText('點一下書卷切換整卷進度；長按可編輯個別章節。');
+  });
+});
+
 test.describe('first visit page tours', () => {
   test.use({ firstVisit: true });
 
-  test('highlights each mobile control and remembers completion', async ({ page }) => {
+  async function expectCenteredTour(page: Page) {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error('Expected a configured browser viewport.');
+    await expect.poll(async () => {
+      const card = await page.locator('#mapTour .map-tour-card').boundingBox();
+      if (!card) return Infinity;
+      return Math.max(
+        Math.abs(card.x + card.width / 2 - viewport.width / 2),
+        Math.abs(card.y + card.height / 2 - viewport.height / 2),
+      );
+    }, { timeout: 15_000 }).toBeLessThanOrEqual(1);
+  }
+
+  test('centers the guide while highlighting each mobile control and remembers completion', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await routeReferenceFeeds(page, () => false);
     await page.goto('/');
@@ -173,18 +199,17 @@ test.describe('first visit page tours', () => {
     for (const [index, [title, selector]] of targets.entries()) {
       await expect(tour.getByRole('heading', { name: title })).toBeVisible();
       await expect(tour.locator('#mapTourProgress')).toHaveText(`步驟 ${index + 1} / 5`);
+      await expectCenteredTour(page);
       const target = page.locator(selector);
       await expect.poll(async () => {
-        const [anchor, spotlight, card] = await Promise.all([
+        const [anchor, spotlight] = await Promise.all([
           target.boundingBox(),
           tour.locator('.map-tour-spotlight').boundingBox(),
-          tour.locator('.map-tour-card').boundingBox(),
         ]);
-        if (!anchor || !spotlight || !card) return false;
+        if (!anchor || !spotlight) return false;
         return spotlight.x <= anchor.x && spotlight.y <= anchor.y
           && spotlight.x + spotlight.width >= anchor.x + anchor.width - 1
-          && spotlight.y + spotlight.height >= anchor.y + anchor.height - 1
-          && (card.y >= spotlight.y + spotlight.height || card.y + card.height <= spotlight.y);
+          && spotlight.y + spotlight.height >= anchor.y + anchor.height - 1;
       }).toBe(true);
       if (index === 1) {
         await previous.click();
@@ -228,14 +253,17 @@ test.describe('first visit page tours', () => {
       await page.locator('#menuBtn').click();
       await page.locator(selector).click();
     };
+    await expectCenteredTour(page);
     await skip.click();
     await openMode('#journeymode');
     await expect(tour.getByRole('heading', { name: '探索聖經旅程' })).toBeVisible();
+    await expectCenteredTour(page);
     await skip.click();
     await expect(page.locator('#journeySubList')).toBeVisible();
     await page.locator('#backToMain').click();
     await page.locator('#geomode').click();
     await expect(tour.getByRole('heading', { name: '歷史時間軸' })).toBeVisible();
+    await expectCenteredTour(page);
     await skip.click();
 
     for (const [selector, title, target] of [
@@ -245,6 +273,7 @@ test.describe('first visit page tours', () => {
     ]) {
       await openMode(selector);
       await expect(tour.getByRole('heading', { name: title })).toBeVisible();
+      await expectCenteredTour(page);
       await expect(page.locator(target)).toBeVisible();
       await skip.click();
     }
@@ -258,6 +287,7 @@ test.describe('first visit page tours', () => {
     await openMode('#progressmode');
     await expect(tour.getByRole('heading', { name: '聖城資源' })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('#progressVillageScene')).toHaveClass(/is-3d-ready/);
+    await expectCenteredTour(page);
     await skip.click();
   });
 
@@ -576,6 +606,77 @@ test('switches Bible views and follows information references', async ({ page })
   });
   expect(desktopPosition.top).toBe(0);
   expect(desktopPosition.right).toBe(1008);
+});
+
+test('sends feedback with an optional photo and retains it after a failed upload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await routeReferenceFeeds(page, () => false);
+  const uploads: Array<{ contentType: string; body: string }> = [];
+  await page.route('**/', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      uploads.push({
+        contentType: request.headers()['content-type'],
+        body: request.postDataBuffer()?.toString() ?? '',
+      });
+      await route.fulfill({ status: uploads.length === 1 ? 503 : 200 });
+    } else {
+      const response = await route.fetch();
+      const html = (await response.text()).replace(
+        'netlify-honeypot="website">',
+        '><input type="hidden" name="form-name" value="site-feedback">',
+      );
+      await route.fulfill({ response, body: html });
+    }
+  });
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.locator('#menuBtn').click();
+  const settings = await page.locator('#settingsmode').boundingBox();
+  const feedback = page.getByRole('button', { name: '改善建議' });
+  await expect(feedback).toBeVisible();
+  const entry = await feedback.boundingBox();
+  expect(entry?.y).toBe(settings?.y);
+  expect(entry?.x).toBeGreaterThan(settings?.x ?? 0);
+  await feedback.click();
+  const dialog = page.getByRole('dialog', { name: '改善建議' });
+  const category = dialog.getByRole('combobox', { name: '分類（選填）' });
+  await expect(category.getByRole('option')).toHaveText([
+    '請選擇分類', '聖城 3D', '全地圖模式', '旅程模式', '勢力模式', '族譜模式', '生平模式', '聖經研讀',
+  ]);
+  await expect(dialog.locator('#siteFeedbackPrivacy')).toHaveText(
+    /^文字與照片會透過 Netlify 傳給網站管理員。\n請勿附上密碼、個人資料或他人的照片。$/,
+    { useInnerText: true },
+  );
+  await category.selectOption('map');
+  const message = dialog.getByRole('textbox');
+  const photo = dialog.locator('input[type="file"]');
+  const submit = dialog.getByRole('button', { name: '送出建議' });
+  await message.fill('  地圖縮放建議  ');
+  await photo.setInputFiles({ name: 'map.png', mimeType: 'image/png', buffer: Buffer.alloc(5 * 1024 * 1024 + 1) });
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('不能大於 5 MiB');
+  expect(uploads).toHaveLength(0);
+  await photo.setInputFiles({ name: 'map.png', mimeType: 'image/png', buffer: Buffer.from('fixture') });
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('內容仍保留');
+  await expect(category).toHaveValue('map');
+  await expect(message).toHaveValue('  地圖縮放建議  ');
+  await expect(photo).toHaveValue(/map\.png$/);
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('已送出建議');
+  expect(uploads[1].contentType).toMatch(/^multipart\/form-data; boundary=/);
+  expect(uploads[1].body).toContain('site-feedback');
+  expect(uploads[1].body).toContain('name="category"\r\n\r\nmap\r\n');
+  expect(uploads[1].body).toContain('\r\n地圖縮放建議\r\n');
+  expect(uploads[1].body).toContain('filename="map.png"');
+  await expect(message).toHaveValue('');
+  await expect(category).toHaveValue('');
+  await expect(photo).toHaveValue('');
+  await message.fill('純文字建議');
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('已送出建議');
+  expect(uploads[2].body).not.toContain('name="photo"');
 });
 
 test('shows the full mobile menu without a vertical scrollbar', async ({ page }) => {

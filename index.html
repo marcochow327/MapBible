@@ -124,10 +124,14 @@
 						<span class="w-8 text-xl">📖</span>
 						<span class="font-medium text-stone-700 group-hover:text-orange-700" data-i18n="menu.bible">聖經研讀</span>
 					</button>
-                    <div class="mt-1 border-t border-stone-200 pt-1">
-                        <button id="settingsmode" type="button" class="menu-item flex items-center w-full p-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
-                            <span class="w-8 text-xl">⚙️</span>
+                    <div class="menu-system-actions mt-1 border-t border-stone-200 pt-1">
+                        <button id="settingsmode" type="button" class="menu-item flex items-center px-2 py-4 text-left hover:bg-emerald-50 rounded-xl transition-all group">
+                            <span class="w-7 shrink-0 text-xl" aria-hidden="true">⚙️</span>
                             <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="menu.settings">系統設定</span>
+                        </button>
+                        <button id="siteFeedbackOpen" type="button" class="flex items-center px-2 py-4 text-left hover:bg-emerald-50 rounded-xl transition-all group" aria-haspopup="dialog" aria-controls="siteFeedbackDialog">
+                            <span class="w-7 shrink-0 text-xl" aria-hidden="true">💬</span>
+                            <span class="font-medium text-stone-700 group-hover:text-emerald-700" data-i18n="feedback.title">改善建議</span>
                         </button>
                     </div>
 				</div>
@@ -713,12 +717,12 @@
     <h2 id="progressChecklistTitle">修改進度</h2>
     <p id="progressChecklistFirstVisitIntro" hidden>你已經讀過哪些書卷或章節？可以現在登記，也可以稍後在「讀經進度與成就」修改。</p>
     <section id="progressBookListView">
-        <p class="progress-checklist-intro">點一下書卷標記整卷已讀；整卷已讀時再點可取消。長按書卷，或按 Shift+Enter，可逐章修正。完成後按右下「儲存進度」套用；「關閉」會放棄修改。每章獎勵只領取一次，取消勾選不會扣回已領取的獎勵。</p>
+        <p class="progress-checklist-intro">點一下書卷標記整卷已讀；整卷已讀時再點可取消。按住滑鼠拖曳可連續選取一段書卷。長按書卷，或按 Shift+Enter，可逐章修正。完成後按右下「儲存進度」套用；「關閉」會放棄修改。每章獎勵只領取一次，取消勾選不會扣回已領取的獎勵。</p>
         <div id="progressBookChecklist" class="progress-book-groups"></div>
     </section>
     <p id="progressChecklistFeedback" class="progress-checklist-feedback" role="status" aria-live="polite"></p>
     <section id="progressChapterEditorView" hidden>
-        <p class="progress-checklist-intro">勾選已讀章節後按「儲存進度」返回書卷清單；再按一次儲存才會套用。按「關閉」會放棄修改；取消勾選不會扣回已領取的獎勵。</p>
+        <p class="progress-checklist-intro">按住滑鼠拖曳可連續選取一段章節。勾選已讀章節後按「儲存進度」返回書卷清單；再按一次儲存才會套用。按「關閉」會放棄修改；取消勾選不會扣回已領取的獎勵。</p>
         <div class="progress-checklist-book-status">
             <span id="progressChecklistSummary">已讀 0 章</span>
         </div>
@@ -878,6 +882,36 @@
 </dialog>
 
 	<script src="/reference-data-config.js"></script>
+    <dialog id="siteFeedbackDialog" class="progress-sync-dialog site-feedback-dialog" aria-labelledby="siteFeedbackTitle" aria-describedby="siteFeedbackPrivacy">
+        <h2 id="siteFeedbackTitle" data-i18n="feedback.title">改善建議</h2>
+        <p id="siteFeedbackPrivacy"><span data-i18n="feedback.privacy">文字與照片會透過 Netlify 傳給網站管理員。</span><br>
+            <span data-i18n="feedback.privacyWarning">請勿附上密碼、個人資料或他人的照片。</span></p>
+        <form id="siteFeedbackForm" name="site-feedback" method="POST" action="/" enctype="multipart/form-data" data-netlify="true" netlify-honeypot="website">
+            <div hidden><label>Website <input name="website" autocomplete="off" tabindex="-1"></label></div>
+            <label for="siteFeedbackCategory" data-i18n="feedback.category">分類（選填）</label>
+            <select id="siteFeedbackCategory" name="category">
+                <option value="" data-i18n="feedback.categoryPlaceholder">請選擇分類</option>
+                <option value="zion" data-i18n="menu.zion">聖城 3D</option>
+                <option value="map" data-i18n="menu.map">全地圖模式</option>
+                <option value="journey" data-i18n="menu.journey">旅程模式</option>
+                <option value="geo" data-i18n="menu.geo">勢力模式</option>
+                <option value="family" data-i18n="menu.family">族譜模式</option>
+                <option value="bio" data-i18n="menu.bio">生平模式</option>
+                <option value="bible" data-i18n="menu.bible">聖經研讀</option>
+            </select>
+            <label for="siteFeedbackMessage" data-i18n="feedback.message">建議或遇到的問題（必填）</label>
+            <textarea id="siteFeedbackMessage" name="message" rows="5" maxlength="2000" required></textarea>
+            <label for="siteFeedbackPhoto" data-i18n="feedback.photo">照片或截圖（選填）</label>
+            <input id="siteFeedbackPhoto" type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-describedby="siteFeedbackPhotoHint">
+            <small id="siteFeedbackPhotoHint" data-i18n="feedback.photoHint">限一張 JPG、PNG 或 WebP，最多 5 MiB。</small>
+            <p id="siteFeedbackStatus" role="status"></p>
+            <div class="progress-sync-dialog-actions">
+                <button id="siteFeedbackClose" type="button" class="is-secondary" data-i18n="feedback.close">關閉</button>
+                <button id="siteFeedbackSend" type="submit" data-i18n="feedback.send">送出建議</button>
+            </div>
+        </form>
+    </dialog>
+
     <dialog id="mapTour" class="map-tour" aria-labelledby="mapTourTitle" aria-describedby="mapTourDescription">
         <div class="map-tour-spotlight" aria-hidden="true" hidden></div>
         <section class="map-tour-card">
@@ -907,6 +941,7 @@
     <script src="/src/family.js"></script>
     <script src="/src/Bio.js"></script>
     <script type="module" src="/src/app-settings.js"></script>
+    <script type="module" src="/src/site-feedback.js"></script>
     <script type="module" src="/src/page-tour.js"></script>
     <script type="module" src="/src/reading-progress.js"></script>
     <script type="module" src="/src/zion-3d-loader.js"></script>

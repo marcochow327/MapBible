@@ -2100,11 +2100,136 @@ function updateProgressBookButton(button, book) {
         `${completedCount} / ${book.chapters} 章`;
 }
 
+function applyProgressChecklistRange(
+    items,
+    initialSelection,
+    startIndex,
+    previousEndIndex,
+    endIndex,
+    targetSelection,
+    rangeWasApplied,
+    setRangeSelection,
+    restoreSelection
+) {
+    if (
+        startIndex < 0 || previousEndIndex < 0 || endIndex < 0 ||
+        startIndex >= items.length || previousEndIndex >= items.length || endIndex >= items.length
+    ) {
+        return { rangeApplied: rangeWasApplied, changed: false };
+    }
+
+    const previousStart = Math.min(startIndex, previousEndIndex);
+    const previousEnd = Math.max(startIndex, previousEndIndex);
+    const rangeStart = Math.min(startIndex, endIndex);
+    const rangeEnd = Math.max(startIndex, endIndex);
+    let changed = false;
+    items.forEach((item, index) => {
+        const wasInRange = rangeWasApplied && index >= previousStart && index <= previousEnd;
+        const isInRange = index >= rangeStart && index <= rangeEnd;
+        if (isInRange && !wasInRange) {
+            changed = setRangeSelection(item, targetSelection) || changed;
+        } else if (wasInRange && !isInRange) {
+            changed = restoreSelection(item, initialSelection[index]) || changed;
+        }
+    });
+    return { rangeApplied: true, changed };
+}
+
+function initializeProgressChecklistRangeSelection(
+    container,
+    { itemSelector, isSelected, captureSelection, setSelected, restoreSelection, isDisabled, onChange, onComplete }
+) {
+    let activeRange = null;
+    let suppressNextClick = false;
+
+    const getItemFromTarget = target => {
+        const item = target?.closest?.(itemSelector);
+        return item && container.contains(item) ? item : null;
+    };
+
+    const finishRange = (event, canceled = false) => {
+        if (!activeRange || (event && event.pointerId !== activeRange.pointerId)) return;
+        const range = activeRange;
+        activeRange = null;
+        document.removeEventListener('pointermove', updateRange);
+        document.removeEventListener('pointerup', finishRange);
+        document.removeEventListener('pointercancel', cancelRange);
+        window.removeEventListener('blur', cancelRange);
+
+        if (canceled || !range.didDrag) return;
+        suppressNextClick = true;
+        window.setTimeout(() => {
+            suppressNextClick = false;
+        }, 0);
+        onComplete?.(range.items[range.startIndex], range.items[range.endIndex], range.targetSelection);
+    };
+
+    const cancelRange = event => finishRange(event?.pointerId === undefined ? null : event, true);
+
+    const updateRange = event => {
+        if (!activeRange || event.pointerId !== activeRange.pointerId) return;
+        const item = getItemFromTarget(document.elementFromPoint(event.clientX, event.clientY));
+        const endIndex = activeRange.items.indexOf(item);
+        if (endIndex < 0 || endIndex === activeRange.endIndex) return;
+
+        if (endIndex !== activeRange.startIndex) activeRange.didDrag = true;
+        const result = applyProgressChecklistRange(
+            activeRange.items,
+            activeRange.initialSelection,
+            activeRange.startIndex,
+            activeRange.endIndex,
+            endIndex,
+            activeRange.targetSelection,
+            activeRange.rangeApplied,
+            setSelected,
+            restoreSelection
+        );
+        activeRange.endIndex = endIndex;
+        activeRange.rangeApplied = result.rangeApplied;
+        if (activeRange.didDrag) event.preventDefault();
+        if (result.changed) {
+            onChange?.();
+        }
+    };
+
+    container.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.isPrimary === false || event.pointerType === 'touch') return;
+        const startItem = getItemFromTarget(event.target);
+        if (!startItem || isDisabled(startItem)) return;
+
+        const items = [...container.querySelectorAll(itemSelector)];
+        const startIndex = items.indexOf(startItem);
+        if (startIndex < 0) return;
+        activeRange = {
+            pointerId: event.pointerId,
+            items,
+            startIndex,
+            endIndex: startIndex,
+            initialSelection: items.map(captureSelection),
+            targetSelection: !isSelected(startItem),
+            rangeApplied: false,
+            didDrag: false
+        };
+        document.addEventListener('pointermove', updateRange);
+        document.addEventListener('pointerup', finishRange);
+        document.addEventListener('pointercancel', cancelRange);
+        window.addEventListener('blur', cancelRange);
+    });
+
+    container.addEventListener('click', event => {
+        if (!suppressNextClick || !getItemFromTarget(event.target)) return;
+        suppressNextClick = false;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    }, true);
+}
+
 function addProgressBookButton(book, container) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'progress-book-button';
     button.dataset.bookName = book.name;
+    button.dataset.chapterCount = String(book.chapters);
 
     const name = document.createElement('span');
     name.className = 'progress-book-name';
@@ -2195,23 +2320,33 @@ function renderProgressBookList() {
 function toggleProgressBook(book, button) {
     const isComplete = getProgressBookCompletedCount(book) === book.chapters;
     const shouldComplete = !isComplete;
-    const updatedChapters = new Set(progressChecklistDraft);
-
-    for (let chapter = 1; chapter <= book.chapters; chapter += 1) {
-        const key = `${book.name}:${chapter}`;
-        if (shouldComplete) {
-            updatedChapters.add(key);
-        } else {
-            updatedChapters.delete(key);
-        }
-    }
-
-    progressChecklistDraft = updatedChapters;
-    updateProgressBookButton(button, book);
+    setProgressBookCompletion(book, shouldComplete, button);
     const feedback = shouldComplete
         ? `已選擇${book.name}全卷已讀；按「儲存進度」才會套用。`
         : `已取消${book.name}整卷已讀選擇；按「儲存進度」才會套用。`;
     setProgressChecklistFeedback(feedback);
+}
+
+function setProgressBookCompletion(book, shouldComplete, button) {
+    setProgressBookSelection(book, shouldComplete, button);
+}
+
+function setProgressBookSelection(book, selection, button) {
+    let changed = false;
+    for (let chapter = 1; chapter <= book.chapters; chapter += 1) {
+        const key = `${book.name}:${chapter}`;
+        const shouldComplete = Array.isArray(selection) ? selection[chapter - 1] : selection;
+        if (progressChecklistDraft.has(key) === shouldComplete) continue;
+        changed = true;
+        if (shouldComplete) {
+            progressChecklistDraft.add(key);
+        } else {
+            progressChecklistDraft.delete(key);
+        }
+    }
+
+    if (changed) updateProgressBookButton(button, book);
+    return changed;
 }
 
 function renderProgressChecklistBook(bookName) {
@@ -2278,9 +2413,11 @@ function openProgressChecklist({ firstVisit = false } = {}) {
         document.getElementById('progressChapterEditorView').hidden = true;
         document.getElementById('progressChecklistSave').disabled = Boolean(readingProgressStorageError);
         renderProgressBookList();
+        const bookListHint = window.matchMedia('(pointer: coarse)').matches
+            ? '點一下書卷切換整卷進度；長按可編輯個別章節。'
+            : '點一下書卷切換整卷進度；長按或按 Shift+Enter 可編輯個別章節。';
         setProgressChecklistFeedback(
-            readingProgressStorageError ||
-                '點一下書卷切換整卷進度；長按或按 Shift+Enter 可編輯個別章節。',
+            readingProgressStorageError || bookListHint,
             Boolean(readingProgressStorageError)
         );
         if (!dialog.open) dialog.showModal();
@@ -2359,6 +2496,62 @@ function saveProgressChecklist() {
 }
 
 function initializeProgressChecklist() {
+    const bookContainer = document.getElementById('progressBookChecklist');
+    const getBookFromButton = button => ({
+        name: button.dataset.bookName,
+        chapters: Number(button.dataset.chapterCount)
+    });
+    initializeProgressChecklistRangeSelection(bookContainer, {
+        itemSelector: '.progress-book-button',
+        isSelected: button => button.classList.contains('is-complete'),
+        captureSelection: button => {
+            const book = getBookFromButton(button);
+            return Array.from({ length: book.chapters }, (_, index) =>
+                progressChecklistDraft.has(`${book.name}:${index + 1}`)
+            );
+        },
+        setSelected: (button, selected) => {
+            setProgressBookSelection(getBookFromButton(button), selected, button);
+        },
+        restoreSelection: (button, selection) =>
+            setProgressBookSelection(getBookFromButton(button), selection, button),
+        isDisabled: button => button.disabled,
+        onComplete: (startBook, endBook, selected) => {
+            const action = selected ? '已選擇' : '已取消';
+            setProgressChecklistFeedback(
+                `${action}${startBook.dataset.bookName}至${endBook.dataset.bookName}的整卷進度；按「儲存進度」才會套用。`
+            );
+        }
+    });
+
+    const chapterContainer = document.getElementById('progressChapterChecklist');
+    const setChapterSelection = (label, selected) => {
+        const checkbox = label.querySelector('input');
+        if (checkbox.checked === selected) return false;
+        checkbox.checked = selected;
+        const key = `${progressChecklistActiveBook}:${checkbox.value}`;
+        if (selected) {
+            progressChecklistDraft.add(key);
+        } else {
+            progressChecklistDraft.delete(key);
+        }
+        return true;
+    };
+    initializeProgressChecklistRangeSelection(chapterContainer, {
+        itemSelector: '.progress-chapter-checkbox',
+        isSelected: label => label.querySelector('input').checked,
+        captureSelection: label => label.querySelector('input').checked,
+        setSelected: setChapterSelection,
+        restoreSelection: setChapterSelection,
+        isDisabled: label => label.querySelector('input').disabled,
+        onChange: () => {
+            const book = getProgressChecklistBooks().find(
+                item => item.name === progressChecklistActiveBook
+            );
+            if (book) updateProgressChecklistSummary(book);
+        }
+    });
+
     document.getElementById('openProgressChecklist').addEventListener('click', () => openProgressChecklist());
     document.getElementById('progressChecklistSave').addEventListener('click', saveProgressChecklist);
     document.getElementById('progressChecklistCancel').addEventListener('click', () => {

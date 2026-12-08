@@ -13,6 +13,7 @@ const SATELLITE_TILE_URL_PREFIX = `${SATELLITE_TILE_ORIGIN}${SATELLITE_TILE_PATH
 const SATELLITE_BOUNDS = { west: -15, east: 65, south: 5, north: 52 };
 const SATELLITE_MIN_ZOOM = 0;
 const SATELLITE_MAX_ZOOM = 8;
+const OFFLINE_ASSET_FETCH_MAX_ATTEMPTS = 3;
 const CORE_INSTALL_DATA = ['/data/locations.csv'];
 const PRE_CACHED_REFERENCE_DATA = [
   '/data/locations.csv',
@@ -160,6 +161,31 @@ async function hasEnoughStorageQuota(minBytes = 25 * 1024 * 1024) {
   return true;
 }
 
+async function fetchOfflineAsset(asset, signal) {
+  let lastError;
+  for (let attempt = 1; attempt <= OFFLINE_ASSET_FETCH_MAX_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetch(asset, { mode: 'cors', signal });
+      if (response.ok || response.status < 500 || attempt === OFFLINE_ASSET_FETCH_MAX_ATTEMPTS) {
+        return response;
+      }
+      lastError = new Error(`HTTP ${response.status}`);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastError = error;
+    }
+
+    if (attempt < OFFLINE_ASSET_FETCH_MAX_ATTEMPTS) {
+      await new Promise(resolve => setTimeout(resolve, attempt * 250));
+    }
+  }
+
+  throw new Error(
+    `Failed to download offline asset ${asset}: ${lastError?.message || 'Unknown network error'}`,
+    { cause: lastError }
+  );
+}
+
 async function cacheOfflineAccessAssets(requestId, signal, source) {
   const cache = await caches.open(OFFLINE_CACHE);
   const marker = await cache.match(OFFLINE_BUILD_MARKER_URL);
@@ -204,9 +230,7 @@ async function cacheOfflineAccessAssets(requestId, signal, source) {
         continue;
       }
       try {
-        const response = await fetch(asset, { mode: 'cors', signal }).catch(error => {
-          throw new Error(`Failed to download offline asset ${asset}: ${error.message}`, { cause: error });
-        });
+        const response = await fetchOfflineAsset(asset, signal);
         if (!response.ok) {
           throw new Error(`Failed to cache offline asset ${asset}: ${response.status}`);
         }

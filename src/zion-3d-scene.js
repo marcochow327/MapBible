@@ -203,25 +203,26 @@ const PROP_MODEL_PATHS = {
     trumpet: '/asset/zion3d/props/trumpet.glb'
 };
 
+// Grip coordinates are fractions of the model bounds measured from its center.
 const HAND_PROP_SPECS = {
-    alabaster_jar: { size: 0.62, offset: [0, 0, 0.1] },
-    carpenter_mallet: { size: 0.68, offset: [0, 0, 0.1] },
-    censer: { size: 0.66, offset: [0, 0, 0.1] },
-    flame: { size: 0.92, offset: [0, -0.05, 0.1] },
-    harp: { size: 0.98, offset: [0, 0.02, 0.1] },
-    horn_oil: { size: 0.64, offset: [0, 0, 0.1] },
-    keys: { size: 0.68, offset: [0, 0, 0.1] },
-    lamp: { size: 0.64, offset: [0, 0, 0.1] },
-    quill: { size: 0.62, offset: [0, 0, 0.1] },
-    scepter: { size: 1.15, offset: [0, -0.12, 0.1] },
-    scroll: { size: 0.64, offset: [0, 0, 0.1] },
-    sheaf: { size: 0.78, offset: [0, 0, 0.1] },
-    shield: { size: 0.84, offset: [0, 0, 0.1] },
-    staff: { size: 1.55, offset: [0, -0.2, 0.1] },
-    star: { size: 0.78, offset: [0, -0.04, 0.1] },
-    tablets: { size: 0.76, offset: [0, 0, 0.1] },
-    tambourine: { size: 0.72, offset: [0, 0, 0.1] },
-    trumpet: { size: 0.78, offset: [0, 0, 0.1] }
+    alabaster_jar: { size: 0.62, grip: [0, 0.32, 0] },
+    carpenter_mallet: { size: 0.68, grip: [0, -0.28, 0] },
+    censer: { size: 0.66, grip: [0, 0.43, 0] },
+    flame: { size: 0.92, grip: [-0.15, -0.18, 0] },
+    harp: { size: 0.85, grip: [0.35, 0.08, 0] },
+    horn_oil: { size: 0.64, grip: [0.02, -0.15, 0.05] },
+    keys: { size: 0.58, grip: [0, 0.34, 0] },
+    lamp: { size: 0.64, grip: [0.37, 0.13, 0] },
+    quill: { size: 0.62, grip: [-0.12, -0.33, 0] },
+    scepter: { size: 1.15, grip: [0, -0.18, 0] },
+    scroll: { size: 0.64, grip: [0, 0, 0] },
+    sheaf: { size: 0.78, grip: [0, -0.12, 0] },
+    shield: { size: 0.84, grip: [0, 0, -0.40] },
+    staff: { size: 1.55, grip: [-0.13, 0.05, 0] },
+    star: { size: 0.78, grip: [-0.18, -0.16, 0] },
+    tablets: { size: 0.76, grip: [0.31, -0.25, 0] },
+    tambourine: { size: 0.72, grip: [0.36, 0.14, 0] },
+    trumpet: { size: 0.78, grip: [-0.13, -0.12, 0.08] }
 };
 
 const FIGURE_MODEL_MAP = {
@@ -910,6 +911,127 @@ const PASTURE_ZONES = [
     { minX: -42, maxX: 47, minZ: 72, maxZ: 102 }
 ];
 
+// Undo the baked prop-export tilt, then face the animal along the scene's +Z axis.
+const GROUND_ANIMAL_POSES = {
+    cow: {
+        height: 2.15, pitch: 46, roll: 20.9, yaw: 42, legTop: 0.72, legWidth: 0.30,
+        hooves: [[-0.33, -0.78], [0.21, -0.81], [-0.30, 0.46], [0.19, 0.45]]
+    },
+    sheep: {
+        height: 1.45, pitch: -17.2, roll: 19.6, yaw: 38, legTop: 0.36, legWidth: 0.20,
+        hooves: [[-0.14, -0.54], [0.17, -0.56], [-0.15, 0.26], [0.15, 0.26]]
+    },
+    donkey: {
+        height: 2, pitch: 17.5, roll: -8.4, yaw: -41, legTop: 0.64, legWidth: 0.24,
+        hooves: [[-0.15, -0.57], [0.23, -0.58], [-0.14, 0.27], [0.23, 0.27]]
+    }
+};
+const GROUND_WALK_PHASES = [0, 0.5, 0.75, 0.25];
+
+export function createGroundAnimalModel(scene, kind, useBakedAnimation = false) {
+    const { height, pitch, roll, yaw, hooves, legTop, legWidth } = GROUND_ANIMAL_POSES[kind];
+    const model = new THREE.Group();
+    const facing = new THREE.Group();
+    const corrected = new THREE.Group();
+    corrected.rotation.set(THREE.MathUtils.degToRad(pitch), 0, THREE.MathUtils.degToRad(roll));
+    corrected.add(SkeletonUtils.clone(scene));
+    facing.rotation.y = THREE.MathUtils.degToRad(yaw);
+    facing.add(corrected);
+
+    const box = new THREE.Box3().setFromObject(facing, true);
+    if (box.isEmpty() || !Number.isFinite(box.max.y - box.min.y)) {
+        console.error('[Zion3D] Ground animal has invalid model bounds', { kind });
+        return null;
+    }
+    const center = box.getCenter(new THREE.Vector3());
+    const scale = height / Math.max(box.max.y - box.min.y, 0.3);
+    facing.scale.setScalar(scale);
+    facing.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+    if (!useBakedAnimation) {
+        facing.updateMatrixWorld(true);
+        const body = new THREE.Bone();
+        const legs = hooves.map(([x, z]) => {
+            const bone = new THREE.Bone();
+            bone.position.set(x, 0, z);
+            body.add(bone);
+            return bone;
+        });
+        model.add(body);
+        model.updateMatrixWorld(true);
+        const skeleton = new THREE.Skeleton([body, ...legs]);
+        // The exported meshes are static. Weight the hooves fully and blend into the rigid body at the joints.
+        facing.traverse(node => {
+            if (!node.isMesh) return;
+            const geometry = node.geometry.clone().applyMatrix4(node.matrixWorld);
+            const points = geometry.attributes.position;
+            const indices = new Uint16Array(points.count * 4);
+            const weights = new Float32Array(points.count * 4);
+            for (let i = 0; i < points.count; i++) {
+                const x = points.getX(i);
+                const y = points.getY(i);
+                const z = points.getZ(i);
+                let nearest = 0;
+                let distance = Infinity;
+                hooves.forEach(([hx, hz], leg) => {
+                    const d = Math.hypot(x - hx, z - hz);
+                    if (d < distance) {
+                        nearest = leg;
+                        distance = d;
+                    }
+                });
+                const legWeight = (1 - smoothstep(legTop * 0.23, legTop, y)) *
+                    (1 - smoothstep(legWidth * 0.65, legWidth, distance));
+                indices[i * 4 + 1] = nearest + 1;
+                weights[i * 4] = 1 - legWeight;
+                weights[i * 4 + 1] = legWeight;
+            }
+            geometry.setAttribute('skinIndex', new THREE.BufferAttribute(indices, 4));
+            geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
+            const mesh = new THREE.SkinnedMesh(geometry, node.material);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            model.add(mesh);
+            mesh.bind(skeleton);
+            geometry.computeBoundingSphere();
+            mesh.boundingSphere = geometry.boundingSphere.clone();
+            mesh.boundingSphere.radius += 0.6;
+        });
+        model.userData.groundWalk = { hooves, legs, height };
+        return model;
+    }
+    model.add(facing);
+    model.traverse(node => {
+        if (node.isMesh) {
+            node.castShadow = true;
+            node.receiveShadow = true;
+        }
+    });
+    return model;
+}
+
+export function animateGroundAnimalWalk(model, root, speed, clockTime, phase) {
+    const { hooves, legs, height } = model.userData.groundWalk;
+    const cycleTime = (0.48 + height * 0.22) / Math.sqrt(Math.max(1, speed / 0.8));
+    const stance = 0.62;
+    const travel = speed * cycleTime * stance;
+    const yaw = root.rotation.y;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    for (let i = 0; i < legs.length; i++) {
+        const [x, z] = hooves[i];
+        // Lateral four-beat walk: hind, fore on the same side, then the opposite pair.
+        const t = (clockTime / cycleTime + phase / (2 * Math.PI) + GROUND_WALK_PHASES[i]) % 1;
+        const swing = (t - stance) / (1 - stance);
+        const offset = t < stance ? travel * (0.5 - t / stance) : travel * (smoothstep(0, 1, swing) - 0.5);
+        const lift = t < stance ? 0 : Math.sin(Math.PI * swing) ** 2 * height * 0.075;
+        const footZ = z + offset;
+        const ground = getTerrainSurfaceHeight(root.position.x + x * cos + footZ * sin,
+            root.position.z - x * sin + footZ * cos);
+        legs[i].position.set(x, clamp(ground - root.position.y, -0.18, 0.18) + lift, footZ);
+        legs[i].rotation.x = t < stance ? 0 : Math.sin(2 * Math.PI * swing) * 0.17;
+    }
+}
+
 export function getPastureAnimalPlacements() {
     const random = seededRandom(8537);
     const cityWalls = [WHOLE_CITY_WALL_XZ, DAVID_CITY_WALL_XZ, OLD_CITY_WALL_XZ];
@@ -942,6 +1064,30 @@ export function getPastureAnimalPlacements() {
     });
 
     return placements;
+}
+
+export function updatePastureAnimal(animal, clockTime) {
+    const { x, z, heading, phase, kind } = animal.placement;
+    // Stay within the clearance reserved around each pasture placement.
+    const radius = kind === 'cow' ? 2 : 1.55;
+    const speed = kind === 'cow' ? 0.60 : 0.72;
+    const angle = heading + clockTime * speed / radius;
+    const nx = x + Math.sin(angle) * radius;
+    const nz = z + Math.cos(angle) * radius;
+    animal.root.position.set(nx, getTerrainSurfaceHeight(nx, nz), nz);
+    animal.root.rotation.y = angle + Math.PI / 2;
+
+    if (animal.isGlb) {
+        animateGroundAnimalWalk(animal.model, animal.root, speed, clockTime, phase);
+        return;
+    }
+    const stride = clockTime * speed * 9 + phase;
+    animal.headPivot.rotation.x = 0.08 + Math.sin(stride * 0.5) * 0.08;
+    animal.tail.rotation.x = Math.sin(stride) * 0.16;
+    animal.legs.forEach((leg, index) => {
+        const diagonal = index === 0 || index === 3 ? 1 : -1;
+        leg.rotation.x = Math.sin(stride) * diagonal * 0.24;
+    });
 }
 
 export function getTerrainSurfaceHeight(x, z) {
@@ -1192,7 +1338,7 @@ function createPropMesh(prop, element) {
     return group;
 }
 
-function attachHandPropModel(rig, propId, templateGltf) {
+export function attachHandPropModel(rig, propId, templateGltf) {
     const spec = HAND_PROP_SPECS[propId];
     if (!rig?.handSocket || !templateGltf?.scene || !spec) return null;
 
@@ -1216,18 +1362,19 @@ function attachHandPropModel(rig, propId, templateGltf) {
 
     const characterScale = Math.max(rig.normScale || 1, 0.001);
     const fitScale = spec.size / (maxDimension * characterScale);
-    const center = bounds.getCenter(new THREE.Vector3());
-    const handWorldQuaternion = rig.handSocket.getWorldQuaternion(new THREE.Quaternion());
-    const handLocalUpright = handWorldQuaternion.invert();
-
-    prop.position.sub(center);
+    const grip = new THREE.Vector3(...spec.grip).multiply(dimensions)
+        .add(bounds.getCenter(new THREE.Vector3()));
+    const handLocalUpright = rig.handSocket.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const forearm = rig.bones['LowerArm.R'];
+    if (forearm) {
+        // Continue a short way past the wrist joint toward the center of the palm.
+        const wrist = rig.handSocket.getWorldPosition(new THREE.Vector3());
+        const elbow = forearm.getWorldPosition(new THREE.Vector3());
+        mount.position.copy(rig.handSocket.worldToLocal(wrist.lerp(elbow, -0.13)));
+    }
+    prop.position.sub(grip);
     mount.scale.setScalar(fitScale);
     mount.quaternion.copy(handLocalUpright);
-    mount.position.copy(
-        new THREE.Vector3(...spec.offset)
-            .applyQuaternion(handLocalUpright)
-            .divideScalar(characterScale)
-    );
     mount.traverse(node => {
         if (node.isMesh) {
             node.castShadow = true;
@@ -2654,6 +2801,7 @@ class Zion3DSceneController {
             ? { protectedGeometries: new Set(), protectedMaterials: new Set() }
             : this.getProtectedResources();
         root.traverse((node) => {
+            if (node.isSkinnedMesh) node.skeleton.dispose();
             if (node.geometry && !protectedGeometries.has(node.geometry)) {
                 node.geometry.dispose();
             }
@@ -2776,19 +2924,9 @@ class Zion3DSceneController {
 
         const gateChoices = [OPEN_GATES[0], OPEN_GATES[2], OPEN_GATES[7]].filter(Boolean);
         gateChoices.forEach((gate, i) => {
-            const model = SkeletonUtils.clone(donkeyGltf.scene);
-            const box = new THREE.Box3().setFromObject(model);
-            const h = Math.max(box.max.y - box.min.y, 0.5);
-            const s = 2.0 / h;
-            model.scale.setScalar(s);
-            const baseY = -box.min.y * s;
-            model.position.y = baseY;
-            model.traverse(n => {
-                if (n.isMesh) {
-                    n.castShadow = true;
-                    n.receiveShadow = true;
-                }
-            });
+            const walkClip = donkeyGltf.animations?.find(c => /walk/i.test(c.name)) || donkeyGltf.animations?.[0];
+            const model = createGroundAnimalModel(donkeyGltf.scene, 'donkey', Boolean(walkClip));
+            if (!model) return;
 
             const root = new THREE.Group();
             root.add(model);
@@ -2797,11 +2935,15 @@ class Zion3DSceneController {
             const span = 13 + i * 2;
             const startPoint = { x: gate.x - dirX * span, z: gate.z - dirZ * span };
             const endPoint = { x: gate.x + dirX * span, z: gate.z + dirZ * span };
-            root.position.set(gate.x, getTerrainSurfaceHeight(gate.x, gate.z), gate.z);
+            const routeT = (i * 0.33 + 0.15) % 1;
+            const routeDir = i % 2 === 0 ? 1 : -1;
+            const x = THREE.MathUtils.lerp(startPoint.x, endPoint.x, routeT);
+            const z = THREE.MathUtils.lerp(startPoint.z, endPoint.z, routeT);
+            root.position.set(x, getTerrainSurfaceHeight(x, z), z);
+            root.rotation.y = Math.atan2(dirX * routeDir, dirZ * routeDir);
             this.worldGroup.add(root);
 
             let mixer = null;
-            const walkClip = donkeyGltf.animations?.find(c => /walk/i.test(c.name)) || donkeyGltf.animations?.[0];
             if (walkClip) {
                 mixer = new THREE.AnimationMixer(model);
                 const action = mixer.clipAction(walkClip);
@@ -2812,13 +2954,13 @@ class Zion3DSceneController {
             this.donkeyActors.push({
                 root,
                 model,
-                baseModelY: baseY,
                 mixer,
                 startPoint,
                 endPoint,
-                routeT: (i * 0.33 + 0.15) % 1,
-                routeDir: i % 2 === 0 ? 1 : -1,
-                speed: 0.055 + i * 0.01,
+                routeT,
+                routeDir,
+                speed: (1 + i * 0.12) / (span * 2),
+                walkSpeed: 1 + i * 0.12,
                 phase: i * 1.4
             });
         });
@@ -2826,50 +2968,21 @@ class Zion3DSceneController {
 
     rebuildPastureAnimalsWithGlb() {
         if (!this.worldGroup || this.quality === 'low') return;
-        const placements = getPastureAnimalPlacements();
-        const remaining = [];
-        for (let i = 0; i < this.pastureAnimals.length; i++) {
-            const animal = this.pastureAnimals[i];
+        this.pastureAnimals = this.pastureAnimals.map(animal => {
             const gltf = this.glbTemplates[animal.kind];
-            const placement = placements[i];
-            if (!gltf || !placement || animal.isGlb) {
-                remaining.push(animal);
-                continue;
-            }
+            if (!gltf || animal.isGlb) return animal;
+            const model = createGroundAnimalModel(gltf.scene, animal.kind);
+            if (!model) return animal;
             this.worldGroup.remove(animal.root);
             this.disposeObjectSubtree(animal.root);
 
-            const model = SkeletonUtils.clone(gltf.scene);
-            const box = new THREE.Box3().setFromObject(model);
-            const h = Math.max(box.max.y - box.min.y, 0.3);
-            const targetHeight = animal.kind === 'cow' ? 2.15 : 1.45;
-            const s = targetHeight / h;
-            model.scale.setScalar(s);
-            model.position.y = -box.min.y * s;
-            model.traverse(n => {
-                if (n.isMesh) {
-                    n.castShadow = true;
-                    n.receiveShadow = true;
-                }
-            });
-
             const root = new THREE.Group();
             root.add(model);
-            const baseY = getTerrainSurfaceHeight(placement.x, placement.z);
-            root.position.set(placement.x, baseY, placement.z);
-            alignToTerrainNormal(root, placement.x, placement.z, placement.heading);
+            const nextAnimal = { root, model, isGlb: true, kind: animal.kind, placement: animal.placement };
+            updatePastureAnimal(nextAnimal, this.clockTime);
             this.worldGroup.add(root);
-
-            remaining.push({
-                root,
-                model,
-                isGlb: true,
-                baseY,
-                phase: placement.phase,
-                kind: placement.kind
-            });
-        }
-        this.pastureAnimals = remaining;
+            return nextAnimal;
+        });
     }
 
     rebuildBirdsWithGlb() {
@@ -3687,22 +3800,10 @@ class Zion3DSceneController {
             tail.position.z -= 0.1;
             tail.add(tailMesh);
 
-            root.position.set(
-                placement.x,
-                getTerrainHeight(placement.x, placement.z),
-                placement.z
-            );
-            alignToTerrainNormal(root, placement.x, placement.z, placement.heading);
+            const animal = { root, headPivot, tail, legs, placement, kind: placement.kind };
+            updatePastureAnimal(animal, this.clockTime);
             this.worldGroup.add(root);
-            this.pastureAnimals.push({
-                root,
-                headPivot,
-                tail,
-                legs,
-                baseY: root.position.y,
-                phase: placement.phase,
-                kind: placement.kind
-            });
+            this.pastureAnimals.push(animal);
         }
     }
 
@@ -4111,8 +4212,11 @@ class Zion3DSceneController {
             const rig = templateGltf
                 ? buildGlbCharacterRig(templateGltf, figure, false, index)
                 : buildProceduralCharacterRig(figure, false, index);
-            if (templateGltf && figure.prop && rig.handSocket) {
-                attachHandPropModel(rig, figure.prop, this.glbTemplates[figure.prop]);
+            const propTemplate = templateGltf && this.glbTemplates[figure.prop];
+            if (propTemplate && rig.handSocket) {
+                rig.holdingProp = true;
+                this.animateCharacterRig(rig, 0, false);
+                rig.holdingProp = Boolean(attachHandPropModel(rig, figure.prop, propTemplate));
             }
 
             const patrolRadius = 4.5 + (index % 4) * 1.1;
@@ -4235,9 +4339,12 @@ class Zion3DSceneController {
             applyAxis('LowerLeg.L', localAxisX, kneeL);
             applyAxis('LowerLeg.R', localAxisX, kneeR);
             applyArmPose('UpperArm.L', oppSwing * 0.34, -armDrop);
-            applyArmPose('UpperArm.R', swing * 0.30, armDrop);
+            applyArmPose('UpperArm.R', rig.holdingProp ? -0.13 + swing * 0.11 : swing * 0.30,
+                rig.holdingProp ? 0.20 : armDrop);
             applyAxis('LowerArm.L', localAxisX, -(isMoving ? 0.10 + Math.max(0, -oppSwing) * 0.18 : 0.06));
-            applyAxis('LowerArm.R', localAxisX, -(isMoving ? 0.12 + Math.max(0, -swing) * 0.16 : 0.06));
+            applyAxis('LowerArm.R', localAxisX, rig.holdingProp
+                ? -0.31 - swing * 0.07
+                : -(isMoving ? 0.12 + Math.max(0, -swing) * 0.16 : 0.06));
             if (bones.Hips) {
                 const invScale = 1 / (normScale || 1);
                 bones.Hips.position.y = hipsBaseY + (isMoving ? Math.abs(Math.sin(phase)) * 0.045 : Math.sin(this.clockTime * 2) * 0.015) * invScale;
@@ -5270,13 +5377,6 @@ class Zion3DSceneController {
 
         // Animate donkeys walking through gates
         for (const d of this.donkeyActors) {
-            if (d.mixer) {
-                d.mixer.update(dt);
-            } else if (d.model) {
-                const trot = this.clockTime * 7.5 + (d.phase || 0);
-                d.model.position.y = (d.baseModelY || 0) + Math.abs(Math.sin(trot)) * 0.08;
-                d.model.rotation.z = Math.sin(trot) * 0.04;
-            }
             d.routeT += dt * d.speed * d.routeDir;
             if (d.routeT >= 1) {
                 d.routeT = 1;
@@ -5293,22 +5393,11 @@ class Zion3DSceneController {
             if (Math.hypot(dx, dz) > 0.0001) {
                 d.root.rotation.y = Math.atan2(dx, dz);
             }
+            if (d.mixer) d.mixer.update(dt);
+            else animateGroundAnimalWalk(d.model, d.root, d.walkSpeed, this.clockTime, d.phase);
         }
 
-        for (const animal of this.pastureAnimals) {
-            const grazingPhase = this.clockTime * 0.7 + animal.phase;
-            animal.root.position.y = animal.baseY + Math.sin(grazingPhase * 0.8) * 0.025;
-            if (animal.isGlb && animal.model) {
-                animal.model.rotation.x = Math.sin(grazingPhase) * 0.06;
-                animal.model.rotation.z = Math.cos(grazingPhase * 0.7) * 0.025;
-                continue;
-            }
-            animal.headPivot.rotation.x = 0.08 + Math.sin(grazingPhase) * 0.12;
-            animal.tail.rotation.x = Math.sin(grazingPhase * 1.4) * 0.18;
-            animal.legs.forEach((leg, index) => {
-                leg.rotation.x = Math.sin(grazingPhase + index * 1.7) * 0.025;
-            });
-        }
+        for (const animal of this.pastureAnimals) updatePastureAnimal(animal, this.clockTime);
 
         // Swaying trees in breeze
         const windBoost = 1 + this.rainIntensity * 1.4;

@@ -312,6 +312,52 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(worker.includes('SATELLITE_TILE_PATH_PREFIX'));
 });
 
+test('offline asset downloads retry transient network failures and report exhausted retries', async () => {
+    const worker = readProjectFile('public/service-worker.js');
+    const functionStart = worker.indexOf('async function fetchOfflineAsset(');
+    const functionEnd = worker.indexOf('\nasync function cacheOfflineAccessAssets', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'offline fetch retry helper should exist');
+
+    let attempts = 0;
+    const sandbox = {
+        OFFLINE_ASSET_FETCH_MAX_ATTEMPTS: 3,
+        fetch: async () => {
+            attempts += 1;
+            if (attempts < 3) throw new TypeError('Failed to fetch');
+            return { ok: true, status: 200 };
+        },
+        setTimeout(callback) {
+            callback();
+            return 1;
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${worker.slice(functionStart, functionEnd)}
+        globalThis.testFetchOfflineAsset = fetchOfflineAsset;`,
+        sandbox
+    );
+
+    const signal = { aborted: false };
+    const response = await sandbox.testFetchOfflineAsset(
+        '/data/natural-earth-10m-biblical-details.geojson',
+        signal
+    );
+    assert.equal(response.status, 200);
+    assert.equal(attempts, 3, 'transient network failures should be retried before succeeding');
+
+    attempts = 0;
+    sandbox.fetch = async () => {
+        attempts += 1;
+        throw new TypeError('Failed to fetch');
+    };
+    await assert.rejects(
+        sandbox.testFetchOfflineAsset('/data/natural-earth-10m-biblical-details.geojson', signal),
+        /Failed to download offline asset \/data\/natural-earth-10m-biblical-details\.geojson: Failed to fetch/
+    );
+    assert.equal(attempts, 3, 'the download should stop after the configured retry limit');
+});
+
 test('hand props ship as compact GLBs with individual Hand.R fitting', () => {
     const scene = readProjectFile('src/zion-3d-scene.js');
     const propIds = [
@@ -327,10 +373,123 @@ test('hand props ship as compact GLBs with individual Hand.R fitting', () => {
         assert.equal(model.toString('ascii', 0, 4), 'glTF', `${propId}.glb must be binary glTF`);
         assert.ok(model.length <= 300 * 1024, `${propId}.glb must stay within the 300 KB budget`);
         assert.ok(scene.includes(`/asset/zion3d/props/${propId}.glb`), `${propId} must be loadable`);
-        assert.match(scene, new RegExp(`^\\s*${propId}: \\{ size: [\\d.]+, offset: \\[`, 'm'));
+        assert.match(scene, new RegExp(`^\\s*${propId}: \\{ size: [\\d.]+, grip: \\[`, 'm'));
     }
 
     assert.match(scene, /rig\.handSocket\.add\(mount\)/);
+});
+
+test('staff grip stays at the palm as the arm swings, and pasture models follow their walking route', async () => {
+    const previousWindow = globalThis.window;
+    const previousDocument = globalThis.document;
+    const hadWindow = Object.hasOwn(globalThis, 'window');
+    const hadDocument = Object.hasOwn(globalThis, 'document');
+    globalThis.window = {};
+    globalThis.document = { readyState: 'loading', addEventListener() {} };
+    try {
+        const { Box3, BoxGeometry, Group, Mesh, Vector3 } = await import('three');
+        const {
+            attachHandPropModel, createGroundAnimalModel, getPastureAnimalPlacements,
+            getTerrainSurfaceHeight, updatePastureAnimal
+        } = await import('../src/zion-3d-scene.js?pose-test');
+        const arm = new Group();
+        const hand = new Group();
+        arm.scale.setScalar(2);
+        arm.rotation.x = -0.4;
+        hand.position.y = -0.25;
+        arm.add(hand);
+        const staff = new Mesh(new BoxGeometry(1, 2, 1));
+        const mount = attachHandPropModel({
+            handSocket: hand, bones: { 'LowerArm.R': arm }, normScale: 2
+        }, 'staff', { scene: staff });
+        assert.ok(mount);
+        const grip = new Vector3(-0.13, 0.1, 0);
+        const staffScale = mount.getWorldScale(new Vector3());
+        assert.ok(Math.abs(staffScale.y * 2 - 1.55) < 1e-6);
+        for (const pitch of [-0.4, 0.28]) {
+            arm.rotation.x = pitch;
+            const palm = hand.localToWorld(new Vector3(0, -0.25 * 0.13, 0));
+            assert.ok(mount.children[0].localToWorld(grip.clone()).distanceTo(palm) < 1e-6);
+        }
+
+        const placement = getPastureAnimalPlacements().find(({ kind }) => kind === 'cow');
+        const model = createGroundAnimalModel(new Mesh(new BoxGeometry(1, 1, 2)), placement.kind);
+        assert.ok(model);
+        assert.ok(Math.abs(new Box3().setFromObject(model, true).min.y) < 1e-6);
+        const animal = { root: new Group(), model, isGlb: true, placement };
+        updatePastureAnimal(animal, 0);
+        const before = animal.root.position.clone();
+        updatePastureAnimal(animal, 1);
+        const after = animal.root.position.clone();
+        assert.ok(Math.hypot(after.x - before.x, after.z - before.z) > 0.5);
+        assert.ok(Math.hypot(after.x - placement.x, after.z - placement.z) <= 2.01);
+        assert.equal(after.y, getTerrainSurfaceHeight(after.x, after.z));
+        const forward = new Vector3(0, 0, 1).applyQuaternion(animal.root.quaternion);
+        updatePastureAnimal(animal, 1.01);
+        const movement = animal.root.position.clone().sub(after).setY(0);
+        // Compare with the tangent at the previous sample, ignoring changes in terrain height.
+        assert.ok(forward.dot(movement.normalize()) > 0.99);
+    } finally {
+        if (hadWindow) globalThis.window = previousWindow;
+        else delete globalThis.window;
+        if (hadDocument) globalThis.document = previousDocument;
+        else delete globalThis.document;
+    }
+});
+
+test('cow, sheep and donkey GLBs lift and swing all four hooves without moving the torso mesh', async t => {
+    for (const [key, value] of Object.entries({
+        window: {},
+        document: { readyState: 'loading', addEventListener() {} },
+        self: globalThis,
+        createImageBitmap: async () => ({ width: 1, height: 1 })
+    })) {
+        const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+        t.after(() => {
+            if (previous) Object.defineProperty(globalThis, key, previous);
+            else delete globalThis[key];
+        });
+    }
+    const { Group, Vector3 } = await import('three');
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const {
+        animateGroundAnimalWalk, createGroundAnimalModel, getTerrainSurfaceHeight
+    } = await import('../src/zion-3d-scene.js?animal-walk-test');
+    const loader = new GLTFLoader();
+    const root = new Group();
+    root.position.y = getTerrainSurfaceHeight(0, 0);
+    for (const kind of ['cow', 'sheep', 'donkey']) {
+        const bytes = fs.readFileSync(path.join(projectRoot, 'public', 'asset', 'zion3d', 'nature', `${kind}.glb`));
+        const { scene } = await loader.parseAsync(Uint8Array.from(bytes).buffer, '');
+        const model = createGroundAnimalModel(scene, kind);
+        const mesh = model.children.find(child => child.isSkinnedMesh);
+        const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+        const hoofVertices = Array.from({ length: 4 }, (_, leg) =>
+            Array.from({ length: position.count }, (_, i) => i).find(i =>
+                position.getY(i) < 0.06 && skinIndex.getY(i) === leg + 1 && skinWeight.getY(i) > 0.98));
+        assert.ok(hoofVertices.every(Number.isInteger), `${kind} needs a weighted hoof in each quadrant`);
+        const torsoVertex = Array.from({ length: position.count }, (_, i) => i)
+            .find(i => position.getY(i) > 0.9 && skinWeight.getX(i) === 1);
+        model.updateMatrixWorld(true);
+        for (const i of hoofVertices) {
+            assert.ok(mesh.getVertexPosition(i, new Vector3())
+                .distanceTo(new Vector3().fromBufferAttribute(position, i)) < 1e-6, `${kind} bind pose must not move the hooves`);
+        }
+        const samples = Array.from({ length: 24 }, (_, frame) => {
+            animateGroundAnimalWalk(model, root, 0.7, frame * 0.05, 0);
+            model.updateMatrixWorld(true);
+            return [...hoofVertices, torsoVertex].map(i => mesh.getVertexPosition(i, new Vector3()));
+        });
+        for (let leg = 0; leg < 4; leg++) {
+            const hoof = samples.map(sample => sample[leg]);
+            assert.ok(Math.max(...hoof.map(p => p.y)) - Math.min(...hoof.map(p => p.y)) > 0.08, `${kind} leg ${leg} should lift`);
+            assert.ok(Math.max(...hoof.map(p => p.z)) - Math.min(...hoof.map(p => p.z)) > 0.25, `${kind} leg ${leg} should swing`);
+        }
+        assert.notEqual(samples.findIndex(s => s[0].y > samples[0][0].y + 0.06),
+            samples.findIndex(s => s[1].y > samples[0][1].y + 0.06), `${kind} rear hooves should lift on different beats`);
+        assert.ok(samples.every(sample => sample[4].distanceTo(samples[0][4]) < 1e-6));
+    }
 });
 
 test('online satellite uses Esri while offline satellite tiles cover the region through zoom eight', () => {
@@ -2366,6 +2525,84 @@ test('production runtime and Bible files stay synchronized from canonical source
             `public/json/${file} should be generated from json/${file}`
         );
     }
+});
+
+test('progress checklist drag ranges clear partial books and restore selection outside the range', () => {
+    const source = readProjectFile('src/reading-progress.js');
+    const helperStart = source.indexOf('function applyProgressChecklistRange(');
+    const helperEnd = source.indexOf('\nfunction initializeProgressChecklistRangeSelection', helperStart);
+    assert.ok(helperStart >= 0 && helperEnd > helperStart, 'progress range selection helper should exist');
+
+    const sandbox = {};
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${source.slice(helperStart, helperEnd)}
+        globalThis.testApplyProgressChecklistRange = applyProgressChecklistRange;`,
+        sandbox
+    );
+
+    const items = [
+        { chapters: [false, false] },
+        { chapters: [true, false] },
+        { chapters: [false, false] },
+        { chapters: [true, true] },
+        { chapters: [false, false] }
+    ];
+    const initialSelection = items.map(item => [...item.chapters]);
+    const setRangeSelection = (item, selected) => {
+        const chapters = item.chapters.map(() => selected);
+        if (chapters.every((value, index) => value === item.chapters[index])) return false;
+        item.chapters = chapters;
+        return true;
+    };
+    const restoreSelection = (item, selection) => {
+        if (selection.every((value, index) => value === item.chapters[index])) return false;
+        item.chapters = [...selection];
+        return true;
+    };
+    let previousEndIndex = 3;
+    let rangeWasApplied = false;
+    const applyRange = endIndex => {
+        const result = sandbox.testApplyProgressChecklistRange(
+        items,
+        initialSelection,
+        3,
+        previousEndIndex,
+        endIndex,
+        false,
+        rangeWasApplied,
+        setRangeSelection,
+        restoreSelection
+        );
+        previousEndIndex = endIndex;
+        rangeWasApplied = result.rangeApplied;
+        return result.changed;
+    };
+
+    assert.equal(applyRange(1), true);
+    assert.deepEqual(items.map(({ chapters }) => chapters), [
+        [false, false], [false, false], [false, false], [false, false], [false, false]
+    ]);
+    assert.equal(applyRange(2), true);
+    assert.deepEqual(items.map(({ chapters }) => chapters), [
+        [false, false], [true, false], [false, false], [false, false], [false, false]
+    ]);
+
+    const expanded = sandbox.testApplyProgressChecklistRange(
+        items,
+        initialSelection,
+        3,
+        previousEndIndex,
+        4,
+        false,
+        rangeWasApplied,
+        setRangeSelection,
+        restoreSelection
+    );
+    assert.equal(expanded.changed, false, 'already-clear chapters in the expanded range should remain unchanged');
+    assert.deepEqual(items.map(({ chapters }) => chapters), [
+        [false, false], [true, false], [false, false], [false, false], [false, false]
+    ]);
 });
 
 test('both runtimes cache spreadsheet CSV responses and fall back to cached data', async () => {
@@ -5541,3 +5778,4 @@ test('auto weather celestial orbit moves continuously across the sky without hor
         globalThis.document = previousDocument;
     }
 });
+

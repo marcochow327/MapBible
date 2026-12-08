@@ -14,7 +14,7 @@
     "sync:map": "node scripts/sync-offline-map-data.js",
     "sync:map-relief": "python scripts/sync-offline-map-relief.py",
     "pretest": "node scripts/sync-static-assets.js",
-    "test": "node --test tests/priority3.test.js tests/geo-data.test.js tests/turnbased-game.test.js",
+    "test": "node --test tests/priority3.test.js tests/geo-data.test.js tests/turnbased-game.test.js tests/feedback-sync.test.js",
     "test:e2e": "npm run build && playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"src/**/*.ts\" --ext .ts",

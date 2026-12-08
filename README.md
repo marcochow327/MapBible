@@ -53,6 +53,18 @@ GitHub 原始碼、譯本與參照資料
 
 `netlify.toml` 已設定建置指令 `npm run build` 及發布目錄 `dist`。Netlify 帳戶是否已連結 GitHub，以及推送是否實際觸發部署，需在 Netlify 專案中確認。
 
+### 接收「改善建議」
+
+主選單的「改善建議」可提交文字、選填的模式分類及一張選填照片（JPG／PNG／WebP，最多 5 MiB），不需要登入。資料會送到 Netlify Forms，不會寫入公開 FAQ。
+
+1. 在 Netlify 專案的 **Forms** 啟用 **Form detection**，然後重新部署。
+2. 開啟 **Forms → Submission notifications → Add notification**，建立 `site-feedback` 的 **Email notification**，填入收件電郵，並依提示完成驗證。
+3. 從已部署的網站提交一筆不含私人資料的測試建議，確認 **Forms → site-feedback** 有收到內容與照片連結，並檢查通知電郵。電郵不會直接附上照片檔。
+
+僅使用 Vite 預覽時，Netlify 不會處理表單。詳見 [Netlify Forms 設定](https://docs.netlify.com/manage/forms/setup/)及[通知設定](https://docs.netlify.com/manage/forms/notifications/)。
+
+若要把經 Netlify 驗證的新回饋自動寫入私人的 Google 試算表 `Feedback` 分頁，請依照 [回饋同步設定](docs/feedback.md) 部署 Apps Script 並設定 Netlify 的伺服器環境變數。
+
 聊天問答目前不呼叫 Gemini：排除介面指令與直接經文參照後，會透過多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 對 Google Sheets 的 `FAQ` CSV 進行混合檢索（無符合條目時回退至本機聖經摘要），依問題情緒切換親切關懷或沉穩語氣、按問題複雜度調整篇幅，並提供熱門問題 chips、2 個動態精簡追問按鈕與分段打字機呈現；核心經文與教義內容嚴格忠於資料來源、不擅自腦補。詳見 [FAQ 欄位參考](docs/1.%20FAQ.md)。Firebase AI Logic/App Check 設定仍適用於其他已啟用該服務的功能。
 
 ### 主要目錄
