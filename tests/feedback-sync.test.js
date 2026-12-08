@@ -66,6 +66,7 @@ test('syncs verified feedback to the dedicated sheet as raw data without duplica
     for (const [key, value] of Object.entries({
         MAPBIBLE_FEEDBACK_TOKEN: token,
         MAPBIBLE_FEEDBACK_SCRIPT_URL: endpoint,
+        MAPBIBLE_NETLIFY_FORMS_TOKEN: 'test-only-forms-token',
     })) {
         const previous = process.env[key];
         process.env[key] = value;
@@ -75,9 +76,18 @@ test('syncs verified feedback to the dedicated sheet as raw data without duplica
         });
     }
     const sheet = sheetFixture();
+    const photo = 'https://example.cloudfront.net/uploads/example.png';
     const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (url === 'https://api.netlify.com/api/v1/submissions/test-photo-filename') {
+            assert.equal(options.headers.Authorization, 'Bearer test-only-forms-token');
+            return Response.json([{ id: 'test-photo-filename', data: { photo: { url: photo } } }]);
+        }
+        if (url === 'https://api.netlify.com/api/v1/submissions/test-missing-photo-url') {
+            return Response.json({ id: 'test-missing-photo-url', data: { photo: 'example.png' } });
+        }
         assert.equal(url, endpoint);
         assert.equal(options.method, 'POST');
+        assert.equal(options.headers.Authorization, undefined);
         return new Response(sheet.post(options.body));
     });
 
@@ -86,26 +96,31 @@ test('syncs verified feedback to the dedicated sheet as raw data without duplica
         handler(request({ data: { message: '  ' } })),
         /Invalid Netlify feedback submission \(message\)/
     );
-    await assert.rejects(
-        handler(request({ data: { message: 'valid', photo: 'not-a-url' } })),
-        /Invalid Netlify feedback submission \(photo\)/
-    );
     assert.equal(fetch.mock.callCount(), 0);
 
     for (let i = 0; i < 2; i++) assert.equal((await handler(request())).status, 204);
-    const photo = 'https://example.cloudfront.net/uploads/example.png';
     assert.equal((await handler(request({
         id: 'test-with-photo',
         data: { message: '地圖建議', photo, category: 'map' },
     }))).status, 204);
+    assert.equal(fetch.mock.callCount(), 3);
+    assert.equal((await handler(request({
+        id: 'test-photo-filename',
+        data: { message: 'Attachment', photo: 'example.png' },
+    }))).status, 204);
+    await assert.rejects(handler(request({
+        id: 'test-missing-photo-url',
+        data: { message: 'Attachment', photo: 'example.png' },
+    })), /did not return an HTTPS upload URL/);
     assert.deepEqual(JSON.parse(JSON.stringify(sheet.rows.slice(1))), [
         ['2026-12-08T03:00:00Z', "'=1+1", '', '', 'test-submission'],
         ['2026-12-08T03:00:00Z', '地圖建議', photo, 'map', 'test-with-photo'],
+        ['2026-12-08T03:00:00Z', 'Attachment', photo, '', 'test-photo-filename'],
     ]);
 
     process.env.MAPBIBLE_FEEDBACK_TOKEN = `${token}-incorrect`;
     await assert.rejects(handler(request({ id: 'not-written' })), /rejected the write/);
-    assert.equal(sheet.rows.length, 3);
+    assert.equal(sheet.rows.length, 4);
 });
 
 test('initializes column headers on a new empty Feedback tab before appending', async t => {

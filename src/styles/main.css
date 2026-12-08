@@ -244,7 +244,7 @@ body {
     }
 
     .map-type-control {
-        margin-bottom: calc(1rem + env(safe-area-inset-bottom)) !important;
+        margin-bottom: calc(1rem + 4px + env(safe-area-inset-bottom)) !important;
     }
 
     .map-type-control__toggle {
@@ -4293,7 +4293,7 @@ ol.bible-chat-list {
     }
 
     .map-type-control {
-        margin-bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom)) !important;
+        margin-bottom: calc(0.65rem + 19px + env(safe-area-inset-bottom)) !important;
     }
 
     body.progress-active .bible-chat-widget {
