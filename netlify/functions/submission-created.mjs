@@ -44,6 +44,8 @@ export default async function handler(request) {
     } catch {
         throw new Error('Feedback Apps Script did not return JSON');
     }
-    if (result?.ok !== true) throw new Error('Feedback Apps Script rejected the write; check its execution log');
+    if (result?.ok !== true) {
+        throw new Error(`Feedback Apps Script rejected the write (${result?.error || 'unknown_error'})`);
+    }
     return new Response(null, { status: 204 });
 }

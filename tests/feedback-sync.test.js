@@ -9,12 +9,23 @@ const endpoint = 'https://script.google.com/macros/s/test-deployment/exec';
 const headers = ['created_at', 'message', 'photo_url', 'category', 'submission_id'];
 const script = readFileSync(new URL('../scripts/feedback-sheet.gs', import.meta.url), 'utf8');
 
-function sheetFixture() {
-    const rows = [headers];
+function sheetFixture(initialRows = [headers]) {
+    const rows = initialRows.map(row => [...row]);
     let locked = false;
     const sheet = {
         getLastRow: () => rows.length,
-        getRange: (start, column, length) => start === 'A1:E1' ? { getValues: () => [rows[0]] } : {
+        appendRow: row => {
+            assert.equal(locked, true);
+            rows.push([...row]);
+        },
+        getRange: (start, column, length) => start === 'A1:E1'
+            ? {
+                getValues: () => [rows[0] ?? Array(headers.length).fill('')],
+                setValues: values => { rows[0] = [...values[0]]; },
+            }
+            : typeof start === 'number' && column === 1
+                ? { setValues: values => { rows[start - 1] = [...values[0]]; } }
+                : {
             createTextFinder: id => ({
                 matchEntireCell() { return this; },
                 matchCase() { return this; },
@@ -33,13 +44,6 @@ function sheetFixture() {
             releaseLock() { assert.equal(locked, true); locked = false; },
         }) },
         SpreadsheetApp: { openById: () => ({ getSheetByName: name => name === 'Feedback' ? sheet : null }) },
-        Sheets: { Spreadsheets: { Values: { append(body, id, range, options) {
-            assert.equal(locked, true);
-            assert.equal(id, 'test-sheet');
-            assert.equal(range, 'Feedback!A:E');
-            assert.equal(options.valueInputOption, 'RAW');
-            rows.push(...body.values);
-        } } } },
         ContentService: { MimeType: { JSON: 'json' }, createTextOutput: body => ({ setMimeType: () => body }) },
     });
     return { rows, post: contents => doPost({ postData: { contents } }) };
@@ -88,11 +92,32 @@ test('syncs verified feedback to the dedicated sheet as raw data without duplica
         data: { message: '地圖建議', photo, category: 'map' },
     }))).status, 204);
     assert.deepEqual(JSON.parse(JSON.stringify(sheet.rows.slice(1))), [
-        ['2026-12-08T03:00:00Z', '=1+1', '', '', 'test-submission'],
+        ['2026-12-08T03:00:00Z', "'=1+1", '', '', 'test-submission'],
         ['2026-12-08T03:00:00Z', '地圖建議', photo, 'map', 'test-with-photo'],
     ]);
 
     process.env.MAPBIBLE_FEEDBACK_TOKEN = `${token}-incorrect`;
     await assert.rejects(handler(request({ id: 'not-written' })), /rejected the write/);
     assert.equal(sheet.rows.length, 3);
+});
+
+test('initializes column headers on a new empty Feedback tab before appending', async t => {
+    const previousUrl = process.env.MAPBIBLE_FEEDBACK_SCRIPT_URL;
+    const previousToken = process.env.MAPBIBLE_FEEDBACK_TOKEN;
+    process.env.MAPBIBLE_FEEDBACK_SCRIPT_URL = endpoint;
+    process.env.MAPBIBLE_FEEDBACK_TOKEN = token;
+    t.after(() => {
+        if (previousUrl === undefined) delete process.env.MAPBIBLE_FEEDBACK_SCRIPT_URL;
+        else process.env.MAPBIBLE_FEEDBACK_SCRIPT_URL = previousUrl;
+        if (previousToken === undefined) delete process.env.MAPBIBLE_FEEDBACK_TOKEN;
+        else process.env.MAPBIBLE_FEEDBACK_TOKEN = previousToken;
+    });
+
+    const sheet = sheetFixture([]);
+    t.mock.method(globalThis, 'fetch', async (_url, options) => new Response(sheet.post(options.body)));
+    assert.equal((await handler(request())).status, 204);
+    assert.deepEqual(JSON.parse(JSON.stringify(sheet.rows)), [
+        headers,
+        ['2026-12-08T03:00:00Z', "'=1+1", '', '', 'test-submission'],
+    ]);
 });
