@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -6,6 +7,27 @@ import { createAnalyzerServer } from 'vite-bundle-analyzer'
 import { defineConfig, type Plugin } from 'vite'
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url))
+
+function settingsVersion(): Plugin {
+  const revision = process.env.COMMIT_REF || 'HEAD'
+  const commitCount = execFileSync('git', ['rev-list', '--count', revision], {
+    cwd: projectRoot,
+    encoding: 'utf8',
+  }).trim()
+
+  if (!/^\d+$/.test(commitCount)) {
+    throw new Error(`Could not determine Git commit count for settings version: ${revision}`)
+  }
+
+  const version = `v1.0.${commitCount}`
+
+  return {
+    name: 'mapbible-settings-version',
+    transformIndexHtml(html) {
+      return html.replace(/__APP_VERSION__/g, version)
+    },
+  }
+}
 
 async function collectFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true })
@@ -60,6 +82,7 @@ export default defineConfig({
   // Bundle analysis plugin
   // When ANALYZE=true is set, will analyze the bundle size
   plugins: [
+    settingsVersion(),
     versionServiceWorker(),
     ...(process.env.ANALYZE === 'true' ? [createAnalyzerServer()] : []),
   ],

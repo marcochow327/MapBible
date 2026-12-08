@@ -82,11 +82,18 @@ test('syncs verified feedback to the dedicated sheet as raw data without duplica
     });
 
     assert.equal((await handler(request({ form_name: 'unrelated' }))).status, 204);
-    await assert.rejects(handler(request({ data: { message: '  ' } })), /Invalid Netlify feedback/);
+    await assert.rejects(
+        handler(request({ data: { message: '  ' } })),
+        /Invalid Netlify feedback submission \(message\)/
+    );
+    await assert.rejects(
+        handler(request({ data: { message: 'valid', photo: 'not-a-url' } })),
+        /Invalid Netlify feedback submission \(photo\)/
+    );
     assert.equal(fetch.mock.callCount(), 0);
 
     for (let i = 0; i < 2; i++) assert.equal((await handler(request())).status, 204);
-    const photo = 'https://example.netlify.app/uploads/example.png';
+    const photo = 'https://example.cloudfront.net/uploads/example.png';
     assert.equal((await handler(request({
         id: 'test-with-photo',
         data: { message: '地圖建議', photo, category: 'map' },

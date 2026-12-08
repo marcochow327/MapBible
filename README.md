@@ -55,7 +55,7 @@ GitHub 原始碼、譯本與參照資料
 
 ### 接收「改善建議」
 
-主選單的「改善建議」可提交文字、選填的模式分類及一張選填照片（JPG／PNG／WebP，最多 5 MiB），不需要登入。資料會送到 Netlify Forms，不會寫入公開 FAQ。
+主選單的「改善建議」可提交文字、選填的模式分類及一張選填照片（JPG／PNG／WebP，最多 5 MiB），不需要登入。Netlify Forms 會保留經驗證的提交，不會寫入公開 FAQ；設定完成後，新提交亦會由 Netlify Function 同步到私人 Google 試算表的 `Feedback` 分頁。
 
 1. 在 Netlify 專案的 **Forms** 啟用 **Form detection**，然後重新部署。
 2. 開啟 **Forms → Submission notifications → Add notification**，建立 `site-feedback` 的 **Email notification**，填入收件電郵，並依提示完成驗證。
@@ -63,7 +63,7 @@ GitHub 原始碼、譯本與參照資料
 
 僅使用 Vite 預覽時，Netlify 不會處理表單。詳見 [Netlify Forms 設定](https://docs.netlify.com/manage/forms/setup/)及[通知設定](https://docs.netlify.com/manage/forms/notifications/)。
 
-若要把經 Netlify 驗證的新回饋自動寫入私人的 Google 試算表 `Feedback` 分頁，請依照 [回饋同步設定](docs/feedback.md) 部署 Apps Script 並設定 Netlify 的伺服器環境變數。
+若要把經 Netlify 驗證的新回饋自動寫入私人的 Google 試算表 `Feedback` 分頁，請依照[回饋同步設定](docs/0.%20feedback.md)。同步使用 `netlify/functions/submission-created.mjs`；不需要在 **Forms → Submission notifications** 設定 webhook。設定 Apps Script 與 Netlify 的伺服器環境變數後，必須重新部署才會生效。僅收到 Netlify Forms 成功訊息不代表試算表同步成功；舊提交不會自動補匯。
 
 聊天問答目前不呼叫 Gemini：排除介面指令與直接經文參照後，會透過多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 對 Google Sheets 的 `FAQ` CSV 進行混合檢索（無符合條目時回退至本機聖經摘要），依問題情緒切換親切關懷或沉穩語氣、按問題複雜度調整篇幅，並提供熱門問題 chips、2 個動態精簡追問按鈕與分段打字機呈現；核心經文與教義內容嚴格忠於資料來源、不擅自腦補。詳見 [FAQ 欄位參考](docs/1.%20FAQ.md)。Firebase AI Logic/App Check 設定仍適用於其他已啟用該服務的功能。
 
@@ -157,7 +157,7 @@ MapBible is a web application that supports Bible reading with an interactive ma
 - **Family & Timeline mode**: Switch between Luke's and Matthew's genealogies (Luke's tree starts from Adam; Matthew's starts from Abraham), or open Timeline and Lifespan Timeline views featuring dynamic horizontal tick intervals, smooth 1-second filter zoom transitions, 6 historical era filters, classifying role-group filters (Messiah Line, Aaron's Descendants, Judges, Kings, Prophets, Disciples/Apostles), and an opaque white person-detail modal with “First Appearance” and “Bio” actions. See the [timeline guide](docs/1.%20timeline.md).
 - **Bio mode**: Read family members' biographies, `Source` citations, and linked Scripture references, jump directly via the top-right “📖 首次出現” button, and select people or swipe left and right to browse.
 - **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. In-verse person/location linking enforces `exclusions` precedence and bidirectional CUV ↔ KJV cross-version confirmation for all people; Scripture references link back to the relevant passage.
-- **Settings**: The dialog is titled “System” and has “Settings” and “Acknowledgements” tabs. Manage Google progress sync, audio, UI language (`zh-TW` / `en`), and the default landing page.
+- **Settings**: The dialog is titled “System” and has “Settings” and “Acknowledgements” tabs. Manage Google progress sync, audio, UI language (`zh-TW` / `en`), and the default landing page. The bottom-left version is `v1.0.<Git commit count>` for the deployed commit; redeploying the same commit keeps the same version.
 - **Bible helper**: Uses Firebase AI Logic (`gemini-3.5-flash-lite`) with local chapter summaries to answer questions and provide clickable chapter references. Scripture lookup and app-mode commands remain local, and offline or failed requests fall back to local summary search.
 
 ### Architecture and Offline Support

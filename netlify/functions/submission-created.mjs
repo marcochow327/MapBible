@@ -9,13 +9,15 @@ export default async function handler(request) {
 
     const { id, created_at: createdAt, data } = payload;
     const { message, photo = '', category = '' } = data ?? {};
-    if (typeof id !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(id) ||
-        typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt)) ||
-        typeof message !== 'string' || !message.trim() || message.length > 2000 ||
-        !CATEGORIES.has(category) ||
-        typeof photo !== 'string' || photo.length > 4096 ||
-        (photo !== '' && !/^https:\/\/[^/\s]+\/\S+$/i.test(photo))) {
-        throw new Error('Invalid Netlify feedback submission');
+    const invalidFields = [];
+    if (typeof id !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(id)) invalidFields.push('id');
+    if (typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) invalidFields.push('created_at');
+    if (typeof message !== 'string' || !message.trim() || message.length > 2000) invalidFields.push('message');
+    if (!CATEGORIES.has(category)) invalidFields.push('category');
+    if (typeof photo !== 'string' || photo.length > 4096 ||
+        (photo !== '' && !/^https:\/\/[^/\s]+\/\S+$/i.test(photo))) invalidFields.push('photo');
+    if (invalidFields.length) {
+        throw new Error(`Invalid Netlify feedback submission (${invalidFields.join(', ')})`);
     }
 
     const endpoint = process.env.MAPBIBLE_FEEDBACK_SCRIPT_URL;

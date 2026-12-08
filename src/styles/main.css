@@ -1886,7 +1886,14 @@ body.geo-active #historyTimeline,
 }
 
 .app-settings-dialog > .progress-sync-dialog-actions {
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.app-settings-version {
+    color: #788579;
+    font-size: 0.75rem;
+    font-weight: 600;
 }
 
 .app-settings-dialog::backdrop {
@@ -6807,6 +6814,9 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .zion-murmur-bubble {
     position: absolute;
     transform: translate(-50%, -100%);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
     max-width: 15.5rem;
     padding: 0.45rem 0.72rem;
     border: 1px solid rgba(196, 160, 75, 0.5);
@@ -6817,7 +6827,13 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     font-size: 0.82rem;
     font-weight: 700;
     line-height: 1.4;
-    transition: opacity 0.25s ease;
+    transition: opacity 0.25s ease, visibility 0.25s;
+}
+
+.zion-murmur-bubble.is-visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
 }
 
 .zion-murmur-bubble::after {
@@ -7049,6 +7065,17 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .map-enter-zion-btn:hover {
     transform: translateX(-50%) translateY(-2px);
     box-shadow: 0 14px 32px rgba(24, 16, 10, 0.45);
+}
+
+@media (max-width: 767px) {
+    .map-enter-zion-btn {
+        bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom));
+        transform: translateX(-50%) translateY(calc(50% - 1.75rem));
+    }
+
+    .map-enter-zion-btn:hover {
+        transform: translateX(-50%) translateY(calc(50% - 1.75rem - 2px));
+    }
 }
 
 .progress-figure-stats {

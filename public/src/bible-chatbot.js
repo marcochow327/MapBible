@@ -999,6 +999,18 @@ function createChatChipGroupElement(labelText, items, extraClass = '') {
     if (!Array.isArray(items) || items.length === 0 || typeof document.createElement !== 'function') {
         return null;
     }
+    const chips = items.map(item => {
+        if (typeof item === 'string') {
+            const query = item.trim();
+            return query ? { label: query, query } : null;
+        }
+        if (!item || typeof item !== 'object') return null;
+        const query = String(item.query || '').trim();
+        const label = String(item.label || query).trim();
+        return query && label ? { label, query } : null;
+    }).filter(Boolean);
+    if (chips.length === 0) return null;
+
     const group = document.createElement('div');
     group.className = `bible-chat-chip-group${extraClass ? ` ${extraClass}` : ''}`;
 
@@ -1009,7 +1021,7 @@ function createChatChipGroupElement(labelText, items, extraClass = '') {
 
     const list = document.createElement('div');
     list.className = 'bible-chat-chip-list';
-    for (const item of items) {
+    for (const item of chips) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'bible-chat-chip';

@@ -208,18 +208,18 @@ const HAND_PROP_SPECS = {
     alabaster_jar: { size: 0.62, grip: [0, 0.32, 0] },
     carpenter_mallet: { size: 0.68, grip: [0, -0.28, 0] },
     censer: { size: 0.66, grip: [0, 0.43, 0] },
-    flame: { size: 0.92, grip: [-0.15, -0.18, 0] },
+    flame: { size: 0.92, grip: [-0.27, -0.18, -0.25], pitch: 0.22 },
     harp: { size: 0.85, grip: [0.35, 0.08, 0] },
     horn_oil: { size: 0.64, grip: [0.02, -0.15, 0.05] },
     keys: { size: 0.58, grip: [0, 0.34, 0] },
     lamp: { size: 0.64, grip: [0.37, 0.13, 0] },
     quill: { size: 0.62, grip: [-0.12, -0.33, 0] },
-    scepter: { size: 1.15, grip: [0, -0.18, 0] },
-    scroll: { size: 0.64, grip: [0, 0, 0] },
+    scepter: { size: 1.15, grip: [0, -0.18, 0], pitch: 0.20 },
+    scroll: { size: 0.52, grip: [0, -0.10, 0], tucked: true, elbow: 0.36, wrap: true },
     sheaf: { size: 0.78, grip: [0, -0.12, 0] },
     shield: { size: 0.84, grip: [0, 0, -0.40] },
-    staff: { size: 1.55, grip: [-0.13, 0.05, 0] },
-    star: { size: 0.78, grip: [-0.18, -0.16, 0] },
+    staff: { size: 2.05, grip: [-0.21, -0.10, -0.11], tucked: true, elbow: 0.16, wrap: true },
+    star: { size: 0.78, grip: [-0.23, -0.16, -0.11], pitch: 0.20 },
     tablets: { size: 0.76, grip: [0.31, -0.25, 0] },
     tambourine: { size: 0.72, grip: [0.36, 0.14, 0] },
     trumpet: { size: 0.78, grip: [-0.13, -0.12, 0.08] }
@@ -271,6 +271,9 @@ const FIGURE_MODEL_MAP = {
 const CUSTOM_GLB_FIGURES = new Set(Object.keys(FIGURE_MODEL_MAP));
 const _animDeltaQuat = new THREE.Quaternion();
 const _animDeltaQuat2 = new THREE.Quaternion();
+const _tuckedShoulderDelta = new THREE.Quaternion();
+const _tuckedElbowDelta = new THREE.Quaternion();
+const TUCKED_CARRY_LIFT = { shoulderIn: 0.08, elbowBend: 0.21 };
 
 const ATMOSPHERE_MODES = [
     { id: 'auto', label: '🌤️ 自動天氣' },
@@ -1338,6 +1341,54 @@ function createPropMesh(prop, element) {
     return group;
 }
 
+function curlHandMesh(mesh, hand, along, inward, forearmLength) {
+    const joint = mesh.skeleton.bones.indexOf(hand);
+    if (joint < 0) return;
+    const handJoints = new Set();
+    hand.traverse(bone => {
+        const index = mesh.skeleton.bones.indexOf(bone);
+        if (index >= 0) handJoints.add(index);
+    });
+    // Work in bind-pose hand space so even rigs without finger bones can hold the pose as they walk.
+    const bindToHand = mesh.skeleton.boneInverses[joint].clone().multiply(mesh.bindMatrix);
+    const handToBind = bindToHand.clone().invert();
+    const hinge = along.clone().multiplyScalar(forearmLength * 0.47);
+    const axis = new THREE.Vector3().crossVectors(along, inward).normalize();
+    const { position, normal, skinIndex, skinWeight } = mesh.geometry.attributes;
+    const geometry = mesh.geometry.clone();
+    const point = new THREE.Vector3();
+    const toHandNormal = new THREE.Matrix3().getNormalMatrix(bindToHand);
+    const toBindNormal = new THREE.Matrix3().getNormalMatrix(handToBind);
+    let changed = false;
+    for (let i = 0; i < position.count; i++) {
+        let weight = 0;
+        for (let slot = 0; slot < 4; slot++) {
+            if (handJoints.has(skinIndex.getComponent(i, slot))) weight += skinWeight.getComponent(i, slot);
+        }
+        if (weight < 0.5) continue;
+        point.fromBufferAttribute(position, i).applyMatrix4(bindToHand).sub(hinge);
+        const curl = smoothstep(0, forearmLength * 0.33, point.dot(along)) * weight * 1.32;
+        if (curl === 0) continue;
+        point.applyAxisAngle(axis, curl).add(hinge).applyMatrix4(handToBind);
+        geometry.attributes.position.setXYZ(i, point.x, point.y, point.z);
+        if (normal) {
+            point.fromBufferAttribute(normal, i).applyMatrix3(toHandNormal).applyAxisAngle(axis, curl)
+                .applyMatrix3(toBindNormal).normalize();
+            geometry.attributes.normal.setXYZ(i, point.x, point.y, point.z);
+        }
+        changed = true;
+    }
+    if (!changed) {
+        geometry.dispose();
+        return;
+    }
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    mesh.geometry = geometry;
+    mesh.boundingBox = null;
+    mesh.boundingSphere = null;
+}
+
 export function attachHandPropModel(rig, propId, templateGltf) {
     const spec = HAND_PROP_SPECS[propId];
     if (!rig?.handSocket || !templateGltf?.scene || !spec) return null;
@@ -1347,7 +1398,7 @@ export function attachHandPropModel(rig, propId, templateGltf) {
     mount.name = `${propId}-hand-mount`;
     mount.add(prop);
     prop.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(prop);
+    const bounds = new THREE.Box3().setFromObject(prop, true);
     if (bounds.isEmpty()) {
         console.error('[Zion3D] Hand prop has no renderable bounds', { propId });
         return null;
@@ -1364,17 +1415,48 @@ export function attachHandPropModel(rig, propId, templateGltf) {
     const fitScale = spec.size / (maxDimension * characterScale);
     const grip = new THREE.Vector3(...spec.grip).multiply(dimensions)
         .add(bounds.getCenter(new THREE.Vector3()));
-    const handLocalUpright = rig.handSocket.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const carryRotation = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(spec.pitch ?? 0, spec.yaw ?? 0, spec.roll ?? 0, 'YXZ')
+    );
+    const wristRotation = rig.handSocket.getWorldQuaternion(new THREE.Quaternion());
+    const characterRotation = rig.root.getWorldQuaternion(new THREE.Quaternion());
+    if (spec.tucked && rig.gripFrame) {
+        const { along, inward } = rig.gripFrame;
+        const across = new THREE.Vector3().crossVectors(along, inward).normalize();
+        const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(characterRotation)
+            .applyQuaternion(wristRotation.clone().invert());
+        forward.addScaledVector(along, -forward.dot(along)).normalize();
+        const twist = Math.atan2(new THREE.Vector3().crossVectors(across, forward).dot(along),
+            across.dot(forward));
+        // Turn the palm toward the waist so the prop runs front to back.
+        rig.handSocket.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(along, twist));
+        rig.tuckedHandRest = rig.handSocket.quaternion.clone();
+        rig.handSocket.getWorldQuaternion(wristRotation);
+    }
     const forearm = rig.bones['LowerArm.R'];
     if (forearm) {
         // Continue a short way past the wrist joint toward the center of the palm.
-        const wrist = rig.handSocket.getWorldPosition(new THREE.Vector3());
         const elbow = forearm.getWorldPosition(new THREE.Vector3());
-        mount.position.copy(rig.handSocket.worldToLocal(wrist.lerp(elbow, -0.13)));
+        const forearmInHand = rig.handSocket.worldToLocal(elbow).negate();
+        mount.position.copy(forearmInHand).multiplyScalar(0.13);
+        if (spec.wrap && rig.gripFrame) {
+            const { along, inward, length } = rig.gripFrame;
+            mount.position.copy(along).multiplyScalar(length * 0.44)
+                .addScaledVector(inward, length * 0.28);
+            rig.root.traverse(node => {
+                if (node.isSkinnedMesh) curlHandMesh(node, rig.handSocket, along, inward, length);
+            });
+        }
     }
     prop.position.sub(grip);
     mount.scale.setScalar(fitScale);
-    mount.quaternion.copy(handLocalUpright);
+    mount.quaternion.copy(wristRotation.invert()).multiply(characterRotation).multiply(carryRotation);
+    if (spec.tucked && rig.gripFrame) {
+        const { along, inward } = rig.gripFrame;
+        // The long axis (+Y) runs across the palm, not down the forearm.
+        const across = new THREE.Vector3().crossVectors(along, inward).normalize();
+        mount.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), across);
+    }
     mount.traverse(node => {
         if (node.isMesh) {
             node.castShadow = true;
@@ -1383,7 +1465,32 @@ export function attachHandPropModel(rig, propId, templateGltf) {
     });
 
     rig.handSocket.add(mount);
+    if (propId === 'staff') {
+        rig.staffMount = mount;
+        updateStaffCarryRotation(rig);
+    }
     return mount;
+}
+
+const staffCarryBasis = new THREE.Matrix4();
+const staffCarryForward = new THREE.Vector3();
+const staffCarryDown = new THREE.Vector3(0, -1, 0);
+const staffCarrySide = new THREE.Vector3();
+const staffCarryRotation = new THREE.Quaternion();
+const staffHandRotation = new THREE.Quaternion();
+const staffTipLift = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 6);
+
+export function updateStaffCarryRotation(rig) {
+    rig.root.getWorldQuaternion(staffCarryRotation);
+    staffCarryForward.set(0, 0, 1).applyQuaternion(staffCarryRotation);
+    staffCarryForward.y = 0;
+    staffCarryForward.normalize();
+    staffCarrySide.crossVectors(staffCarryDown, staffCarryForward);
+    // Start from a level shaft, then pitch the front tip up around the palm.
+    staffCarryBasis.makeBasis(staffCarryDown, staffCarryForward, staffCarrySide);
+    staffCarryRotation.setFromRotationMatrix(staffCarryBasis).multiply(staffTipLift);
+    rig.handSocket.getWorldQuaternion(staffHandRotation);
+    rig.staffMount.quaternion.copy(staffHandRotation.invert()).multiply(staffCarryRotation);
 }
 
 function createHeadgearMesh(headgear, accentColor, element) {
@@ -1803,6 +1910,20 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     }
 
     root.add(cloned);
+    const handSocket = bones['Hand.R'];
+    const elbow = bones['LowerArm.R'];
+    let gripFrame = null;
+    if (handSocket && elbow) {
+        const along = handSocket.worldToLocal(elbow.getWorldPosition(new THREE.Vector3())).negate();
+        const length = along.length();
+        if (length > 0) {
+            along.divideScalar(length);
+            const inward = new THREE.Vector3(1, 0, 0)
+                .applyQuaternion(handSocket.getWorldQuaternion(new THREE.Quaternion()).invert());
+            inward.addScaledVector(along, -inward.dot(along)).normalize();
+            gripFrame = { along, inward, length };
+        }
+    }
     return {
         isGlb: true,
         hasCustomTexture,
@@ -1816,7 +1937,8 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
         hipsBaseY,
         normScale,
         armDropAngle: hasCustomTexture ? 0.38 : 0,
-        handSocket: bones['Hand.R'] || null
+        handSocket: handSocket || null,
+        gripFrame
     };
 }
 
@@ -2186,6 +2308,8 @@ class Zion3DSceneController {
         this.pbrLoadPromise = null;
         this.glbTemplates = {};
         this.glbLoadingPromises = new Map();
+        this.pendingCharacterKeys = new Set();
+        this.characterLoadBatch = null;
         this.glbLoaded = false;
         this.characterLoader = null;
         this.natureTemplates = {};
@@ -2837,16 +2961,18 @@ class Zion3DSceneController {
 
     async ensureCharacterModelsLoaded(keys) {
         if (this.quality === 'low') return;
-        const pendingKeys = Array.from(new Set(keys)).filter(
-            (key) => (CHARACTER_MODEL_PATHS[key] || PROP_MODEL_PATHS[key]) && !this.glbTemplates[key]
-        );
-        if (pendingKeys.length === 0) return;
+        const queue = this.pendingCharacterKeys;
+        for (const key of keys) {
+            if ((CHARACTER_MODEL_PATHS[key] || PROP_MODEL_PATHS[key]) &&
+                !this.glbTemplates[key] && !this.glbLoadingPromises.has(key)) queue.add(key);
+        }
+        if (this.characterLoadBatch) return this.characterLoadBatch;
+        if (queue.size === 0) return;
 
         if (!this.characterLoader) {
             this.characterLoader = new GLTFLoader();
         }
         const loader = this.characterLoader;
-        const queue = pendingKeys.slice();
         const maxConcurrency = 2;
 
         const loadKey = (key) => {
@@ -2859,6 +2985,7 @@ class Zion3DSceneController {
                     resolve(null);
                 });
             }).then((gltf) => {
+                if (this.pendingCharacterKeys !== queue) return null;
                 this.glbLoadingPromises.delete(key);
                 if (gltf) {
                     this.glbTemplates[key] = gltf;
@@ -2879,13 +3006,18 @@ class Zion3DSceneController {
             return promise;
         };
 
-        const workers = Array.from({ length: Math.min(maxConcurrency, queue.length) }, async () => {
-            while (queue.length > 0) {
-                const nextKey = queue.shift();
-                if (nextKey) await loadKey(nextKey);
+        const batch = Promise.resolve().then(async () => {
+            while (this.pendingCharacterKeys === queue && this.quality !== 'low' && queue.size) {
+                const primary = Array.from(queue).filter(key => CHARACTER_MODEL_PATHS[key]);
+                const next = (primary.length ? primary : Array.from(queue)).slice(0, maxConcurrency);
+                for (const key of next) queue.delete(key);
+                await Promise.all(next.map(loadKey));
             }
+        }).finally(() => {
+            if (this.characterLoadBatch === batch) this.characterLoadBatch = null;
         });
-        await Promise.all(workers);
+        this.characterLoadBatch = batch;
+        return batch;
     }
 
     async loadCharacterModelsInBackground() {
@@ -4214,9 +4346,9 @@ class Zion3DSceneController {
                 : buildProceduralCharacterRig(figure, false, index);
             const propTemplate = templateGltf && this.glbTemplates[figure.prop];
             if (propTemplate && rig.handSocket) {
-                rig.holdingProp = true;
+                rig.holdingProp = HAND_PROP_SPECS[figure.prop];
                 this.animateCharacterRig(rig, 0, false);
-                rig.holdingProp = Boolean(attachHandPropModel(rig, figure.prop, propTemplate));
+                if (!attachHandPropModel(rig, figure.prop, propTemplate)) rig.holdingProp = null;
             }
 
             const patrolRadius = 4.5 + (index % 4) * 1.1;
@@ -4339,18 +4471,33 @@ class Zion3DSceneController {
             applyAxis('LowerLeg.L', localAxisX, kneeL);
             applyAxis('LowerLeg.R', localAxisX, kneeR);
             applyArmPose('UpperArm.L', oppSwing * 0.34, -armDrop);
-            applyArmPose('UpperArm.R', rig.holdingProp ? -0.13 + swing * 0.11 : swing * 0.30,
-                rig.holdingProp ? 0.20 : armDrop);
+            const tucked = rig.holdingProp?.tucked;
+            applyArmPose('UpperArm.R', tucked ? -0.04 + swing * 0.06 : rig.holdingProp ? -0.13 + swing * 0.11 : swing * 0.30,
+                tucked ? 0.25 : rig.holdingProp ? 0.20 : armDrop);
             applyAxis('LowerArm.L', localAxisX, -(isMoving ? 0.10 + Math.max(0, -oppSwing) * 0.18 : 0.06));
             applyAxis('LowerArm.R', localAxisX, rig.holdingProp
-                ? -0.31 - swing * 0.07
+                ? -(rig.holdingProp.elbow ?? 0.31) - swing * 0.07
                 : -(isMoving ? 0.12 + Math.max(0, -swing) * 0.16 : 0.06));
+            const upperArm = bones['UpperArm.R'];
+            const forearm = bones['LowerArm.R'];
+            if (rig.tuckedHandRest && upperArm && forearm?.parent === upperArm && rig.handSocket.parent === forearm) {
+                _tuckedShoulderDelta.setFromAxisAngle(localAxisZ['UpperArm.R'], TUCKED_CARRY_LIFT.shoulderIn);
+                _tuckedElbowDelta.setFromAxisAngle(localAxisX['LowerArm.R'], -TUCKED_CARRY_LIFT.elbowBend);
+                upperArm.quaternion.multiply(_tuckedShoulderDelta);
+                // Counter the lift at the wrist without moving the grip relative to the palm.
+                rig.handSocket.quaternion.copy(rig.tuckedHandRest)
+                    .premultiply(forearm.quaternion)
+                    .premultiply(_tuckedShoulderDelta.invert());
+                forearm.quaternion.multiply(_tuckedElbowDelta);
+                rig.handSocket.quaternion.premultiply(_animDeltaQuat.copy(forearm.quaternion).invert());
+            }
             if (bones.Hips) {
                 const invScale = 1 / (normScale || 1);
                 bones.Hips.position.y = hipsBaseY + (isMoving ? Math.abs(Math.sin(phase)) * 0.045 : Math.sin(this.clockTime * 2) * 0.015) * invScale;
                 applyAxis('Hips', localAxisY, isMoving ? swing * 0.08 : 0);
             }
             applyAxis('Head', localAxisY, Math.sin(phase * 0.35) * 0.16);
+            if (rig.staffMount) updateStaffCarryRotation(rig);
             return;
         }
 
@@ -4574,6 +4721,8 @@ class Zion3DSceneController {
         this.glbTemplates = {};
         this.natureTemplates = {};
         this.glbLoadingPromises.clear();
+        this.pendingCharacterKeys = new Set();
+        this.characterLoadBatch = null;
 
         if (this.worldGroup) {
             this.disposeObjectSubtree(this.worldGroup, true);
@@ -5264,16 +5413,14 @@ class Zion3DSceneController {
 
             const onScreen = tmpVec.z < 1 && tmpVec.x > -0.9 && tmpVec.x < 0.9 && tmpVec.y > -0.82 && tmpVec.y < 0.85;
             if (!onScreen || !actor.murmurVisible) {
-                actor.bubbleEl.style.opacity = '0';
-                actor.bubbleEl.style.pointerEvents = 'none';
+                actor.bubbleEl.classList.remove('is-visible');
                 return;
             }
 
             const sx = (tmpVec.x * 0.5 + 0.5) * w;
             const sy = (-tmpVec.y * 0.5 + 0.5) * h;
             actor.bubbleEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
-            actor.bubbleEl.style.opacity = '1';
-            actor.bubbleEl.style.pointerEvents = 'auto';
+            actor.bubbleEl.classList.add('is-visible');
         });
     }
 

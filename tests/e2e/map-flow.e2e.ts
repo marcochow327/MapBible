@@ -728,6 +728,38 @@ test('renders the regional basemap after the application is ready on mobile', as
   console.log(`Mobile cold start: load ${startupMetrics.navigationLoadMs} ms, app ready ${startupMetrics.appReadyMs} ms, regional map ${regionalReadyMs} ms`);
 });
 
+test('keeps unpositioned Zion speech bubbles from flashing on mobile startup', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => true);
+  await page.addInitScript(() => {
+    localStorage.setItem('mapbible-app-settings', JSON.stringify({ landingMode: 'progress' }));
+    const completed = Array.from({ length: 5 }, (_, index) => `創世記:${index + 1}`);
+    localStorage.setItem('mapbible-reading-progress', JSON.stringify({
+      version: 1, completed, rewarded: completed,
+      tokens: 0, seeds: 0, activeSeconds: 0, tokenSeconds: 0, seedSeconds: 0,
+    }));
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof HTMLElement) || !node.matches('.zion-murmur-bubble')) continue;
+          if (!node.isConnected || node.style.transform) continue;
+          const style = getComputedStyle(node);
+          document.documentElement.dataset.zionBubbleObserved = 'true';
+          if (style.visibility === 'visible' && Number(style.opacity) > 0) {
+            document.documentElement.dataset.zionBubbleFlashed = 'true';
+          }
+        }
+      }
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+
+  await page.goto('/');
+  await expect(page.locator('#progressVillageScene')).toHaveClass(/is-3d-ready/, { timeout: 30_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-zion-bubble-observed', 'true');
+  await expect(page.locator('html')).not.toHaveAttribute('data-zion-bubble-flashed', 'true');
+});
+
 test('keeps Zion controls within the mobile viewport without overlapping chat', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.route('**/*.js', route => route.abort());

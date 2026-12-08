@@ -379,6 +379,43 @@ test('hand props ship as compact GLBs with individual Hand.R fitting', () => {
     assert.match(scene, /rig\.handSocket\.add\(mount\)/);
 });
 
+test('hand props wait for character models, including models queued while loading', async () => {
+    const source = readProjectFile('src/zion-3d-scene.js');
+    const method = source.match(/    async ensureCharacterModelsLoaded\(keys\) \{[\s\S]*?\n    \}/);
+    assert.ok(method);
+    const load = vm.runInNewContext(`({${method[0]}}).ensureCharacterModelsLoaded`, {
+        CHARACTER_MODEL_PATHS: { abraham: 'abraham', ruth: 'ruth', moses: 'moses' },
+        PROP_MODEL_PATHS: { staff: 'staff', scroll: 'scroll' }
+    });
+    const requests = new Map();
+    const controller = {
+        quality: 'high',
+        glbTemplates: {},
+        glbLoadingPromises: new Map(),
+        pendingCharacterKeys: new Set(),
+        characterLoadBatch: null,
+        characterLoader: { load(url, complete) { requests.set(url, complete); } },
+        syncFromProgressState() {}
+    };
+    const turn = () => new Promise(resolve => setImmediate(resolve));
+    const batch = load.call(controller, ['staff', 'abraham', 'ruth']);
+    await turn();
+    assert.deepEqual([...requests.keys()], ['abraham', 'ruth']);
+    const nextBatch = load.call(controller, ['scroll', 'moses']);
+    requests.get('abraham')({});
+    await turn();
+    assert.deepEqual([...requests.keys()], ['abraham', 'ruth']);
+    requests.get('ruth')({});
+    await turn();
+    assert.deepEqual([...requests.keys()], ['abraham', 'ruth', 'moses']);
+    requests.get('moses')({});
+    await turn();
+    assert.deepEqual([...requests.keys()], ['abraham', 'ruth', 'moses', 'staff', 'scroll']);
+    requests.get('staff')({});
+    requests.get('scroll')({});
+    await Promise.all([batch, nextBatch]);
+});
+
 test('staff grip stays at the palm as the arm swings, and pasture models follow their walking route', async () => {
     const previousWindow = globalThis.window;
     const previousDocument = globalThis.document;
@@ -387,29 +424,68 @@ test('staff grip stays at the palm as the arm swings, and pasture models follow 
     globalThis.window = {};
     globalThis.document = { readyState: 'loading', addEventListener() {} };
     try {
-        const { Box3, BoxGeometry, Group, Mesh, Vector3 } = await import('three');
+        const {
+            Bone, Box3, BoxGeometry, BufferAttribute, Group, Mesh, Quaternion, Skeleton, SkinnedMesh, Vector3
+        } = await import('three');
         const {
             attachHandPropModel, createGroundAnimalModel, getPastureAnimalPlacements,
-            getTerrainSurfaceHeight, updatePastureAnimal
+            getTerrainSurfaceHeight, updatePastureAnimal, updateStaffCarryRotation
         } = await import('../src/zion-3d-scene.js?pose-test');
         const arm = new Group();
-        const hand = new Group();
+        const hand = new Bone();
+        const root = new Group();
+        root.rotation.y = 0.7;
+        root.add(arm);
         arm.scale.setScalar(2);
         arm.rotation.x = -0.4;
         hand.position.y = -0.25;
         arm.add(hand);
         const staff = new Mesh(new BoxGeometry(1, 2, 1));
-        const mount = attachHandPropModel({
-            handSocket: hand, bones: { 'LowerArm.R': arm }, normScale: 2
-        }, 'staff', { scene: staff });
+        const rig = { root, handSocket: hand, bones: { 'LowerArm.R': arm }, normScale: 2 };
+        const mount = attachHandPropModel(rig, 'staff', { scene: staff });
         assert.ok(mount);
-        const grip = new Vector3(-0.13, 0.1, 0);
+        const grip = new Vector3(-0.21, -0.20, -0.11);
         const staffScale = mount.getWorldScale(new Vector3());
-        assert.ok(Math.abs(staffScale.y * 2 - 1.55) < 1e-6);
+        assert.ok(Math.abs(staffScale.y * 2 - 2.05) < 1e-6);
+        const handGeometry = new BoxGeometry(0.03, 0.2, 0.07).translate(0, -0.10, 0);
+        const skinIndices = new Uint16Array(handGeometry.attributes.position.count * 4);
+        const skinWeights = new Float32Array(skinIndices.length);
+        for (let i = 0; i < skinWeights.length; i += 4) skinWeights[i] = 1;
+        handGeometry.setAttribute('skinIndex', new BufferAttribute(skinIndices, 4));
+        handGeometry.setAttribute('skinWeight', new BufferAttribute(skinWeights, 4));
+        const skin = new SkinnedMesh(handGeometry);
+        hand.add(skin);
+        skin.bind(new Skeleton([hand]));
+        const scroll = attachHandPropModel({
+            ...rig, gripFrame: { along: new Vector3(0, -1, 0), inward: new Vector3(0, 0, -1), length: 0.25 }
+        }, 'scroll', { scene: staff });
+        const carryAxis = prop => new Vector3(0, 1, 0)
+            .applyQuaternion(prop.getWorldQuaternion(new Quaternion()))
+            .applyQuaternion(root.getWorldQuaternion(new Quaternion()).invert());
+        assert.ok(carryAxis(scroll).z > 0.90, 'scroll points forward alongside the waist');
+        assert.ok(scroll.position.y < mount.position.y - 0.07, 'scroll sits farther into the hand, not across the wrist');
+        const rest = handGeometry.attributes.position;
+        const curled = skin.geometry.attributes.position;
+        for (let i = 0; i < rest.count; i++) {
+            if (rest.getY(i) < -0.18) assert.ok(curled.getZ(i) < rest.getZ(i) - 0.05, 'fingers curl toward the palm');
+            else assert.equal(curled.getZ(i), rest.getZ(i), 'vertices by the wrist remain fixed');
+        }
         for (const pitch of [-0.4, 0.28]) {
             arm.rotation.x = pitch;
+            root.rotation.y += 0.42;
+            updateStaffCarryRotation(rig);
+            const raisedStaffAxis = new Vector3(0, 0.5, Math.sqrt(3) / 2);
+            assert.ok(carryAxis(mount).distanceTo(raisedStaffAxis) < 1e-6, 'the staff tip stays raised 30 degrees');
             const palm = hand.localToWorld(new Vector3(0, -0.25 * 0.13, 0));
             assert.ok(mount.children[0].localToWorld(grip.clone()).distanceTo(palm) < 1e-6);
+            const scrollAxis = new Vector3(0, 1, 0).applyQuaternion(scroll.getWorldQuaternion(new Quaternion()));
+            const wrist = hand.getWorldPosition(new Vector3());
+            const forearm = wrist.clone().sub(arm.getWorldPosition(new Vector3())).normalize();
+            const palmNormal = new Vector3(0, 0, -1).applyQuaternion(hand.getWorldQuaternion(new Quaternion()));
+            assert.ok(Math.abs(scrollAxis.dot(forearm)) < 1e-6);
+            assert.ok(Math.abs(scrollAxis.dot(palmNormal)) < 1e-6);
+            const scrollGrip = hand.localToWorld(new Vector3(0, -0.25 * 0.44, -0.25 * 0.28));
+            assert.ok(scroll.children[0].localToWorld(new Vector3(0, -0.20, 0)).distanceTo(scrollGrip) < 1e-6);
         }
 
         const placement = getPastureAnimalPlacements().find(({ kind }) => kind === 'cow');
@@ -1308,7 +1384,8 @@ test('Xenova/paraphrase-multilingual-MiniLM-L12-v2 semantic model re-ranks parap
         globalThis.testSearchBibleChatFaq = searchBibleChatFaq;
         globalThis.testShowLocalFaqAnswer = showLocalFaqAnswer;
         globalThis.testAnalyzeComplexity = analyzeChatQuestionComplexity;
-        globalThis.testComposeGrounded = composeGroundedHumanAnswer;`,
+        globalThis.testComposeGrounded = composeGroundedHumanAnswer;
+        globalThis.testCreateChatChipGroupElement = createChatChipGroupElement;`,
         sandbox
     );
 
@@ -1361,6 +1438,11 @@ test('Xenova/paraphrase-multilingual-MiniLM-L12-v2 semantic model re-ranks parap
     assert.equal(suggestionContainer.children.length, 3);
     assert.equal(formattedCalls[0].opts.followUps.length, 2);
     assert.ok(formattedCalls[0].opts.followUps.every(item => item.label.length <= 26));
+
+    const personaFollowUps = sandbox.testCreateChatChipGroupElement('💬 延伸追問：', ['每日靈修', '繼續讀經']);
+    const personaButtons = personaFollowUps.children[1].children;
+    assert.deepEqual(personaButtons.map(button => button.textContent), ['每日靈修', '繼續讀經']);
+    assert.deepEqual(personaButtons.map(button => button.dataset.chatSuggestion), ['每日靈修', '繼續讀經']);
 });
 
 test('Segmented typewriter reveals paragraphs progressively and finishes cleanly', async () => {
