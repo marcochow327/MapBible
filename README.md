@@ -12,7 +12,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 ### 主要功能
 
 - **首次使用導覽**：首次進入全地圖、聖城 3D、旅程、勢力、族譜、人物生平或聖經研讀時，逐步標示該頁主要功能。每個模式各自記住完成或跳過的狀態，亦可從系統設定重看。詳見[快速入門](docs/0.%20guide.md)。
-- **聖城 3D（地圖優先首頁）**：全螢幕 Three.js 互動場景；所有裝置預設先顯示 2D 地圖，地圖啟動後延遲至瀏覽器閒置時，才透過 [`src/zion-3d-loader.js`](src/zion-3d-loader.js) 背景載入 3D，使用者也可隨時切換。以耶路撒冷經緯度與海拔比例建構，設有 10 座可點擊查看資訊的城門（9 座開放通行、金門封閉）、連續城牆、7 座可升級建築及獨立的村民招募設施；僅按需串流已解鎖的聖經人物 3D 模型。鏡頭內有已解鎖人物時至少顯示一則語錄氣泡；聚焦人物後語錄輪替更頻繁，並優先由該人物發言。支援旋轉、縮放、點擊建築或人物聚焦，以及與 2D 耶路撒冷地圖平滑切換。手機單指從畫布上方 2/3 拖曳可向任意方向平移；從下方 1/3 開始的水平滑動會旋轉，垂直滑動仍會平移，雙指縮放／旋轉維持不變。
+- **聖城 3D（地圖優先首頁）**：全螢幕 Three.js 互動場景；所有裝置預設先顯示 2D 地圖，地圖啟動後延遲至瀏覽器閒置時，才透過 [`src/zion-3d-loader.js`](src/zion-3d-loader.js) 背景載入 3D，使用者也可隨時切換。以耶路撒冷經緯度與海拔比例建構，設有 10 座可點擊查看資訊的城門（9 座開放通行、金門封閉）、連續城牆、7 座可升級建築及獨立的村民招募設施；僅按需串流已解鎖的聖經人物 3D 模型。鏡頭內有已解鎖人物時至少顯示一則語錄氣泡；聚焦人物後語錄輪替更頻繁，並優先由該人物發言。支援旋轉、縮放、點擊建築或人物聚焦，以及與 2D 耶路撒冷地圖平滑切換。手機單指從畫布上方 60% 開始拖曳可向任意方向平移；從下方 40% 開始拖曳時會平移，水平滑動也會旋轉場景；雙指縮放／旋轉維持不變。
 - **我的進度與聖經小遊戲**：在讀經畫面按章勾選完成狀態；進度頁整合完成百分比、陪伴時間、最近完成書卷及近期章節。首次完成章節可領取一次性資源，並依閱讀里程碑升級聖殿、解鎖 17 位聖經人物及六座城市設施；新角色以可翻開的角色卡依序揭示。食物與活水會隨線上停留時間累積，離線最多補算 8 小時；點擊資源列可查看每小時產量。三種小遊戲、經文大綱成就、人物移動與城內對話讓閱讀進度反映在聖城中。詳細規則見[我的進度指南](docs/1.%20progress.md)。
 - **地圖模式**：探索聖經地點、歷史背景及經文參照；地圖底部常駐「🏰 聖城 3D」按鈕，不論目前縮放位置都可進入 3D 場景。
 - **旅程模式**：瀏覽聖經人物或事件相關路線與站點。
@@ -134,6 +134,14 @@ npm run format:check
 npm run build
 ```
 
+若要在 iPhone 上透過同一 Wi-Fi 測試開發版，請在電腦執行：
+
+```bash
+npm run dev -- --host --bypass-lock
+```
+
+確認 iPhone 與電腦連至同一 Wi-Fi，並在 iPhone 開啟 Vite 終端機顯示的 `Network` 網址；請勿使用 `127.0.0.1`。若要測試 Google 雲端同步，仍需先設定 `.env.local` 中的 Firebase 設定。
+
 `npm run test:e2e` 會建置網站並以 Chromium 執行 Playwright 測試；若本機尚未安裝瀏覽器，請先執行 `npx playwright install chromium`。
 
 ### 後續實作
@@ -150,7 +158,7 @@ MapBible is a web application that supports Bible reading with an interactive ma
 
 ### Features
 
-- **Holy City 3D (map-first landing page)**: All devices open in the 2D Map by default. After the map has been visible for a few seconds, the Three.js scene is preloaded during browser idle time via `src/zion-3d-loader.js`; users can switch to 3D anytime. Projected to Jerusalem coordinates and elevation, featuring 10 clickable gates, continuous city walls, seven upgradeable buildings, villager recruitment, and unlocked-only streaming 3D biblical figures. On touch devices, single-finger drags starting in the upper two-thirds pan in any direction; horizontal drags starting in the lower third rotate, while vertical drags still pan. Two-finger dolly/rotation is unchanged.
+- **Holy City 3D (map-first landing page)**: All devices open in the 2D Map by default. After the map has been visible for a few seconds, the Three.js scene is preloaded during browser idle time via `src/zion-3d-loader.js`; users can switch to 3D anytime. Projected to Jerusalem coordinates and elevation, featuring 10 clickable gates, continuous city walls, seven upgradeable buildings, villager recruitment, and unlocked-only streaming 3D biblical figures. On touch devices, single-finger drags starting in the upper 60% pan in any direction; drags starting in the lower 40% pan, with horizontal movement also rotating the scene. Two-finger dolly/rotation is unchanged.
 - **My Progress & Bible Mini-Games**: Check off chapters in the Bible reader and track all 1,189 chapters. The progress page combines completion, companion time, the latest completed book, and recent chapters. First-time chapter rewards, chapter milestones, 17 unlockable biblical figures, six upgradeable city landmarks, capped offline food/water production, and hourly resource-rate notices connect reading to the city. Three mini-games and Scripture-outline achievements provide additional goals. See the [progress guide](docs/1.%20progress.md) for exact rules.
 - **Map mode**: Explore biblical locations, historical context, and Scripture references; a persistent **Holy City 3D** button stays at the bottom of the map, regardless of zoom.
 - **Journey mode**: Browse routes and stops associated with biblical people and events.
@@ -263,6 +271,14 @@ npm run lint
 npm run format:check
 npm run build
 ```
+
+To test the development site on an iPhone over the same Wi-Fi, run this on your computer:
+
+```bash
+npm run dev -- --host --bypass-lock
+```
+
+Connect the iPhone and computer to the same Wi-Fi, then open the `Network` URL printed by Vite on the phone; do not use `127.0.0.1`. Testing Google cloud sync still requires the Firebase settings in `.env.local`.
 
 `npm run test:e2e` builds the site and runs Playwright tests in Chromium. If the browser is not installed locally, run `npx playwright install chromium` first.
 

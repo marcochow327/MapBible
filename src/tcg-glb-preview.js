@@ -17,6 +17,8 @@ const CANVAS_W = 320;
 const CANVAS_H = 240;
 const CHARACTER_PREVIEW_HEIGHT = 1.65;
 const CARD_PROP_SCALE = CHARACTER_PREVIEW_HEIGHT / PROP_REFERENCE_CHARACTER_HEIGHT;
+const CARD_ROTATION_DRAG_THRESHOLD = 4;
+const CARD_ROTATION_RADIANS_PER_WIDTH = Math.PI * 2;
 
 let sharedRenderer = null;
 let sharedScene = null;
@@ -183,6 +185,70 @@ function animateInstance(slot, nowSec, shareElapsed) {
     });
 }
 
+function attachCardRotationControls(slot) {
+    let gesture = null;
+    const { canvas } = slot;
+
+    canvas.addEventListener('pointerdown', (event) => {
+        if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        slot.suppressClick = false;
+        gesture = {
+            pointerId: event.pointerId,
+            lastX: event.clientX,
+            lastY: event.clientY,
+            deltaX: 0,
+            deltaY: 0,
+            width: rect.width,
+            moved: false
+        };
+        canvas.setPointerCapture?.(event.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+        if (!gesture || gesture.pointerId !== event.pointerId) return;
+        const deltaX = event.clientX - gesture.lastX;
+        const deltaY = event.clientY - gesture.lastY;
+        gesture.lastX = event.clientX;
+        gesture.lastY = event.clientY;
+        gesture.deltaX += deltaX;
+        gesture.deltaY += deltaY;
+        if (!gesture.moved &&
+            Math.hypot(gesture.deltaX, gesture.deltaY) >= CARD_ROTATION_DRAG_THRESHOLD) {
+            gesture.moved = true;
+            canvas.classList.add('is-dragging');
+        }
+        if (!gesture.moved) return;
+
+        const fullTurn = Math.PI * 2;
+        slot.rotationY = (slot.rotationY +
+            deltaX * CARD_ROTATION_RADIANS_PER_WIDTH / gesture.width) % fullTurn;
+        if (slot.rotationY < 0) slot.rotationY += fullTurn;
+        canvas.dataset.rotationY = slot.rotationY.toFixed(3);
+    });
+
+    const finishGesture = (event) => {
+        if (!gesture || gesture.pointerId !== event.pointerId) return;
+        if (gesture.moved) {
+            slot.suppressClick = true;
+            requestAnimationFrame(() => {
+                slot.suppressClick = false;
+            });
+        }
+        canvas.classList.remove('is-dragging');
+        gesture = null;
+    };
+    canvas.addEventListener('pointerup', finishGesture);
+    canvas.addEventListener('pointercancel', finishGesture);
+    canvas.addEventListener('click', (event) => {
+        if (!slot.suppressClick) return;
+        slot.suppressClick = false;
+        event.preventDefault();
+        event.stopPropagation();
+    });
+}
+
 function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = null, onError = null) {
     const figureId = canvas.dataset.figureId;
     if (!figureId) return null;
@@ -213,6 +279,8 @@ function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = nul
         visible: false,
         phase: idx * 0.85,
         pointerX: 0,
+        rotationY: 0,
+        suppressClick: false,
         animationMode,
         shareStartedAt: null,
         onReady,
@@ -231,6 +299,7 @@ function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = nul
             slot.pointerX = 0;
         });
     }
+    attachCardRotationControls(slot);
     activeSlots.set(canvas, slot);
     return slot;
 }
@@ -312,6 +381,7 @@ function tick(nowMs) {
         anyVisible = true;
         if (captureRequested && slot.shareStartedAt === null) slot.shareStartedAt = nowSec;
         const cue = animateInstance(slot, nowSec, captureRequested ? nowSec - slot.shareStartedAt : undefined);
+        slot.instance.root.rotation.y += slot.rotationY;
         if (captureRequested) {
             slot.canvas.dataset.animationAction = cue.action;
             slot.canvas.dataset.animationProgress = cue.progress.toFixed(3);

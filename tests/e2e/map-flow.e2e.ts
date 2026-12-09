@@ -198,24 +198,8 @@ test.describe('first visit reading progress', () => {
   test.use({ firstVisit: true, firstVisitProgress: true });
 
   test('opens new figure cards before Google sync and the page tour', async ({ page }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 450, height: 739 });
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'canShare', {
-        configurable: true,
-        value: () => true,
-      });
-      Object.defineProperty(navigator, 'share', {
-        configurable: true,
-        value: async (data: { title?: string; text?: string; files?: File[] }) => {
-          localStorage.setItem('test-shared-unlock-card', JSON.stringify({
-            title: data.title,
-            text: data.text,
-            files: data.files?.map(file => ({ name: file.name, type: file.type, size: file.size })),
-          }));
-        },
-      });
-    });
     await routeReferenceFeeds(page, () => false);
     await page.goto('/');
     const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
@@ -238,6 +222,15 @@ test.describe('first visit reading progress', () => {
     let firstRevealedCardTop: number | null = null;
     for (let cardIndex = 0; cardIndex < 2; cardIndex += 1) {
       await expect(reveal).toBeVisible();
+      if (cardIndex === 0) {
+        await page.setViewportSize({ width: 393, height: 852 });
+        const horizontalCenterOffset = await reveal.locator('.figure-unlock-card').evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          return rect.left + rect.width / 2 - window.innerWidth / 2;
+        });
+        expect(Math.abs(horizontalCenterOffset)).toBeLessThan(1);
+        await page.setViewportSize({ width: 450, height: 739 });
+      }
       const skipButton = reveal.getByRole('button', { name: '跳過所有角色解鎖卡片' });
       await expect(skipButton)
         .toHaveCSS('color', 'rgba(235, 235, 235, 0.72)');
@@ -281,96 +274,115 @@ test.describe('first visit reading progress', () => {
       await expect(card).toHaveAttribute('aria-pressed', 'true');
       await expect(shareActions).toBeVisible();
       await expect(reveal.getByRole('button', { name: /關閉.+解鎖動畫/ })).toBeVisible();
+      await expect.poll(() => reveal.locator('.figure-unlock-dismiss').evaluate(element =>
+        [...element.getAnimations()].every(animation => animation.playState === 'finished')
+      )).toBe(true);
       const shareLayout = await reveal.locator('.figure-unlock-stage').evaluate(stage => {
         const buttons = [...stage.querySelectorAll<HTMLButtonElement>('.figure-unlock-share-button')];
+        const confirmButton = stage.querySelector<HTMLButtonElement>('.figure-unlock-dismiss')!;
+        const confirmRect = confirmButton.getBoundingClientRect();
+        const shareRect = buttons[0].getBoundingClientRect();
         const status = stage.querySelector<HTMLElement>('.figure-unlock-share-status')!;
         const stageOffsetTop = parseFloat(getComputedStyle(stage).top);
-        const buttonRects = buttons.map(button => button.getBoundingClientRect());
         return {
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
           stageOffsetTop,
-          sharePaddingTop: parseFloat(getComputedStyle(stage.querySelector('.figure-unlock-share-actions')!).paddingTop),
-          buttonHeights: buttonRects.map(rect => rect.height),
-          buttonTops: buttonRects.map(rect => rect.top),
-          lastButtonRight: buttonRects.at(-1)!.right,
-          lastButtonBottom: buttonRects.at(-1)!.bottom,
+          controlsGap: parseFloat(getComputedStyle(stage.querySelector('.figure-unlock-controls')!).gap),
+          confirmTop: confirmRect.top,
+          shareTop: shareRect.top,
+          confirmRight: confirmRect.right,
+          shareLeft: shareRect.left,
+          shareButtonHeight: shareRect.height,
+          shareButtonRight: shareRect.right,
+          shareButtonBottom: shareRect.bottom,
           statusPosition: getComputedStyle(status).position,
           statusWidth: status.getBoundingClientRect().width,
           statusHeight: status.getBoundingClientRect().height,
         };
       });
       expect(shareLayout.stageOffsetTop).toBeCloseTo(shareLayout.viewportHeight * 0.1 - 38, 0);
-      expect(shareLayout.sharePaddingTop).toBeGreaterThanOrEqual(4);
-      expect(shareLayout.buttonHeights.every(height => height >= 40)).toBe(true);
-      expect(new Set(shareLayout.buttonTops.map(top => Math.round(top))).size).toBe(1);
-      expect(shareLayout.lastButtonRight).toBeLessThanOrEqual(shareLayout.viewportWidth);
-      expect(shareLayout.lastButtonBottom).toBeLessThanOrEqual(shareLayout.viewportHeight);
+      expect(shareLayout.controlsGap).toBeGreaterThanOrEqual(4);
+      expect(shareLayout.shareButtonHeight).toBeGreaterThanOrEqual(40);
+      expect(Math.abs(shareLayout.confirmTop - shareLayout.shareTop)).toBeLessThan(1);
+      expect(shareLayout.confirmRight).toBeLessThan(shareLayout.shareLeft);
+      expect(shareLayout.shareButtonRight).toBeLessThanOrEqual(shareLayout.viewportWidth);
+      expect(shareLayout.shareButtonBottom).toBeLessThanOrEqual(shareLayout.viewportHeight);
       expect(shareLayout.statusPosition).toBe('absolute');
       expect(shareLayout.statusWidth).toBe(1);
       expect(shareLayout.statusHeight).toBe(1);
       const actionLabels = await shareActions.locator('.figure-unlock-share-button').allTextContents();
-      expect(actionLabels).toEqual(['儲存照片', '儲存影片', '分享到社交平台']);
-      const savePhotoButton = shareActions.getByRole('button', { name: '儲存照片' });
-      const saveVideoButton = shareActions.getByRole('button', { name: '儲存影片' });
-      const shareButton = shareActions.getByRole('button', { name: '分享到社交平台' });
+      expect(actionLabels).toEqual(['分享角色卡']);
+      const openShareButton = shareActions.getByRole('button', { name: '分享角色卡' });
       if (cardIndex === 0) {
         const shareStatus = reveal.locator('.figure-unlock-share-status');
         const character = reveal.locator('.figure-unlock-glb-canvas');
         await expect(character).toHaveClass(/is-ready/, { timeout: 15_000 });
-        await expect(savePhotoButton).toBeEnabled({ timeout: 15_000 });
-        await expect(shareStatus).toContainText('照片已定格於角色揮手姿勢');
+        await expect(openShareButton).toBeEnabled({ timeout: 30_000 });
+        await expect(shareStatus).toContainText('PNG 分享卡已定格於角色揮手姿勢');
+
+        await openShareButton.click();
+        const shareModal = page.getByRole('dialog', { name: '分享' });
+        await expect(shareModal).toBeVisible();
+        const savePhotoButton = shareModal.getByRole('button', { name: '儲存照片' });
+        const saveVideoButton = shareModal.getByRole('button', { name: '儲存影片' });
+        await expect(savePhotoButton).toBeEnabled();
+        if (await saveVideoButton.isDisabled()) {
+          await expect(shareModal.getByRole('status')).toContainText('影片正在準備中');
+        }
+        await expect(saveVideoButton).toBeEnabled({ timeout: 15_000 });
+        await expect(shareStatus).toContainText('影片包含揮手與後續動作');
+        expect(await shareModal.locator('.share-modal__action-label').allTextContents())
+          .toEqual(['儲存照片', '儲存影片']);
+        await expect(shareModal.locator('.share-modal__poster')).toHaveJSProperty('naturalWidth', 1080);
+        await expect(shareModal.locator('.share-modal__poster')).toHaveJSProperty('naturalHeight', 1920);
+        const modalLayout = await shareModal.evaluate(element => {
+          const card = element.querySelector<HTMLElement>('.share-modal__card')!.getBoundingClientRect();
+          const actionBar = element.querySelector<HTMLElement>('.share-modal__actions')!;
+          const icon = element.querySelector<HTMLElement>('.share-modal__action-icon')!.getBoundingClientRect();
+          const action = element.querySelector<HTMLButtonElement>('.share-modal__action')!;
+          const actionStyle = getComputedStyle(action);
+          const poster = element.querySelector<HTMLImageElement>('.share-modal__poster')!;
+          return {
+            viewportHeight: window.innerHeight,
+            cardWithinViewport: card.left >= 0 && card.right <= window.innerWidth &&
+              card.top >= 0 && card.bottom <= window.innerHeight,
+            iconWidth: icon.width,
+            iconHeight: icon.height,
+            actionBarScrolls: actionBar.scrollWidth > actionBar.clientWidth,
+            actionDirection: actionStyle.flexDirection,
+            actionRadius: actionStyle.borderRadius,
+            actionShadow: actionStyle.boxShadow,
+            actionTranslateY: new DOMMatrix(getComputedStyle(actionBar).transform).m42,
+            posterWidth: poster.naturalWidth,
+            posterHeight: poster.naturalHeight,
+            zIndex: getComputedStyle(element).zIndex,
+          };
+        });
+        expect(modalLayout.cardWithinViewport).toBe(true);
+        expect(modalLayout.iconWidth).toBe(20);
+        expect(modalLayout.iconHeight).toBe(20);
+        expect(modalLayout.actionBarScrolls).toBe(false);
+        expect(modalLayout.actionDirection).toBe('row');
+        expect(Number.parseFloat(modalLayout.actionRadius)).toBeGreaterThan(100);
+        expect(modalLayout.actionShadow).not.toBe('none');
+        expect(modalLayout.actionTranslateY).toBeCloseTo(-modalLayout.viewportHeight * 0.03, 0);
+        expect(modalLayout.posterWidth).toBe(1080);
+        expect(modalLayout.posterHeight).toBe(1920);
+        expect(modalLayout.zIndex).toBe('2147483647');
+
         const downloadPromise = page.waitForEvent('download');
         await savePhotoButton.click();
         const photoDownload = await downloadPromise;
         expect(photoDownload.suggestedFilename()).toBe(`${cardPositionBeforeReveal.figureId}-share.png`);
 
-        await expect(saveVideoButton).toBeEnabled({ timeout: 15_000 });
-        await expect(shareStatus).toContainText('影片包含揮手與後續動作');
         const videoDownloadPromise = page.waitForEvent('download');
         await saveVideoButton.click();
         const videoDownload = await videoDownloadPromise;
         expect(videoDownload.suggestedFilename()).toMatch(
           new RegExp(`^${cardPositionBeforeReveal.figureId}-share\\.(mp4|webm)$`)
         );
-
-        await shareButton.click();
-        await expect.poll(() => page.evaluate(() => {
-          const value = localStorage.getItem('test-shared-unlock-card');
-          return value ? JSON.parse(value).files?.[0] : null;
-        })).not.toBeNull();
-        const sharedVideo = await page.evaluate(() => JSON.parse(
-          localStorage.getItem('test-shared-unlock-card') || '{}'
-        ).files?.[0]);
-        expect(sharedVideo.name).toMatch(
-          new RegExp(`^${cardPositionBeforeReveal.figureId}-share\\.(mp4|webm)$`)
-        );
-        expect(sharedVideo.type).toMatch(/^video\//);
-        expect(sharedVideo.size).toBeGreaterThan(0);
-
-        await page.evaluate(() => {
-          Object.defineProperty(navigator, 'canShare', {
-            configurable: true,
-            value: (data: { files?: File[] }) => data.files?.[0]?.type === 'image/png',
-          });
-        });
-        await shareButton.click();
-        const sharedFallbackPhoto = await page.evaluate(() => JSON.parse(
-          localStorage.getItem('test-shared-unlock-card') || '{}'
-        ).files?.[0]);
-        expect(sharedFallbackPhoto).toEqual({
-          name: `${cardPositionBeforeReveal.figureId}-share.png`,
-          type: 'image/png',
-          size: expect.any(Number),
-        });
-        const sharedCaption = await page.evaluate(() => JSON.parse(
-          localStorage.getItem('test-shared-unlock-card') || '{}'
-        ).text);
-        const figureIdentity = await card.locator('.figure-unlock-portrait').getAttribute('alt');
-        expect(figureIdentity).toBeTruthy();
-        if (figureIdentity === null) throw new Error('Unlocked card is missing its portrait identity.');
-        expect(sharedCaption).toContain(figureIdentity);
-        expect(sharedCaption).toContain('https://mapbible.netlify.app/');
+        await shareModal.getByRole('button', { name: 'Close share screen' }).click();
       }
       const sparks = reveal.locator('.figure-unlock-sparks');
       await expect(sparks.locator('.figure-unlock-spark')).toHaveCount(40);
@@ -438,7 +450,8 @@ test.describe('first visit reading progress', () => {
         });
         expect(characterLayout.widthRatio).toBeLessThan(0.8);
         expect(characterLayout.cardWidthRatio).toBeGreaterThan(0.75);
-        expect(characterLayout.verticalCenterRatio).toBeGreaterThan(0.45);
+        expect(characterLayout.verticalCenterRatio).toBeGreaterThan(0.48);
+        expect(characterLayout.verticalCenterRatio).toBeLessThan(0.52);
         expect(characterLayout.fitsFace).toBe(true);
       }
       const sparkRange = () =>
@@ -765,6 +778,62 @@ test.describe('first visit page tours', () => {
   });
 });
 
+test('opens a quiz hint before answering from the mobile footer', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.route('https://gibs.earthdata.nasa.gov/**', route => route.abort());
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  await page.locator('.zion-side-dock [data-zion-panel="quiz"]').click();
+
+  const quiz = page.getByRole('dialog', { name: '📖 聖經問答' });
+  await expect(quiz.locator('.progress-minigame-option')).toHaveCount(4);
+  const quizPanelLayout = await quiz.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    const dock = document.querySelector('.zion-side-dock')!.getBoundingClientRect();
+    return {
+      heightRatio: rect.height / window.innerHeight,
+      bottom: rect.bottom,
+      dockTop: dock.top,
+    };
+  });
+  expect(quizPanelLayout.heightRatio).toBeCloseTo(0.7, 1);
+  expect(quizPanelLayout.bottom).toBeLessThan(quizPanelLayout.dockTop);
+  await quiz.getByRole('tab', { name: /地理/ }).click();
+  await expect(quiz.getByRole('tab', { name: /地理/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(quiz.locator('.progress-minigame-option')).toHaveCount(4);
+  const prompt = await quiz.locator('#miniGamePrompt').innerText();
+  const next = quiz.getByRole('button', { name: '換一題' });
+  await next.click();
+  await expect(quiz.locator('#miniGamePrompt')).not.toHaveText(prompt);
+  const hint = quiz.getByRole('button', { name: '提示：前往相關經文' });
+  await expect(hint).toBeVisible();
+  const left = await hint.boundingBox();
+  const right = await next.boundingBox();
+  expect(left && right && left.x + left.width <= right.x &&
+    Math.abs(left.y + left.height / 2 - right.y - right.height / 2) < 1).toBe(true);
+
+  await page.evaluate(() => {
+    const app = window as Window & {
+      jumpToBible: (book: string, chapter: number, verse: number) => void;
+    };
+    const jump = app.jumpToBible;
+    app.jumpToBible = (book, chapter, verse) => {
+      document.body.dataset.quizHint = JSON.stringify({ book, chapter, verse });
+      jump(book, chapter, verse);
+    };
+  });
+  await hint.click();
+  await expect(quiz).toBeHidden();
+  const reference = JSON.parse(await page.locator('body').getAttribute('data-quiz-hint') || 'null');
+  expect(reference.verse).toBeGreaterThan(0);
+  await expect(page.locator('#btnSelectBook')).toContainText(reference.book);
+  await expect(page.locator('#btnSelectChapter')).toContainText(`第 ${reference.chapter} 章`);
+  await expect(page.locator(`#col-cuv .verse-line-${reference.verse}`).first()).toBeInViewport();
+});
+
 test('opens the tactical campaign from the mobile story dock and moves Moses on the canvas', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -888,6 +957,35 @@ test('reads cached CUV Bible text after an offline reload', async ({ page }) => 
   await expect(page.locator('#offlineAccessStatus')).toContainText('可離線使用');
 });
 
+test('mobile biography search matches Bible reader width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => true);
+  await page.goto('/');
+  await waitForReferenceData(page);
+
+  await page.evaluate(() => window.changeMode?.('bible'));
+  const bibleSearchWidth = await page.locator('#searchInputShell').evaluate(element =>
+    element.getBoundingClientRect().width
+  );
+  await page.evaluate(() => window.changeMode?.('bio'));
+  await expect(page.locator('#bioModeContainer')).toHaveClass(/active/);
+  await expect(page.locator('body')).toHaveClass(/bio-active/);
+  const bioSearchWidth = await page.locator('#searchInputShell').evaluate(element =>
+    element.getBoundingClientRect().width
+  );
+  expect(bioSearchWidth).toBe(bibleSearchWidth);
+  const bibleLinkModeGroup = page.locator('#bibleLinkModeGroup');
+  await expect(bibleLinkModeGroup).toBeVisible();
+  await expect(page.locator('#bioModeContainer .bio-mode-link-toggles')).toBeHidden();
+  await expect(page.locator('#btnBiblePeople')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#btnBiblePeople').click();
+  await expect(page.locator('#btnBiblePeople')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#bioTogglePeople')).toHaveAttribute('aria-pressed', 'false');
+  await page.setViewportSize({ width: 800, height: 844 });
+  await expect(bibleLinkModeGroup).toBeHidden();
+  await expect(page.locator('#bioModeContainer .bio-mode-link-toggles')).toBeVisible();
+});
+
 test('switches Bible views and follows information references', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await routeReferenceFeeds(page, () => true);
@@ -901,12 +999,13 @@ test('switches Bible views and follows information references', async ({ page })
   await expect(page.locator('#btnBibleLocations')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#btnBiblePeople span').first()).toHaveText('🧔🏻');
   const searchWidths = await page.evaluate(() => ({
-    container: document.querySelector('#searchContainer')?.getBoundingClientRect().width ?? 0,
     search: document.querySelector('#searchInputShell')?.getBoundingClientRect().width ?? 0,
-    toggles: document.querySelector('#bibleLinkModeGroup')?.getBoundingClientRect().width ?? 0,
+    viewportWidth: window.innerWidth,
   }));
   expect(searchWidths.search).toBeGreaterThan(100);
-  expect(searchWidths.search).toBeLessThan(searchWidths.container - searchWidths.toggles);
+  expect(searchWidths.search).toBeLessThanOrEqual(
+    Math.min(searchWidths.viewportWidth * 0.55, searchWidths.viewportWidth - 200)
+  );
 
   const informationPanel = page.locator('#bibleInformationArea');
   await expect(page.locator('#btnBibleInformationMode')).toHaveText('資料');
@@ -1241,9 +1340,22 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
     Object.defineProperty(navigator, 'share', {
       configurable: true,
       value: async (data: ShareData) => {
+        const files = await Promise.all((data.files || []).map(async file => {
+          const result: { name: string; type: string; size: number; width?: number; height?: number } = {
+            name: file.name,
+            type: file.type,
+            size: file.size,
+          };
+          if (file.type === 'image/png') {
+            const bytes = new DataView(await file.arrayBuffer());
+            result.width = bytes.getUint32(16);
+            result.height = bytes.getUint32(20);
+          }
+          return result;
+        }));
         sessionStorage.setItem('test-card-share', JSON.stringify({
           text: data.text,
-          files: data.files?.map(({ name, type, size }) => ({ name, type, size })),
+          files,
         }));
       },
     });
@@ -1353,31 +1465,53 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
       heightRatio: summary.getBoundingClientRect().height / back.getBoundingClientRect().height,
       paddingTop: parseFloat(summaryStyle.paddingTop),
       paddingInline: parseFloat(summaryStyle.paddingLeft),
+      shareWidthRatio: back.querySelector<HTMLElement>('.figure-unlock-share-actions')!
+        .getBoundingClientRect().width / back.getBoundingClientRect().width,
+      shareStatusWidth: back.querySelector<HTMLElement>('.figure-unlock-share-status')!
+        .getBoundingClientRect().width,
+      shareStatusHeight: back.querySelector<HTMLElement>('.figure-unlock-share-status')!
+        .getBoundingClientRect().height,
     };
   });
   expect(biographyLayout.textLength).toBeGreaterThanOrEqual(90);
   expect(biographyLayout.heightRatio).toBeGreaterThan(0.3);
-  expect(biographyLayout.paddingTop).toBeGreaterThanOrEqual(12);
-  expect(biographyLayout.paddingInline).toBeGreaterThanOrEqual(12);
+  expect(biographyLayout.paddingTop).toBeGreaterThanOrEqual(16);
+  expect(biographyLayout.paddingInline).toBeGreaterThanOrEqual(16);
+  expect(biographyLayout.shareWidthRatio).toBeGreaterThanOrEqual(0.82);
+  expect(biographyLayout.shareWidthRatio).toBeLessThanOrEqual(0.88);
+  expect(biographyLayout.shareStatusWidth).toBe(1);
+  expect(biographyLayout.shareStatusHeight).toBe(1);
   const figureShareActions = cardBack.locator('.figure-unlock-share-actions');
-  const savePhotoButton = figureShareActions.getByRole('button', { name: '儲存照片' });
-  const saveVideoButton = figureShareActions.getByRole('button', { name: '儲存影片' });
-  const shareFigureButton = figureShareActions.getByRole('button', { name: '分享到社交平台' });
+  const openShareButton = figureShareActions.getByRole('button', { name: '分享角色卡' });
   const shareStatus = cardBack.getByRole('status');
   const readShare = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('test-card-share') || '{}'));
   const canRecord = await page.evaluate(() => typeof MediaRecorder === 'function'
-    && typeof HTMLCanvasElement.prototype.captureStream === 'function');
+    && typeof HTMLCanvasElement.prototype.captureStream === 'function'
+    && MediaRecorder.isTypeSupported('video/mp4'));
+  await expect(openShareButton).toBeEnabled({ timeout: 20_000 });
+  await openShareButton.click();
+  const shareModal = page.getByRole('dialog', { name: '分享' });
+  const savePhotoButton = shareModal.getByRole('button', { name: '儲存照片' });
+  const saveVideoButton = shareModal.getByRole('button', { name: '儲存影片' });
   await expect(savePhotoButton).toBeEnabled({ timeout: 20_000 });
   await savePhotoButton.click();
-  const photo = await readShare();
-  expect(photo).toEqual({
-    files: [{ name: 'abraham-share.png', type: 'image/png', size: expect.any(Number) }],
+  await expect.poll(readShare).toEqual({
+    files: [{
+      name: 'abraham-share.png',
+      type: 'image/png',
+      size: expect.any(Number),
+      width: 1080,
+      height: 1920,
+    }],
   });
+  const photo = await readShare();
   expect(photo.files[0].size).toBeGreaterThan(0);
   if (canRecord) {
     await expect(saveVideoButton).toBeEnabled({ timeout: 20_000 });
     await expect(shareStatus).toContainText('影片包含揮手與後續動作');
     await saveVideoButton.click();
+    await expect.poll(async () => (await readShare()).files?.[0]?.name)
+      .toMatch(/^abraham-share\.(mp4|webm)$/);
     const video = (await readShare()).files[0];
     expect(video.name).toMatch(/^abraham-share\.(mp4|webm)$/);
     expect(video.type).toMatch(/^video\/(mp4|webm)$/);
@@ -1386,13 +1520,22 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
     await expect(saveVideoButton).toBeDisabled();
     await expect(shareStatus).toContainText('此瀏覽器不支援 5 秒影片');
   }
-  await shareFigureButton.click();
-  const social = await readShare();
-  expect(social.text).toContain('https://mapbible.netlify.app/');
-  expect(social.files[0].type).toMatch(canRecord ? /^video\// : /^image\/png$/);
   await expect(unlockedCard).toHaveClass(/is-flipped/);
-  await cardBack.locator('.tcg-flip-hint').click();
+  await shareModal.getByRole('button', { name: 'Close share screen' }).click();
+  await unlockedCard.click();
   await expect(glbCanvas).toBeVisible();
+  await expect(unlockedCard.locator('.tcg-rotate-hint')).toHaveCount(0);
+  const rotationBox = await glbCanvas.boundingBox();
+  expect(rotationBox).not.toBeNull();
+  if (!rotationBox) throw new Error('The character preview canvas has no visible bounds.');
+  const initialRotation = Number(await glbCanvas.getAttribute('data-rotation-y') || 0);
+  await page.mouse.move(rotationBox.x + rotationBox.width * 0.4, rotationBox.y + rotationBox.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(rotationBox.x + rotationBox.width * 0.6, rotationBox.y + rotationBox.height * 0.5, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await glbCanvas.getAttribute('data-rotation-y')))
+    .not.toBe(initialRotation);
+  await expect(unlockedCard).not.toHaveClass(/is-flipped/);
 
   const lockedCard = panel.locator('.progress-figure-card.is-locked').first();
   const lockVisual = lockedCard.locator('.tcg-locked-visual');
@@ -1406,6 +1549,37 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
       Math.abs((lock.top + lock.bottom) / 2 - (frame.top + frame.bottom) / 2) < 1;
   });
   expect(lockIsCentered).toBe(true);
+});
+
+test('renders Samuel with his left-hand censer attached', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.route('https://gibs.earthdata.nasa.gov/**', route => route.abort());
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 15_000 });
+  await page.evaluate(() => {
+    const snapshot = window.mapBibleProgress.getSnapshot();
+    snapshot.unlockedFigures = ['aaron', 'samuel'];
+    window.mapBibleProgress.applyCloudSnapshot(snapshot);
+  });
+  const glbResponse = page.waitForResponse(response => response.url().endsWith('/samuel.glb'));
+  const censerResponse = page.waitForResponse(response => response.url().endsWith('/props/censer.glb'));
+  await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  await page.locator('.zion-side-dock [data-zion-panel="figures"]').click();
+
+  const panel = page.locator('#zionPanelFigures');
+  const canvas = panel.locator('canvas.tcg-glb-canvas[data-figure-id="samuel"]');
+  await canvas.scrollIntoViewIfNeeded();
+  expect((await glbResponse).ok()).toBe(true);
+  expect((await censerResponse).ok()).toBe(true);
+  await expect(canvas).toHaveClass(/is-ready/, { timeout: 20_000 });
+  await expect(canvas).toHaveAttribute('data-props-ready', '2', { timeout: 20_000 });
+  await expect(canvas).toHaveAttribute('data-props-visible', 'true');
+  expect(await canvas.evaluate(element => JSON.parse(element.dataset.props || '[]'))).toEqual([
+    { prop: 'horn_oil', hand: 'R' },
+    { prop: 'censer', hand: 'L' },
+  ]);
 });
 
 test('offline access defaults on, can be disabled, and reports acknowledgements', async ({ page }) => {
@@ -1439,6 +1613,7 @@ test('offline access defaults on, can be disabled, and reports acknowledgements'
 });
 
 test('resets reading progress and achievements after explicit confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await routeReferenceFeeds(page, () => false);
   await page.goto('/');
   await page.evaluate(() => {
@@ -1475,6 +1650,42 @@ test('resets reading progress and achievements after explicit confirmation', asy
   await resetButton.click();
   await expect(confirmation).toBeVisible();
   expect(await confirmation.evaluate(element => element.matches(':modal'))).toBe(true);
+  const normalViewportDialogHeight = await confirmation.evaluate(element =>
+    element.getBoundingClientRect().height
+  );
+  expect(normalViewportDialogHeight).toBeLessThan(400);
+  await page.setViewportSize({ width: 390, height: 180 });
+  const resetDialogLayout = await confirmation.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    const button = element.querySelector<HTMLButtonElement>('#settingsResetProgressConfirmBtn')!;
+    const cancelButton = element.querySelector<HTMLButtonElement>('#settingsResetProgressCancelBtn')!;
+    const style = getComputedStyle(element);
+    return {
+      width: rect.width,
+      height: rect.height,
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      maxHeight: parseFloat(style.maxHeight),
+      overflowY: style.overflowY,
+      buttonWidth: button.getBoundingClientRect().width,
+      cancelButtonHeight: cancelButton.getBoundingClientRect().height,
+    };
+  });
+  expect(resetDialogLayout.width).toBeLessThanOrEqual(320);
+  expect(resetDialogLayout.maxHeight).toBeLessThanOrEqual(resetDialogLayout.viewportHeight - 32);
+  expect(resetDialogLayout.height).toBeLessThanOrEqual(resetDialogLayout.maxHeight);
+  expect(resetDialogLayout.left).toBeGreaterThanOrEqual(0);
+  expect(resetDialogLayout.top).toBeGreaterThanOrEqual(0);
+  expect(resetDialogLayout.right).toBeLessThanOrEqual(resetDialogLayout.viewportWidth);
+  expect(resetDialogLayout.bottom).toBeLessThanOrEqual(resetDialogLayout.viewportHeight);
+  expect(resetDialogLayout.overflowY).toBe('auto');
+  expect(resetDialogLayout.buttonWidth).toBeLessThanOrEqual(112);
+  expect(resetDialogLayout.cancelButtonHeight).toBeLessThanOrEqual(48);
+  await page.setViewportSize({ width: 390, height: 844 });
   expect(await settings.evaluate(element => element.getBoundingClientRect().height)).toBe(settingsHeight);
   await expect(confirmation).toContainText('此操作無法復原');
   await expect(confirmation).toContainText('不會登出 Google');
@@ -1512,6 +1723,30 @@ test('resets reading progress and achievements after explicit confirmation', asy
   await resetButton.click();
   await expect(confirmation.getByRole('button', { name: '永久清除' })).toBeVisible();
   await expect(confirmation.getByRole('button', { name: '完成' })).toHaveCount(0);
+});
+
+test('aligns the mobile map-layer button with the chatbot launcher', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 15_000 });
+
+  const mapLayers = page.locator('.map-type-control__toggle');
+  const chatbot = page.locator('#bibleChatToggle');
+  await expect(mapLayers).toBeVisible();
+  await expect(chatbot).toBeVisible();
+  const alignment = await page.evaluate(() => {
+    const mapButton = document.querySelector('.map-type-control__toggle')!.getBoundingClientRect();
+    const chatButton = document.querySelector('#bibleChatToggle')!.getBoundingClientRect();
+    return {
+      mapBottom: mapButton.bottom,
+      chatBottom: chatButton.bottom,
+      mapHeight: mapButton.height,
+      chatHeight: chatButton.height,
+    };
+  });
+  expect(alignment.mapHeight).toBe(alignment.chatHeight);
+  expect(Math.abs(alignment.mapBottom - alignment.chatBottom)).toBeLessThanOrEqual(1);
 });
 
 test('copies one or all open translations from a long-pressed verse', async ({ page }) => {

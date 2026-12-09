@@ -16,6 +16,49 @@ function readProjectFile(relativePath) {
     return fs.readFileSync(path.join(projectRoot, relativePath), 'utf8');
 }
 
+test('Bible quiz has 500 unique, verse-linked questions in each section', async () => {
+    const { buildBibleQuizBanks } = await import('../src/bible-quiz-bank.js');
+    const bible = JSON.parse(readProjectFile('json/cuv.json'));
+    const bookMap = vm.runInNewContext(`(${readProjectFile('src/bible.js')
+        .match(/const BIBLE_ID_MAP = (\{[\s\S]*?\});/)[1]})`);
+    const readRows = name => Papa.parse(readProjectFile(`public/data/${name}.csv`), {
+        header: true, skipEmptyLines: 'greedy'
+    }).data;
+    const banks = buildBibleQuizBanks(
+        bible, readRows('bible').reverse(), readRows('locations'), readRows('family'), name => bookMap[name]
+    );
+    const expected = {
+        scripture: { spiritual: 200, place: 100, person: 100, chapter: 100 },
+        geo: { place: 250, 'place-clue': 250 },
+        figure: { person: 250, 'person-clue': 250 }
+    };
+    const seen = new Set();
+    const books = new Map(bible.map(book => [book.id, book]));
+    for (const [mode, questions] of Object.entries(banks)) {
+        assert.equal(questions.length, 500);
+        const counts = {};
+        for (const question of questions) {
+            assert.ok(!seen.has(question.prompt), `Repeated quiz prompt: ${question.prompt}`);
+            seen.add(question.prompt);
+            counts[question.kind] = (counts[question.kind] || 0) + 1;
+            const { book, chapter, verse } = question.reference;
+            const text = books.get(bookMap[book])?.chapters[chapter - 1]?.[verse - 1];
+            assert.ok(text, `Invalid quiz hint: ${book} ${chapter}:${verse}`);
+            assert.ok(question.wrong.length >= 3);
+            assert.equal(new Set([question.answer, ...question.wrong]).size, question.wrong.length + 1);
+            if (['spiritual', 'place', 'person'].includes(question.kind)) {
+                assert.ok(text.includes(question.answer));
+                assert.equal(question.prompt, text.replaceAll(question.answer, '【 ？ 】'));
+                assert.ok(question.wrong.every(label => !text.includes(label)));
+            }
+        }
+        assert.deepEqual(counts, expected[mode]);
+    }
+    for (const word of ['信心', '盼望']) {
+        assert.ok(banks.scripture.some(question => question.kind === 'spiritual' && question.answer === word));
+    }
+});
+
 function createAppSettingsSandbox(savedSettings = null, navigatorOverrides = {}) {
     const storedValues = new Map(
         savedSettings ? [['mapbible-app-settings', JSON.stringify(savedSettings)]] : []
@@ -440,16 +483,14 @@ test('figure card animations are staggered and transition without idle gaps', as
 
 });
 
-test('right-hand wave and two-handed cheer use natural raised poses', async () => {
-    const { Bone, Group, Matrix4, Quaternion, Vector3 } = await import('three');
+async function assertRaisedArmPoses(figureId) {
+    const { Bone, Group, Matrix4, Vector3 } = await import('three');
     const {
         animateCharacterAction,
         animateCharacterInstance,
-        createCharacterAnimationState,
-        getCardAnimationCue,
-        getRevealAnimationCue
+        createCharacterAnimationState
     } = await import('../src/character-animation.js');
-    const bytes = fs.readFileSync(path.join(projectRoot, 'public/asset/zion3d/characters/abraham.glb'));
+    const bytes = fs.readFileSync(path.join(projectRoot, `public/asset/zion3d/characters/${figureId}.glb`));
     const jsonLength = bytes.readUInt32LE(12);
     const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + jsonLength));
     const joints = new Set(gltf.skins.flatMap(skin => skin.joints));
@@ -489,6 +530,13 @@ test('right-hand wave and two-handed cheer use natural raised poses', async () =
     assert.ok(Math.abs(originalRightForearm.angleTo(animationState.restQuat['LowerArm.R']) - Math.PI / 18) < 1e-4);
     assert.ok(Math.abs(originalLeftForearm.angleTo(animationState.restQuat['LowerArm.L']) - Math.PI / 18) < 1e-4);
     const shoulderPosition = bones['Shoulder.R'].getWorldPosition(new Vector3());
+    const assertNoForearmRoll = (side) => {
+        const name = `LowerArm.${side}`;
+        const relative = animationState.restQuat[name].clone().invert().multiply(bones[name].quaternion);
+        const forearmAxis = bones[name].worldToLocal(bones[`Hand.${side}`].getWorldPosition(new Vector3())).normalize();
+        const twist = new Vector3(relative.x, relative.y, relative.z).dot(forearmAxis);
+        assert.ok(Math.abs(twist) < 1e-5, `the ${side} forearm should bend without axial roll`);
+    };
 
     animateCharacterAction(instance, 'wave', 0.5);
     root.updateMatrixWorld(true);
@@ -497,23 +545,25 @@ test('right-hand wave and two-handed cheer use natural raised poses', async () =
     assert.ok(handPosition.x < shoulderPosition.x, 'the right hand should stay on the character right side');
     assert.ok(handPosition.y > shoulderPosition.y, 'the right hand should be raised above the shoulder');
     assert.ok(handPosition.z > shoulderPosition.z, 'the hand should stay in front, not move behind the character');
-    const wavePalmNormal = new Vector3(0, 0, 1).applyQuaternion(
-        bones['Hand.R'].getWorldQuaternion(new Quaternion())
-    );
-    assert.ok(wavePalmNormal.z < -0.2, 'the raised right palm should face outward');
+    assertNoForearmRoll('R');
 
-    for (const [animationMode, getCue] of [
-        ['ambient', getCardAnimationCue],
-        ['reveal', getRevealAnimationCue]
-    ]) {
-        let idleTime = 0;
-        while (getCue('abraham', idleTime).action !== 'idle') idleTime += 0.01;
-        animateCharacterAction(instance, 'wave', 0.5);
-        animateCharacterInstance(instance, idleTime, {
+    for (const animationMode of ['ambient', 'reveal']) {
+        for (const progress of [0.25, 0.7]) {
+            animateCharacterInstance(instance, 0, {
+                animationMode,
+                figureId,
+                phase: 0,
+                pointerX: 0,
+                shareElapsed: progress * 2.25
+            });
+            assertNoForearmRoll('R');
+        }
+        animateCharacterInstance(instance, 0, {
             animationMode,
-            figureId: 'abraham',
+            figureId,
             phase: 0,
-            pointerX: 0
+            pointerX: 0,
+            shareElapsed: 0
         });
         assert.ok(
             bones['LowerArm.R'].quaternion.equals(animationState.restQuat['LowerArm.R']),
@@ -536,13 +586,15 @@ test('right-hand wave and two-handed cheer use natural raised poses', async () =
     for (const side of ['L', 'R']) {
         const hand = bones[`Hand.${side}`].getWorldPosition(new Vector3());
         const shoulder = bones[`Shoulder.${side}`].getWorldPosition(new Vector3());
-        const palmNormal = new Vector3(0, 0, 1).applyQuaternion(
-            bones[`Hand.${side}`].getWorldQuaternion(new Quaternion())
-        );
         assert.ok(hand.y > shoulder.y, `the ${side} cheering hand should be raised above the shoulder`);
-        assert.ok(palmNormal.z < -0.2, `the ${side} cheering palm should face outward`);
+        assertNoForearmRoll(side);
     }
-});
+}
+
+for (const figureId of ['abraham', 'samson']) {
+    test(`right-hand wave and two-handed cheer raise the hands without forearm roll (${figureId})`,
+        () => assertRaisedArmPoses(figureId));
+}
 
 test('figure card props retain their configured grip through animation changes', async () => {
     const { Bone, Group, Quaternion, Vector3 } = await import('three');
@@ -643,7 +695,9 @@ test('biblical figure prop assignments are centralized in props.js', () => {
     for (const [figureId, propIds] of Object.entries(CHARACTER_PROP_MAP)) {
         assert.ok(Array.isArray(propIds) && propIds.length > 0, `${figureId} should have an ordered prop list`);
         assert.ok(propIds.length <= PROP_HANDS.length, `${figureId} should not exceed the available hand count`);
+        assert.ok(propIds.some(propId => propId !== ''), `${figureId} should hold at least one prop`);
         for (const propId of propIds) {
+            if (propId === '') continue;
             assert.ok(HAND_PROP_SPECS[propId], `${propId} should have a hand prop spec`);
         }
     }
@@ -653,6 +707,10 @@ test('biblical figure prop assignments are centralized in props.js', () => {
     assert.deepEqual(CHARACTER_PROP_MAP.david, ['sling', 'harp']);
     assert.deepEqual(CHARACTER_PROP_MAP.miriam, ['tambourine']);
     assert.deepEqual(CHARACTER_PROP_MAP.mary_magdalene, ['alabaster_jar']);
+    assert.deepEqual(CHARACTER_PROP_MAP.samson, ['', 'shield']);
+    assert.deepEqual(figures.find(figure => figure.id === 'samson').props, [
+        { prop: 'shield', hand: 'L' }
+    ]);
     assert.equal(DEFAULT_PROP_HAND, 'R');
     assert.deepEqual(PROP_HANDS, ['R', 'L']);
 });
@@ -723,6 +781,55 @@ test('characters can attach and position props in both hands', async () => {
     }
 });
 
+test('left staff-tilted hand props mirror across the character midplane without flipping over', async () => {
+    const previousWindow = globalThis.window;
+    const previousDocument = globalThis.document;
+    const hadWindow = Object.hasOwn(globalThis, 'window');
+    const hadDocument = Object.hasOwn(globalThis, 'document');
+    globalThis.window = {};
+    globalThis.document = { readyState: 'loading', addEventListener() {} };
+    try {
+        const { Bone, BoxGeometry, Group, Mesh, Vector3 } = await import('three');
+        const { attachHandPropModel } = await import('../src/zion-3d-scene.js?censer-mirror-test');
+        const root = new Group();
+        const rightForearm = new Group();
+        const leftForearm = new Group();
+        rightForearm.position.x = 0.3;
+        leftForearm.position.x = -0.3;
+        const rightHand = new Bone();
+        const leftHand = new Bone();
+        rightHand.position.y = -0.25;
+        leftHand.position.y = -0.25;
+        rightForearm.add(rightHand);
+        leftForearm.add(leftHand);
+        root.add(rightForearm, leftForearm);
+        const rig = {
+            root,
+            normScale: 1,
+            bones: { 'LowerArm.R': rightForearm, 'LowerArm.L': leftForearm },
+            handSockets: { R: rightHand, L: leftHand },
+            gripFrames: {
+                R: { along: new Vector3(0, -1, 0), inward: new Vector3(1, 0, 0), length: 0.25 },
+                L: { along: new Vector3(0, -1, 0), inward: new Vector3(-1, 0, 0), length: 0.25 }
+            }
+        };
+        const template = { scene: new Mesh(new BoxGeometry(1, 1, 1)) };
+        const rightCenser = attachHandPropModel(rig, 'censer', template, 'R');
+        const leftCenser = attachHandPropModel(rig, 'censer', template, 'L');
+        const point = new Vector3(0.13, 0.27, -0.17);
+        const rightWorld = rightCenser.children[0].localToWorld(point.clone());
+        const leftWorld = leftCenser.children[0].localToWorld(point.clone());
+
+        assert.ok(leftWorld.distanceTo(new Vector3(-rightWorld.x, rightWorld.y, rightWorld.z)) < 1e-6,
+            'the left censer should be a reflection of the right-hand censer across character-right');
+    } finally {
+        if (hadWindow) globalThis.window = previousWindow;
+        else delete globalThis.window;
+        if (hadDocument) globalThis.document = previousDocument;
+        else delete globalThis.document;
+    }
+});
+
 test('hand prop scale multiplier scales prop size and configured hand offsets', async () => {
     const previousWindow = globalThis.window;
     const previousDocument = globalThis.document;
@@ -752,7 +859,10 @@ test('hand prop scale multiplier scales prop size and configured hand offsets', 
         );
 
         assert.ok(Math.abs(mount.scale.x - HAND_PROP_SPECS.staff.size / 2 * scaleMultiplier) < 1e-6);
-        assert.deepEqual(rig.handPropTransforms[0].position, [0.1, -0.025, -0.075]);
+        assert.deepEqual(
+            rig.handPropTransforms[0].position,
+            HAND_PROP_SPECS.staff.position.map(offset => offset * scaleMultiplier)
+        );
     } finally {
         if (hadWindow) globalThis.window = previousWindow;
         else delete globalThis.window;
@@ -2857,21 +2967,15 @@ test('new figure unlocks show the Bible Adventure card back before the character
     const dismissButton = descendants.find(node => node.className === 'figure-unlock-dismiss');
     const skipButton = descendants.find(node => node.className === 'figure-unlock-skip');
     const shareActions = descendants.find(node => node.className === 'figure-unlock-share-actions');
-    const savePhotoButton = descendants.find(node => node.textContent === '儲存照片');
-    const saveVideoButton = descendants.find(node => node.textContent === '儲存影片');
-    const socialShareButton = descendants.find(node => node.textContent === '分享到社交平台');
+    const shareModalButton = descendants.find(node => node.textContent === '分享角色卡');
     const prompt = descendants.find(node => node.className === 'figure-unlock-card-prompt');
     const sparks = descendants.find(node => node.className === 'figure-unlock-sparks');
     assert.equal(prompt.textContent, '點擊卡片翻開，迎接新角色！');
     assert.equal(skipButton.textContent, '跳過');
     assert.equal(skipButton.attributes['aria-label'], '跳過所有角色解鎖卡片');
-    assert.equal(savePhotoButton.textContent, '儲存照片');
-    assert.equal(saveVideoButton.textContent, '儲存影片');
-    assert.equal(savePhotoButton.disabled, true);
-    assert.equal(saveVideoButton.disabled, true);
-    assert.equal(socialShareButton.disabled, true);
-    assert.equal(shareActions.children.indexOf(savePhotoButton) < shareActions.children.indexOf(saveVideoButton), true);
-    assert.equal(shareActions.children.indexOf(saveVideoButton) < shareActions.children.indexOf(socialShareButton), true);
+    assert.equal(shareModalButton.textContent, '分享角色卡');
+    assert.equal(shareModalButton.disabled, true);
+    assert.deepEqual(shareActions.children.map(node => node.textContent), ['分享角色卡']);
     assert.equal(vm.runInContext('figureUnlockRevealQueue.length', sandbox), 1);
     assert.equal(sparks.children.length, 40);
     assert.ok(stage.children.indexOf(sparks) < stage.children.indexOf(card));
@@ -2965,7 +3069,7 @@ test('selecting an unlocked person from the figure panel focuses them in the Zio
     );
     assert.deepEqual(
         shareActions.children.map(node => node.textContent),
-        ['儲存照片', '儲存影片', '分享到社交平台']
+        ['分享角色卡']
     );
     findButton.listeners.click({ stopPropagation() {} });
     assert.deepEqual(actions, ['close', 'focus:abraham']);
@@ -5623,11 +5727,29 @@ test('mobile journey menu scrolls within the main menu panel and reopens at the 
     assert.match(mobileStyles, /#journeySubList:not\(\.hidden\)\s*\{[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/s);
 });
 
-test('mobile search field leaves room for the top-right mode buttons', () => {
+test('mobile biography and Bible controls share responsive styling', () => {
+    const html = readProjectFile('index.html');
+    const publicHtml = readProjectFile('public/index.html');
+    const main = readProjectFile('src/main.js');
     const styles = readProjectFile('src/styles/main.css');
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
 
-    assert.match(mobileStyles, /#searchContainer\s*\{\s*width:\s*calc\(100vw - 234px\)\s*!important;/);
+    assert.match(html, /bio-mode-link-toggles/);
+    assert.match(publicHtml, /bio-mode-link-toggles/);
+    assert.match(main, /'bio':\s*\{[^\n]*bodyClass:\s*'bio-active'/);
+    assert.match(
+        mobileStyles,
+        /body\.bio-active #searchContainer,\s*body\.bible-active:not\(\.bible-information-active\) #searchContainer\s*\{\s*width:\s*min\(55vw,\s*calc\(100vw - 200px\)\)\s*!important;/
+    );
+    assert.match(
+        mobileStyles,
+        /body\.bio-active #bibleLinkModeGroup,\s*body\.bible-active:not\(\.bible-information-active\) #bibleLinkModeGroup\s*\{[^}]*top:\s*1rem;[^}]*right:\s*0\.75rem;[^}]*height:\s*6\.25dvh;[^}]*display:\s*flex;/s
+    );
+    assert.match(
+        mobileStyles,
+        /#bioModeContainer \.bio-mode-link-toggles\s*\{\s*display:\s*none\s*!important;/
+    );
+    assert.doesNotMatch(mobileStyles, /body\.family-active #bibleLinkModeGroup/);
 });
 
 test('mobile Zion panels and System settings use the dock-clearing window layout', () => {
@@ -6057,11 +6179,10 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
         const debugInfo = globalThis.window.mapBibleZion3D.getDebugInfo();
         assert.equal(debugInfo.atmosphereMode, 'auto');
         const gestureCanvasRect = { top: 100, height: 600 };
-        assert.equal(getZionTouchGestureAction(400, gestureCanvasRect, 30, 2), 'pan');
-        assert.equal(getZionTouchGestureAction(549, gestureCanvasRect, 30, 2), 'pan');
-        assert.equal(getZionTouchGestureAction(600, gestureCanvasRect, 30, 2), 'rotate');
-        assert.equal(getZionTouchGestureAction(600, gestureCanvasRect, 2, 30), 'pan');
-        assert.equal(getZionTouchGestureAction(600, gestureCanvasRect, 7, 1), null);
+        assert.equal(getZionTouchGestureAction(459, gestureCanvasRect), 'pan');
+        assert.equal(getZionTouchGestureAction(460, gestureCanvasRect), 'rotate');
+        assert.equal(getZionTouchGestureAction(600, gestureCanvasRect), 'rotate');
+        assert.equal(getZionTouchGestureAction(400, gestureCanvasRect), 'pan');
         assert.equal(shouldReleaseZionFocus(48, 100), true);
         assert.equal(shouldReleaseZionFocus(47, 100), false);
         assert.equal(shouldReleaseZionFocus(48, 200), false);

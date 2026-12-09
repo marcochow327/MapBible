@@ -2,10 +2,15 @@ export const FIGURE_SHARE_URL = 'https://mapbible.netlify.app/';
 
 const SHARE_WIDTH = 720;
 const SHARE_HEIGHT = 1280;
+const SHARE_SCALE = 1.5;
+const EXPORT_WIDTH = SHARE_WIDTH * SHARE_SCALE;
+const EXPORT_HEIGHT = SHARE_HEIGHT * SHARE_SCALE;
 const VIDEO_FPS = 24;
 const VIDEO_DURATION_MS = 5000;
-const SHARE_POSE_TIMEOUT_MS = 20_000;
+const SHARE_POSE_TIMEOUT_MS = 4000;
 const CARD = { x: 48, y: 180, width: 624, height: 832, radius: 28 };
+const FAVICON_URL = new URL('../asset/favicon.png', import.meta.url).href;
+const shareImagePromises = new Map();
 
 function roundedRect(context, x, y, width, height, radius) {
     const r = Math.min(radius, width / 2, height / 2);
@@ -42,12 +47,26 @@ function drawCover(context, image, x, y, width, height) {
 }
 
 function loadImage(src) {
-    return new Promise((resolve, reject) => {
+    const cached = shareImagePromises.get(src);
+    if (cached) return cached;
+    const imagePromise = new Promise((resolve, reject) => {
         const image = new Image();
         image.onload = () => resolve(image);
         image.onerror = () => reject(new Error(`Unable to load share card artwork: ${src}`));
         image.src = src;
     });
+    shareImagePromises.set(src, imagePromise);
+    imagePromise.catch(() => {
+        shareImagePromises.delete(src);
+    });
+    return imagePromise;
+}
+
+export function preloadFigureShareAssets(figureId) {
+    return Promise.all([
+        loadImage(`/asset/zion3d/cards/${encodeURIComponent(figureId)}.jpg`),
+        loadImage(FAVICON_URL)
+    ]).then(() => undefined);
 }
 
 function drawWrappedText(context, text, x, y, maxWidth, lineHeight, maxLines) {
@@ -265,7 +284,7 @@ function waitForWavePose(characterCanvas, signal) {
             attributeFilter: ['data-animation-action', 'data-animation-progress']
         });
         timeoutId = view.setTimeout(
-            () => finish(new Error('Timed out waiting for the character waving pose.')),
+            () => finish(),
             SHARE_POSE_TIMEOUT_MS
         );
         signal?.addEventListener('abort', handleAbort, { once: true });
@@ -274,34 +293,39 @@ function waitForWavePose(characterCanvas, signal) {
 }
 
 export async function createFigureShareRenderer(figure, characterCanvas, signal) {
-    const [artwork, favicon] = await Promise.all([
-        loadImage(`/asset/zion3d/cards/${encodeURIComponent(figure.id)}.jpg`),
-        loadImage(new URL('../asset/favicon.png', import.meta.url).href)
-    ]);
+    const artworkUrl = `/asset/zion3d/cards/${encodeURIComponent(figure.id)}.jpg`;
+    const [artwork, favicon] = await Promise.all([loadImage(artworkUrl), loadImage(FAVICON_URL)]);
     const baseCanvas = document.createElement('canvas');
-    baseCanvas.width = SHARE_WIDTH;
-    baseCanvas.height = SHARE_HEIGHT;
+    baseCanvas.width = EXPORT_WIDTH;
+    baseCanvas.height = EXPORT_HEIGHT;
     const baseContext = baseCanvas.getContext('2d');
     if (!baseContext) throw new Error('Unable to create the share card background.');
+    baseContext.scale(SHARE_SCALE, SHARE_SCALE);
     drawShareBase(baseContext, artwork, favicon, FIGURE_SHARE_URL);
+    shareImagePromises.delete(artworkUrl);
 
     const canvas = document.createElement('canvas');
-    canvas.width = SHARE_WIDTH;
-    canvas.height = SHARE_HEIGHT;
+    canvas.width = EXPORT_WIDTH;
+    canvas.height = EXPORT_HEIGHT;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Unable to create the share card canvas.');
 
     const renderFrame = () => {
-        context.clearRect(0, 0, SHARE_WIDTH, SHARE_HEIGHT);
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.clearRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
         context.drawImage(baseCanvas, 0, 0);
         context.save();
+        context.scale(SHARE_SCALE, SHARE_SCALE);
         roundedRect(context, CARD.x, CARD.y, CARD.width, CARD.height, CARD.radius);
         context.clip();
         if (characterCanvas?.width && characterCanvas?.height) {
             context.drawImage(characterCanvas, CARD.x + 14, CARD.y + 300, CARD.width - 28, 500);
         }
         context.restore();
+        context.save();
+        context.scale(SHARE_SCALE, SHARE_SCALE);
         drawCardDetails(context, figure);
+        context.restore();
     };
     await new Promise(resolve => {
         requestAnimationFrame(() => requestAnimationFrame(resolve));
@@ -322,10 +346,16 @@ export async function createFigureShareRenderer(figure, characterCanvas, signal)
     return { canvas, renderFrame, posterBlob, posterPose };
 }
 
+function isAppleMobileDevice() {
+    return /iPhone|iPad|iPod/.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 export function canRecordFigureShareVideo() {
     return typeof MediaRecorder === 'function'
         && typeof HTMLCanvasElement !== 'undefined'
-        && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+        && typeof HTMLCanvasElement.prototype.captureStream === 'function'
+        && Boolean(getFigureShareVideoMimeType());
 }
 
 export function getFigureShareVideoMimeType() {
@@ -337,7 +367,10 @@ export function getFigureShareVideoMimeType() {
         'video/webm;codecs=vp8',
         'video/webm'
     ];
-    return candidates.find(type => MediaRecorder.isTypeSupported(type)) || '';
+    const supportedCandidates = isAppleMobileDevice()
+        ? candidates.filter(type => type.startsWith('video/mp4'))
+        : candidates;
+    return supportedCandidates.find(type => MediaRecorder.isTypeSupported(type)) || '';
 }
 
 export function recordFigureShareVideo(renderer, signal) {
@@ -354,7 +387,7 @@ export function recordFigureShareVideo(renderer, signal) {
     try {
         recorder = new MediaRecorder(
             stream,
-            mimeType ? { mimeType, videoBitsPerSecond: 2_500_000 } : { videoBitsPerSecond: 2_500_000 }
+            mimeType ? { mimeType, videoBitsPerSecond: 6_000_000 } : { videoBitsPerSecond: 6_000_000 }
         );
     } catch (error) {
         stream.getTracks().forEach(track => track.stop());

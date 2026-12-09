@@ -1991,13 +1991,7 @@ async function loadCuvVerseText(ref) {
 // ====================== 【改進版】人物 / 地點 超連結（支援同時開啟） ======================
 let bibleHighlightModes = new Set(['people', 'locations']);   // 改用 Set 支援同時多模式 new Set(); 空版
 
-function toggleBibleHighlight(mode) {
-    if (bibleHighlightModes.has(mode)) {
-        bibleHighlightModes.delete(mode);
-    } else {
-        bibleHighlightModes.add(mode);
-    }
-
+function syncBibleHighlightButtons() {
     const pBtn = document.getElementById('btnBiblePeople');
     const lBtn = document.getElementById('btnBibleLocations');
     if (pBtn) {
@@ -2010,6 +2004,24 @@ function toggleBibleHighlight(mode) {
         lBtn.classList.toggle('active-locations', active);
         lBtn.setAttribute('aria-pressed', String(active));
     }
+}
+
+function toggleBibleHighlight(mode) {
+    if (
+        document.body.classList.contains('bio-active') &&
+        typeof window.toggleBioLinkHighlight === 'function'
+    ) {
+        window.toggleBioLinkHighlight(mode);
+        return;
+    }
+
+    if (bibleHighlightModes.has(mode)) {
+        bibleHighlightModes.delete(mode);
+    } else {
+        bibleHighlightModes.add(mode);
+    }
+
+    syncBibleHighlightButtons();
 
     // === 關鍵修改：重新載入經文後，重新高亮目前這一節 ===
     const currentVerse = bibleState.currentVerse || 1;
@@ -3337,6 +3349,7 @@ document.addEventListener('click', (e) => {
 
 window.selectBook = selectBook;
 window.toggleBibleHighlight = toggleBibleHighlight;
+window.syncBibleHighlightButtons = syncBibleHighlightButtons;
 window.processBibleLinks = processBibleLinks;
 window.findFirstPersonBibleReference = findFirstPersonBibleReference;
 window.openBibleWithVerse = openBibleWithVerse;

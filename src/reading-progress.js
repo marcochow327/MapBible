@@ -879,18 +879,19 @@ const BIBLICAL_FIGURES = [
     ...ADDITIONAL_BIBLICAL_FIGURES
 ].map(figure => {
     const propIds = CHARACTER_PROP_MAP[figure.id];
-    if (!Array.isArray(propIds) || propIds.length === 0) {
+    if (!Array.isArray(propIds) || propIds.length === 0 || propIds.every(prop => prop === '')) {
         throw new Error(`Missing handheld prop mapping for biblical figure "${figure.id}"`);
     }
     if (propIds.length > PROP_HANDS.length) {
         throw new Error(`Too many handheld props for biblical figure "${figure.id}"`);
     }
-    const props = propIds.map((prop, index) => {
+    const props = propIds.flatMap((prop, index) => {
+        if (prop === '') return [];
         const hand = PROP_HANDS[index];
-        if (!prop || !PROP_HANDS.includes(hand)) {
+        if (typeof prop !== 'string' || !PROP_HANDS.includes(hand)) {
             throw new Error(`Invalid handheld prop mapping for biblical figure "${figure.id}"`);
         }
-        return { prop, hand };
+        return [{ prop, hand }];
     });
     const bioSummary = BIBLICAL_FIGURE_BIO_SUMMARIES[figure.id];
     if (!bioSummary) {
@@ -1160,22 +1161,12 @@ function waitForFigureShareCanvas(canvas, signal) {
 function createFigureShareActions(figure, characterCanvas) {
     const shareActions = document.createElement('div');
     shareActions.className = 'figure-unlock-share-actions';
-    const savePhotoButton = document.createElement('button');
-    savePhotoButton.type = 'button';
-    savePhotoButton.className = 'figure-unlock-share-button';
-    savePhotoButton.textContent = '儲存照片';
-    savePhotoButton.disabled = true;
-    const saveVideoButton = document.createElement('button');
-    saveVideoButton.type = 'button';
-    saveVideoButton.className = 'figure-unlock-share-button';
-    saveVideoButton.textContent = '儲存影片';
-    saveVideoButton.disabled = true;
-    const socialShareButton = document.createElement('button');
-    socialShareButton.type = 'button';
-    socialShareButton.className = 'figure-unlock-share-button';
-    socialShareButton.textContent = '分享到社交平台';
-    socialShareButton.disabled = true;
-    shareActions.append(savePhotoButton, saveVideoButton, socialShareButton);
+    const shareModalButton = document.createElement('button');
+    shareModalButton.type = 'button';
+    shareModalButton.className = 'figure-unlock-share-button';
+    shareModalButton.textContent = '分享角色卡';
+    shareModalButton.disabled = true;
+    shareActions.append(shareModalButton);
     shareActions.addEventListener('click', event => event.stopPropagation());
 
     const shareStatus = document.createElement('p');
@@ -1184,50 +1175,98 @@ function createFigureShareActions(figure, characterCanvas) {
     shareStatus.setAttribute('aria-live', 'polite');
     shareStatus.style.visibility = 'hidden';
 
-    const shareCaption = `${figure.name} · ${figure.title}\n「${figure.quote}」`;
-    let shareText = '';
     let posterFile = null;
     let videoFile = null;
     let shareGenerationStarted = false;
     let shareGenerationController = null;
+    let shareModalRoot = null;
+    let shareModalHost = null;
+    let videoPreparationPending = false;
+    let refreshShareModalMedia = () => {};
 
-    const downloadShareFile = file => {
-        const fileUrl = URL.createObjectURL(file);
-        const link = document.createElement('a');
-        link.href = fileUrl;
-        link.download = file.name;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
-    };
+    const shareResourcesPromise = typeof window.document === 'undefined'
+        ? Promise.resolve(null)
+        : Promise.all([
+            import('react'),
+            import('react-dom/client'),
+            import('./components/ShareModal.tsx'),
+            import('./figure-share-media.js')
+        ]).then(async ([react, reactDom, modal, shareMedia]) => {
+            try {
+                await shareMedia.preloadFigureShareAssets(figure.id);
+            } catch (error) {
+                console.warn('無法預載角色分享圖片，稍後會重新載入：', error);
+            }
+            return { react, reactDom, modal, shareMedia };
+        }).catch(error => {
+            console.error('無法預載角色分享功能：', error);
+            return null;
+        });
 
-    const canShareFile = file => file && typeof navigator.share === 'function'
-        && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
-    const saveShareFile = async file => {
-        const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
-            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        if (isAppleMobile && canShareFile(file)) {
-            await navigator.share({ files: [file] });
-        } else {
-            downloadShareFile(file);
-        }
-    };
     const clearSharePose = () => {
         delete characterCanvas.dataset.sharePoseRequested;
         delete characterCanvas.dataset.animationAction;
         delete characterCanvas.dataset.animationProgress;
     };
 
+    const closeShareModal = () => {
+        if (shareModalRoot) {
+            shareModalRoot.unmount();
+            shareModalRoot = null;
+        }
+        shareModalHost?.remove();
+        shareModalHost = null;
+        refreshShareModalMedia = () => {};
+        if (characterCanvas.isConnected) shareModalButton.focus();
+    };
+
+    const openShareModal = async () => {
+        if (!posterFile || shareModalRoot || shareModalHost) return;
+        const host = document.createElement('div');
+        shareModalHost = host;
+        document.body.appendChild(host);
+        try {
+            const resources = await shareResourcesPromise;
+            if (!resources) throw new Error('Share resources are unavailable.');
+            if (!host.isConnected || !characterCanvas.isConnected) return;
+            const root = resources.reactDom.createRoot(host);
+            shareModalRoot = root;
+            const renderModal = () => {
+                if (shareModalRoot !== root || !host.isConnected) return;
+                root.render(resources.react.createElement(resources.modal.ShareModal, {
+                    isOpen: true,
+                    onClose: closeShareModal,
+                    title: figure.name,
+                    subtitle: figure.title,
+                    onExportMedia: () => {
+                        if (!posterFile) throw new Error('The share card image is not ready.');
+                        return {
+                            image: posterFile,
+                            video: videoFile,
+                            videoPending: videoPreparationPending
+                        };
+                    }
+                }));
+            };
+            refreshShareModalMedia = renderModal;
+            renderModal();
+        } catch (error) {
+            shareModalRoot?.unmount();
+            shareModalRoot = null;
+            shareModalHost?.remove();
+            shareModalHost = null;
+            console.error('無法開啟角色卡分享畫面：', error);
+            shareStatus.textContent = '無法開啟分享畫面，請重新載入頁面後再試。';
+            shareStatus.style.visibility = 'visible';
+        }
+    };
+
     const generateShareFiles = async includeVideo => {
-        const {
-            FIGURE_SHARE_URL,
-            canRecordFigureShareVideo,
-            createFigureShareRenderer,
-            recordFigureShareVideo
-        } = await import('./figure-share-media.js');
+        const resources = await shareResourcesPromise;
+        if (!resources) throw new Error('Share resources could not be loaded.');
+        const { canRecordFigureShareVideo, createFigureShareRenderer, recordFigureShareVideo } =
+            resources.shareMedia;
         if (!characterCanvas.isConnected || shareGenerationController.signal.aborted) return;
-        shareText = `${shareCaption}\n${FIGURE_SHARE_URL}`;
         const signal = shareGenerationController.signal;
         let renderer;
         try {
@@ -1242,19 +1281,22 @@ function createFigureShareActions(figure, characterCanvas) {
         posterFile = new File([renderer.posterBlob], `${figure.id}-share.png`, {
             type: 'image/png'
         });
-        savePhotoButton.disabled = false;
-        socialShareButton.disabled = false;
+        shareModalButton.disabled = false;
         shareStatus.textContent = renderer.posterPose === 'wave'
-            ? '照片已定格於角色揮手姿勢；正在準備 5 秒影片…'
-            : '分享照片已就緒；正在準備 5 秒影片…';
+            ? 'PNG 分享卡已定格於角色揮手姿勢；正在準備 5 秒影片…'
+            : 'PNG 分享卡已就緒；正在準備 5 秒影片…';
 
         if (!includeVideo || !canRecordFigureShareVideo()) {
+            videoPreparationPending = false;
+            refreshShareModalMedia();
             shareStatus.textContent = includeVideo
-                ? '此瀏覽器不支援 5 秒影片；照片與系統分享仍可使用。'
-                : '角色動畫未能載入；仍可儲存分享卡照片或使用系統分享。';
+                ? '此瀏覽器不支援 5 秒影片；分享卡照片仍可儲存。'
+                : '角色動畫未能載入；分享卡照片仍可儲存。';
             return;
         }
 
+        videoPreparationPending = true;
+        refreshShareModalMedia();
         try {
             const { blob, mimeType } = await recordFigureShareVideo(
                 renderer,
@@ -1264,14 +1306,16 @@ function createFigureShareActions(figure, characterCanvas) {
             const type = mimeType.split(';', 1)[0];
             const extension = type === 'video/mp4' ? 'mp4' : 'webm';
             videoFile = new File([blob], `${figure.id}-share.${extension}`, { type });
-            saveVideoButton.disabled = false;
             shareStatus.textContent = renderer.posterPose === 'wave'
                 ? '分享素材已就緒；照片定格於揮手姿勢，影片包含揮手與後續動作。'
-                : '分享素材已就緒；可儲存影片，或選擇手機支援的分享 App。';
+                : '分享素材已就緒；可儲存照片或影片。';
         } catch (error) {
             if (error?.name === 'AbortError') return;
             console.error('無法製作角色解鎖分享影片：', error);
-            shareStatus.textContent = '5 秒影片未能製作；分享時將改用靜態照片。';
+            shareStatus.textContent = '5 秒影片未能製作；分享卡照片仍可儲存。';
+        } finally {
+            videoPreparationPending = false;
+            refreshShareModalMedia();
         }
     };
 
@@ -1291,7 +1335,10 @@ function createFigureShareActions(figure, characterCanvas) {
                     console.error('無法製作角色解鎖分享素材：', error);
                     shareStatus.textContent = '分享素材製作失敗，請重新開啟卡片再試。';
                 })
-                .finally(clearSharePose);
+                .finally(() => {
+                    clearSharePose();
+                    if (posterFile) shareModalButton.disabled = false;
+                });
         };
 
         if (!waitForAnimation) {
@@ -1307,45 +1354,8 @@ function createFigureShareActions(figure, characterCanvas) {
             });
     };
 
-    savePhotoButton.addEventListener('click', async () => {
-        if (!posterFile) return;
-        try {
-            await saveShareFile(posterFile);
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            console.error('無法儲存角色解鎖分享照片：', error);
-            shareStatus.textContent = '無法儲存分享照片，請檢查瀏覽器分享或下載權限。';
-            shareStatus.style.visibility = 'visible';
-        }
-    });
-    saveVideoButton.addEventListener('click', async () => {
-        if (!videoFile) return;
-        try {
-            await saveShareFile(videoFile);
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            console.error('無法儲存角色解鎖分享影片：', error);
-            shareStatus.textContent = '無法儲存分享影片，請檢查瀏覽器分享或下載權限。';
-            shareStatus.style.visibility = 'visible';
-        }
-    });
-    socialShareButton.addEventListener('click', async () => {
-        try {
-            if (typeof navigator.share !== 'function') {
-                throw new Error('This browser does not support the system share panel.');
-            }
-            const title = `${figure.name} · ${figure.title}`;
-            const shareData = { title, text: shareText };
-            if (canShareFile(videoFile)) shareData.files = [videoFile];
-            else if (canShareFile(posterFile)) shareData.files = [posterFile];
-            const sharePromise = navigator.share(shareData);
-            await sharePromise;
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            console.error('無法開啟角色卡分享面板：', error);
-            shareStatus.textContent = '無法開啟系統分享面板；可先儲存照片或影片，再由手機分享到 Instagram、X、Threads 或 Facebook。';
-            shareStatus.style.visibility = 'visible';
-        }
+    shareModalButton.addEventListener('click', () => {
+        void openShareModal();
     });
 
     return {
@@ -1355,6 +1365,7 @@ function createFigureShareActions(figure, characterCanvas) {
         startWithoutAnimation: () => startShareGeneration(false),
         dispose: () => {
             shareGenerationController?.abort();
+            closeShareModal();
             clearSharePose();
         }
     };
@@ -1416,7 +1427,7 @@ function showNextFigureUnlockReveal() {
     const glbCanvas = document.createElement('canvas');
     glbCanvas.className = 'figure-unlock-glb-canvas';
     glbCanvas.dataset.figureId = figure.id;
-    glbCanvas.setAttribute('aria-hidden', 'true');
+    glbCanvas.setAttribute('aria-label', `${figure.name} 3D 角色；拖曳以旋轉`);
 
     const frontBadge = document.createElement('span');
     frontBadge.className = 'figure-unlock-front-badge';
@@ -1458,7 +1469,10 @@ function showNextFigureUnlockReveal() {
     skipButton.textContent = '跳過';
     skipButton.setAttribute('aria-label', '跳過所有角色解鎖卡片');
     const figureShare = createFigureShareActions(figure, glbCanvas);
-    stage.append(stars, sparks, card, dismissButton, figureShare.actions, figureShare.status, skipButton);
+    const revealActions = document.createElement('div');
+    revealActions.className = 'figure-unlock-controls';
+    revealActions.append(dismissButton, figureShare.actions);
+    stage.append(stars, sparks, card, revealActions, figureShare.status, skipButton);
     overlay.appendChild(stage);
 
     let glbPreviewStarted = false;
@@ -2288,6 +2302,7 @@ function renderFigures() {
             glbCanvas.className = 'tcg-glb-canvas';
             glbCanvas.dataset.figureId = figure.id;
             glbCanvas.dataset.props = JSON.stringify(figure.props || []);
+            glbCanvas.setAttribute('aria-label', `${figure.name} 3D 角色；拖曳以旋轉`);
             figureShareCanvas = glbCanvas;
             artFrame.append(glbCanvas);
         } else {

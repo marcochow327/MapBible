@@ -67,7 +67,7 @@ const MODE_SETTINGS = {
     'journey': { showSearch: false, showTimeline: true,  showMap: true,  bodyClass: 'journey-active' },
     'geo':     { showSearch: false, showTimeline: true,  showMap: true,  bodyClass: 'geo-active' }, 
     'family':  { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' },
-    'bio':     { showSearch: true,  showTimeline: false, showMap: false, bodyClass: '' },
+    'bio':     { showSearch: true,  showTimeline: false, showMap: false, bodyClass: 'bio-active' },
     'bible':   { showSearch: true,  showTimeline: false, showMap: false, bodyClass: 'bible-active' },
     'progress': { showSearch: false, showTimeline: false, showMap: false, bodyClass: 'progress-active' }
 };
@@ -1316,6 +1316,7 @@ const modeConfigs = {
 			if (bibleContainer) {
 				bibleContainer.classList.add('active');
 			}
+			window.syncBibleHighlightButtons?.();
 
 			// 3. 更新 UI 文字與載入內容
 			document.getElementById('btnSelectBook').innerText = `${bibleState.CNname} ▼`;

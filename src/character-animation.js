@@ -5,8 +5,6 @@ const CARD_ACTION_DURATION = 4.8;
 const REVEAL_ACTION_DURATION = 2.25;
 const REVEAL_IDLE_PAUSE = 0.16;
 const RELAXED_ELBOW_INWARD_ANGLE = Math.PI / 18;
-const GREETING_FOREARM_TWIST = 170 * Math.PI / 180;
-const _localYAxis = new THREE.Vector3(0, 1, 0);
 const CARD_ACTION_PATTERNS = [
     ['wave', 'walk', 'look', 'bow'],
     ['walk', 'gesture', 'look', 'wave'],
@@ -29,6 +27,8 @@ export const ANIMATED_BONE_NAMES = [
 ];
 
 const _tmpQuat = new THREE.Quaternion();
+const _forearmBend = new THREE.Quaternion();
+const _bentForearmDirection = new THREE.Vector3();
 
 function smoothstep(value) {
     const clamped = Math.max(0, Math.min(1, value));
@@ -141,7 +141,16 @@ export function createCharacterAnimationState(bones) {
         };
     }
 
-    return { restQuat, localAxes };
+    const forearmDirections = {};
+    for (const side of PROP_HANDS) {
+        const lowerArm = bones[`LowerArm.${side}`];
+        const hand = bones[`Hand.${side}`];
+        if (!lowerArm || !hand) continue;
+        const direction = lowerArm.worldToLocal(hand.getWorldPosition(new THREE.Vector3()));
+        if (direction.lengthSq() > 0) forearmDirections[side] = direction.normalize();
+    }
+
+    return { restQuat, localAxes, forearmDirections };
 }
 
 export function createCharacterHandRig(bones) {
@@ -182,32 +191,29 @@ function rotateBone(instance, name, axisName, angle) {
     bone.quaternion.multiply(_tmpQuat);
 }
 
-function rotateBoneAroundLocalY(instance, name, angle) {
-    const bone = instance.bones[name];
-    if (!bone || !Number.isFinite(angle) || angle === 0) return;
-    _tmpQuat.setFromAxisAngle(_localYAxis, angle);
-    bone.quaternion.multiply(_tmpQuat);
-}
-
-function poseRaisedArm(instance, side, envelope, wristWave = 0) {
+function poseRaisedArm(instance, side, envelope, wave = 0) {
+    if (envelope === 0) return;
     const sideSign = side === 'L' ? 1 : -1;
     rotateBone(instance, `UpperArm.${side}`, 'x', 0.8 * envelope);
     rotateBone(instance, `UpperArm.${side}`, 'z', 1.41 * sideSign * envelope);
-    rotateBone(instance, `LowerArm.${side}`, 'x', 0.89 * envelope);
-    rotateBone(instance, `LowerArm.${side}`, 'z', 0.61 * sideSign * envelope);
-    rotateBoneAroundLocalY(
-        instance,
-        `LowerArm.${side}`,
-        -sideSign * GREETING_FOREARM_TWIST * envelope
-    );
-    if (wristWave !== 0) {
-        rotateBone(instance, `Hand.${side}`, 'z', wristWave);
+    const lowerArmName = `LowerArm.${side}`;
+    const axes = instance.localAxes[lowerArmName];
+    const direction = instance.forearmDirections?.[side];
+    if (axes && direction) {
+        _forearmBend.setFromAxisAngle(axes.x, 0.89 * envelope);
+        _forearmBend.multiply(_tmpQuat.setFromAxisAngle(axes.z, 0.61 * sideSign * envelope + wave));
+        _bentForearmDirection.copy(direction).applyQuaternion(_forearmBend);
+        // Preserve the bend direction without rolling the skin around the elbow-to-wrist axis.
+        instance.bones[lowerArmName].quaternion.multiply(
+            _tmpQuat.setFromUnitVectors(direction, _bentForearmDirection)
+        );
     }
+    rotateBone(instance, `Hand.${side}`, 'z', wave * 0.4);
 }
 
 function animateWave(instance, progress) {
     const envelope = getHeldPoseEnvelope(progress);
-    const wave = Math.sin(progress * Math.PI * 6) * 0.18 * envelope;
+    const wave = Math.sin(progress * Math.PI * 6) * 0.12 * envelope;
     poseRaisedArm(instance, 'R', envelope, wave);
     rotateBone(instance, 'Head', 'y', Math.sin(progress * Math.PI * 2) * 0.06 * envelope);
 }

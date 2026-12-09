@@ -16,7 +16,8 @@ body {
 
 /* 地圖基礎與游標設定 */
 #map { 
-    height: 100vh; 
+    height: 100vh;
+    height: 100dvh;
     width: 100vw;
 	position: absolute;
     top: 0;
@@ -219,10 +220,14 @@ body {
     box-shadow: -5px 0 25px rgba(0,0,0,0.15); /* 增加陰影辨識度 */
 }
 
+#searchContainer {
+    max-width: 28rem;
+}
+
 /* 側邊欄：手機版 (Mobile) */
 @media (max-width: 767px) {
     #searchContainer {
-        width: calc(100vw - 234px) !important;
+        width: calc(100vw - 180px) !important;
     }
 
     #menuDropdown {
@@ -233,8 +238,8 @@ body {
 
     #mainModeList > button,
     #mainModeList .menu-system-actions > button {
-        padding-top: 14px;
-        padding-bottom: 14px;
+        padding-top: 1.75dvh;
+        padding-bottom: 1.75dvh;
     }
 
     .leaflet-control-attribution {
@@ -244,7 +249,7 @@ body {
     }
 
     .map-type-control {
-        margin-bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom)) !important;
+        margin-bottom: calc(0.65rem + 1.875dvh + env(safe-area-inset-bottom)) !important;
     }
 
     .map-type-control__toggle {
@@ -252,12 +257,12 @@ body {
         height: 3.5rem;
         border-radius: 50%;
         font-size: 2rem;
-        transform: scale(0.95);
+        transform: scale(1);
     }
 
     .map-type-control__toggle:hover:not(:disabled),
     .map-type-control__toggle:focus-visible {
-        transform: translateY(-2px) scale(0.95);
+        transform: translateY(-2px) scale(1);
     }
 
     #menuDropdown:not(.hidden) {
@@ -305,7 +310,8 @@ body {
         width: 100%;
         
         /* 設定高度 */
-        height: 55vh; 
+        height: 55vh;
+        height: 55dvh;
         
         /* 初始位移：向下藏 XX% */
         transform: translateY(55%); 
@@ -418,11 +424,14 @@ body.journey-active #historyTimeline {
 @media (max-width: 767px) {
     #timeline-year {
         margin-top: 0.6vh;
+        margin-top: 0.6dvh;
         margin-bottom: 1.5vh;
+        margin-bottom: 1.5dvh;
         font-size: 15px; /* 手機版整體字體大小 */
         line-height: 1.3;
         gap: 8px;
     }
+
 }
 
 .timeline-container {
@@ -583,6 +592,15 @@ body.geo-active #historyTimeline,
     border-bottom: 1px solid rgba(255,255,255,0.1);
 }
 
+@media (max-width: 767px) {
+    body.journey-active #historyTimeline,
+    body.geo-active #historyTimeline,
+    .geo-mode #historyTimeline {
+        height: 10.625dvh !important;
+        padding: 1.5dvh 20px !important;
+    }
+}
+
 #geoYearDisplay {
     font-size: 2.5rem;          /* 加大字體讓年份更醒目 */
     font-family: "Times New Roman", serif; /* 英文年份建議用有襯線字體 */
@@ -619,6 +637,7 @@ body.geo-active #historyTimeline,
 	min-width: 100%; /* 關鍵：至少跟螢幕一樣寬 */
     width: 100vw; 
 	height: 100vh;
+    height: 100dvh;
     z-index: 2000;
     background-image: url('../../asset/map_bg.jpg');
     background-color: rgba(244, 236, 216, 0.92);
@@ -2158,18 +2177,30 @@ body.geo-active #historyTimeline,
 }
 
 .app-settings-reset-dialog {
-    width: min(22rem, calc(100vw - 2rem));
+    box-sizing: border-box;
+    width: min(20rem, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
+    height: fit-content;
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
     padding: 0.9rem;
     border: 1px solid #fecaca;
     border-radius: 0.75rem;
     background: #fff7f6;
     color: #344a3b;
     box-shadow: 0 22px 54px rgba(31, 43, 33, 0.28);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .app-settings-reset-dialog[open] {
     display: grid;
+    align-content: start;
     gap: 0.65rem;
+}
+
+.app-settings-reset-confirm {
+    --settings-action-width: 7rem;
 }
 
 .app-settings-reset-dialog::backdrop {
@@ -2178,6 +2209,7 @@ body.geo-active #historyTimeline,
 }
 
 .app-settings-reset-dialog .app-settings-row-actions {
+    align-items: center;
     justify-content: flex-end;
 }
 
@@ -4421,16 +4453,16 @@ ol.bible-chat-list {
 
     .bible-chat-widget {
         right: 0.65rem;
-        bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom));
+        bottom: calc(0.65rem + 1.875dvh + env(safe-area-inset-bottom));
     }
 
     .bible-chat-widget.is-positioned {
         top: auto !important;
-        bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom)) !important;
+        bottom: calc(0.65rem + 1.875dvh + env(safe-area-inset-bottom)) !important;
     }
 
     .map-type-control {
-        margin-bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom)) !important;
+        margin-bottom: calc(0.65rem + 1.875dvh + env(safe-area-inset-bottom)) !important;
     }
 
     body.progress-active .bible-chat-widget {
@@ -5044,8 +5076,8 @@ ol.bible-chat-list {
         height: 100% !important;
         min-height: 0 !important;
         overflow: hidden !important;           /* 外層不捲動，由內層處理 */
-        gap: 12px !important;
-        padding: 10px 8px 16px !important;
+        gap: 1.5dvh !important;
+        padding: 1.25dvh 8px 2dvh !important;
     }
 
     .bible-column {
@@ -5063,7 +5095,7 @@ ol.bible-chat-list {
     /* 每個譯本的標題 */
     .bible-column > div:first-child {
         background-color: rgba(231, 224, 201, 0.98) !important;
-        padding: 12px 0 !important;
+        padding: 1.5dvh 0 !important;
         font-size: 1.05rem;
         font-weight: 700;
         color: #5d4037;
@@ -5076,8 +5108,8 @@ ol.bible-chat-list {
         overflow-y: auto !important;
         overscroll-behavior-y: contain;
         /* 基礎 Padding + 自動偵測設備安全區域 (針對 iPhone 全螢幕/PWA) */
-        /* 這樣在一般手機會有 60px，在 iPhone PWA 模式會自動再增加幾像素 */
-        padding-bottom: calc(60px + env(safe-area-inset-bottom)) !important; 
+        /* 以 7.5dvh 留出底部空間，並疊加設備安全區 */
+        padding-bottom: calc(7.5dvh + env(safe-area-inset-bottom)) !important;
         padding-left: 1.1rem !important;
         padding-right: 1.1rem !important;
         padding-top: 1.4rem !important;
@@ -5107,7 +5139,7 @@ ol.bible-chat-list {
 
     #bibleSelectorGroup button {
         font-size: 15px !important;
-       padding: 2px 8px !important;
+       padding: 0.25dvh 8px !important;
         height: 1.8rem !important;     /* 確保按鈕矮於 2.5rem */
         line-height: 1 !important;
         white-space: nowrap !important;
@@ -5116,23 +5148,23 @@ ol.bible-chat-list {
     #bibleViewModeGroup {
         gap: 1px;
         margin-left: auto;
-        padding: 2px;
+        padding: 0.25dvh 2px;
     }
 
     #bibleSelectorGroup ~ #bibleViewModeGroup .bible-view-btn {
         font-size: 12px !important;
-        padding: 2px 7px !important;
+        padding: 0.25dvh 7px !important;
         height: 1.8rem !important;
     }
 
     #bibleTestamentGroup {
        gap: 1px;
-       padding: 1px;
+       padding: 0.125dvh 1px;
     }
 
     #bibleSelectorGroup .bible-testament-btn {
        font-size: 12px !important;
-       padding: 2px 5px !important;
+       padding: 0.25dvh 5px !important;
        height: 1.8rem !important;
     }
 
@@ -5154,7 +5186,7 @@ ol.bible-chat-list {
     /* 譯本名稱標題：字體縮小、高度縮窄 */
     .bible-column > div:first-child, 
     .bible-column .header-bar {
-        padding: 6px 0 !important;   /* 從 12px 縮減到 6px */
+        padding: 0.75dvh 0 !important;   /* 從 12px 縮減到 6px */
         font-size: 0.9rem !important; /* 從 1.05rem 縮小 */
         min-height: 0 !important;    /* 移除可能的最小高度限制 */
         height: 2rem !important;     /* 強制統一高度 */
@@ -5168,19 +5200,19 @@ ol.bible-chat-list {
     .bible-column [id^="col-"] {
         padding-top: 1rem !important;
         /* 結合 calc 與 safe-area 確保 PWA 底部不被遮擋 */
-        padding-bottom: calc(80px + env(safe-area-inset-bottom)) !important; 
+        padding-bottom: calc(10dvh + env(safe-area-inset-bottom)) !important;
     }
 
     #bibleSelectorGroup button {
         font-size: 13px;
-        padding: 8px 12px;
+        padding: 1dvh 12px;
     }
     
     .bible-link-btn {
         font-size: 13px;
         padding: 0 12px;
         min-width: 46px;
-        height: 38px;
+        height: 4.75dvh;
         transform: scale(0.85);        /* 整體縮小至 85% */
         transform-origin: right center; /* 靠右縮小，保持對齊 */
         margin-left: -5px;             /* 補償縮小後的空隙 */
@@ -5316,16 +5348,23 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 }
 
 @media (max-width: 639px) {
+    body.bio-active #searchContainer,
     body.bible-active:not(.bible-information-active) #searchContainer {
-        width: calc(100vw - 200px) !important;
+        width: min(55vw, calc(100vw - 200px)) !important;
     }
 
+    body.bio-active #bibleLinkModeGroup,
     body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
         position: fixed;
         top: 1rem;
         right: 0.75rem;
-        height: 50px;
+        height: 6.25dvh;
         z-index: 3001;
+        display: flex;
+    }
+
+    #bioModeContainer .bio-mode-link-toggles {
+        display: none !important;
     }
 
     #bibleLinkModeGroup {
@@ -5335,7 +5374,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     #bibleLinkModeGroup .bible-link-btn {
         width: 44px;
         min-width: 44px;
-        height: 40px;
+        height: 5dvh;
         padding: 0;
     }
 }
@@ -6447,7 +6486,6 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 .progress-minigame-footer {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: 0.65rem;
@@ -6464,6 +6502,11 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     font-size: 0.84rem;
     font-weight: 700;
     cursor: pointer;
+}
+
+.progress-minigame-related {
+    display: block;
+    margin-top: 0.5rem;
 }
 
 .progress-minigame-next {
@@ -6729,7 +6772,17 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     width: 100%;
     height: 100%;
     pointer-events: none;
+    touch-action: pan-y;
+    cursor: grab;
     z-index: 2;
+}
+
+.tcg-glb-canvas.is-ready {
+    pointer-events: auto;
+}
+
+.tcg-glb-canvas.is-dragging {
+    cursor: grabbing;
 }
 
 .progress-figure-card.is-flipped .tcg-glb-canvas {
@@ -6812,7 +6865,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     min-height: 0;
     align-content: start;
     gap: 0.4rem;
-    padding: 0.8rem 0.85rem;
+    padding: 1rem 1.05rem;
     border: 1px solid rgba(182, 152, 76, 0.38);
     border-radius: 0.75rem;
     background: rgba(255, 255, 255, 0.48);
@@ -6833,20 +6886,30 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 }
 
 .tcg-card-back .figure-unlock-share-actions {
+    width: calc(85% + 1.7rem);
+    max-width: 100%;
     justify-content: center;
     gap: 0.35rem;
+    margin-inline: auto;
 }
 
 .tcg-card-back .figure-unlock-share-button {
-    min-height: 1.75rem;
-    padding: 0.28rem 0.4rem;
-    font-size: 0.66rem;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.45rem 0.6rem;
+    font-size: 0.78rem;
 }
 
 .tcg-card-back .figure-unlock-share-status {
-    height: 2.4rem;
-    font-size: 0.65rem;
-    line-height: 1.35;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 .figure-unlock-overlay {
@@ -6897,6 +6960,26 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     color: #fff;
 }
 
+.figure-unlock-controls {
+    display: flex;
+    width: 100%;
+    min-height: 6rem;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.6rem;
+}
+
+.figure-unlock-controls > .figure-unlock-dismiss,
+.figure-unlock-controls > .figure-unlock-share-actions {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.figure-unlock-controls > .figure-unlock-dismiss {
+    width: 100%;
+    min-width: 0;
+}
+
 .figure-unlock-share-actions {
     position: relative;
     z-index: 4;
@@ -6907,6 +6990,17 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     flex-wrap: wrap;
     gap: 0.6rem;
     padding-top: 0.25rem;
+}
+
+.figure-unlock-controls .figure-unlock-share-actions {
+    width: auto;
+    flex-wrap: nowrap;
+    justify-content: center;
+    padding-top: 0;
+}
+
+.figure-unlock-controls .figure-unlock-share-button {
+    width: 100%;
 }
 
 .figure-unlock-stage:not(.is-revealed) .figure-unlock-share-actions {
@@ -7202,17 +7296,23 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .figure-unlock-glb-canvas {
     position: absolute;
     z-index: 1;
-    top: 53%;
+    top: 50%;
     left: 50%;
     width: min(94%, 320px);
     height: auto;
     aspect-ratio: 4 / 3;
     opacity: 0;
     pointer-events: none;
+    touch-action: pan-y;
+    cursor: grab;
     transform: translate(-50%, 105%) scale(0.72);
 }
 
 @media (max-width: 600px) {
+    .figure-unlock-stage {
+        padding-inline: 0;
+    }
+
     .figure-unlock-card {
         width: min(90vw, 22rem);
     }
@@ -7222,20 +7322,25 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     }
 
     .figure-unlock-glb-canvas {
-        top: 53%;
+        top: 50%;
         width: min(76%, 260px);
     }
 }
 
 @media (max-width: 360px) {
     .figure-unlock-glb-canvas {
-        top: 53%;
+        top: 50%;
         width: min(72%, 240px);
     }
 }
 
 .figure-unlock-stage.is-revealed .figure-unlock-glb-canvas.is-ready {
+    pointer-events: auto;
     animation: figure-unlock-character-jump 0.95s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.figure-unlock-glb-canvas.is-dragging {
+    cursor: grabbing;
 }
 
 .figure-unlock-front-badge {
@@ -7515,6 +7620,15 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
         width: auto;
         max-height: none;
         transform: none;
+    }
+
+    #zionPanelBibleQuiz {
+        height: min(70vh, calc(100vh - 4.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+        height: min(70dvh, calc(100dvh - 4.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    }
+
+    #zionPanelBibleQuiz .zion-panel-body {
+        min-height: 0;
     }
 
     .bible-chat-panel {
@@ -8140,6 +8254,330 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
+.share-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647 !important;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    box-sizing: border-box;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    padding: calc(0.5rem + env(safe-area-inset-top)) 0 calc(0.5rem + env(safe-area-inset-bottom));
+    overflow: hidden;
+    background:
+        linear-gradient(rgba(19, 31, 36, 0.62), rgba(19, 31, 36, 0.74)),
+        url('../../asset/map_bg.jpg') center / cover no-repeat;
+    color: #f8faf8;
+}
+
+.share-modal__header {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr) 3.5rem;
+    align-items: center;
+    min-height: 3rem;
+    padding: 0 1rem;
+}
+
+.share-modal__header h1 {
+    margin: 0;
+    color: #fff;
+    font-size: 1.15rem;
+    font-weight: 800;
+    text-align: center;
+}
+
+.share-modal__close {
+    display: grid;
+    width: 2.75rem;
+    height: 2.75rem;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #fff;
+    font-size: 2rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.share-modal__close:hover,
+.share-modal__close:focus-visible {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.share-modal__close:focus-visible,
+.share-modal__action:focus-visible {
+    outline: 3px solid #9de8db;
+    outline-offset: 3px;
+}
+
+.share-modal__header-spacer {
+    width: 2.75rem;
+    height: 2.75rem;
+}
+
+.share-modal__stage {
+    display: grid;
+    min-height: 0;
+    place-items: center;
+    padding: 0.5rem 1rem calc(0.5rem + 5vh);
+}
+
+.share-modal__card {
+    position: relative;
+    display: grid;
+    width: min(107.5vw, 27.5rem, 45dvh);
+    max-height: 80dvh;
+    aspect-ratio: 9 / 16;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    border-radius: 1.25rem;
+    background: #fbfaf6;
+    box-shadow: 0 1.5rem 3.25rem rgba(0, 0, 0, 0.48), 0 0.35rem 0.9rem rgba(236, 196, 123, 0.18);
+    color: #263a38;
+    transform: perspective(1200px) rotateX(1deg) rotateY(-0.75deg);
+    transform-style: preserve-3d;
+}
+
+.share-modal__card::after {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(125deg, rgba(255, 255, 255, 0.12), transparent 34%, transparent 72%, rgba(35, 22, 9, 0.12));
+    content: "";
+    pointer-events: none;
+}
+
+.share-modal__poster {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    animation: share-modal-preview-float 3.2s ease-in-out infinite;
+}
+
+.share-modal__scene {
+    position: relative;
+    display: grid;
+    min-height: 0;
+    place-items: center;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 50% 12%, rgba(255, 255, 255, 0.92), transparent 49%),
+        linear-gradient(145deg, #d9eee8 0%, #f5e8d2 55%, #e8d6c6 100%);
+}
+
+.share-modal__spotlight {
+    position: absolute;
+    inset: 0 13% 13%;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0));
+    clip-path: polygon(39% 0, 61% 0, 100% 100%, 0 100%);
+}
+
+.share-modal__pedestal {
+    position: absolute;
+    right: 12%;
+    bottom: 4%;
+    left: 12%;
+    height: 19%;
+    border-radius: 50% 50% 13% 13% / 25% 25% 13% 13%;
+    background: linear-gradient(180deg, #f8f2e6 0%, #d7c6a9 48%, #b29a76 100%);
+    box-shadow: 0 1rem 1.2rem rgba(89, 73, 52, 0.2);
+}
+
+.share-modal__pedestal::before {
+    position: absolute;
+    top: -13%;
+    left: -3%;
+    width: 106%;
+    height: 27%;
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    border-radius: 50%;
+    background: linear-gradient(180deg, #fffdf6, #e6d9c3);
+    content: "";
+}
+
+.share-modal__pedestal span {
+    position: absolute;
+    right: 6%;
+    bottom: 12%;
+    left: 6%;
+    height: 15%;
+    border-radius: 50%;
+    background: rgba(111, 87, 56, 0.18);
+}
+
+.share-modal__character {
+    position: absolute;
+    z-index: 2;
+    inset: 5% 10% 12%;
+    display: grid;
+    place-items: end center;
+    pointer-events: none;
+}
+
+.share-modal__character img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 0.65rem 0.45rem rgba(57, 48, 36, 0.22));
+    animation: share-modal-character-float 3.2s ease-in-out infinite;
+}
+
+.share-modal__character-placeholder {
+    display: grid;
+    width: 6.5rem;
+    height: 9rem;
+    place-items: center;
+    margin-bottom: 12%;
+    border-radius: 48% 48% 35% 35%;
+    background: linear-gradient(160deg, #c99c62, #79634c);
+    box-shadow: 0 0.65rem 1rem rgba(57, 48, 36, 0.22);
+    color: #fff9eb;
+    font-size: 3rem;
+    font-weight: 800;
+}
+
+.share-modal__actions {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: 0.65rem 1rem 0.25rem;
+    overflow: visible;
+    transform: translateY(-3vh);
+}
+
+.share-modal__action {
+    display: flex;
+    min-width: 0;
+    max-width: 12rem;
+    flex: 1 1 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid #d7b76e;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #553713, #2b1a09 62%, #1d1207);
+    box-shadow:
+        inset 0 1px 2px rgba(255, 232, 173, 0.7),
+        inset 0 -2px 3px rgba(0, 0, 0, 0.52),
+        0 0 0 2px rgba(103, 72, 30, 0.82),
+        0 4px 10px rgba(0, 0, 0, 0.34);
+    color: #fff0d0;
+    cursor: pointer;
+}
+
+.share-modal__action:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
+.share-modal__action-icon {
+    display: grid;
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: 0 0 1.25rem;
+    place-items: center;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #fff;
+    font-size: 1.1rem;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.share-modal__action--photo .share-modal__action-icon {
+    color: #ffe2a1;
+}
+
+.share-modal__action--video .share-modal__action-icon {
+    color: #ffe2a1;
+}
+
+.share-modal__action:hover:not(:disabled),
+.share-modal__action:focus-visible {
+    border-color: #f0d892;
+    background: linear-gradient(180deg, #68471a, #3a260e 62%, #27190a);
+}
+
+.share-modal__action-label {
+    width: auto;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 0.875rem;
+    line-height: 1.2;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.share-modal__status {
+    position: absolute;
+    right: 1rem;
+    bottom: calc(5.2rem + env(safe-area-inset-bottom));
+    left: 1rem;
+    width: fit-content;
+    max-width: calc(100vw - 2rem);
+    margin: 0 auto;
+    padding: 0.55rem 0.85rem;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    background: rgba(42, 57, 61, 0.96);
+    box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.24);
+    color: #fff;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    text-align: center;
+    pointer-events: none;
+}
+
+.share-modal__status:empty {
+    display: none;
+}
+
+@keyframes share-modal-character-float {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-0.45rem) scale(1.015); }
+}
+
+@keyframes share-modal-preview-float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-0.3rem); }
+}
+
+@media (max-height: 760px) {
+    .share-modal__card {
+        width: min(107.5vw, 27.5rem, 43dvh);
+        max-height: 76dvh;
+    }
+
+    .share-modal__header {
+        min-height: 2.5rem;
+    }
+
+    .share-modal__actions {
+        padding-top: 0.35rem;
+    }
+}
+
+@media (max-height: 680px) {
+    .share-modal__card {
+        width: min(107.5vw, 27.5rem, 40dvh);
+        max-height: 71dvh;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .share-modal__character img,
+    .share-modal__poster {
+        animation: none;
+    }
+}
+
 .map-enter-zion-btn[hidden] {
     display: none;
 }
@@ -8151,7 +8589,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 @media (max-width: 767px) {
     .map-enter-zion-btn {
-        bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom));
+        bottom: calc(0.65rem + 1.875dvh + env(safe-area-inset-bottom));
         transform: translateX(-50%) translateY(calc(50% - 1.75rem));
     }
 

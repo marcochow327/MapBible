@@ -28,8 +28,7 @@ const MOBILE_CAMERA_MAX_DISTANCE = 300;
 const CAMERA_MAX_DISTANCE = MOBILE_CAMERA_MAX_DISTANCE;
 const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.36;
 const CAMERA_PAN_TARGET_LIMIT = TERRAIN_SKIRT_SIZE / 2 - CAMERA_FAR_PLANE - CAMERA_MAX_DISTANCE - 100;
-const TOUCH_ROTATE_ZONE_TOP_RATIO = 3 / 4;
-const TOUCH_GESTURE_THRESHOLD = 8;
+const TOUCH_BOTTOM_ROTATE_ZONE_HEIGHT_RATIO = 0.4;
 const ZION_FOCUS_RELEASE_DISTANCE = 48;
 const ZION_FOCUS_RELEASE_SPEED = 0.35;
 const KIDRON_RIVER_Z_START = -88;
@@ -91,11 +90,10 @@ export function getFigureFrontFocusPose(root) {
     return { cameraPosition, target };
 }
 
-export function getZionTouchGestureAction(startY, canvasRect, deltaX, deltaY) {
-    const rotateZoneTop = canvasRect.top + canvasRect.height * TOUCH_ROTATE_ZONE_TOP_RATIO;
-    if (startY < rotateZoneTop) return 'pan';
-    if (Math.hypot(deltaX, deltaY) < TOUCH_GESTURE_THRESHOLD) return null;
-    return Math.abs(deltaX) > Math.abs(deltaY) ? 'rotate' : 'pan';
+export function getZionTouchGestureAction(startY, canvasRect) {
+    const rotateZoneTop = canvasRect.top +
+        canvasRect.height * (1 - TOUCH_BOTTOM_ROTATE_ZONE_HEIGHT_RATIO);
+    return startY >= rotateZoneTop ? 'rotate' : 'pan';
 }
 
 export function shouldReleaseZionFocus(distance, elapsedMs) {
@@ -369,6 +367,18 @@ const handPropRight = new THREE.Vector3();
 const handPropWorldAnchor = new THREE.Vector3();
 const handPropRootRotation = new THREE.Quaternion();
 const handPropHandRotation = new THREE.Quaternion();
+
+function mirrorHandPropRotation(rotation, characterRightAxis) {
+    const characterReflection = characterRightAxis === 'z'
+        ? new THREE.Matrix4().makeScale(1, 1, -1)
+        : new THREE.Matrix4().makeScale(-1, 1, 1);
+    const propReflection = new THREE.Matrix4().makeScale(-1, 1, 1);
+    const mirroredRotation = new THREE.Matrix4()
+        .makeRotationFromQuaternion(rotation)
+        .premultiply(characterReflection)
+        .multiply(propReflection);
+    return new THREE.Quaternion().setFromRotationMatrix(mirroredRotation);
+}
 
 export function updateHandPropTransform(rig) {
     const transforms = rig.handPropTransforms?.length
@@ -1605,14 +1615,17 @@ export function attachHandPropModel(rig, propId, templateGltf, hand = DEFAULT_PR
     const grip = new THREE.Vector3(...spec.grip).multiply(dimensions)
         .add(bounds.getCenter(new THREE.Vector3()));
     const mirror = hand === 'L' ? -1 : 1;
-    const carryRotation = new THREE.Quaternion().setFromEuler(
+    const rightCarryRotation = new THREE.Quaternion().setFromEuler(
         new THREE.Euler(
             spec.pitch ?? 0,
-            (spec.yaw ?? 0) * mirror,
-            (spec.roll ?? 0) * mirror,
+            spec.yaw ?? 0,
+            spec.roll ?? 0,
             'YXZ'
         )
     );
+    const carryRotation = hand === 'L'
+        ? mirrorHandPropRotation(rightCarryRotation, 'x')
+        : rightCarryRotation.clone();
     const wristRotation = handSocket.getWorldQuaternion(new THREE.Quaternion());
     const characterRotation = rig.root.getWorldQuaternion(new THREE.Quaternion());
     const gripAxis = spec.tucked && gripFrame
@@ -1663,10 +1676,14 @@ export function attachHandPropModel(rig, propId, templateGltf, hand = DEFAULT_PR
 
     handSocket.add(mount);
     rig.holdingHand = hand;
-    const staffRotation = spec.staffTilt === undefined ? null
+    const rightStaffRotation = spec.staffTilt === undefined ? null
         : new THREE.Quaternion()
-            .setFromAxisAngle(new THREE.Vector3(0, 0, 1), spec.staffTilt * mirror)
-            .multiply(carryRotation);
+            .setFromAxisAngle(new THREE.Vector3(0, 0, 1), spec.staffTilt)
+            .multiply(rightCarryRotation);
+    // Staff carry coordinates map local Z to character-right, unlike the default mount's local X.
+    const staffRotation = hand === 'L' && rightStaffRotation
+        ? mirrorHandPropRotation(rightStaffRotation, 'z')
+        : rightStaffRotation;
     const handPropTransform = staffRotation || spec.position.some(offset => offset !== 0)
         ? {
             mount,
@@ -5082,11 +5099,10 @@ class Zion3DSceneController {
             const rect = this.canvas.getBoundingClientRect();
             this.touchGesture = {
                 pointerId: event.pointerId,
-                startX: event.clientX,
                 startY: event.clientY,
                 lastX: event.clientX,
                 lastY: event.clientY,
-                action: getZionTouchGestureAction(event.clientY, rect, 0, 0),
+                action: getZionTouchGestureAction(event.clientY, rect),
                 multiTouch: false
             };
         };
@@ -5097,34 +5113,6 @@ class Zion3DSceneController {
             const deltaY = event.clientY - gesture.lastY;
             gesture.lastX = event.clientX;
             gesture.lastY = event.clientY;
-
-            const totalDeltaX = event.clientX - gesture.startX;
-            const totalDeltaY = event.clientY - gesture.startY;
-            if (gesture.action === null) {
-                gesture.action = getZionTouchGestureAction(
-                    gesture.startY,
-                    this.canvas.getBoundingClientRect(),
-                    totalDeltaX,
-                    totalDeltaY
-                );
-                if (gesture.action === 'pan') {
-                    this.controls.pan(
-                        (totalDeltaX - deltaX) * this.controls.panSpeed,
-                        (totalDeltaY - deltaY) * this.controls.panSpeed
-                    );
-                } else {
-                    this.controls.pan(
-                        -deltaX * this.controls.panSpeed,
-                        -deltaY * this.controls.panSpeed
-                    );
-                    if (gesture.action === 'rotate') {
-                        this.controls.rotateLeft(
-                            totalDeltaX * 2 * Math.PI * this.controls.rotateSpeed / this.canvas.clientHeight
-                        );
-                    }
-                }
-                return;
-            }
             if (gesture.action !== 'rotate') return;
             this.controls.pan(
                 -deltaX * this.controls.panSpeed,

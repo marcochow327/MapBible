@@ -256,33 +256,52 @@ function navigateBioPerson(offset) {
     if (nextPerson) selectBioPerson(nextPerson.PersonID);
 }
 
+function updateBioLinkToggleButtons(mode, active) {
+    const people = mode === 'people';
+    const activeClass = people ? 'active-people' : 'active-locations';
+    const buttonIds = people
+        ? ['bioTogglePeople', 'btnBiblePeople']
+        : ['bioToggleLocation', 'btnBibleLocations'];
+    buttonIds.forEach(id => {
+        const button = document.getElementById(id);
+        if (!button) return;
+        button.setAttribute('aria-pressed', String(active));
+        button.classList.toggle(activeClass, active);
+    });
+}
+
+function toggleBioLinkHighlight(mode) {
+    if (mode === 'people') {
+        bioShowPeopleLinks = !bioShowPeopleLinks;
+        updateBioLinkToggleButtons(mode, bioShowPeopleLinks);
+    } else if (mode === 'locations') {
+        bioShowLocationLinks = !bioShowLocationLinks;
+        updateBioLinkToggleButtons(mode, bioShowLocationLinks);
+    } else {
+        return;
+    }
+    renderBioPersonDetails(bioPeople.find(person => person.PersonID === selectedBioPersonID) || null);
+}
+
 function initBioMode(people = window.familyDataRows || []) {
     bioAllPeople = Array.isArray(people) ? people : [];
     bioPeople = bioAllPeople;
     if (!bioPeople.some(person => person.PersonID === selectedBioPersonID)) {
         selectedBioPersonID = bioPeople[0]?.PersonID || '';
     }
+    updateBioLinkToggleButtons('people', bioShowPeopleLinks);
+    updateBioLinkToggleButtons('locations', bioShowLocationLinks);
 
     const togglePeopleBtn = document.getElementById('bioTogglePeople');
     if (togglePeopleBtn && !togglePeopleBtn.dataset.bound) {
         togglePeopleBtn.dataset.bound = 'true';
-        togglePeopleBtn.addEventListener('click', () => {
-            bioShowPeopleLinks = !bioShowPeopleLinks;
-            togglePeopleBtn.setAttribute('aria-pressed', String(bioShowPeopleLinks));
-            togglePeopleBtn.classList.toggle('active-people', bioShowPeopleLinks);
-            renderBioPersonDetails(bioPeople.find(person => person.PersonID === selectedBioPersonID) || null);
-        });
+        togglePeopleBtn.addEventListener('click', () => toggleBioLinkHighlight('people'));
     }
 
     const toggleLocationBtn = document.getElementById('bioToggleLocation');
     if (toggleLocationBtn && !toggleLocationBtn.dataset.bound) {
         toggleLocationBtn.dataset.bound = 'true';
-        toggleLocationBtn.addEventListener('click', () => {
-            bioShowLocationLinks = !bioShowLocationLinks;
-            toggleLocationBtn.setAttribute('aria-pressed', String(bioShowLocationLinks));
-            toggleLocationBtn.classList.toggle('active-locations', bioShowLocationLinks);
-            renderBioPersonDetails(bioPeople.find(person => person.PersonID === selectedBioPersonID) || null);
-        });
+        toggleLocationBtn.addEventListener('click', () => toggleBioLinkHighlight('locations'));
     }
 
     const select = document.getElementById('bioPersonSelect');
@@ -342,3 +361,4 @@ window.renderBioReferenceIndex = renderBioReferenceIndex;
 window.mergeFamilyBiographyRows = mergeFamilyBiographyRows;
 window.initBioMode = initBioMode;
 window.selectBioPerson = selectBioPerson;
+window.toggleBioLinkHighlight = toggleBioLinkHighlight;
