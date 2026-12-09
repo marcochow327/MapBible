@@ -626,8 +626,8 @@ test('biblical figure prop assignments are centralized in props.js', () => {
         assert.ok(figure.name && figure.title && figure.role && figure.icon, `${figure.id} needs identity details`);
         assert.ok(figure.bioPersonId, `${figure.id} needs an exact biography identity`);
         assert.ok(
-            figure.bioSummary.length >= 50 && figure.bioSummary.length <= 130,
-            `${figure.id} needs a concise biography summary`
+            figure.bioSummary.length >= 90 && figure.bioSummary.length <= 140,
+            `${figure.id} needs a biography summary of about 100 Traditional Chinese characters`
         );
         assert.ok(figure.books.length > 0 && figure.requiredCount > 0, `${figure.id} needs a reading requirement`);
         assert.ok(figure.book && figure.chapter && figure.mapPlace, `${figure.id} needs navigation targets`);

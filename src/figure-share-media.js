@@ -306,7 +306,11 @@ export async function createFigureShareRenderer(figure, characterCanvas, signal)
     await new Promise(resolve => {
         requestAnimationFrame(() => requestAnimationFrame(resolve));
     });
-    if (characterCanvas) await waitForWavePose(characterCanvas, signal);
+    if (characterCanvas) {
+        if (signal?.aborted) throw new DOMException('Share capture was cancelled.', 'AbortError');
+        characterCanvas.dataset.sharePoseRequested = 'wave';
+        await waitForWavePose(characterCanvas, signal);
+    }
     const posterPose = characterCanvas ? characterCanvas.dataset.animationAction : null;
     renderFrame();
     const posterBlob = await new Promise((resolve, reject) => {

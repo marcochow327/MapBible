@@ -375,7 +375,8 @@ export function animateCharacterInstance(instance, nowSec, {
     animationMode,
     figureId,
     phase,
-    pointerX
+    pointerX,
+    shareElapsed
 }) {
     const { root, bones, restQuat } = instance;
     const t = nowSec + phase;
@@ -389,9 +390,14 @@ export function animateCharacterInstance(instance, nowSec, {
     rotateBone(instance, 'Head', 'y', Math.sin(t * 0.65) * 0.035 + pointerX * 0.12);
     rotateBone(instance, 'UpperArm.L', 'x', Math.sin(t * 1.2) * 0.018);
 
-    const cue = animationMode === 'reveal'
-        ? getRevealAnimationCue(figureId, nowSec, phase)
-        : getCardAnimationCue(figureId, nowSec, phase);
+    let cue;
+    if (shareElapsed >= 0 && shareElapsed < REVEAL_ACTION_DURATION) {
+        cue = { action: 'wave', progress: shareElapsed / REVEAL_ACTION_DURATION };
+    } else if (animationMode === 'reveal' || shareElapsed >= 0) {
+        cue = getRevealAnimationCue(figureId, nowSec, phase);
+    } else {
+        cue = getCardAnimationCue(figureId, nowSec, phase);
+    }
     const propArmPoses = poseCardPropArms(instance);
     animateCharacterAction(instance, cue.action, cue.progress);
     restoreCardPropArms(propArmPoses);

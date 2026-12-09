@@ -6562,6 +6562,8 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .tcg-card-back {
     transform: rotateY(180deg);
     justify-content: flex-start;
+    gap: 0.6rem;
+    padding: 0.9rem 1rem;
     background: linear-gradient(155deg, #f8efd0 0%, #efe2ba 100%);
 }
 
@@ -6730,6 +6732,10 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     z-index: 2;
 }
 
+.progress-figure-card.is-flipped .tcg-glb-canvas {
+    visibility: hidden;
+}
+
 .tcg-quote-box {
     background: rgba(255, 255, 255, 0.68);
     border: 1px solid rgba(182, 152, 76, 0.4);
@@ -6802,25 +6808,27 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 .tcg-bio-summary {
     display: grid;
-    flex: 0 0 auto;
-    gap: 0.2rem;
-    padding: 0.45rem 0.55rem;
+    flex: 1 1 auto;
+    min-height: 0;
+    align-content: start;
+    gap: 0.4rem;
+    padding: 0.8rem 0.85rem;
     border: 1px solid rgba(182, 152, 76, 0.38);
-    border-radius: 0.55rem;
+    border-radius: 0.75rem;
     background: rgba(255, 255, 255, 0.48);
 }
 
 .tcg-bio-summary h4 {
     margin: 0;
     color: #6b5422;
-    font-size: 0.72rem;
+    font-size: 0.78rem;
 }
 
 .tcg-bio-summary p {
     margin: 0;
     color: #3f4e3f;
-    font-size: 0.74rem;
-    line-height: 1.45;
+    font-size: 0.78rem;
+    line-height: 1.55;
     overflow-wrap: anywhere;
 }
 

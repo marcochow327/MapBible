@@ -127,46 +127,46 @@ const BIBLICAL_FIGURE_ORDER_INDEX = new Map(
 );
 
 const BIBLICAL_FIGURE_BIO_SUMMARIES = {
-    adam: '神按自己的形像造亞當，安置他在伊甸園修理看守；他與夏娃違命後被逐出樂園，仍蒙神賜衣並繁衍後代。新約以他說明罪與死進入世界，也以基督帶來生命作對照。',
-    eve: '夏娃由神創造，成為亞當的配偶與眾生之母；她受蛇引誘吃下禁果，也把果子給亞當。離開伊甸園後，她生養兒女，聖經並記下女人後裔勝過蛇的應許。',
-    noah: '挪亞在世代敗壞時仍敬畏神，遵命建造方舟，使家人和各類活物在洪水中得保全；洪水退後他築壇敬拜，領受神以彩虹為記號的立約。',
-    abraham: '亞伯拉罕蒙召離開故鄉前往迦南，憑信等候後裔與土地的應許；他年老時得子以撒，並在摩利亞山順服獻子，神預備祭牲並堅定立約。',
-    sarah: '撒拉多年不孕，仍隨亞伯拉罕離開吾珥、哈蘭寄居迦南；神應許她年老時生以撒，她曾因不敢相信而笑，後來親身經歷應許成真，成為信心的見證。',
-    isaac: '以撒是應許之子，少年時隨父親上摩利亞山；成年後娶利百加，為她禱告得雙生子。他在飢荒中依神吩咐留居基拉耳，重挖水井並與亞比米勒立約。',
-    jacob: '雅各在伯特利夢見天梯，後在哈蘭服事拉班多年、成家立業；返迦南途中與神摔跤後改名以色列。神使他與以掃和好，並藉十二個兒子成為以色列各支派的先祖。',
-    joseph: '約瑟因父親偏愛遭兄長嫉妒，被賣到埃及；他在波提乏家與監牢中仍忠心，為法老解夢後升任宰相。饑荒時他保存糧食、寬恕兄長，使全家得以遷居埃及。',
-    moses: '摩西從尼羅河獲救，在米甸牧羊時蒙神呼召，帶領以色列人經十災與紅海出埃及；他在西奈領受律法，於曠野牧養百姓四十年，臨終前遠望應許之地。',
-    aaron: '亞倫受神差遣作摩西的代言人，與他一同帶領以色列人出埃及，並成為首任大祭司；他曾在金牛犢事件中失職，後由神以發芽的杖確認祭司職任。',
-    miriam: '米利暗年幼時守望尼羅河中的摩西，助他回到母親身邊；出埃及後她以女先知身分擊鼓領唱讚美。她曾因毀謗摩西患痲瘋，蒙摩西代求後復原，仍與百姓同行。',
-    joshua: '約書亞曾作摩西忠心助手與探子，接續帶領以色列人渡約旦河、攻取耶利哥並進入迦南。他將地分給各支派，臨終勉勵百姓專心事奉耶和華，表明全家立志跟從主。',
-    deborah: '底波拉作以色列的女先知與士師，在棕樹下為百姓斷案；她傳達神的命令，與巴拉一同迎戰迦南軍隊。得勝後她作歌讚美神，帶領百姓記念拯救，國中太平四十年。',
-    gideon: '基甸在酒醡打麥時蒙召，拆毀巴力壇並求羊毛印證；神將軍隊縮減為三百人，使他擊退米甸人。他拒絕作王，卻因製作金以弗得使百姓陷入偶像崇拜。',
-    samson: '參孫出生前已被分別作拿細耳人，得神賜力成為士師；他屢與非利士人衝突，後因告訴大利拉力量秘密而被擒。臨終時他求神賜力推倒大袞廟柱，與仇敵同歸於盡。',
-    ruth: '路得喪夫後仍忠心跟隨婆婆拿俄米回伯利恆，靠拾穗供養兩人；波阿斯按親屬贖業娶她，她成為大衛的曾祖母，也列在耶穌家譜中。',
-    david: '大衛在伯利恆牧羊時受膏，靠信心擊敗歌利亞，後統一以色列並定耶路撒冷為都城；他犯下重罪後聽從先知責備、悔改歸向神，並留下許多詩篇。',
-    samuel: '撒母耳自幼在示羅事奉，夜間蒙神呼召成為先知；他帶領百姓悔改並擊退非利士人，膏立掃羅與大衛為王。作為最後一位士師，他忠心傳達神的話語。',
-    solomon: '所羅門向神求智慧，成為以色列王並在耶路撒冷建造聖殿，國勢興盛、聲名遠播；晚年受外邦妃嬪影響偏離神，國度也因此在他死後分裂。',
-    elijah: '以利亞在亞哈王時代宣告旱災，於迦密山挑戰巴力先知，神以火回應他的禱告；逃避耶洗別追殺時，他在何烈山聽見神微聲，並膏以利沙接續使命。',
-    elisha: '以利沙承接以利亞的先知職分，求得雙倍的靈感；他行神蹟醫治乃縵、使書念婦人的兒子復活，也使斧頭浮起。他多次向以色列王預警亞蘭軍情，忠心服事直到晚年。',
-    jonah: '約拿起初逃避神差遣，乘船往他施途中遇風暴，被投入海中後由大魚吞下；他悔改蒙救，再往尼尼微宣告審判，城中百姓悔改。神藉蓖麻教導他憐憫萬民。',
-    isaiah: '以賽亞在聖殿見主榮耀異象後蒙召作先知，服事多位猶大王；他在危難中勸百姓信靠神，宣告以馬內利與彌賽亞盼望，也預言受苦僕人與復興。',
-    jeremiah: '耶利米年少時蒙召作列國先知，長年警告猶大悔改，因宣告耶路撒冷將被巴比倫攻陷而遭逼迫；城破後他仍向百姓傳達神的安慰與復興應許。',
-    nehemiah: '尼希米在波斯王宮任酒政，聽聞耶路撒冷城牆破敗便禁食禱告，獲准歸回重建；面對威嚇仍激勵百姓五十二日完成城牆，並改革貧困與信仰問題。',
-    ezra: '以斯拉是祭司與文士，帶領被擄者第二批歸回耶路撒冷；他定志考究、遵行並教導律法，公開宣讀神的話，引導百姓認罪立約、重整信仰生活。',
-    esther: '以斯帖由末底改撫養，後成為波斯王后；她冒生命危險進見王，揭露哈曼滅族陰謀，為猶太百姓求情並促成拯救。猶太人因此設立普珥節記念這場翻轉。',
-    job: '約伯在苦難前被稱為完全正直、敬畏神的人；他失去兒女、財產並身受疾病，仍向神傾訴而不放棄信靠。神最後回應他並恢復家業，使他更深認識神。',
-    ezekiel: '以西結在巴比倫被擄時蒙召作先知，以異象和象徵行動警告耶路撒冷將陷落；城破後他宣告復興，見枯骨復生與新聖殿異象，傳達神仍與百姓同在。',
-    daniel: '但以理被擄至巴比倫後立志不玷污自己，靠神解夢而在王朝中任高位；他持續禱告，雖被投入獅子坑仍蒙保守。神藉異象向他啟示列國興衰與末後盼望。',
-    joseph_carpenter: '約瑟是大衛後裔與木匠，得知馬利亞懷孕後按天使指示接納她；他帶家人前往伯利恆，並在希律追殺時逃往埃及，悉心養育耶穌，順服保守家人。',
-    mary: '馬利亞領受天使報信，謙卑順服成為耶穌的母親，於伯利恆生子並將所見存在心裡；她陪伴耶穌成長、在十字架下守候，並與門徒同心禱告。',
-    john_baptist: '施洗約翰在曠野呼籲悔改、為主預備道路，並在約旦河為耶穌施洗，見證祂是神的羔羊；他勇於責備希律的罪行，最後遭囚禁並殉道。',
-    peter: '彼得原是加利利漁夫，蒙召作門徒並認信耶穌是基督；他曾三次不認主，復活後重新受託牧養群羊，五旬節講道帶領多人信主，並向外邦人哥尼流傳福音。',
-    john: '約翰是耶穌親近的門徒，在十字架下受託照顧馬利亞；他與彼得傳道、牧養教會，晚年被放逐拔摩島並領受啟示錄異象，也藉福音書和書信教導信徒彼此相愛。',
-    matthew: '馬太原為稅吏利未，耶穌呼召他時便離開稅關跟從主；他成為十二使徒之一，見證耶穌的教導、神蹟與復活。傳統將《馬太福音》歸於他，突出耶穌是應許的彌賽亞。',
-    mary_magdalene: '抹大拉的馬利亞蒙耶穌醫治後忠心跟隨，以財物供應事工；耶穌受難時她在場，安息日後清晨前往墳墓，成為最早遇見復活主並向門徒報信的人之一。',
-    paul: '保羅原名掃羅，曾逼迫教會，往大馬士革途中蒙復活主呼召，生命由迫害者轉為使徒；他多次宣教建立外邦教會，受囚仍傳福音，並寫下多卷新約書信。',
-    timothy: '提摩太自幼受母親與外祖母教導聖經，後與保羅同行宣教，成為忠心同工；保羅託付他牧養以弗所教會，勉勵他在言語、行為、愛心、信心與清潔上作榜樣。',
-    luke: '路加是醫者與保羅的同工，細心查考使徒與見證人的記述，按次序寫成福音書，使讀者確知所信；他又記錄教會從耶路撒冷到羅馬的宣教歷程，完成《使徒行傳》。'
+    adam: '神按自己的形像造亞當，安置他在伊甸園修理看守，並吩咐他不可吃分別善惡樹的果子；他與夏娃違命後被逐出樂園，仍蒙神賜衣並繁衍後代。新約以他說明罪與死進入世界，也以基督帶來生命作對照。這段記述也成為聖經救贖盼望的起點。',
+    eve: '夏娃由神創造，成為亞當的配偶與眾生之母；她受蛇引誘吃下禁果，也把果子給亞當。二人因此離開伊甸園，她後來生養該隱、亞伯與塞特；聖經並記下女人後裔勝過蛇的應許。她的故事也開啟人類家庭與救贖盼望的記述。',
+    noah: '挪亞在世代敗壞時仍敬畏神，遵命照吩咐建造方舟，使妻子、兒子與媳婦及各類活物在洪水中得保全；他放出烏鴉和鴿子察看水勢，洪水退後築壇敬拜，領受神以彩虹為記號的立約。挪亞一家隨後重新在地上生活，世代由此延續。',
+    abraham: '亞伯拉罕原名亞伯蘭，蒙召離開故鄉前往迦南，憑信等候後裔與土地的應許；他曾救回被擄的侄兒羅得，與神立約，年老時得子以撒，並在摩利亞山順服獻子，神預備祭牲並堅定立約。後來他也為所多瑪代求，顯出對公義與親族的關心。',
+    sarah: '撒拉原名撒萊，多年不孕，仍隨亞伯拉罕離開吾珥、哈蘭寄居迦南；神應許她年老時生以撒，她曾因不敢相信而笑，後來親身經歷應許成真。撒拉活到一百二十七歲，葬於希伯崙的麥比拉洞，成為信心的見證。',
+    isaac: '以撒是亞伯拉罕與撒拉年老所得的應許之子，少年時隨父親上摩利亞山，神預備祭牲使他得保全；成年後娶利百加，為她禱告得雙生子以掃和雅各。他在飢荒中依神吩咐留居基拉耳，重挖水井並與亞比米勒立約。',
+    jacob: '雅各與以掃同為以撒的兒子，年輕時離家到哈蘭投靠舅父拉班，在那裡工作、成家並養育兒女；返迦南途中，他在雅博渡口與神摔跤，被改名以色列，後與以掃和好，成為十二支派的先祖。他晚年帶全家下埃及，與約瑟重逢並祝福眾子。',
+    joseph: '約瑟是雅各所愛的兒子，因夢境和父親的偏愛遭兄長嫉妒，被賣到埃及；他在波提乏家與監牢中仍忠心，為法老解夢後升任宰相。饑荒時他預備糧食、寬恕兄長，使全家得以遷居埃及並保存性命。他說神能把人的惡意轉為保全性命的安排。',
+    moses: '摩西嬰孩時被放在尼羅河蒲草箱中，後在王宮長大，逃到米甸牧羊時於荊棘火焰中蒙神呼召；他藉十災和逾越節帶領百姓出埃及、過紅海，在西奈領受律法，牧養曠野中的以色列人四十年。他臨終前在摩押平原勉勵百姓持守神的約。',
+    aaron: '亞倫是摩西的哥哥，受神差遣作他的代言人，與他一同面見法老、帶領以色列人出埃及；他成為以色列首任大祭司，為百姓獻祭並承接祭司職任。亞倫曾在金牛犢事件中失職，後由發芽的杖確認神所揀選的家族。',
+    miriam: '米利暗年幼時守望尼羅河中的摩西，並安排母親作奶媽，使弟弟回到家人身邊；出埃及過紅海後，她以女先知身分擊鼓領唱讚美。她曾與亞倫議論摩西而患痲瘋，蒙摩西代求後復原，後隨百姓行至曠野。聖經也記她與摩西、亞倫同被差派領百姓出埃及。',
+    joshua: '約書亞曾作摩西的助手，與迦勒一同勸百姓相信神能帶領他們進入迦南；他接續摩西，帶領以色列人渡約旦河、攻取耶利哥並分地給各支派。臨終前，他在示劍召集百姓立約，宣告自己全家必事奉耶和華。',
+    deborah: '底波拉作以色列的女先知與士師，在棕樹下為百姓斷案；她傳達神的命令，召巴拉率軍迎戰迦南王耶賓的將軍西西拉。戰勝後她與巴拉作歌讚美神，記念百姓一同爭戰的勇氣，國中太平四十年。她的歌也記下各支派參戰與神施行拯救。',
+    gideon: '基甸在酒醡打麥時蒙天使呼召，拆毀父親的巴力壇並求羊毛作印證；神把他的軍隊縮減為三百人，藉火把、瓶子和號角擊退米甸人。他拒絕作王，後來卻製作金以弗得，使百姓轉向偶像崇拜。士師記藉他的經歷呈現神使用軟弱者拯救百姓。',
+    samson: '參孫出生前已被分別作拿細耳人，得神賜力成為以色列士師，曾多次與非利士人交戰；他把力量秘密告訴大利拉後被剃髮、擒拿並弄瞎雙眼。臨終時他求神再賜力量，推倒大袞廟柱，與仇敵同歸於盡。他的故事也記錄力量、失敗與悔求。',
+    ruth: '路得是摩押女子，喪夫後仍選擇跟隨婆婆拿俄米回伯利恆，並以「你的神就是我的神」表明忠心；她在波阿斯田間拾穗供養兩人。波阿斯按親屬贖業娶她，她成為俄備得的母親、大衛的祖先，也列在耶穌家譜中。',
+    david: '大衛在伯利恆牧羊時受撒母耳膏立，靠信心擊敗歌利亞，歷經掃羅追趕後成為以色列王，並定耶路撒冷為都城；他與神立約，也留下多首詩篇。大衛犯下重罪後聽從拿單責備、悔改歸向神，生命中仍有家室紛爭。',
+    samuel: '撒母耳是哈拿禱告求得的兒子，自幼在示羅事奉，夜間蒙神呼召後成為先知；他帶領百姓悔改，在米斯巴禱告並見證神助他們擊退非利士人。他按神吩咐膏立掃羅與大衛為王，忠心傳達神的話直到晚年。百姓立王後，他仍提醒眾人不可離棄耶和華。',
+    solomon: '所羅門接續大衛作王，向神求智慧而非長壽或財富，並以明辨的判決聞名；他在耶路撒冷建造聖殿，使國勢興盛、聲名遠播。聖經也記載他晚年受外邦妃嬪影響偏離神，先知預告國度將在他死後分裂；他的生平提醒人持守所得的智慧與忠心。',
+    elijah: '以利亞在亞哈王時代宣告旱災，曾由烏鴉和撒勒法寡婦供養；他在迦密山挑戰巴力先知，神以火回應禱告。逃避耶洗別追殺時，他在何烈山聽見神微聲，受命膏立接續自己的以利沙，後被旋風接去。神也藉他宣告旱災將止，顯明祂掌管降雨。',
+    elisha: '以利沙蒙召時正在耕田，跟隨以利亞並承接他的先知職分，求得雙倍的靈感；他醫治乃縵、使書念婦人的兒子復活，也使斧頭浮起。以利沙多次向以色列王預警亞蘭軍情、照顧百姓需要，直到晚年仍傳達神的信息。',
+    jonah: '約拿受命往尼尼微宣告信息，卻搭船逃往他施，途中遇風暴並被拋入海中，由大魚吞下三日；他在魚腹禱告蒙救後前往尼尼微，城中人悔改。約拿因神憐憫敵城而不悅，蓖麻的故事教他學習憐恤眾人。全書也邀請讀者思考神為何眷顧不同族群。',
+    isaiah: '以賽亞在聖殿看見主的榮耀異象，承認自己嘴唇不潔後蒙召作先知，服事多位猶大王；他在亞述威脅下勸百姓信靠神，並傳講以馬內利、受苦僕人與復興的盼望，提醒猶大持守公義與敬拜。他的信息也勸君王不要只倚賴強國結盟。',
+    jeremiah: '耶利米年少時蒙召作列國先知，長年警告猶大悔改，因預言耶路撒冷將被巴比倫攻陷而遭嘲笑、囚禁；君王曾焚燒他的書卷，他仍重新宣講。城破後他記念百姓苦難，也傳達神所應許的新約與復興。他曾買下田地作記號，表明百姓仍有歸回盼望。',
+    nehemiah: '尼希米在波斯王宮任酒政，聽聞耶路撒冷城牆破敗便禁食禱告，獲准返城重建；他一面安排百姓施工、一面派人守望，面對威嚇仍在五十二日完成城牆。他也處理貧困與剝削，帶領百姓重申信仰承諾，並整頓安息日與聖殿服事秩序。',
+    ezra: '以斯拉是熟悉律法的祭司與文士，帶領被擄者第二批歸回耶路撒冷；他定志考究、遵行並教導神的律法。百姓聚集時，他公開宣讀律法並解明其中意思，使眾人認罪、敬拜、守節並立約，重新建立信仰生活。',
+    esther: '以斯帖原名哈大沙，由堂兄末底改撫養，後成為波斯王后；她一度隱瞞猶太身分，得知哈曼要滅絕猶太人後，禁食並冒生命危險進見王。她設宴揭露陰謀，為同胞求情促成拯救，猶太人因此設立普珥節。末底改提醒她，或許正為這樣的時刻成為王后。',
+    job: '約伯在苦難前被稱為完全正直、敬畏神的人；他失去兒女、財產並身受疾病，與朋友長談追問受苦的原因，仍向神傾訴而不放棄尋求。神從旋風中回應他，使他看見受造世界的廣大，並恢復家業與盼望。全書容許人向神坦承疑問，也提醒人未必能明白苦難緣由。',
+    ezekiel: '以西結是被擄到巴比倫的祭司，在迦巴魯河邊看見異象而蒙召作先知；他用象徵行動警告耶路撒冷將陷落，並作百姓守望者。城破後他傳講復興，見枯骨復生、新心新靈與新聖殿異象，宣告神仍與百姓同在。',
+    daniel: '但以理少年時被擄至巴比倫，與同伴立志不以王膳玷污自己；他靠神解明尼布甲尼撒的夢，在外邦王朝中任高位，仍持續向神禱告。即使被投入獅子坑，他也蒙保守；神藉異象向他啟示列國興衰與末後盼望。',
+    joseph_carpenter: '木匠約瑟是大衛後裔，得知馬利亞懷孕後原想暗中退婚，卻按天使指示接納她；他陪家人到伯利恆，為孩子取名耶穌，並在希律追殺時帶家人逃往埃及。危險過後他返鄉定居拿撒勒，悉心養育耶穌；聖經也記他曾與馬利亞在耶路撒冷尋回少年耶穌。',
+    mary: '馬利亞住在拿撒勒，領受天使報信後謙卑順服，成為耶穌的母親；她在伯利恆生子、聽見牧羊人的見證，並把所見存在心裡。她陪伴耶穌成長、在迦拿婚宴看見祂行神蹟，也在十字架下守候，後與門徒同心禱告。',
+    john_baptist: '施洗約翰是撒迦利亞與以利沙伯的兒子，在曠野穿駱駝毛衣傳道，呼籲百姓悔改、為主預備道路；他在約旦河為耶穌施洗，見證祂是神的羔羊。他勇於責備希律的罪行，最後被囚並遭處死，忠心完成使命。',
+    peter: '彼得原名西門，是加利利漁夫，蒙召後跟隨耶穌，曾認信祂是基督，也在危急時三次不認主；復活的耶穌重新託付他牧養群羊。五旬節他勇敢講道，後按異象向外邦人哥尼流傳福音，成為初代教會的重要使徒。',
+    john: '約翰是西庇太的兒子，也是耶穌親近的門徒；他在十字架下受託照顧馬利亞，復活清晨與彼得前往空墳墓。他與彼得傳道並牧養教會；傳統將他與拔摩島的啟示錄異象及福音書、書信相連，教導信徒持守真理與彼此相愛。',
+    matthew: '馬太原名利未，是在迦百農收稅的稅吏；耶穌呼召他時，他便離開稅關跟從主，成為十二使徒之一，見證耶穌的教導、神蹟、受死與復活。教會傳統將《馬太福音》歸於他，書中引用先知預言，呈現耶穌是應許的彌賽亞。',
+    mary_magdalene: '抹大拉的馬利亞曾蒙耶穌醫治，之後忠心跟隨祂，並以自己的財物供應耶穌和門徒；耶穌受難、安葬時她都在場。安息日後清晨她前往墳墓，遇見復活的主並受託報信，成為最早向門徒見證復活的人之一。',
+    paul: '保羅原名掃羅，生於大數、曾熱心逼迫教會；前往大馬士革途中遇見復活的耶穌，生命由迫害者轉為使徒。他多次遠行向外邦人傳福音、建立教會，面對監禁和患難仍寫信勉勵信徒，新約收錄多封與他相關的書信。',
+    timothy: '提摩太的母親友尼基和外祖母羅以自幼教導他聖經；他在路司得認識保羅，後與保羅同行宣教，成為受信任的同工。保羅託付他照顧以弗所教會，提醒他持守真道、不輕看年輕，並在言語、行為、愛心、信心與清潔上作榜樣。',
+    luke: '路加是醫者，也是保羅的同工與旅伴；他細心查考使徒和見證人的記述，按次序寫成福音書，使讀者確知所信，並特別記錄耶穌對弱小者的憐憫。他又記下教會從耶路撒冷到羅馬的宣教歷程；傳統認為他也是《使徒行傳》的作者。'
 };
 
 const FIGURE_STYLE_PRESETS = {
@@ -1196,8 +1196,27 @@ function createFigureShareActions(figure, characterCanvas) {
         const link = document.createElement('a');
         link.href = fileUrl;
         link.download = file.name;
+        document.body.appendChild(link);
         link.click();
+        link.remove();
         window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
+    };
+
+    const canShareFile = file => file && typeof navigator.share === 'function'
+        && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+    const saveShareFile = async file => {
+        const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (isAppleMobile && canShareFile(file)) {
+            await navigator.share({ files: [file] });
+        } else {
+            downloadShareFile(file);
+        }
+    };
+    const clearSharePose = () => {
+        delete characterCanvas.dataset.sharePoseRequested;
+        delete characterCanvas.dataset.animationAction;
+        delete characterCanvas.dataset.animationProgress;
     };
 
     const generateShareFiles = async includeVideo => {
@@ -1209,22 +1228,27 @@ function createFigureShareActions(figure, characterCanvas) {
         } = await import('./figure-share-media.js');
         if (!characterCanvas.isConnected || shareGenerationController.signal.aborted) return;
         shareText = `${shareCaption}\n${FIGURE_SHARE_URL}`;
-        const renderer = await createFigureShareRenderer(
-            figure,
-            includeVideo ? characterCanvas : null,
-            shareGenerationController.signal
-        );
+        const signal = shareGenerationController.signal;
+        let renderer;
+        try {
+            renderer = await createFigureShareRenderer(figure, includeVideo ? characterCanvas : null, signal);
+        } catch (error) {
+            if (!includeVideo || signal.aborted) throw error;
+            console.warn('無法擷取角色卡動畫，改用靜態分享照片：', error);
+            includeVideo = false;
+            renderer = await createFigureShareRenderer(figure, null, signal);
+        }
         if (!characterCanvas.isConnected || shareGenerationController.signal.aborted) return;
         posterFile = new File([renderer.posterBlob], `${figure.id}-share.png`, {
             type: 'image/png'
         });
         savePhotoButton.disabled = false;
+        socialShareButton.disabled = false;
         shareStatus.textContent = renderer.posterPose === 'wave'
             ? '照片已定格於角色揮手姿勢；正在準備 5 秒影片…'
             : '分享照片已就緒；正在準備 5 秒影片…';
 
         if (!includeVideo || !canRecordFigureShareVideo()) {
-            socialShareButton.disabled = false;
             shareStatus.textContent = includeVideo
                 ? '此瀏覽器不支援 5 秒影片；照片與系統分享仍可使用。'
                 : '角色動畫未能載入；仍可儲存分享卡照片或使用系統分享。';
@@ -1237,17 +1261,16 @@ function createFigureShareActions(figure, characterCanvas) {
                 shareGenerationController.signal
             );
             if (!characterCanvas.isConnected) return;
-            const extension = mimeType.includes('mp4') ? 'mp4' : 'webm';
-            videoFile = new File([blob], `${figure.id}-share.${extension}`, { type: mimeType });
+            const type = mimeType.split(';', 1)[0];
+            const extension = type === 'video/mp4' ? 'mp4' : 'webm';
+            videoFile = new File([blob], `${figure.id}-share.${extension}`, { type });
             saveVideoButton.disabled = false;
-            socialShareButton.disabled = false;
             shareStatus.textContent = renderer.posterPose === 'wave'
                 ? '分享素材已就緒；照片定格於揮手姿勢，影片包含揮手與後續動作。'
                 : '分享素材已就緒；可儲存影片，或選擇手機支援的分享 App。';
         } catch (error) {
             if (error?.name === 'AbortError') return;
             console.error('無法製作角色解鎖分享影片：', error);
-            socialShareButton.disabled = false;
             shareStatus.textContent = '5 秒影片未能製作；分享時將改用靜態照片。';
         }
     };
@@ -1256,18 +1279,19 @@ function createFigureShareActions(figure, characterCanvas) {
         if (shareGenerationStarted || !characterCanvas.isConnected) return;
         shareGenerationStarted = true;
         shareGenerationController = new AbortController();
-        characterCanvas.dataset.sharePoseRequested = 'wave';
         shareStatus.style.visibility = 'visible';
         shareStatus.textContent = waitForAnimation
             ? '正在準備分享卡與 5 秒角色影片…'
             : '正在準備分享卡照片…';
         const generate = includeVideo => {
             if (shareGenerationController.signal.aborted || !characterCanvas.isConnected) return;
-            void generateShareFiles(includeVideo).catch(error => {
-                if (shareGenerationController.signal.aborted) return;
-                console.error('無法製作角色解鎖分享素材：', error);
-                shareStatus.textContent = '分享素材製作失敗，請重新開啟解鎖卡再試。';
-            });
+            void generateShareFiles(includeVideo)
+                .catch(error => {
+                    if (shareGenerationController.signal.aborted) return;
+                    console.error('無法製作角色解鎖分享素材：', error);
+                    shareStatus.textContent = '分享素材製作失敗，請重新開啟卡片再試。';
+                })
+                .finally(clearSharePose);
         };
 
         if (!waitForAnimation) {
@@ -1283,39 +1307,37 @@ function createFigureShareActions(figure, characterCanvas) {
             });
     };
 
-    savePhotoButton.addEventListener('click', () => {
+    savePhotoButton.addEventListener('click', async () => {
         if (!posterFile) return;
         try {
-            downloadShareFile(posterFile);
+            await saveShareFile(posterFile);
         } catch (error) {
+            if (error?.name === 'AbortError') return;
             console.error('無法儲存角色解鎖分享照片：', error);
-            shareStatus.textContent = '無法儲存分享照片，請檢查瀏覽器下載權限。';
+            shareStatus.textContent = '無法儲存分享照片，請檢查瀏覽器分享或下載權限。';
+            shareStatus.style.visibility = 'visible';
         }
     });
-    saveVideoButton.addEventListener('click', () => {
+    saveVideoButton.addEventListener('click', async () => {
         if (!videoFile) return;
         try {
-            downloadShareFile(videoFile);
+            await saveShareFile(videoFile);
         } catch (error) {
+            if (error?.name === 'AbortError') return;
             console.error('無法儲存角色解鎖分享影片：', error);
-            shareStatus.textContent = '無法儲存分享影片，請檢查瀏覽器下載權限。';
+            shareStatus.textContent = '無法儲存分享影片，請檢查瀏覽器分享或下載權限。';
+            shareStatus.style.visibility = 'visible';
         }
     });
     socialShareButton.addEventListener('click', async () => {
-        shareStatus.style.visibility = 'hidden';
         try {
             if (typeof navigator.share !== 'function') {
                 throw new Error('This browser does not support the system share panel.');
             }
             const title = `${figure.name} · ${figure.title}`;
             const shareData = { title, text: shareText };
-            if (typeof navigator.canShare === 'function') {
-                if (videoFile && navigator.canShare({ files: [videoFile] })) {
-                    shareData.files = [videoFile];
-                } else if (posterFile && navigator.canShare({ files: [posterFile] })) {
-                    shareData.files = [posterFile];
-                }
-            }
+            if (canShareFile(videoFile)) shareData.files = [videoFile];
+            else if (canShareFile(posterFile)) shareData.files = [posterFile];
             const sharePromise = navigator.share(shareData);
             await sharePromise;
         } catch (error) {
@@ -1333,9 +1355,7 @@ function createFigureShareActions(figure, characterCanvas) {
         startWithoutAnimation: () => startShareGeneration(false),
         dispose: () => {
             shareGenerationController?.abort();
-            delete characterCanvas.dataset.sharePoseRequested;
-            delete characterCanvas.dataset.animationAction;
-            delete characterCanvas.dataset.animationProgress;
+            clearSharePose();
         }
     };
 }

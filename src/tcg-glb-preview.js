@@ -172,13 +172,14 @@ function prepareCharacterInstance(gltf) {
     };
 }
 
-function animateInstance(slot, nowSec) {
+function animateInstance(slot, nowSec, shareElapsed) {
     if (!slot.instance) return;
     return animateCharacterInstance(slot.instance, nowSec, {
         animationMode: slot.animationMode,
         figureId: slot.figureId,
         phase: slot.phase,
-        pointerX: slot.pointerX
+        pointerX: slot.pointerX,
+        shareElapsed
     });
 }
 
@@ -213,6 +214,7 @@ function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = nul
         phase: idx * 0.85,
         pointerX: 0,
         animationMode,
+        shareStartedAt: null,
         onReady,
         onError
     };
@@ -304,10 +306,13 @@ function tick(nowMs) {
             activeSlots.delete(canvas);
             continue;
         }
-        if (!slot.visible || !slot.instance) continue;
+        const captureRequested = canvas.dataset.sharePoseRequested === 'wave';
+        if (!captureRequested) slot.shareStartedAt = null;
+        if ((!slot.visible && !captureRequested) || !slot.instance) continue;
         anyVisible = true;
-        const cue = animateInstance(slot, nowSec);
-        if (slot.animationMode === 'reveal' && slot.canvas.dataset.sharePoseRequested === 'wave') {
+        if (captureRequested && slot.shareStartedAt === null) slot.shareStartedAt = nowSec;
+        const cue = animateInstance(slot, nowSec, captureRequested ? nowSec - slot.shareStartedAt : undefined);
+        if (captureRequested) {
             slot.canvas.dataset.animationAction = cue.action;
             slot.canvas.dataset.animationProgress = cue.progress.toFixed(3);
         }

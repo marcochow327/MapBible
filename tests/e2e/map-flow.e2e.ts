@@ -1228,11 +1228,25 @@ test('keeps Zion controls within the mobile viewport without overlapping chat', 
 });
 
 test('renders unlocked figure GLBs and centered locks on locked cards', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await routeReferenceFeeds(page, () => false);
   await page.route('https://gibs.earthdata.nasa.gov/**', route => route.abort());
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'iPhone' });
+    Object.defineProperty(navigator, 'canShare', {
+      configurable: true,
+      value: (data: ShareData) => Boolean(data.files?.length),
+    });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async (data: ShareData) => {
+        sessionStorage.setItem('test-card-share', JSON.stringify({
+          text: data.text,
+          files: data.files?.map(({ name, type, size }) => ({ name, type, size })),
+        }));
+      },
+    });
     const completed = Array.from({ length: 5 }, (_, index) => `創世記:${index + 1}`);
     localStorage.setItem('mapbible-reading-progress', JSON.stringify({
       version: 5,
@@ -1259,7 +1273,7 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
     }));
   });
   await page.goto('/');
-  await expect(page.locator('#startupLoader')).toBeHidden();
+  await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 15_000 });
   const glbResponse = page.waitForResponse(response => response.url().endsWith('/abraham.glb'));
   const propResponse = page.waitForResponse(response => response.url().endsWith('/props/staff.glb'));
   await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
@@ -1295,6 +1309,7 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
   const unlockedCard = panel.locator('.progress-figure-card.is-unlocked').first();
   const glbCanvas = unlockedCard.locator('canvas.tcg-glb-canvas');
   await glbCanvas.scrollIntoViewIfNeeded();
+  await expect(glbCanvas).toBeVisible();
   expect((await glbResponse).ok()).toBe(true);
   expect((await propResponse).ok()).toBe(true);
   await expect(glbCanvas).toHaveClass(/is-ready/, { timeout: 20_000 });
@@ -1318,6 +1333,7 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
 
   await unlockedCard.click();
   await expect(unlockedCard).toHaveClass(/is-flipped/);
+  await expect(glbCanvas).toBeHidden();
   const cardBack = unlockedCard.locator('.tcg-card-back');
   const backChildren = await cardBack.evaluate(element =>
     [...element.children].map(child => child.className)
@@ -1329,17 +1345,54 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
     'progress-figure-actions',
     'figure-unlock-share-actions',
   ]);
+  const biographyLayout = await cardBack.evaluate(back => {
+    const summary = back.querySelector<HTMLElement>('.tcg-bio-summary')!;
+    const summaryStyle = getComputedStyle(summary);
+    return {
+      textLength: [...(summary.querySelector('p')!.textContent || '')].length,
+      heightRatio: summary.getBoundingClientRect().height / back.getBoundingClientRect().height,
+      paddingTop: parseFloat(summaryStyle.paddingTop),
+      paddingInline: parseFloat(summaryStyle.paddingLeft),
+    };
+  });
+  expect(biographyLayout.textLength).toBeGreaterThanOrEqual(90);
+  expect(biographyLayout.heightRatio).toBeGreaterThan(0.3);
+  expect(biographyLayout.paddingTop).toBeGreaterThanOrEqual(12);
+  expect(biographyLayout.paddingInline).toBeGreaterThanOrEqual(12);
   const figureShareActions = cardBack.locator('.figure-unlock-share-actions');
   const savePhotoButton = figureShareActions.getByRole('button', { name: '儲存照片' });
   const saveVideoButton = figureShareActions.getByRole('button', { name: '儲存影片' });
   const shareFigureButton = figureShareActions.getByRole('button', { name: '分享到社交平台' });
+  const shareStatus = cardBack.getByRole('status');
+  const readShare = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('test-card-share') || '{}'));
+  const canRecord = await page.evaluate(() => typeof MediaRecorder === 'function'
+    && typeof HTMLCanvasElement.prototype.captureStream === 'function');
   await expect(savePhotoButton).toBeEnabled({ timeout: 20_000 });
-  await expect(saveVideoButton).toBeEnabled({ timeout: 20_000 });
-  await expect(savePhotoButton).toBeVisible();
-  await expect(saveVideoButton).toBeVisible();
-  await expect(shareFigureButton).toBeEnabled();
-  await expect(shareFigureButton).toBeVisible();
+  await savePhotoButton.click();
+  const photo = await readShare();
+  expect(photo).toEqual({
+    files: [{ name: 'abraham-share.png', type: 'image/png', size: expect.any(Number) }],
+  });
+  expect(photo.files[0].size).toBeGreaterThan(0);
+  if (canRecord) {
+    await expect(saveVideoButton).toBeEnabled({ timeout: 20_000 });
+    await expect(shareStatus).toContainText('影片包含揮手與後續動作');
+    await saveVideoButton.click();
+    const video = (await readShare()).files[0];
+    expect(video.name).toMatch(/^abraham-share\.(mp4|webm)$/);
+    expect(video.type).toMatch(/^video\/(mp4|webm)$/);
+    expect(video.size).toBeGreaterThan(0);
+  } else {
+    await expect(saveVideoButton).toBeDisabled();
+    await expect(shareStatus).toContainText('此瀏覽器不支援 5 秒影片');
+  }
+  await shareFigureButton.click();
+  const social = await readShare();
+  expect(social.text).toContain('https://mapbible.netlify.app/');
+  expect(social.files[0].type).toMatch(canRecord ? /^video\// : /^image\/png$/);
   await expect(unlockedCard).toHaveClass(/is-flipped/);
+  await cardBack.locator('.tcg-flip-hint').click();
+  await expect(glbCanvas).toBeVisible();
 
   const lockedCard = panel.locator('.progress-figure-card.is-locked').first();
   const lockVisual = lockedCard.locator('.tcg-locked-visual');
