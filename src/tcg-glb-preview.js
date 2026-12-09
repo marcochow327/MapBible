@@ -42,12 +42,15 @@ function ensureStage() {
     sharedRenderer.setClearColor(0x000000, 0);
 
     sharedScene = new THREE.Scene();
-    const hemi = new THREE.HemisphereLight(0xfff7e6, 0x6b7c59, 1.35);
-    const key = new THREE.DirectionalLight(0xfff2d6, 1.45);
+    const hemi = new THREE.HemisphereLight(0xeaf4ff, 0x726958, 1.0);
+    const ambient = new THREE.AmbientLight(0xfff1df, 0.28 * 15);
+    const key = new THREE.DirectionalLight(0xfff1d8, 1.25);
     key.position.set(1.8, 3.2, 2.6);
-    const rim = new THREE.DirectionalLight(0xd8ecff, 0.55);
+    const fill = new THREE.DirectionalLight(0xdce9f5, 0.32);
+    fill.position.set(-2.1, 1.8, 2.3);
+    const rim = new THREE.DirectionalLight(0xffead1, 0.22);
     rim.position.set(-2.0, 2.0, -2.0);
-    sharedScene.add(hemi, key, rim);
+    sharedScene.add(hemi, ambient, key, fill, rim);
 
     sharedCamera = new THREE.PerspectiveCamera(30, CANVAS_W / CANVAS_H, 0.1, 20);
     sharedCamera.position.set(0, 1.02, 3.35);

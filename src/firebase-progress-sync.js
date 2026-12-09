@@ -601,6 +601,15 @@ async function initializeCloudSync() {
         window.addEventListener('mapbible:reading-progress-saved', event => {
             queueProgressWrite(event.detail);
         });
+        window.addEventListener('mapbible:reading-progress-reset', event => {
+            queueProgressWrite(event.detail);
+            if (!signedInUser || !syncReady || writeInProgress) return;
+            if (pendingWriteTimer !== null) {
+                window.clearTimeout(pendingWriteTimer);
+                pendingWriteTimer = null;
+            }
+            void flushPendingWrite();
+        });
         window.addEventListener('online', () => {
             if (pendingProgress) schedulePendingWrite();
         });

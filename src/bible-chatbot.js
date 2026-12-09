@@ -441,11 +441,17 @@ function parseChatFaqKeywords(rawKeywords) {
         .filter(Boolean);
 }
 
-function buildBibleChatFaqIndex(rows) {
+function yieldChatWork() {
+    return globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0));
+}
+
+async function buildBibleChatFaqIndex(rows) {
     const entries = [];
     const termDocumentFrequency = new Map();
 
-    for (const row of rows) {
+    for (let index = 0; index < rows.length; index++) {
+        if (index > 0 && index % 100 === 0) await yieldChatWork();
+        const row = rows[index];
         const question = row.question?.trim();
         const answer = row.answer?.trim();
         if (!question || !answer) continue;
@@ -487,7 +493,7 @@ async function loadBibleChatFaq() {
                 if (!snapshot.ok) throw new Error(`FAQ snapshot returned HTTP ${snapshot.status}`);
                 csv = await snapshot.text();
             }
-            const parsed = Papa.parse(csv, { header: true, skipEmptyLines: 'greedy' });
+            const parsed = await window.parseChatCsv(csv);
             if (parsed.errors.length || feed.requiredHeaders.some(header => !parsed.meta.fields?.includes(header))) {
                 throw new Error('FAQ CSV has invalid headers or rows.');
             }
@@ -500,7 +506,7 @@ async function loadBibleChatFaq() {
     return bibleChatFaqPromise;
 }
 
-function getFaqIndexFromLoaded(loaded) {
+async function getFaqIndexFromLoaded(loaded) {
     if (Array.isArray(loaded)) {
         return buildBibleChatFaqIndex(loaded);
     }
@@ -516,13 +522,16 @@ async function searchBibleChatFaq(input, limit = 4) {
     const inputLower = String(input || '').trim().toLowerCase();
     if (!normalized) return [];
 
-    const { entries, termDocumentFrequency } = getFaqIndexFromLoaded(await loadBibleChatFaq());
+    const { entries, termDocumentFrequency } = await getFaqIndexFromLoaded(await loadBibleChatFaq());
     if (!entries.length) return [];
 
     const totalDocs = entries.length;
     const idf = term => Math.log((totalDocs + 1) / ((termDocumentFrequency.get(term) || 0) + 1)) + 1;
 
-    const lexicalCandidates = entries.map(entry => {
+    const lexicalCandidates = [];
+    for (let index = 0; index < entries.length; index++) {
+        if (index > 0 && index % 100 === 0) await yieldChatWork();
+        const entry = entries[index];
         const exact = entry.normalizedQuestion === normalized;
         let score = exact ? 1000 : 0;
 
@@ -559,7 +568,7 @@ async function searchBibleChatFaq(input, limit = 4) {
             score /= lengthNorm;
         }
 
-        return {
+        lexicalCandidates.push({
             entry,
             exact,
             matchedKeywords,
@@ -568,8 +577,8 @@ async function searchBibleChatFaq(input, limit = 4) {
             lexicalScore: score,
             semanticSim: null,
             score
-        };
-    });
+        });
+    }
 
     const semantic = globalThis.__MAPBIBLE_CHAT_SEMANTIC__;
     if (semantic && typeof semantic.embedTexts === 'function' && typeof semantic.cosineSimilarity === 'function') {
@@ -1000,7 +1009,7 @@ async function pickShortFollowUpQuestions(input, faqResults = [], summaryResults
 
     if (bibleChatFaqPromise && faqResults[0]) {
         try {
-            const { entries } = getFaqIndexFromLoaded(await bibleChatFaqPromise);
+            const { entries } = await getFaqIndexFromLoaded(await bibleChatFaqPromise);
             const anchorKeywords = new Set(parseChatFaqKeywords(faqResults[0].keywords));
             const relatedEntries = entries
                 .filter(entry =>
@@ -1196,8 +1205,7 @@ async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true
     const dailyDevotion = options.dailyDevotion === true;
     const searchQuery = dailyDevotion ? `每日靈修 daily devotion ${input}` : input;
     const startedAt = Date.now();
-    const canShowTyping = typeof document.createElement === 'function' && typeof document.getElementById === 'function' && Boolean(document.getElementById('bibleChatMessages'));
-    const removeTyping = canShowTyping ? appendChatTypingIndicator() : () => {};
+    const removeTyping = options.removeTyping || (() => {});
 
     let faqResults = [];
     let faqAvailable = true;
@@ -1494,6 +1502,7 @@ function createReferenceActionButton(referenceAction) {
         ? `📖 閱讀 ${referenceAction.book} ${referenceAction.chapter}:${referenceAction.verse}`
         : `📖 閱讀 ${referenceAction.book} 第 ${referenceAction.chapter} 章`;
     action.addEventListener('click', () => {
+        closeChatPanelForLink();
         try {
             if (typeof window.jumpToBible !== 'function') {
                 throw new Error('Bible reader navigation is unavailable.');
@@ -1515,7 +1524,7 @@ function appendChatMessage(role, text, referenceAction = null, options = {}) {
     if (role === 'assistant') {
         appendFormattedAssistantMessage(message, text);
         if (typeof window.linkBibleEntitiesInElement === 'function') {
-            window.linkBibleEntitiesInElement(message);
+            window.linkBibleEntitiesInElement(message, closeChatPanelForLink);
         }
         for (const child of message.children || []) {
             if (child.tagName === 'P' || child.tagName === 'p') {
@@ -1928,11 +1937,10 @@ function appendChatTextWithVerseLink(parent, text, segmentStart, reference) {
     link.className = 'bible-chat-inline-reference';
     link.href = '#bible-reader';
     link.textContent = reference.raw;
-    link.addEventListener('click', async event => {
+    link.addEventListener('click', event => {
         event.preventDefault();
-        if (await openChatBibleReference(reference, false)) {
-            setChatPanelOpen(false);
-        }
+        closeChatPanelForLink();
+        return openChatBibleReference(reference, false);
     });
     parent.appendChild(link);
 
@@ -2030,7 +2038,7 @@ function appendFormattedAiChatMessage(text, options = {}) {
 
     flushList();
     if (typeof window.linkBibleEntitiesInElement === 'function') {
-        window.linkBibleEntitiesInElement(message);
+        window.linkBibleEntitiesInElement(message, closeChatPanelForLink);
     }
 
     const trailingElements = [];
@@ -2099,7 +2107,7 @@ function pickRandomDailyDevotionChapter() {
     return fallbackChapters[Math.floor(Math.random() * fallbackChapters.length)];
 }
 
-async function respondToChatQuestion(input) {
+async function respondToChatQuestion(input, removeTyping) {
     const quickAction = input.trim().toLowerCase();
     if (quickAction === '每日靈修' || quickAction === 'daily devotion') {
         const selectedChapter = pickRandomDailyDevotionChapter();
@@ -2117,7 +2125,7 @@ async function respondToChatQuestion(input) {
             `今日靈修經文：${selectedChapter}`,
             chapterReference ? { book: chapterReference.book, chapter: chapterReference.chapter } : null
         );
-        await showLocalFaqAnswer(selectedChapter, summaries, summaryAvailable, { dailyDevotion: true });
+        await showLocalFaqAnswer(selectedChapter, summaries, summaryAvailable, { dailyDevotion: true, removeTyping });
         return;
     }
     if (quickAction === '繼續讀經' || quickAction === 'continue reading') {
@@ -2152,7 +2160,11 @@ async function respondToChatQuestion(input) {
         summaryAvailable = false;
         console.error('無法搜尋本機聖經摘要：', error);
     }
-    await showLocalFaqAnswer(input, summaryResults, summaryAvailable);
+    await showLocalFaqAnswer(input, summaryResults, summaryAvailable, { removeTyping });
+}
+
+function closeChatPanelForLink() {
+    setChatPanelOpen(false);
 }
 
 function setChatPanelOpen(isOpen) {
@@ -2567,10 +2579,12 @@ function initializeBibleChatbot() {
         submitButtons.forEach(button => { button.disabled = true; });
         form.setAttribute('aria-busy', 'true');
         appendChatMessage('user', question);
+        const removeTyping = appendChatTypingIndicator();
         input.value = '';
-        respondToChatQuestion(question).catch(error => {
+        yieldChatWork().then(() => respondToChatQuestion(question, removeTyping)).catch(error => {
             reportChatFailure('聖經小幫手處理問題失敗：', error);
         }).finally(() => {
+            removeTyping();
             bibleChatRequestPending = false;
             submitButtons.forEach(button => { button.disabled = false; });
             form.removeAttribute('aria-busy');
@@ -2595,6 +2609,11 @@ function initializeBibleChatbot() {
         if (target.closest?.('.zion-dock-ai-btn, [data-chat-toggle]')) return;
         setChatPanelOpen(false);
     });
+    document.addEventListener('wheel', event => {
+        if (!panel.hidden && event.target instanceof Node && !widget.contains(event.target)) {
+            setChatPanelOpen(false);
+        }
+    }, { passive: true });
 }
 
 document.addEventListener('DOMContentLoaded', initializeBibleChatbot);

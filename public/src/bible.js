@@ -559,11 +559,7 @@ async function loadBibleInformationRows() {
 
     bibleInformationLoadPromise = (async () => {
         const csvText = await loadReferenceCsvText(feed.url);
-        const parsed = Papa.parse(csvText, {
-            header: true,
-            skipEmptyLines: 'greedy',
-            transformHeader: header => header.trim()
-        });
+        const parsed = await window.parseChatCsv(csvText, { trimHeaders: true });
         if (parsed.errors.length > 0) {
             throw new Error(`Invalid Bible information CSV: ${parsed.errors[0].message}`);
         }
@@ -1454,24 +1450,32 @@ function showChapterCompletionStars(indicator, completedMessage) {
     indicator.classList.remove('is-pulling', 'is-ready');
     indicator.classList.add('is-celebrating');
 
+    const indicatorBounds = indicator.getBoundingClientRect();
+    const sparkLayer = document.createElement('div');
+    sparkLayer.className = 'bible-chapter-completion-spark-layer';
+    sparkLayer.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(sparkLayer);
+
     const sparkCount = 40;
+    const randomBetween = (minimum, maximum) => minimum + Math.random() * (maximum - minimum);
     for (let index = 0; index < sparkCount; index += 1) {
-        const progress = index / (sparkCount - 1);
         const spark = document.createElement('span');
         spark.className = 'bible-chapter-completion-spark';
         spark.textContent = '✦';
-        spark.style.left = `${20 + progress * 60}%`;
-        spark.style.setProperty('--spark-angle', `${-42 + progress * 84}deg`);
-        spark.style.setProperty('--spark-distance', `${24 + (index % 5) * 4}vh`);
-        spark.style.setProperty('--spark-delay', `${(index % 8) * 32}ms`);
-        indicator.appendChild(spark);
+        spark.style.left = `${(indicatorBounds.left + indicatorBounds.width * randomBetween(0.08, 0.92)).toFixed(2)}px`;
+        spark.style.top = `${indicatorBounds.bottom}px`;
+        spark.style.setProperty('--spark-angle', `${randomBetween(-48, 48).toFixed(2)}deg`);
+        spark.style.setProperty('--spark-distance', `${randomBetween(18, 40).toFixed(2)}vh`);
+        spark.style.setProperty('--spark-delay', `${randomBetween(0, 280).toFixed(2)}ms`);
+        spark.style.setProperty('--spark-scale', randomBetween(0.75, 1.35).toFixed(2));
+        sparkLayer.appendChild(spark);
     }
 
     window.setTimeout(() => {
-        indicator.querySelectorAll('.bible-chapter-completion-star').forEach(star => star.remove());
+        sparkLayer.remove();
         indicator.classList.remove('is-celebrating');
         indicator.style.height = '0px';
-    }, 1400);
+    }, 1600);
 }
 
 function setupVerseCopyInteractions(row) {
@@ -2714,7 +2718,7 @@ if (typeof window !== 'undefined') {
 /**
  * 綁定點擊跳轉事件 (包含雙重模式的浮動視窗)
  */
-function bindBibleLinkEvents(root = document) {
+function bindBibleLinkEvents(root = document, beforeLinkAction) {
     // 1. 初始化共用的彈出小框框 (Dual Popup UI)
     let dualPopup = document.getElementById('dualMatchPopup');
     if (!dualPopup) {
@@ -2757,6 +2761,10 @@ function bindBibleLinkEvents(root = document) {
             e.preventDefault();
             e.stopPropagation();
 
+            // Save the menu anchor before the chat panel hides the clicked link.
+            const anchorRect = beforeLinkAction ? this.getBoundingClientRect() : null;
+            beforeLinkAction?.();
+
             // === 【新增：記錄當前節數】 ===
             // 透過 closest 向上尋找所屬的經文列容器
             const verseRow = this.closest('.verse-row');
@@ -2798,7 +2806,7 @@ function bindBibleLinkEvents(root = document) {
                     btn.classList.add('border-r', 'border-stone-200');
                 });
 
-                const rect = targetEl.getBoundingClientRect();
+                const rect = anchorRect || targetEl.getBoundingClientRect();
 
                 dualPopup.style.display = 'flex';
                 dualPopup.classList.remove('hidden');
@@ -2899,7 +2907,7 @@ function isMatchExcluded(text, matchStart, matchEnd, exclusions) {
     return false;
 }
 
-function linkBibleEntitiesInElement(containerEl) {
+function linkBibleEntitiesInElement(containerEl, beforeLinkAction) {
     if (!containerEl || typeof document === 'undefined' || typeof NodeFilter === 'undefined') return;
     if (typeof bibleFamilyTree === 'undefined' || typeof bibleLocations === 'undefined') return;
     const index = getBibleLinkSearchIndex();
@@ -2996,7 +3004,7 @@ function linkBibleEntitiesInElement(containerEl) {
         textNode.parentNode.replaceChild(frag, textNode);
     });
 
-    bindBibleLinkEvents(containerEl);
+    bindBibleLinkEvents(containerEl, beforeLinkAction);
 }
 
 if (typeof window !== 'undefined') {

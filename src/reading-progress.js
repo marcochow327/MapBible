@@ -1101,9 +1101,9 @@ function showNextFigureUnlockReveal() {
 
     const stage = document.createElement('div');
     stage.className = 'figure-unlock-stage';
-    const rays = document.createElement('div');
-    rays.className = 'figure-unlock-gold-rays';
-    rays.setAttribute('aria-hidden', 'true');
+    const stars = document.createElement('div');
+    stars.className = 'figure-unlock-stars';
+    stars.setAttribute('aria-hidden', 'true');
 
     const card = document.createElement('button');
     card.type = 'button';
@@ -1172,10 +1172,10 @@ function showNextFigureUnlockReveal() {
     const dismissButton = document.createElement('button');
     dismissButton.type = 'button';
     dismissButton.className = 'figure-unlock-dismiss';
-    dismissButton.hidden = true;
+    dismissButton.disabled = true;
     dismissButton.textContent = '繼續';
     dismissButton.setAttribute('aria-label', `關閉${figure.name}解鎖動畫`);
-    stage.append(rays, sparks, card, dismissButton);
+    stage.append(stars, sparks, card, dismissButton);
     overlay.appendChild(stage);
 
     let glbPreviewStarted = false;
@@ -1204,7 +1204,7 @@ function showNextFigureUnlockReveal() {
         card.setAttribute('aria-pressed', 'true');
         card.setAttribute('aria-label', `${figure.name}，${figure.title}`);
         stage.classList.add('is-revealed');
-        dismissButton.hidden = false;
+        dismissButton.disabled = false;
         const prefersReducedMotion = typeof window.matchMedia === 'function'
             && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (prefersReducedMotion) {
@@ -2772,7 +2772,7 @@ function initializeProgressChecklistRangeSelection(
     };
 
     container.addEventListener('pointerdown', event => {
-        if (event.button !== 0 || event.isPrimary === false || event.pointerType === 'touch') return;
+        if (event.button !== 0 || event.isPrimary === false) return;
         const startItem = getItemFromTarget(event.target);
         if (!startItem || isDisabled(startItem)) return;
 
@@ -2822,6 +2822,8 @@ function addProgressBookButton(book, container) {
     let longPressTimer = null;
     let longPressReady = false;
     let longPressHandled = false;
+    let pressStartX = 0;
+    let pressStartY = 0;
     const clearLongPressTimer = () => {
         if (longPressTimer !== null) {
             window.clearTimeout(longPressTimer);
@@ -2834,10 +2836,18 @@ function addProgressBookButton(book, container) {
         clearLongPressTimer();
         longPressReady = false;
         longPressHandled = false;
+        pressStartX = event.clientX;
+        pressStartY = event.clientY;
         longPressTimer = window.setTimeout(() => {
             longPressTimer = null;
             longPressReady = true;
         }, 550);
+    });
+    button.addEventListener('pointermove', event => {
+        if (!longPressTimer && !longPressReady) return;
+        if (Math.hypot(event.clientX - pressStartX, event.clientY - pressStartY) < 8) return;
+        clearLongPressTimer();
+        longPressReady = false;
     });
     button.addEventListener('pointerup', event => {
         clearLongPressTimer();
@@ -3170,6 +3180,44 @@ function collectActiveTime() {
 window.mapBibleProgress = {
     openProgressChecklist,
     waitForFigureUnlockReveals,
+    resetProgress() {
+        const resetProgress = createDefaultReadingProgress();
+        try {
+            localStorage.setItem(READING_PROGRESS_STORAGE_KEY, JSON.stringify(resetProgress));
+        } catch (error) {
+            readingProgressStorageError = '無法重設讀經進度，請檢查瀏覽器儲存空間設定。';
+            console.error('無法重設讀經進度：', error);
+            renderReadingProgress();
+            throw error;
+        }
+
+        readingProgress = resetProgress;
+        readingProgressStorageError = '';
+        pendingOfflineSummary = '';
+        pendingAchievementRewardKeys.clear();
+        figureUnlockRevealQueue = [];
+        resolveFigureUnlockRevealWaiters();
+
+        if (achievementToastTimer !== null) window.clearTimeout(achievementToastTimer);
+        if (achievementToastTransitionTimer !== null) window.clearTimeout(achievementToastTransitionTimer);
+        achievementToastTimer = null;
+        achievementToastTransitionTimer = null;
+        achievementToastQueue = [];
+        achievementToastVisible = false;
+        const achievementToast = document.getElementById('achievementToast');
+        if (achievementToast) {
+            achievementToast.classList.remove('is-visible');
+            achievementToast.hidden = true;
+        }
+
+        updateBibleChapterProgress();
+        renderReadingProgress();
+        const snapshot = JSON.parse(JSON.stringify(readingProgress));
+        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('mapbible:reading-progress-reset', { detail: snapshot }));
+        }
+        return snapshot;
+    },
     getSnapshot() {
         if (readingProgressStorageError) return null;
         return JSON.parse(JSON.stringify(readingProgress));

@@ -11,7 +11,7 @@ body {
     background-color: #fdfbf7; 
     margin: 0; 
 	padding: 0;
-    overflow: hidden; 
+    overflow: hidden;
 }
 
 /* 地圖基礎與游標設定 */
@@ -244,7 +244,7 @@ body {
     }
 
     .map-type-control {
-        margin-bottom: calc(0.65rem + 19px + env(safe-area-inset-bottom)) !important;
+        margin-bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom)) !important;
     }
 
     .map-type-control__toggle {
@@ -1876,6 +1876,7 @@ body.geo-active #historyTimeline,
 }
 
 .app-settings-dialog {
+    --settings-action-width: 8rem;
     width: min(30rem, calc(100vw - 1.5rem));
     padding: 1.35rem 1.5rem;
     border: 1px solid #d9e0cd;
@@ -2047,6 +2048,9 @@ body.geo-active #historyTimeline,
 }
 
 .app-settings-cloud-group #settingsGoogleSignIn {
+    box-sizing: border-box;
+    width: var(--settings-action-width);
+    white-space: nowrap;
     transform: translateY(-0.7rem);
 }
 
@@ -2098,6 +2102,65 @@ body.geo-active #historyTimeline,
 .app-settings-row-actions button.is-secondary {
     background: #e9eee4;
     color: #344a3b;
+}
+
+.app-settings-danger-btn,
+.app-settings-row-actions button.app-settings-danger-btn {
+    align-self: flex-start;
+    padding: 0.5rem 0.85rem;
+    border: 1px solid #991b1b;
+    border-radius: 0.7rem;
+    background: #b42318;
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.app-settings-danger-btn:hover,
+.app-settings-row-actions button.app-settings-danger-btn:hover {
+    background: #991b1b;
+}
+
+.app-settings-reset-group {
+    gap: 0.25rem;
+    padding-bottom: 0;
+}
+
+.app-settings-dialog .app-settings-reset-group > .app-settings-status {
+    margin: 0;
+}
+
+.app-settings-reset-group > #settingsResetProgressStart,
+.app-settings-reset-confirm .app-settings-danger-btn {
+    box-sizing: border-box;
+    width: var(--settings-action-width);
+    white-space: nowrap;
+}
+
+.app-settings-reset-group > #settingsResetProgressStart {
+    align-self: flex-end;
+}
+
+.app-settings-reset-confirm .app-settings-row-actions {
+    justify-content: flex-end;
+}
+
+.app-settings-reset-confirm:not([hidden]) {
+    display: grid;
+    gap: 0.65rem;
+    padding: 0.75rem;
+    border: 1px solid #fecaca;
+    border-radius: 0.75rem;
+    background: #fff7f6;
+}
+
+.app-settings-reset-warning {
+    margin: 0;
+    color: #991b1b;
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1.5;
 }
 
 .map-tour {
@@ -3099,6 +3162,16 @@ body:not(.bible-active) .bible-tour-practice {
     margin-bottom: 0.65rem;
 }
 
+.progress-checklist-intro-line,
+.progress-checklist-intro-desktop {
+    display: block;
+}
+
+.progress-checklist-intro-mobile,
+.progress-checklist-intro-spacer {
+    display: none;
+}
+
 .progress-checklist-dialog .progress-sync-dialog-actions {
     justify-content: flex-end;
     flex-wrap: nowrap;
@@ -3140,6 +3213,7 @@ body:not(.bible-active) .bible-tour-practice {
     text-align: left;
     cursor: pointer;
     user-select: none;
+    -webkit-user-select: none;
     -webkit-touch-callout: none;
     touch-action: pan-y;
 }
@@ -3163,6 +3237,27 @@ body:not(.bible-active) .bible-tour-practice {
 .progress-book-button:disabled {
     cursor: not-allowed;
     opacity: 0.6;
+}
+
+@media (max-width: 767px) {
+    .progress-checklist-intro-desktop {
+        display: none;
+    }
+
+    .progress-checklist-intro-mobile,
+    .progress-checklist-intro-spacer {
+        display: block;
+    }
+
+    .progress-checklist-intro-spacer {
+        height: 0.75em;
+    }
+}
+
+@media (pointer: coarse) {
+    .progress-book-button {
+        touch-action: none;
+    }
 }
 
 .progress-book-name {
@@ -4292,8 +4387,13 @@ ol.bible-chat-list {
         bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom));
     }
 
+    .bible-chat-widget.is-positioned {
+        top: auto !important;
+        bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom)) !important;
+    }
+
     .map-type-control {
-        margin-bottom: calc(0.65rem + 19px + env(safe-area-inset-bottom)) !important;
+        margin-bottom: calc(0.65rem + 15px + env(safe-area-inset-bottom)) !important;
     }
 
     body.progress-active .bible-chat-widget {
@@ -4738,10 +4838,16 @@ ol.bible-chat-list {
     opacity: 1;
 }
 
+.bible-chapter-completion-spark-layer {
+    position: fixed;
+    z-index: 2147483647 !important;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+}
+
 .bible-chapter-completion-spark {
     position: absolute;
-    bottom: 0;
-    z-index: 2;
     color: #f5b82e;
     font-size: 1rem;
     line-height: 1;
@@ -4752,7 +4858,7 @@ ol.bible-chat-list {
 
 @keyframes bibleChapterSparkBurst {
     0% { opacity: 0; transform: translate(-50%, 0) rotate(var(--spark-angle)) translateY(0) scale(0.2); }
-    15% { opacity: 1; transform: translate(-50%, 0) rotate(var(--spark-angle)) translateY(-0.4rem) scale(1.15); }
+    15% { opacity: 1; transform: translate(-50%, 0) rotate(var(--spark-angle)) translateY(-0.4rem) scale(var(--spark-scale, 1.15)); }
     100% { opacity: 0; transform: translate(-50%, 0) rotate(var(--spark-angle)) translateY(calc(-1 * var(--spark-distance))) scale(0.3); }
 }
 
@@ -6665,7 +6771,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     z-index: 30000;
     display: grid;
     place-items: center;
-    overflow: hidden;
+    overflow: clip;
     padding: 1rem;
     background: radial-gradient(circle at center, rgba(97, 67, 25, 0.42), rgba(17, 13, 8, 0.86) 72%);
     backdrop-filter: blur(7px);
@@ -6685,22 +6791,68 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     padding: 1.5rem 1rem;
 }
 
-.figure-unlock-gold-rays {
+.figure-unlock-stars {
     position: absolute;
     z-index: 0;
     top: 50%;
     left: 50%;
-    width: min(120vw, 42rem);
+    width: min(180vw, 60rem);
     aspect-ratio: 1;
     border-radius: 50%;
-    background: repeating-conic-gradient(
-        from 0deg,
-        rgba(255, 220, 126, 0.03) 0deg 7deg,
-        rgba(255, 220, 126, 0.35) 8deg 10deg,
-        rgba(255, 220, 126, 0.03) 11deg 18deg
-    );
+    background:
+        radial-gradient(circle 1.5px at 8% 18%, rgba(255, 244, 196, 0.92) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 17% 39%, rgba(255, 220, 126, 0.8) 0 45%, transparent 100%),
+        radial-gradient(circle 1.2px at 24% 12%, rgba(255, 244, 196, 0.86) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 31% 27%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.7px at 39% 9%, rgba(255, 244, 196, 0.94) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 47% 21%, rgba(255, 220, 126, 0.78) 0 45%, transparent 100%),
+        radial-gradient(circle 1.2px at 55% 13%, rgba(255, 244, 196, 0.84) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 64% 30%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.5px at 73% 17%, rgba(255, 244, 196, 0.92) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 84% 35%, rgba(255, 220, 126, 0.8) 0 45%, transparent 100%),
+        radial-gradient(circle 1.2px at 93% 13%, rgba(255, 244, 196, 0.84) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 12% 58%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.5px at 21% 76%, rgba(255, 244, 196, 0.88) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 29% 51%, rgba(255, 220, 126, 0.8) 0 45%, transparent 100%),
+        radial-gradient(circle 1.2px at 37% 68%, rgba(255, 244, 196, 0.84) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 45% 44%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.6px at 54% 60%, rgba(255, 244, 196, 0.9) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 62% 48%, rgba(255, 220, 126, 0.78) 0 45%, transparent 100%),
+        radial-gradient(circle 1.2px at 70% 73%, rgba(255, 244, 196, 0.84) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 79% 57%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.5px at 88% 79%, rgba(255, 244, 196, 0.9) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 96% 61%, rgba(255, 220, 126, 0.78) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 7% 88%, rgba(255, 220, 126, 0.78) 0 45%, transparent 100%),
+        radial-gradient(circle 1.2px at 34% 92%, rgba(255, 244, 196, 0.86) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 58% 89%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.5px at 77% 94%, rgba(255, 244, 196, 0.9) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 18% 82%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.4px at 27% 76%, rgba(255, 244, 196, 0.88) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 43% 79%, rgba(255, 220, 126, 0.78) 0 45%, transparent 100%),
+        radial-gradient(circle 1.2px at 64% 77%, rgba(255, 244, 196, 0.84) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 82% 83%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.5px at 48% 85%, rgba(255, 244, 196, 0.9) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 69% 90%, rgba(255, 220, 126, 0.78) 0 45%, transparent 100%),
+        radial-gradient(circle 1.2px at 29% 96%, rgba(255, 244, 196, 0.84) 0 45%, transparent 100%),
+        radial-gradient(circle 1px at 54% 97%, rgba(255, 220, 126, 0.76) 0 45%, transparent 100%),
+        radial-gradient(circle 1.5px at 73% 98%, rgba(255, 244, 196, 0.9) 0 45%, transparent 100%);
+    background-repeat: no-repeat;
+    -webkit-mask-image: radial-gradient(ellipse at center, #000 18%, rgba(0, 0, 0, 0.88) 52%, transparent 100%);
+    mask-image: radial-gradient(ellipse at center, #000 18%, rgba(0, 0, 0, 0.88) 52%, transparent 100%);
     transform: translate(-50%, -50%);
-    animation: figure-unlock-rays-spin 32s linear infinite, figure-unlock-rays-glow 2.2s ease-in-out infinite;
+    animation: figure-unlock-stars-float 8s ease-in-out infinite alternate, figure-unlock-stars-twinkle 3s ease-in-out infinite;
+}
+
+.figure-unlock-stars::before {
+    position: absolute;
+    inset: 0;
+    background-image:
+        radial-gradient(circle at 30% 35%, rgba(255, 244, 196, 0.72) 0.7px, transparent 1.3px),
+        radial-gradient(circle at 65% 62%, rgba(255, 220, 126, 0.58) 0.65px, transparent 1.25px);
+    background-position: 0 0, 17px 23px;
+    background-size: 42px 46px, 59px 63px;
+    content: "";
+    transform: rotate(13deg) scale(1.12);
 }
 
 .figure-unlock-card {
@@ -6805,7 +6957,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 .figure-unlock-spark {
     --spark-angle: 0deg;
-    --spark-distance: min(108vw, 33rem);
+    --spark-distance: min(135vw, 33rem);
     --spark-delay: 0ms;
     position: absolute;
     top: 50%;
@@ -6871,6 +7023,28 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     opacity: 0;
     pointer-events: none;
     transform: translate(-50%, 105%) scale(0.72);
+}
+
+@media (max-width: 600px) {
+    .figure-unlock-card {
+        width: min(90vw, 22rem);
+    }
+
+    .figure-unlock-sparks {
+        width: min(90vw, 22rem);
+    }
+
+    .figure-unlock-glb-canvas {
+        top: 53%;
+        width: min(76%, 260px);
+    }
+}
+
+@media (max-width: 360px) {
+    .figure-unlock-glb-canvas {
+        top: 53%;
+        width: min(72%, 240px);
+    }
 }
 
 .figure-unlock-stage.is-revealed .figure-unlock-glb-canvas.is-ready {
@@ -6941,7 +7115,8 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 }
 
 .figure-unlock-stage:not(.is-revealed) .figure-unlock-dismiss {
-    display: none;
+    visibility: hidden;
+    pointer-events: none;
 }
 
 .figure-unlock-stage.is-revealed .figure-unlock-dismiss {
@@ -6958,14 +7133,14 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     to { opacity: 0; }
 }
 
-@keyframes figure-unlock-rays-spin {
-    from { rotate: 0deg; }
-    to { rotate: 360deg; }
+@keyframes figure-unlock-stars-float {
+    from { transform: translate(-50%, calc(-50% - 0.35rem)); }
+    to { transform: translate(-50%, calc(-50% + 0.35rem)); }
 }
 
-@keyframes figure-unlock-rays-glow {
-    0%, 100% { opacity: 0.45; }
-    50% { opacity: 0.9; }
+@keyframes figure-unlock-stars-twinkle {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 0.88; }
 }
 
 @keyframes figure-unlock-border-glow {
@@ -7016,7 +7191,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 @media (prefers-reduced-motion: reduce) {
     .figure-unlock-overlay,
-    .figure-unlock-gold-rays,
+    .figure-unlock-stars,
     .figure-unlock-card,
     .figure-unlock-stage.is-revealed .figure-unlock-card-face,
     .figure-unlock-stage.is-revealed .figure-unlock-spark,

@@ -23,6 +23,8 @@ test.beforeEach(async ({ page, firstVisit, firstVisitProgress }) => {
 declare const bibleLocations: unknown[] | undefined;
 declare const journeyDataMap: Record<string, unknown> | undefined;
 declare const bibleFamilyTree: unknown[] | undefined;
+declare const map: import('leaflet').Map;
+declare function appendFormattedAiChatMessage(text: string): void;
 
 declare global {
   interface Window {
@@ -84,6 +86,86 @@ async function waitForReferenceData(page: Page) {
   });
 }
 
+test('chat closes before following a scripture hyperlink', async ({ page }) => {
+  await routeReferenceFeeds(page, () => true);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.locator('#bibleChatToggle').click();
+  const panel = page.locator('#bibleChatPanel');
+  await page.evaluate(() => {
+    const chat = document.querySelector('#bibleChatPanel')!;
+    const app = window as Window & {
+      getBookId: (book: string) => string;
+      loadBibleVersionData: () => Promise<unknown>;
+      jumpToBible: (book: string, chapter: number, verse: number) => void;
+    };
+    app.loadBibleVersionData = async () => {
+      chat.setAttribute('data-hidden-when-loading', String(chat.hasAttribute('hidden')));
+      return [{ id: app.getBookId('創世記'), chapters: [['test verse']] }];
+    };
+    app.jumpToBible = (book, chapter, verse) => {
+      chat.setAttribute('data-jump', `${book}:${chapter}:${verse}`);
+    };
+    appendFormattedAiChatMessage('創世記 1:1');
+  });
+  await panel.getByRole('link', { name: '創世記 1:1' }).click();
+  await expect(panel).toHaveAttribute('data-hidden-when-loading', 'true');
+  await expect(panel).toHaveAttribute('data-jump', '創世記:1:1');
+  await expect(panel).toBeHidden();
+});
+
+test('chat can be closed while loading CSV or waiting for an answer', async ({ page }) => {
+  let releaseSummary!: () => void;
+  let releaseFaq!: () => void;
+  const summaryGate = new Promise<void>(resolve => { releaseSummary = resolve; });
+  const faqGate = new Promise<void>(resolve => { releaseFaq = resolve; });
+  const csvHeaders = { 'access-control-allow-origin': '*' };
+  await routeReferenceFeeds(page, () => true);
+  await page.route(url => url.searchParams.get('gid') === '1533549894', async route => {
+    await summaryGate;
+    await route.fulfill({ contentType: 'text/csv', headers: csvHeaders, body: referenceCsv.bible });
+  });
+  await page.route(url => url.searchParams.get('gid') === '357936782', async route => {
+    await faqGate;
+    await route.fulfill({
+      contentType: 'text/csv',
+      headers: csvHeaders,
+      body: 'created_at,question,keywords,answer,model\n,What is grace?,grace,Grace is a gift from God.,test',
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+
+  const toggle = page.locator('#bibleChatToggle');
+  const panel = page.locator('#bibleChatPanel');
+  const status = panel.getByRole('status', { name: '助手正在撰寫回覆' });
+  await toggle.click();
+  await page.locator('#bibleChatInput').fill('What is grace?');
+  await panel.getByRole('button', { name: '送出' }).click();
+  await expect(status).toBeVisible();
+  await panel.getByRole('button', { name: '關閉聊天視窗' }).click();
+  await expect(panel).toBeHidden();
+  const mapArea = page.locator('#map');
+  await mapArea.click({ position: { x: 110, y: 180 } });
+  const zoomBefore = await page.evaluate(() => map.getZoom());
+  await page.mouse.wheel(0, -120);
+  await expect.poll(() => page.evaluate(() => map.getZoom())).toBeGreaterThan(zoomBefore);
+
+  const faqRequest = page.waitForRequest(req => new URL(req.url()).searchParams.get('gid') === '357936782');
+  releaseSummary();
+  await faqRequest;
+  await toggle.click();
+  await expect(status).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+
+  releaseFaq();
+  await toggle.click();
+  await expect(panel.getByText(/Grace is a gift from God/)).toBeVisible();
+  await expect(status).toHaveCount(0);
+});
+
 async function routeReferenceFeeds(page: Page, isOnline: () => boolean) {
   await page.route('https://docs.google.com/spreadsheets/**', async route => {
     if (!isOnline()) {
@@ -116,6 +198,7 @@ test.describe('first visit reading progress', () => {
   test.use({ firstVisit: true, firstVisitProgress: true });
 
   test('opens new figure cards before Google sync and the page tour', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await routeReferenceFeeds(page, () => false);
     await page.goto('/');
     const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
@@ -135,13 +218,39 @@ test.describe('first visit reading progress', () => {
     await checklist.getByRole('button', { name: '儲存進度' }).click();
 
     const reveal = page.getByRole('dialog', { name: /新角色解鎖/ });
+    let firstRevealedCardTop: number | null = null;
     for (let cardIndex = 0; cardIndex < 2; cardIndex += 1) {
       await expect(reveal).toBeVisible();
       const card = reveal.locator('.figure-unlock-card');
       await expect(card).toContainText('點擊卡片翻開，迎接新角色！');
       await expect(card).toHaveAttribute('aria-pressed', 'false');
+      await expect.poll(() => card.evaluate(element =>
+        [...element.getAnimations()].every(animation => animation.playState === 'finished')
+      )).toBe(true);
+      const cardPositionBeforeReveal = await card.evaluate(element => {
+        const rect = element.getBoundingClientRect();
+        const stage = element.closest('.figure-unlock-stage')!.getBoundingClientRect();
+        const overlay = element.closest('.figure-unlock-overlay')!;
+        const overlayRect = overlay.getBoundingClientRect();
+        const overlayStyle = getComputedStyle(overlay);
+        return {
+          figureId: element.querySelector<HTMLCanvasElement>('.figure-unlock-glb-canvas')?.dataset.figureId,
+          top: rect.top,
+          stageTop: stage.top,
+          stageHeight: stage.height,
+          overlayTop: overlayRect.top,
+          overlayHeight: overlayRect.height,
+          overlayPosition: overlayStyle.position,
+          overlayTransform: overlayStyle.transform,
+          viewportHeight: window.innerHeight,
+          scrollY: window.scrollY,
+          visualViewportTop: window.visualViewport?.offsetTop,
+          visualViewportHeight: window.visualViewport?.height,
+        };
+      });
       await card.click();
       await expect(card).toHaveAttribute('aria-pressed', 'true');
+      await expect(reveal.getByRole('button', { name: /關閉.+解鎖動畫/ })).toBeVisible();
       const sparks = reveal.locator('.figure-unlock-sparks');
       await expect(sparks.locator('.figure-unlock-spark')).toHaveCount(40);
       await expect.poll(() =>
@@ -150,10 +259,67 @@ test.describe('first visit reading progress', () => {
       await expect.poll(() =>
         card.locator('.figure-unlock-card-face').first().evaluate(element => getComputedStyle(element).animationName)
       ).toBe('figure-unlock-border-glow');
+      await expect.poll(() => card.evaluate(element =>
+        element.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished')
+      )).toBe(true);
+      const cardPositionAfterReveal = await card.evaluate(element => {
+        const rect = element.getBoundingClientRect();
+        const stage = element.closest('.figure-unlock-stage')!.getBoundingClientRect();
+        const overlay = element.closest('.figure-unlock-overlay')!;
+        const overlayRect = overlay.getBoundingClientRect();
+        const overlayStyle = getComputedStyle(overlay);
+        return {
+          figureId: element.querySelector<HTMLCanvasElement>('.figure-unlock-glb-canvas')?.dataset.figureId,
+          top: rect.top,
+          stageTop: stage.top,
+          stageHeight: stage.height,
+          overlayTop: overlayRect.top,
+          overlayHeight: overlayRect.height,
+          overlayPosition: overlayStyle.position,
+          overlayTransform: overlayStyle.transform,
+          viewportHeight: window.innerHeight,
+          scrollY: window.scrollY,
+          visualViewportTop: window.visualViewport?.offsetTop,
+          visualViewportHeight: window.visualViewport?.height,
+        };
+      });
+      expect(Math.abs(cardPositionAfterReveal.top - cardPositionBeforeReveal.top), JSON.stringify({
+        before: cardPositionBeforeReveal,
+        after: cardPositionAfterReveal,
+      })).toBeLessThan(1);
+      if (firstRevealedCardTop === null) {
+        firstRevealedCardTop = cardPositionAfterReveal.top;
+      } else {
+        expect(Math.abs(cardPositionAfterReveal.top - firstRevealedCardTop), JSON.stringify({
+          firstRevealedCardTop,
+          current: cardPositionAfterReveal,
+        })).toBeLessThan(1);
+      }
       if (cardIndex === 0) {
         const character = reveal.locator('.figure-unlock-glb-canvas');
         await expect(character).toHaveClass(/is-ready/, { timeout: 15_000 });
         await expect(reveal.locator('.figure-unlock-portrait')).toBeVisible();
+        await expect.poll(() => character.evaluate(canvas =>
+          canvas.getAnimations().every(animation => animation.playState === 'finished')
+        )).toBe(true);
+        const characterLayout = await character.evaluate(canvas => {
+          const canvasRect = canvas.getBoundingClientRect();
+          const faceRect = canvas.closest('.figure-unlock-card-front')!.getBoundingClientRect();
+          const cardRect = canvas.closest('.figure-unlock-card')!.getBoundingClientRect();
+          return {
+            widthRatio: canvasRect.width / faceRect.width,
+            cardWidthRatio: cardRect.width / window.innerWidth,
+            verticalCenterRatio: (canvasRect.top + canvasRect.height / 2 - faceRect.top) / faceRect.height,
+            fitsFace: canvasRect.left >= faceRect.left &&
+              canvasRect.right <= faceRect.right &&
+              canvasRect.top >= faceRect.top &&
+              canvasRect.bottom <= faceRect.bottom,
+          };
+        });
+        expect(characterLayout.widthRatio).toBeLessThan(0.8);
+        expect(characterLayout.cardWidthRatio).toBeGreaterThan(0.85);
+        expect(characterLayout.verticalCenterRatio).toBeGreaterThan(0.45);
+        expect(characterLayout.fitsFace).toBe(true);
       }
       const sparkRange = () =>
         sparks.locator('.figure-unlock-spark').first().evaluate(element => {
@@ -197,6 +363,49 @@ test.describe('touch reading progress', () => {
     await page.goto('/');
     const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
     await expect(checklist.getByRole('status')).toHaveText('點一下書卷切換整卷進度；長按可編輯個別章節。');
+    await expect(checklist.locator('.progress-checklist-intro-mobile')).toHaveText(
+      '按住滑鼠拖曳可連續選取一段書卷。長按書卷可逐章修正。'
+    );
+    await expect(checklist.locator('.progress-checklist-intro-desktop')).toBeHidden();
+  });
+
+  test('supports dragging across books with touch pointers', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
+    const books = checklist.locator('#progressBookChecklist .progress-book-button');
+    const start = await books.nth(0).boundingBox();
+    const end = await books.nth(2).boundingBox();
+    if (!start || !end) throw new Error('Expected the first books to be visible for touch range selection.');
+    await expect(books.nth(0)).toHaveCSS('touch-action', 'none');
+
+    await page.evaluate(({ startPoint, endPoint }) => {
+      const startX = startPoint.x + startPoint.width / 2;
+      const startY = startPoint.y + startPoint.height / 2;
+      const endX = endPoint.x + endPoint.width / 2;
+      const endY = endPoint.y + endPoint.height / 2;
+      const startButton = document.elementFromPoint(startX, startY)?.closest('.progress-book-button');
+      if (!(startButton instanceof HTMLButtonElement)) throw new Error('Touch drag did not start on a book.');
+      const pointer = (clientX: number, clientY: number) => ({
+        bubbles: true,
+        cancelable: true,
+        pointerId: 73,
+        pointerType: 'touch',
+        isPrimary: true,
+        button: 0,
+        clientX,
+        clientY,
+      });
+      startButton.dispatchEvent(new PointerEvent('pointerdown', pointer(startX, startY)));
+      document.dispatchEvent(new PointerEvent('pointermove', pointer(endX, endY)));
+      document.dispatchEvent(new PointerEvent('pointerup', pointer(endX, endY)));
+    }, { startPoint: start, endPoint: end });
+
+    for (let index = 0; index < 3; index += 1) {
+      await expect(books.nth(index)).toHaveClass(/is-complete/);
+    }
+    await expect(books.nth(3)).not.toHaveClass(/is-complete/);
   });
 });
 
@@ -1007,6 +1216,67 @@ test('offline access defaults on, can be disabled, and reports acknowledgements'
       .filter(path => path.endsWith('.json') || path.endsWith('.geojson'));
   });
   expect(offlineAssetKeysAfterDisable).toEqual([]);
+});
+
+test('resets reading progress and achievements after explicit confirmation', async ({ page }) => {
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await page.evaluate(() => {
+    const snapshot = window.mapBibleProgress.getSnapshot();
+    Object.assign(snapshot, {
+      completed: ['創世記:1'],
+      rewarded: ['創世記:1'],
+      unlockedAchievements: ['fixture-achievement'],
+      rewardedAchievements: ['fixture-achievement'],
+      tokens: 5,
+      seeds: 2,
+      houseLevel: 1,
+      unlockedFigures: ['abraham']
+    });
+    window.mapBibleProgress.applyCloudSnapshot(snapshot);
+    window.mapBibleSettings.openSettingsModal();
+  });
+
+  const settings = page.locator('#appSettingsDialog');
+  await expect(settings).toBeVisible();
+  const resetButton = settings.getByRole('button', { name: '重設進度與成就' });
+  const googleSignInButton = settings.getByRole('button', { name: '使用 Google 登入' });
+  const confirmation = settings.locator('#settingsResetProgressConfirm');
+  await expect(settings.locator('.app-settings-offline-text strong')).toHaveCSS('font-weight', '700');
+  await expect(resetButton).toHaveCSS('align-self', 'flow-end');
+  await expect(resetButton).toHaveCSS('width', await googleSignInButton.evaluate(button => getComputedStyle(button).width));
+  await expect(settings.locator('[data-i18n="settings.resetProgressDescription"]'))
+    .toContainText('將清除本機讀經進度、資源、建築、角色解鎖、遊戲統計與成就');
+  await resetButton.click();
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation).toContainText('此操作無法復原');
+  await expect(confirmation).toContainText('不會登出 Google');
+  await expect(confirmation.getByRole('button', { name: '永久清除' })).toHaveCSS('background-color', 'rgb(180, 35, 24)');
+  await expect(confirmation.locator('.app-settings-row-actions button').last())
+    .toHaveAttribute('id', 'settingsResetProgressConfirmBtn');
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  await expect(confirmation).toBeHidden();
+  expect((await page.evaluate(() => window.mapBibleProgress.getSnapshot())).completed).toEqual(['創世記:1']);
+
+  await resetButton.click();
+  await confirmation.getByRole('button', { name: '永久清除' }).click();
+  await expect(settings.locator('#settingsResetProgressStatus')).toContainText('已重設');
+  const progress = await page.evaluate(() => ({
+    snapshot: window.mapBibleProgress.getSnapshot(),
+    stored: JSON.parse(localStorage.getItem('mapbible-reading-progress'))
+  }));
+  expect(progress.snapshot.completed).toEqual([]);
+  expect(progress.snapshot.unlockedAchievements).toEqual([]);
+  expect(progress.snapshot.rewardedAchievements).toEqual([]);
+  expect(progress.snapshot.unlockedFigures).toEqual([]);
+  expect(progress.snapshot.tokens).toBe(0);
+  expect(progress.snapshot.houseLevel).toBe(0);
+  expect(progress.snapshot.miniGameStats.totalCorrect).toBe(0);
+  expect(progress.stored.completed).toEqual([]);
+  expect(progress.stored.unlockedAchievements).toEqual([]);
+  expect(progress.stored.rewardedAchievements).toEqual([]);
+  expect(progress.stored.tokens).toBe(0);
+  await expect(googleSignInButton).toBeVisible();
 });
 
 test('copies one or all open translations from a long-pressed verse', async ({ page }) => {

@@ -2052,7 +2052,10 @@ test('Questions use Google FAQ.csv first and fall back to Bible summaries withou
         requiredHeaders: ['created_at', 'question', 'keywords', 'answer', 'model']
     };
     const sandbox = {
-        window: { MAPBIBLE_REFERENCE_FEEDS: { faq: feed } },
+        window: {
+            MAPBIBLE_REFERENCE_FEEDS: { faq: feed },
+            parseChatCsv: async csv => Papa.parse(csv, { header: true, skipEmptyLines: 'greedy' })
+        },
         document: { addEventListener() {} },
         console: { error() {} },
         Papa,
@@ -4225,6 +4228,7 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
     const label = { textContent: '' };
     const indicator = {
         style: {},
+        getBoundingClientRect() { return { left: 20, width: 200, bottom: 400 }; },
         classList: {
             add(...names) { names.forEach(name => classes.add(name)); },
             remove(...names) { names.forEach(name => classes.delete(name)); },
@@ -4234,8 +4238,6 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
             }
         },
         querySelector(selector) { return selector === '.bible-chapter-pull-label' ? label : null; },
-        querySelectorAll() { return stars; },
-        appendChild(star) { stars.push(star); },
         addEventListener(type, listener) { indicatorListeners[type] = listener; },
         setPointerCapture() {}
     };
@@ -4244,8 +4246,15 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
         disabled: false,
         addEventListener() {}
     };
+    const sparkLayers = [];
     const timers = new Map();
     let nextTimerId = 0;
+    let randomSeed = 1234567;
+    const testMath = Object.create(Math);
+    testMath.random = () => {
+        randomSeed = (randomSeed * 16807) % 2147483647;
+        return randomSeed / 2147483647;
+    };
     const scrollContainer = {
         id: 'col-cuv',
         scrollHeight: 500,
@@ -4257,6 +4266,7 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
     const sandbox = {
         console,
         navigator: {},
+        Math: testMath,
         window: {
             addEventListener() {},
             setBibleChapterRead(value) {
@@ -4274,6 +4284,7 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
         document: {
             readyState: 'loading',
             addEventListener() {},
+            body: { appendChild(layer) { sparkLayers.push(layer); } },
             getElementById(id) {
                 if (id === 'bibleChapterPull-cuv') return indicator;
                 if (id === 'bibleChapterReadCheckbox') return checkbox;
@@ -4282,12 +4293,19 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
             createElement() {
                 const sparkProperties = {};
                 return {
+                    children: [],
                     style: {
                         left: '',
+                        top: '',
                         setProperty(name, value) { sparkProperties[name] = value; }
                     },
                     sparkProperties,
-                    remove() {}
+                    setAttribute() {},
+                    appendChild(spark) {
+                        this.children.push(spark);
+                        stars.push(spark);
+                    },
+                    remove() { this.removed = true; }
                 };
             }
         }
@@ -4354,11 +4372,25 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
     assert.equal(checkbox.checked, true);
     assert.equal(classes.has('is-celebrating'), true);
     assert.equal(stars.length, 40);
+    assert.equal(sparkLayers.length, 1);
+    assert.equal(sparkLayers[0].className, 'bible-chapter-completion-spark-layer');
     assert.equal(stars[0].className, 'bible-chapter-completion-spark');
-    assert.equal(stars[0].style.left, '20%');
-    assert.equal(stars[0].sparkProperties['--spark-distance'], '24vh');
-    assert.equal(stars[4].sparkProperties['--spark-distance'], '40vh');
-    assert.equal(stars[39].style.left, '80%');
+    const sparkPositions = stars.map(spark => Number.parseFloat(spark.style.left));
+    const sparkAngles = stars.map(spark => Number.parseFloat(spark.sparkProperties['--spark-angle']));
+    const sparkDistances = stars.map(spark => Number.parseFloat(spark.sparkProperties['--spark-distance']));
+    const sparkDelays = stars.map(spark => Number.parseFloat(spark.sparkProperties['--spark-delay']));
+    const sparkScales = stars.map(spark => Number.parseFloat(spark.sparkProperties['--spark-scale']));
+    assert.ok(new Set(sparkPositions).size > 30, 'sparks should start from varied bottom positions');
+    assert.ok(sparkPositions.every(position => position >= 36 && position <= 204));
+    assert.ok(new Set(sparkAngles).size > 30, 'sparks should use varied directions');
+    assert.ok(sparkAngles.every(angle => angle >= -48 && angle <= 48));
+    assert.ok(new Set(sparkDistances).size > 30, 'sparks should travel different distances');
+    assert.ok(sparkDistances.every(distance => distance >= 18 && distance <= 40));
+    assert.ok(new Set(sparkDelays).size > 30, 'sparks should launch with varied timing');
+    assert.ok(sparkDelays.every(delay => delay >= 0 && delay <= 280));
+    assert.ok(new Set(sparkScales).size > 20, 'sparks should use varied sizes');
+    assert.ok(sparkScales.every(scale => scale >= 0.75 && scale <= 1.35));
+    assert.equal(stars[0].style.top, '400px');
     assert.equal(label.textContent, '本章已完成！');
 
     checkbox.checked = false;
@@ -6599,9 +6631,9 @@ test('standardized 4-button entity action popup enforces family.csv rules and wi
     const appendChatStart = chatbotSource.indexOf('function appendChatMessage(');
     const appendAiChatStart = chatbotSource.indexOf('function appendFormattedAiChatMessage(');
     assert.ok(appendChatStart >= 0 && appendAiChatStart > appendChatStart);
-    assert.match(chatbotSource.slice(appendChatStart, appendAiChatStart), /window\.linkBibleEntitiesInElement\(message\)/);
-    assert.match(chatbotSource.slice(appendAiChatStart), /window\.linkBibleEntitiesInElement\(message\)/);
-    assert.match(bibleSource, /function bindBibleLinkEvents\(root = document\)/);
+    assert.match(chatbotSource.slice(appendChatStart, appendAiChatStart), /window\.linkBibleEntitiesInElement\(message, closeChatPanelForLink\)/);
+    assert.match(chatbotSource.slice(appendAiChatStart), /window\.linkBibleEntitiesInElement\(message, closeChatPanelForLink\)/);
+    assert.match(bibleSource, /function bindBibleLinkEvents\(root = document, beforeLinkAction\)/);
     assert.match(bibleSource, /bindBibleLinkEvents\(containerEl\);/);
 });
 

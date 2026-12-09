@@ -55,6 +55,7 @@ async function getExtractor() {
         extractorPromise = (async () => {
             const { pipeline, env } = await import('@huggingface/transformers');
             env.allowLocalModels = false;
+            env.backends.onnx.wasm.proxy = true;
             const extractor = await pipeline('feature-extraction', CHAT_SEMANTIC_MODEL_ID, {
                 dtype: 'q8'
             });
@@ -186,6 +187,6 @@ globalThis.__MAPBIBLE_CHAT_SEMANTIC__ = semanticApi;
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('mapbible:chat-opened', () => {
-        warmup();
+        setTimeout(warmup, 0);
     }, { once: true });
 }

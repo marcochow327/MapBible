@@ -56,6 +56,14 @@ const I18N_DICTIONARY = {
         'settings.title': '⚙️ 系統',
         'settings.generalTab': '設定',
         'settings.pageTour': '重看本頁導覽',
+        'settings.resetProgressTitle': '重設進度與成就',
+        'settings.resetProgressDescription': '將清除本機讀經進度、資源、建築、角色解鎖、遊戲統計與成就；已登入 Google 時也會同步重設，但不會登出 Google。',
+        'settings.resetProgressStart': '重設進度與成就',
+        'settings.resetProgressWarning': '此操作無法復原。若已登入 Google，請保持網路連線讓重設同步完成；不會登出 Google。',
+        'settings.resetProgressConfirm': '永久清除',
+        'settings.resetProgressCancel': '取消',
+        'settings.resetProgressSuccess': '本機讀經進度、資源、建築、角色解鎖、遊戲統計與成就已重設；若已登入 Google，雲端會同步更新，不會登出 Google。',
+        'settings.resetProgressError': '重設失敗，請檢查瀏覽器儲存空間後再試。',
         'settings.interfaceTab': '介面與畫質',
         'settings.acknowledgementsTab': '鳴謝',
         'settings.cloudTitle': 'Google 雲端同步',
@@ -112,6 +120,14 @@ const I18N_DICTIONARY = {
         'settings.title': '⚙️ System',
         'settings.generalTab': 'Settings',
         'settings.pageTour': 'Replay this page’s tour',
+        'settings.resetProgressTitle': 'Reset Progress & Achievements',
+        'settings.resetProgressDescription': 'Clears reading progress, resources, buildings, unlocked figures, game stats, and achievements on this device. If signed in, the reset also syncs to Google. You will stay signed in.',
+        'settings.resetProgressStart': 'Reset Progress & Achievements',
+        'settings.resetProgressWarning': 'This cannot be undone. If signed in to Google, stay online until the reset syncs. You will stay signed in.',
+        'settings.resetProgressConfirm': 'Reset permanently',
+        'settings.resetProgressCancel': 'Cancel',
+        'settings.resetProgressSuccess': 'Reading progress, resources, buildings, unlocked figures, game stats, and achievements were reset on this device. Google will sync the reset if signed in; you will stay signed in.',
+        'settings.resetProgressError': 'Reset failed. Check browser storage and try again.',
         'settings.interfaceTab': 'Interface & Graphics',
         'settings.acknowledgementsTab': 'Acknowledgements',
         'settings.cloudTitle': 'Google Cloud Sync',
@@ -581,6 +597,49 @@ function initializeAppSettings() {
     });
     document.getElementById('settingGraphicsFps')?.addEventListener('change', e => {
         updateSettings({ graphicsFps: Number(e.target.value) });
+    });
+
+    const resetProgressStart = document.getElementById('settingsResetProgressStart');
+    const resetProgressConfirmation = document.getElementById('settingsResetProgressConfirm');
+    const resetProgressConfirmButton = document.getElementById('settingsResetProgressConfirmBtn');
+    const resetProgressCancelButton = document.getElementById('settingsResetProgressCancelBtn');
+    const resetProgressStatus = document.getElementById('settingsResetProgressStatus');
+    resetProgressStart?.addEventListener('click', () => {
+        if (resetProgressStatus) {
+            resetProgressStatus.hidden = true;
+            resetProgressStatus.textContent = '';
+        }
+        if (resetProgressConfirmation) resetProgressConfirmation.hidden = false;
+        resetProgressConfirmButton?.focus();
+    });
+    resetProgressCancelButton?.addEventListener('click', () => {
+        if (resetProgressConfirmation) resetProgressConfirmation.hidden = true;
+        resetProgressStart?.focus();
+    });
+    resetProgressConfirmButton?.addEventListener('click', () => {
+        resetProgressConfirmButton.disabled = true;
+        try {
+            if (typeof window.mapBibleProgress?.resetProgress !== 'function') {
+                throw new Error('Reading progress reset is unavailable.');
+            }
+            window.mapBibleProgress.resetProgress();
+            if (resetProgressConfirmation) resetProgressConfirmation.hidden = true;
+            if (resetProgressStatus) {
+                const dictionary = I18N_DICTIONARY[currentSettings.language] || I18N_DICTIONARY['zh-TW'];
+                resetProgressStatus.textContent = dictionary['settings.resetProgressSuccess'];
+                resetProgressStatus.hidden = false;
+            }
+            resetProgressStart?.focus();
+        } catch (error) {
+            console.error('無法重設讀經進度與成就：', error);
+            if (resetProgressStatus) {
+                const dictionary = I18N_DICTIONARY[currentSettings.language] || I18N_DICTIONARY['zh-TW'];
+                resetProgressStatus.textContent = dictionary['settings.resetProgressError'];
+                resetProgressStatus.hidden = false;
+            }
+        } finally {
+            resetProgressConfirmButton.disabled = false;
+        }
     });
 
     document.getElementById('settingsGoogleSignIn')?.addEventListener('click', () => {

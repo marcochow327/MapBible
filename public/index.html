@@ -708,7 +708,14 @@
     <h2 id="progressChecklistTitle">修改進度</h2>
     <p id="progressChecklistFirstVisitIntro" hidden>你已經讀過哪些書卷或章節？可以現在登記，也可以稍後在「讀經進度與成就」修改。</p>
     <section id="progressBookListView">
-        <p class="progress-checklist-intro">點一下書卷標記整卷已讀；整卷已讀時再點可取消。按住滑鼠拖曳可連續選取一段書卷。長按書卷，或按 Shift+Enter，可逐章修正。完成後按右下「儲存進度」套用；「關閉」會放棄修改。每章獎勵只領取一次，取消勾選不會扣回已領取的獎勵。</p>
+        <p class="progress-checklist-intro">
+            <span class="progress-checklist-intro-line">點一下書卷標記整卷已讀；整卷已讀時再點可取消。</span>
+            <span class="progress-checklist-intro-mobile">按住滑鼠拖曳可連續選取一段書卷。長按書卷可逐章修正。</span>
+            <span class="progress-checklist-intro-desktop">按住滑鼠拖曳可連續選取一段書卷。長按書卷，或按 Shift+Enter，可逐章修正。</span>
+            <span class="progress-checklist-intro-spacer" aria-hidden="true"></span>
+            <span class="progress-checklist-intro-line">完成後按右下「儲存進度」套用；「關閉」會放棄修改。</span>
+            <span class="progress-checklist-intro-line">每章獎勵只領取一次，取消勾選不會扣回已領取的獎勵。</span>
+        </p>
         <div id="progressBookChecklist" class="progress-book-groups"></div>
     </section>
     <p id="progressChecklistFeedback" class="progress-checklist-feedback" role="status" aria-live="polite"></p>
@@ -781,7 +788,7 @@
     <div class="app-settings-group">
         <label for="offlineAccessCheckbox" class="app-settings-toggle app-settings-offline-row">
             <span class="app-settings-offline-text">
-                <span data-i18n="menu.offline">離線存取</span>
+                <strong data-i18n="menu.offline">離線存取</strong>
                 <span id="offlineAccessStatus" class="app-settings-status" aria-live="polite">已啟用</span>
             </span>
             <input id="offlineAccessCheckbox" type="checkbox" checked>
