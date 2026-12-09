@@ -15,7 +15,7 @@ export const CHARACTER_PROP_MAP = {
     deborah: ['scroll'],
     gideon: ['trumpet', 'shield'],
     ruth: ['sheaf'],
-    samson: ['shield'],
+    samson: ['', 'shield'],
     samuel: ['horn_oil', 'censer'],
     david: ['sling', 'harp'],
     solomon: ['balance'],

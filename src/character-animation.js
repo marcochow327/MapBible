@@ -19,9 +19,21 @@ const REVEAL_ACTION_PATTERNS = [
     ['spin', 'dance', 'cheer', 'clap', 'wave', 'jump'],
     ['clap', 'wave', 'spin', 'dance', 'jump', 'cheer']
 ];
+const PROP_CARD_ACTION_PATTERNS = [
+    ['propLook', 'propShift', 'propInspect', 'propLook'],
+    ['propShift', 'propLook', 'propNod', 'propInspect'],
+    ['propInspect', 'propShift', 'propLook', 'propNod'],
+    ['propNod', 'propInspect', 'propShift', 'propLook']
+];
+const PROP_REVEAL_ACTION_PATTERNS = [
+    ['propLook', 'propInspect', 'propShift', 'propNod', 'propLook', 'propShift'],
+    ['propShift', 'propLook', 'propNod', 'propInspect', 'propShift', 'propLook'],
+    ['propInspect', 'propNod', 'propLook', 'propShift', 'propInspect', 'propLook'],
+    ['propNod', 'propShift', 'propInspect', 'propLook', 'propNod', 'propShift']
+];
 export const ANIMATED_BONE_NAMES = [
     'Hips', 'Spine', 'Chest', 'Neck', 'Head',
-    'UpperArm.L', 'LowerArm.L', 'UpperArm.R', 'LowerArm.R', 'Hand.R',
+    'UpperArm.L', 'LowerArm.L', 'Hand.L', 'UpperArm.R', 'LowerArm.R', 'Hand.R',
     'UpperLeg.L', 'LowerLeg.L', 'UpperLeg.R', 'LowerLeg.R',
     'Foot.L', 'Foot.R'
 ];
@@ -29,6 +41,30 @@ export const ANIMATED_BONE_NAMES = [
 const _tmpQuat = new THREE.Quaternion();
 const _forearmBend = new THREE.Quaternion();
 const _bentForearmDirection = new THREE.Vector3();
+const _waveLift = new THREE.Quaternion();
+const _waveRoll = new THREE.Quaternion();
+const _waveHinge = new THREE.Quaternion();
+const _waveFlex = new THREE.Quaternion();
+const _waveDeviation = new THREE.Quaternion();
+const _waveTwist = new THREE.Quaternion();
+const _waveTwistAxis = new THREE.Vector3();
+const _waveSwingAxis = new THREE.Vector3();
+const _waveLongAxis = new THREE.Vector3();
+const _waveHandDelta = new THREE.Quaternion();
+const _waveHandTwist = new THREE.Quaternion();
+const _waveInverseTwist = new THREE.Quaternion();
+const _waveUnit = new THREE.Vector3();
+
+const WAVE_ARM_LIFT = 80 * Math.PI / 180;
+const WAVE_UPPER_ARM_ROLL = 60 * Math.PI / 180;
+const WAVE_ELBOW_BEND = 90 * Math.PI / 180;
+const WAVE_FOREARM_TWIST_LIMIT = 0.5;
+const WAVE_FOREARM_TWIST = 0;
+const WAVE_FOREARM_SWING = 10 * Math.PI / 180;
+const WAVE_WRIST_DEVIATION = 18 * Math.PI / 180;
+const WAVE_WRIST_FLEX = 5 * Math.PI / 180;
+const WAVE_SPEED = 8;
+const WAVE_PHASE_LAG = 0.5;
 
 function smoothstep(value) {
     const clamped = Math.max(0, Math.min(1, value));
@@ -43,6 +79,23 @@ function getHeldPoseEnvelope(progress, rampFraction = 0.18) {
     );
 }
 
+function getLongitudinalAxis(bone, preferredChildName) {
+    if (!bone) return null;
+    const children = bone.children.filter(candidate =>
+        candidate.isBone && (!preferredChildName || candidate.name === preferredChildName)
+    );
+    if (!children.length) return null;
+
+    const axis = children.reduce((sum, child) => sum.add(child.position), new THREE.Vector3());
+    return axis.lengthSq() > 0 ? axis.normalize() : null;
+}
+
+function getPerpendicularAxis(axis, reference) {
+    const perpendicular = reference.clone().addScaledVector(axis, -reference.dot(axis));
+    if (perpendicular.lengthSq() <= 1e-8) return null;
+    return perpendicular.normalize();
+}
+
 function hashFigureId(figureId) {
     let hash = 2166136261;
     for (const character of String(figureId || '')) {
@@ -52,14 +105,15 @@ function hashFigureId(figureId) {
     return hash >>> 0;
 }
 
-export function getCardAnimationCue(figureId, nowSec, slotOffset = 0) {
+export function getCardAnimationCue(figureId, nowSec, slotOffset = 0, hasProps = false) {
     const seed = hashFigureId(figureId);
     const cycleSeconds = CARD_ACTION_DURATION;
     const phaseOffset = (seed % 19) * 0.31 + (Number.isFinite(slotOffset) ? slotOffset : 0);
     const elapsed = Math.max(0, Number.isFinite(nowSec) ? nowSec : 0) + phaseOffset;
     const cycleIndex = Math.floor(elapsed / cycleSeconds);
     const cycleTime = elapsed - cycleIndex * cycleSeconds;
-    const pattern = CARD_ACTION_PATTERNS[seed % CARD_ACTION_PATTERNS.length];
+    const patterns = hasProps ? PROP_CARD_ACTION_PATTERNS : CARD_ACTION_PATTERNS;
+    const pattern = patterns[seed % patterns.length];
 
     if (cycleTime >= CARD_ACTION_DURATION) {
         return { action: 'idle', progress: 0 };
@@ -71,14 +125,15 @@ export function getCardAnimationCue(figureId, nowSec, slotOffset = 0) {
     };
 }
 
-export function getRevealAnimationCue(figureId, nowSec, slotOffset = 0) {
+export function getRevealAnimationCue(figureId, nowSec, slotOffset = 0, hasProps = false) {
     const seed = hashFigureId(figureId);
     const cycleSeconds = REVEAL_ACTION_DURATION + REVEAL_IDLE_PAUSE;
     const phaseOffset = (seed % 17) * 0.09 + (Number.isFinite(slotOffset) ? slotOffset : 0);
     const elapsed = Math.max(0, Number.isFinite(nowSec) ? nowSec : 0) + phaseOffset;
     const cycleIndex = Math.floor(elapsed / cycleSeconds);
     const cycleTime = elapsed - cycleIndex * cycleSeconds;
-    const pattern = REVEAL_ACTION_PATTERNS[seed % REVEAL_ACTION_PATTERNS.length];
+    const patterns = hasProps ? PROP_REVEAL_ACTION_PATTERNS : REVEAL_ACTION_PATTERNS;
+    const pattern = patterns[seed % patterns.length];
 
     if (cycleTime >= REVEAL_ACTION_DURATION) {
         return { action: 'idle', progress: 0 };
@@ -142,15 +197,52 @@ export function createCharacterAnimationState(bones) {
     }
 
     const forearmDirections = {};
+    const waveRig = {};
+    const armRestQuat = {};
     for (const side of PROP_HANDS) {
         const lowerArm = bones[`LowerArm.${side}`];
         const hand = bones[`Hand.${side}`];
+        const upperArm = bones[`UpperArm.${side}`];
+        for (const name of [`UpperArm.${side}`, `LowerArm.${side}`, `Hand.${side}`]) {
+            if (restQuat[name]) armRestQuat[name] = restQuat[name].clone();
+        }
+        const upperArmLongAxis = getLongitudinalAxis(upperArm, `LowerArm.${side}`);
+        const forearmLongAxis = getLongitudinalAxis(lowerArm, `Hand.${side}`);
+        const handLongAxis = getLongitudinalAxis(hand) || (
+            hand ? new THREE.Vector3(0, 1, 0) : null
+        );
+        const upperLiftAxis = upperArmLongAxis && localAxes[`UpperArm.${side}`]
+            ? getPerpendicularAxis(upperArmLongAxis, localAxes[`UpperArm.${side}`].z)
+            : null;
+        const forearmHingeAxis = forearmLongAxis && localAxes[`LowerArm.${side}`]
+            ? getPerpendicularAxis(forearmLongAxis, localAxes[`LowerArm.${side}`].z)
+            : null;
+        const handDeviationAxis = handLongAxis && localAxes[`Hand.${side}`]
+            ? getPerpendicularAxis(handLongAxis, localAxes[`Hand.${side}`].z)
+            : null;
+        const handFlexAxis = handLongAxis && handDeviationAxis
+            ? handLongAxis.clone().cross(handDeviationAxis).normalize()
+            : null;
+
         if (!lowerArm || !hand) continue;
         const direction = lowerArm.worldToLocal(hand.getWorldPosition(new THREE.Vector3()));
         if (direction.lengthSq() > 0) forearmDirections[side] = direction.normalize();
+
+        if (upperArmLongAxis && upperLiftAxis && forearmLongAxis && forearmHingeAxis &&
+            handLongAxis && handDeviationAxis && handFlexAxis) {
+            waveRig[side] = {
+                upperArmLongAxis,
+                upperLiftAxis,
+                forearmLongAxis,
+                forearmHingeAxis,
+                handLongAxis,
+                handDeviationAxis,
+                handFlexAxis
+            };
+        }
     }
 
-    return { restQuat, localAxes, forearmDirections };
+    return { restQuat, armRestQuat, localAxes, forearmDirections, waveRig };
 }
 
 export function createCharacterHandRig(bones) {
@@ -211,10 +303,53 @@ function poseRaisedArm(instance, side, envelope, wave = 0) {
     rotateBone(instance, `Hand.${side}`, 'z', wave * 0.4);
 }
 
-function animateWave(instance, progress) {
+function poseWaveArm(instance, side, envelope, wave, handWave, handFlex) {
+    const rig = instance.waveRig?.[side];
+    if (!rig || envelope === 0) return;
+    const sideSign = side === 'L' ? 1 : -1;
+    const upperArmName = `UpperArm.${side}`;
+    const forearmName = `LowerArm.${side}`;
+    const handName = `Hand.${side}`;
+    const restQuat = instance.armRestQuat || instance.restQuat;
+
+    _waveLift.setFromAxisAngle(rig.upperLiftAxis, sideSign * WAVE_ARM_LIFT * envelope);
+    _waveRoll.setFromAxisAngle(rig.upperArmLongAxis, sideSign * WAVE_UPPER_ARM_ROLL * envelope);
+    instance.bones[upperArmName].quaternion.copy(restQuat[upperArmName])
+        .multiply(_waveLift)
+        .multiply(_waveRoll);
+
+    const elbowAngle = WAVE_ELBOW_BEND * envelope + wave;
+    const forearmTwist = THREE.MathUtils.clamp(WAVE_FOREARM_TWIST * envelope, -WAVE_FOREARM_TWIST_LIMIT, WAVE_FOREARM_TWIST_LIMIT);
+    _waveHinge.setFromAxisAngle(rig.forearmHingeAxis, sideSign * elbowAngle);
+    _waveTwist.setFromAxisAngle(rig.forearmLongAxis, forearmTwist);
+    instance.bones[forearmName].quaternion.copy(restQuat[forearmName])
+        .multiply(_waveHinge)
+        .multiply(_waveTwist);
+
+    _waveDeviation.setFromAxisAngle(rig.handDeviationAxis, handWave * envelope);
+    _waveFlex.setFromAxisAngle(rig.handFlexAxis, handFlex * envelope);
+    _waveHandDelta.copy(_waveDeviation).multiply(_waveFlex).normalize();
+    _waveLongAxis.copy(rig.handLongAxis);
+    _waveUnit.set(_waveHandDelta.x, _waveHandDelta.y, _waveHandDelta.z);
+    _waveTwist.set(
+        _waveLongAxis.x * _waveUnit.dot(_waveLongAxis),
+        _waveLongAxis.y * _waveUnit.dot(_waveLongAxis),
+        _waveLongAxis.z * _waveUnit.dot(_waveLongAxis),
+        _waveHandDelta.w
+    ).normalize();
+    _waveInverseTwist.copy(_waveTwist).invert();
+    _waveHandDelta.multiply(_waveInverseTwist).normalize();
+    instance.bones[handName].quaternion.copy(restQuat[handName]).multiply(_waveHandDelta);
+}
+
+function animateWave(instance, progress, timeSec) {
     const envelope = getHeldPoseEnvelope(progress);
-    const wave = Math.sin(progress * Math.PI * 6) * 0.12 * envelope;
-    poseRaisedArm(instance, 'R', envelope, wave);
+    const wave = Math.sin(timeSec * WAVE_SPEED) * WAVE_FOREARM_SWING * envelope;
+    const handWave = Math.sin(timeSec * WAVE_SPEED - WAVE_PHASE_LAG) *
+        WAVE_WRIST_DEVIATION;
+    const handFlex = Math.sin(timeSec * WAVE_SPEED - WAVE_PHASE_LAG - 0.3) *
+        WAVE_WRIST_FLEX;
+    poseWaveArm(instance, 'R', envelope, wave, handWave, handFlex);
     rotateBone(instance, 'Head', 'y', Math.sin(progress * Math.PI * 2) * 0.06 * envelope);
 }
 
@@ -242,6 +377,40 @@ function animateLook(instance, progress) {
     instance.root.rotation.y += turn * 0.12;
     rotateBone(instance, 'Neck', 'y', turn * 0.2);
     rotateBone(instance, 'Head', 'y', turn * 0.42);
+}
+
+function animatePropLook(instance, progress, timeSec) {
+    const envelope = getCardAnimationEnvelope(progress);
+    const look = Math.sin(timeSec * 1.15);
+    const settle = Math.sin(timeSec * 0.55 + 0.6);
+    rotateBone(instance, 'Neck', 'y', look * 0.1 * envelope);
+    rotateBone(instance, 'Head', 'y', look * 0.2 * envelope);
+    rotateBone(instance, 'Head', 'x', settle * 0.025 * envelope);
+    rotateBone(instance, 'Spine', 'z', settle * 0.012 * envelope);
+}
+
+function animatePropInspect(instance, progress, timeSec) {
+    const envelope = getHeldPoseEnvelope(progress);
+    rotateBone(instance, 'Neck', 'x', 0.035 * envelope);
+    rotateBone(instance, 'Head', 'x', 0.09 * envelope);
+    rotateBone(instance, 'Head', 'y', Math.sin(timeSec * 0.8) * 0.035 * envelope);
+}
+
+function animatePropShift(instance, progress) {
+    const envelope = getCardAnimationEnvelope(progress);
+    const sway = Math.sin(progress * Math.PI * 2);
+    instance.root.rotation.y += sway * 0.025 * envelope;
+    rotateBone(instance, 'Hips', 'y', sway * 0.025 * envelope);
+    rotateBone(instance, 'Spine', 'z', -sway * 0.02 * envelope);
+    rotateBone(instance, 'Head', 'z', sway * 0.025 * envelope);
+}
+
+function animatePropNod(instance, progress, timeSec) {
+    const envelope = getHeldPoseEnvelope(progress);
+    const nod = Math.sin(progress * Math.PI * 2);
+    rotateBone(instance, 'Neck', 'x', nod * 0.04 * envelope);
+    rotateBone(instance, 'Head', 'x', nod * 0.075 * envelope);
+    rotateBone(instance, 'Head', 'y', Math.sin(timeSec * 0.7) * 0.025 * envelope);
 }
 
 function animateBow(instance, progress) {
@@ -323,6 +492,10 @@ const ANIMATION_FUNCTIONS = {
     wave: animateWave,
     walk: animateWalk,
     look: animateLook,
+    propLook: animatePropLook,
+    propInspect: animatePropInspect,
+    propShift: animatePropShift,
+    propNod: animatePropNod,
     bow: animateBow,
     gesture: animateGesture,
     jump: animateJump,
@@ -332,8 +505,8 @@ const ANIMATION_FUNCTIONS = {
     clap: animateClap
 };
 
-export function animateCharacterAction(instance, action, progress) {
-    ANIMATION_FUNCTIONS[action]?.(instance, progress);
+export function animateCharacterAction(instance, action, progress, timeSec = progress * REVEAL_ACTION_DURATION) {
+    ANIMATION_FUNCTIONS[action]?.(instance, progress, timeSec);
 }
 
 function poseCardPropArms(instance) {
@@ -382,7 +555,9 @@ export function animateCharacterInstance(instance, nowSec, {
     figureId,
     phase,
     pointerX,
-    shareElapsed
+    shareElapsed,
+    hasProps = Boolean(instance.holdingProps?.length),
+    shareAction = 'wave'
 }) {
     const { root, bones, restQuat } = instance;
     const t = nowSec + phase;
@@ -398,14 +573,17 @@ export function animateCharacterInstance(instance, nowSec, {
 
     let cue;
     if (shareElapsed >= 0 && shareElapsed < REVEAL_ACTION_DURATION) {
-        cue = { action: 'wave', progress: shareElapsed / REVEAL_ACTION_DURATION };
+        cue = {
+            action: hasProps ? 'propLook' : shareAction,
+            progress: shareElapsed / REVEAL_ACTION_DURATION
+        };
     } else if (animationMode === 'reveal' || shareElapsed >= 0) {
-        cue = getRevealAnimationCue(figureId, nowSec, phase);
+        cue = getRevealAnimationCue(figureId, nowSec, phase, hasProps);
     } else {
-        cue = getCardAnimationCue(figureId, nowSec, phase);
+        cue = getCardAnimationCue(figureId, nowSec, phase, hasProps);
     }
     const propArmPoses = poseCardPropArms(instance);
-    animateCharacterAction(instance, cue.action, cue.progress);
+    animateCharacterAction(instance, cue.action, cue.progress, shareElapsed >= 0 ? shareElapsed : t);
     restoreCardPropArms(propArmPoses);
     return cue;
 }

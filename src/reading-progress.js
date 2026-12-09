@@ -1282,9 +1282,11 @@ function createFigureShareActions(figure, characterCanvas) {
             type: 'image/png'
         });
         shareModalButton.disabled = false;
-        shareStatus.textContent = renderer.posterPose === 'wave'
-            ? 'PNG 分享卡已定格於角色揮手姿勢；正在準備 5 秒影片…'
-            : 'PNG 分享卡已就緒；正在準備 5 秒影片…';
+        shareStatus.textContent = renderer.posterPose === 'propLook'
+            ? 'PNG 分享卡已定格於自然側望姿勢；正在準備 5 秒影片…'
+            : renderer.posterPose === 'wave'
+                ? 'PNG 分享卡已定格於角色揮手姿勢；正在準備 5 秒影片…'
+                : 'PNG 分享卡已就緒；正在準備 5 秒影片…';
 
         if (!includeVideo || !canRecordFigureShareVideo()) {
             videoPreparationPending = false;
@@ -1306,9 +1308,11 @@ function createFigureShareActions(figure, characterCanvas) {
             const type = mimeType.split(';', 1)[0];
             const extension = type === 'video/mp4' ? 'mp4' : 'webm';
             videoFile = new File([blob], `${figure.id}-share.${extension}`, { type });
-            shareStatus.textContent = renderer.posterPose === 'wave'
-                ? '分享素材已就緒；照片定格於揮手姿勢，影片包含揮手與後續動作。'
-                : '分享素材已就緒；可儲存照片或影片。';
+            shareStatus.textContent = renderer.posterPose === 'propLook'
+                ? '分享素材已就緒；照片定格於自然側望姿勢，影片包含左右觀望與持道具動作。'
+                : renderer.posterPose === 'wave'
+                    ? '分享素材已就緒；照片定格於揮手姿勢，影片包含揮手與後續動作。'
+                    : '分享素材已就緒；可儲存照片或影片。';
         } catch (error) {
             if (error?.name === 'AbortError') return;
             console.error('無法製作角色解鎖分享影片：', error);
@@ -1427,6 +1431,7 @@ function showNextFigureUnlockReveal() {
     const glbCanvas = document.createElement('canvas');
     glbCanvas.className = 'figure-unlock-glb-canvas';
     glbCanvas.dataset.figureId = figure.id;
+    glbCanvas.dataset.props = JSON.stringify(figure.props || []);
     glbCanvas.setAttribute('aria-label', `${figure.name} 3D 角色；拖曳以旋轉`);
 
     const frontBadge = document.createElement('span');

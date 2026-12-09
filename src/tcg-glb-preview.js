@@ -174,14 +174,16 @@ function prepareCharacterInstance(gltf) {
     };
 }
 
-function animateInstance(slot, nowSec, shareElapsed) {
+function animateInstance(slot, nowSec, shareElapsed, shareAction) {
     if (!slot.instance) return;
     return animateCharacterInstance(slot.instance, nowSec, {
         animationMode: slot.animationMode,
         figureId: slot.figureId,
         phase: slot.phase,
         pointerX: slot.pointerX,
-        shareElapsed
+        shareElapsed,
+        hasProps: slot.props.length > 0 && cardPropsEnabled,
+        shareAction
     });
 }
 
@@ -375,12 +377,18 @@ function tick(nowMs) {
             activeSlots.delete(canvas);
             continue;
         }
-        const captureRequested = canvas.dataset.sharePoseRequested === 'wave';
+        const shareAction = canvas.dataset.sharePoseRequested;
+        const captureRequested = Boolean(shareAction);
         if (!captureRequested) slot.shareStartedAt = null;
         if ((!slot.visible && !captureRequested) || !slot.instance) continue;
         anyVisible = true;
         if (captureRequested && slot.shareStartedAt === null) slot.shareStartedAt = nowSec;
-        const cue = animateInstance(slot, nowSec, captureRequested ? nowSec - slot.shareStartedAt : undefined);
+        const cue = animateInstance(
+            slot,
+            nowSec,
+            captureRequested ? nowSec - slot.shareStartedAt : undefined,
+            shareAction
+        );
         slot.instance.root.rotation.y += slot.rotationY;
         if (captureRequested) {
             slot.canvas.dataset.animationAction = cue.action;

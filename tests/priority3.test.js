@@ -465,6 +465,20 @@ test('figure card animations are staggered and transition without idle gaps', as
     for (const action of ['jump', 'cheer', 'dance', 'wave', 'spin', 'clap']) {
         assert.ok(revealActions.includes(action), `unlock reveals should repeat the ${action} action`);
     }
+    const propCardActions = times.map(time =>
+        getCardAnimationCue('abraham', time, 0, true).action
+    );
+    const propRevealActions = times.map(time =>
+        getRevealAnimationCue('abraham', time, 0, true).action
+    );
+    for (const action of ['propLook', 'propShift', 'propInspect', 'propNod']) {
+        assert.ok(propCardActions.includes(action), `prop card previews should include ${action}`);
+        assert.ok(propRevealActions.includes(action), `prop unlock reveals should include ${action}`);
+    }
+    for (const action of ['wave', 'cheer', 'jump', 'spin', 'clap']) {
+        assert.ok(!propCardActions.includes(action), `prop card previews should avoid ${action}`);
+        assert.ok(!propRevealActions.includes(action), `prop unlock reveals should avoid ${action}`);
+    }
     for (let index = 1; index < revealTransitions.length; index += 1) {
         assert.notEqual(revealTransitions[index], revealTransitions[index - 1]);
     }
@@ -484,7 +498,7 @@ test('figure card animations are staggered and transition without idle gaps', as
 });
 
 async function assertRaisedArmPoses(figureId) {
-    const { Bone, Group, Matrix4, Vector3 } = await import('three');
+    const { Bone, Group, Matrix4, Quaternion, Vector3 } = await import('three');
     const {
         animateCharacterAction,
         animateCharacterInstance,
@@ -525,26 +539,67 @@ async function assertRaisedArmPoses(figureId) {
     root.updateMatrixWorld(true);
     const rightHandAtRest = bones['Hand.R'].getWorldPosition(new Vector3());
     const leftHandAtRest = bones['Hand.L'].getWorldPosition(new Vector3());
-    assert.ok(rightHandAtRest.x > rightHandBeforeRelaxation.x, 'right forearm should bend inward');
-    assert.ok(leftHandAtRest.x < leftHandBeforeRelaxation.x, 'left forearm should bend inward');
-    assert.ok(Math.abs(originalRightForearm.angleTo(animationState.restQuat['LowerArm.R']) - Math.PI / 18) < 1e-4);
-    assert.ok(Math.abs(originalLeftForearm.angleTo(animationState.restQuat['LowerArm.L']) - Math.PI / 18) < 1e-4);
+    if (['abraham', 'samson'].includes(figureId)) {
+        assert.ok(rightHandAtRest.x > rightHandBeforeRelaxation.x, 'right forearm should bend inward');
+        assert.ok(leftHandAtRest.x < leftHandBeforeRelaxation.x, 'left forearm should bend inward');
+        assert.ok(Math.abs(originalRightForearm.angleTo(animationState.restQuat['LowerArm.R']) - Math.PI / 18) < 1e-4);
+        assert.ok(Math.abs(originalLeftForearm.angleTo(animationState.restQuat['LowerArm.L']) - Math.PI / 18) < 1e-4);
+    }
     const shoulderPosition = bones['Shoulder.R'].getWorldPosition(new Vector3());
+    const getTwistAngle = (boneName, axis) => {
+        const relative = animationState.armRestQuat[boneName].clone().invert()
+            .multiply(bones[boneName].quaternion);
+        const vector = new Vector3(relative.x, relative.y, relative.z);
+        const twistVector = axis.clone().multiplyScalar(vector.dot(axis));
+        const twist = new Quaternion(
+            twistVector.x, twistVector.y, twistVector.z, relative.w
+        ).normalize();
+        return 2 * Math.atan2(
+            new Vector3(twist.x, twist.y, twist.z).dot(axis),
+            twist.w
+        );
+    };
     const assertNoForearmRoll = (side) => {
-        const name = `LowerArm.${side}`;
-        const relative = animationState.restQuat[name].clone().invert().multiply(bones[name].quaternion);
-        const forearmAxis = bones[name].worldToLocal(bones[`Hand.${side}`].getWorldPosition(new Vector3())).normalize();
-        const twist = new Vector3(relative.x, relative.y, relative.z).dot(forearmAxis);
-        assert.ok(Math.abs(twist) < 1e-5, `the ${side} forearm should bend without axial roll`);
+        const rig = animationState.waveRig[side];
+        const forearmTwist = getTwistAngle(`LowerArm.${side}`, rig.forearmLongAxis);
+        const handTwist = getTwistAngle(`Hand.${side}`, rig.handLongAxis);
+        assert.ok(Math.abs(forearmTwist) <= 0.5, `the ${side} forearm twist must remain under 0.5 radians`);
+        assert.ok(Math.abs(handTwist) < 1e-5, `the ${side} wrist must not twist around its longitudinal axis`);
     };
 
-    animateCharacterAction(instance, 'wave', 0.5);
+    animateCharacterAction(instance, 'wave', 0.5, 1.125);
     root.updateMatrixWorld(true);
     const handPosition = bones['Hand.R'].getWorldPosition(new Vector3());
 
     assert.ok(handPosition.x < shoulderPosition.x, 'the right hand should stay on the character right side');
     assert.ok(handPosition.y > shoulderPosition.y, 'the right hand should be raised above the shoulder');
     assert.ok(handPosition.z > shoulderPosition.z, 'the hand should stay in front, not move behind the character');
+    assertNoForearmRoll('R');
+    const wavePalmNormal = new Vector3(0, 0, 1).applyQuaternion(
+        bones['Hand.R'].getWorldQuaternion(new Quaternion())
+    );
+    assert.ok(wavePalmNormal.z < 0, 'the raised palm should face forward');
+    const upperArmTwist = Math.abs(getTwistAngle(
+        'UpperArm.R',
+        animationState.waveRig.R.upperArmLongAxis
+    ));
+    assert.ok(
+        upperArmTwist >= 50 * Math.PI / 180 &&
+            upperArmTwist <= 60 * Math.PI / 180 + 1e-5,
+        'the upper arm should absorb the intentional outward roll'
+    );
+
+    const forearmAtPeak = bones['LowerArm.R'].quaternion.clone();
+    const handAtPeak = bones['Hand.R'].quaternion.clone();
+    animateCharacterAction(instance, 'wave', 0.5, 1.3);
+    assert.ok(
+        forearmAtPeak.angleTo(bones['LowerArm.R'].quaternion) > 0.05,
+        'the forearm should oscillate while the arm is raised'
+    );
+    assert.ok(
+        handAtPeak.angleTo(bones['Hand.R'].quaternion) > 0.05,
+        'the wrist should trail the forearm wave'
+    );
     assertNoForearmRoll('R');
 
     for (const animationMode of ['ambient', 'reveal']) {
@@ -575,23 +630,25 @@ async function assertRaisedArmPoses(figureId) {
         );
     }
 
-    for (const [name, rotation] of Object.entries(animationState.restQuat)) {
-        bones[name].quaternion.copy(rotation);
-    }
-    root.position.set(0, 0, 0);
-    root.rotation.set(0, 0, 0);
-    animateCharacterAction(instance, 'cheer', 0.5);
-    root.updateMatrixWorld(true);
+    if (['abraham', 'samson'].includes(figureId)) {
+        for (const [name, rotation] of Object.entries(animationState.restQuat)) {
+            bones[name].quaternion.copy(rotation);
+        }
+        root.position.set(0, 0, 0);
+        root.rotation.set(0, 0, 0);
+        animateCharacterAction(instance, 'cheer', 0.5);
+        root.updateMatrixWorld(true);
 
-    for (const side of ['L', 'R']) {
-        const hand = bones[`Hand.${side}`].getWorldPosition(new Vector3());
-        const shoulder = bones[`Shoulder.${side}`].getWorldPosition(new Vector3());
-        assert.ok(hand.y > shoulder.y, `the ${side} cheering hand should be raised above the shoulder`);
-        assertNoForearmRoll(side);
+        for (const side of ['L', 'R']) {
+            const hand = bones[`Hand.${side}`].getWorldPosition(new Vector3());
+            const shoulder = bones[`Shoulder.${side}`].getWorldPosition(new Vector3());
+            assert.ok(hand.y > shoulder.y, `the ${side} cheering hand should be raised above the shoulder`);
+            assertNoForearmRoll(side);
+        }
     }
 }
 
-for (const figureId of ['abraham', 'samson']) {
+for (const figureId of Object.keys(CHARACTER_PROP_MAP)) {
     test(`right-hand wave and two-handed cheer raise the hands without forearm roll (${figureId})`,
         () => assertRaisedArmPoses(figureId));
 }
@@ -621,19 +678,20 @@ test('figure card props retain their configured grip through animation changes',
     };
     const actionTimes = {};
     for (let time = 0; time < 40; time += 0.01) {
-        const action = getCardAnimationCue('adam', time).action;
-        if (action === 'walk' || action === 'wave') actionTimes[action] = time;
-        if (actionTimes.walk !== undefined && actionTimes.wave !== undefined) break;
+        const action = getCardAnimationCue('adam', time, 0, true).action;
+        if (action === 'propLook' || action === 'propInspect') actionTimes[action] = time;
+        if (actionTimes.propLook !== undefined && actionTimes.propInspect !== undefined) break;
     }
-    assert.ok(actionTimes.walk !== undefined && actionTimes.wave !== undefined);
+    assert.ok(actionTimes.propLook !== undefined && actionTimes.propInspect !== undefined);
 
     const rotations = [];
-    for (const time of [actionTimes.walk, actionTimes.wave]) {
+    for (const time of [actionTimes.propLook, actionTimes.propInspect]) {
         animateCharacterInstance(instance, time, {
             animationMode: 'ambient',
             figureId: 'adam',
             phase: 0,
-            pointerX: 0
+            pointerX: 0,
+            hasProps: true
         });
         rotations.push({
             upperArm: bones['UpperArm.R'].quaternion.clone(),
@@ -2962,6 +3020,8 @@ test('new figure unlocks show the Bible Adventure card back before the character
     assert.ok(descendants.some(node =>
         node.className === 'figure-unlock-glb-canvas' && node.dataset.figureId === 'abraham'
     ));
+    const revealCanvas = descendants.find(node => node.className === 'figure-unlock-glb-canvas');
+    assert.deepEqual(JSON.parse(revealCanvas.dataset.props), [{ prop: 'staff', hand: 'R' }]);
     const card = descendants.find(node => node.className === 'figure-unlock-card');
     const stage = descendants.find(node => node.className === 'figure-unlock-stage');
     const dismissButton = descendants.find(node => node.className === 'figure-unlock-dismiss');

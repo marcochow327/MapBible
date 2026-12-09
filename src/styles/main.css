@@ -220,14 +220,11 @@ body {
     box-shadow: -5px 0 25px rgba(0,0,0,0.15); /* 增加陰影辨識度 */
 }
 
-#searchContainer {
-    max-width: 28rem;
-}
-
 /* 側邊欄：手機版 (Mobile) */
 @media (max-width: 767px) {
     #searchContainer {
         width: calc(100vw - 180px) !important;
+        max-width: 28rem;
     }
 
     #menuDropdown {

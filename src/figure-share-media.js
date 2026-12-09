@@ -236,7 +236,7 @@ function drawCardDetails(context, figure) {
     context.restore();
 }
 
-function waitForWavePose(characterCanvas, signal) {
+function waitForSharePose(characterCanvas, pose, signal) {
     return new Promise((resolve, reject) => {
         const view = characterCanvas.ownerDocument.defaultView;
         const Observer = view?.MutationObserver;
@@ -267,7 +267,7 @@ function waitForWavePose(characterCanvas, signal) {
         const checkPose = () => {
             const progress = Number(characterCanvas.dataset.animationProgress);
             if (
-                characterCanvas.dataset.animationAction === 'wave' &&
+                characterCanvas.dataset.animationAction === pose &&
                 progress >= 0.25 &&
                 progress <= 0.75
             ) {
@@ -330,12 +330,13 @@ export async function createFigureShareRenderer(figure, characterCanvas, signal)
     await new Promise(resolve => {
         requestAnimationFrame(() => requestAnimationFrame(resolve));
     });
+    let posterPose = null;
     if (characterCanvas) {
         if (signal?.aborted) throw new DOMException('Share capture was cancelled.', 'AbortError');
-        characterCanvas.dataset.sharePoseRequested = 'wave';
-        await waitForWavePose(characterCanvas, signal);
+        posterPose = figure.props?.length ? 'propLook' : 'wave';
+        characterCanvas.dataset.sharePoseRequested = posterPose;
+        await waitForSharePose(characterCanvas, posterPose, signal);
     }
-    const posterPose = characterCanvas ? characterCanvas.dataset.animationAction : null;
     renderFrame();
     const posterBlob = await new Promise((resolve, reject) => {
         canvas.toBlob(blob => {

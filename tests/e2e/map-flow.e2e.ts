@@ -318,8 +318,9 @@ test.describe('first visit reading progress', () => {
         const shareStatus = reveal.locator('.figure-unlock-share-status');
         const character = reveal.locator('.figure-unlock-glb-canvas');
         await expect(character).toHaveClass(/is-ready/, { timeout: 15_000 });
+        await expect(character).toHaveAttribute('data-props-ready', '1');
         await expect(openShareButton).toBeEnabled({ timeout: 30_000 });
-        await expect(shareStatus).toContainText('PNG 分享卡已定格於角色揮手姿勢');
+        await expect(shareStatus).toContainText('PNG 分享卡已定格於自然側望姿勢');
 
         await openShareButton.click();
         const shareModal = page.getByRole('dialog', { name: '分享' });
@@ -331,7 +332,7 @@ test.describe('first visit reading progress', () => {
           await expect(shareModal.getByRole('status')).toContainText('影片正在準備中');
         }
         await expect(saveVideoButton).toBeEnabled({ timeout: 15_000 });
-        await expect(shareStatus).toContainText('影片包含揮手與後續動作');
+        await expect(shareStatus).toContainText('影片包含左右觀望與持道具動作');
         expect(await shareModal.locator('.share-modal__action-label').allTextContents())
           .toEqual(['儲存照片', '儲存影片']);
         await expect(shareModal.locator('.share-modal__poster')).toHaveJSProperty('naturalWidth', 1080);
@@ -984,6 +985,10 @@ test('mobile biography search matches Bible reader width', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 844 });
   await expect(bibleLinkModeGroup).toBeHidden();
   await expect(page.locator('#bioModeContainer .bio-mode-link-toggles')).toBeVisible();
+  const desktopSearchWidth = await page.locator('#searchInputShell').evaluate(element =>
+    element.getBoundingClientRect().width
+  );
+  expect(desktopSearchWidth).toBeLessThanOrEqual(24 * 16);
 });
 
 test('switches Bible views and follows information references', async ({ page }) => {
@@ -1508,7 +1513,7 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
   expect(photo.files[0].size).toBeGreaterThan(0);
   if (canRecord) {
     await expect(saveVideoButton).toBeEnabled({ timeout: 20_000 });
-    await expect(shareStatus).toContainText('影片包含揮手與後續動作');
+    await expect(shareStatus).toContainText('影片包含左右觀望與持道具動作');
     await saveVideoButton.click();
     await expect.poll(async () => (await readShare()).files?.[0]?.name)
       .toMatch(/^abraham-share\.(mp4|webm)$/);
