@@ -20,3 +20,4 @@ window.MAPBIBLE_VENDOR_READY = Promise.resolve().then(() => {
   }
 });
 await window.MAPBIBLE_VENDOR_READY;
+window.dispatchEvent(new Event('mapbible:vendor-ready'));

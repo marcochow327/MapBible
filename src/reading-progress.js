@@ -1,5 +1,8 @@
+import { CHARACTER_PROP_MAP, PROP_HANDS } from './props.js';
+
 const READING_PROGRESS_STORAGE_KEY = 'mapbible-reading-progress';
 const READING_PROGRESS_VERSION = 5;
+let figureCardPropsEnabled = true;
 const TOTAL_BIBLE_CHAPTERS = 1189;
 const BASE_MAX_VILLAGERS = 8;
 const MAX_OFFLINE_CATCHUP_SECONDS = 8 * 3600;
@@ -111,6 +114,231 @@ const CITY_LANDMARKS = [
     }
 ];
 
+const BIBLICAL_FIGURE_ORDER = [
+    'adam', 'eve', 'noah', 'abraham', 'sarah', 'isaac', 'jacob', 'joseph',
+    'moses', 'aaron', 'miriam', 'joshua', 'deborah', 'gideon', 'samson', 'ruth',
+    'david', 'samuel', 'solomon', 'elijah', 'elisha', 'jonah', 'isaiah', 'jeremiah',
+    'nehemiah', 'ezra', 'esther', 'job', 'ezekiel', 'daniel', 'joseph_carpenter',
+    'mary', 'john_baptist', 'peter', 'john', 'matthew', 'mary_magdalene', 'paul',
+    'timothy', 'luke'
+];
+const BIBLICAL_FIGURE_ORDER_INDEX = new Map(
+    BIBLICAL_FIGURE_ORDER.map((id, index) => [id, index])
+);
+
+const FIGURE_STYLE_PRESETS = {
+    ancestor: { robeColor: '#8b6f47', accentColor: '#ead7a1', headgear: 'keffiyeh', element: 'starlight' },
+    prophet: { robeColor: '#365b73', accentColor: '#d8e7e8', headgear: 'wild_mantle', element: 'vision' },
+    leader: { robeColor: '#49644d', accentColor: '#e8c97a', headgear: 'sash_cap', element: 'rock' },
+    judge: { robeColor: '#7b4737', accentColor: '#e9c46a', headgear: 'sash_cap', element: 'fire' },
+    ruler: { robeColor: '#684760', accentColor: '#f2cc8f', headgear: 'crown', element: 'light' },
+    scribe: { robeColor: '#4b5c78', accentColor: '#e9dfc2', headgear: 'turban', element: 'light' },
+    faithful: { robeColor: '#6c584c', accentColor: '#d9c6a5', headgear: 'traveler', element: 'starlight' },
+    apostle: { robeColor: '#356477', accentColor: '#c9e2df', headgear: 'fisherman', element: 'water' },
+    witness: { robeColor: '#557164', accentColor: '#e6d9bd', headgear: 'halo_robe', element: 'heaven' }
+};
+
+function createAdditionalFigure({
+    id, name, title, role, icon, style, homeFacility, stats, requiredCount, books,
+    book, chapter, mapPos, mapPlace, bioPersonId, quote, murmurs
+}) {
+    const presentation = FIGURE_STYLE_PRESETS[style];
+    if (!presentation) throw new Error(`Unknown figure style "${style}" for "${id}"`);
+    return {
+        id, name, title, role, icon,
+        ...presentation,
+        homeFacility,
+        stats: { faith: stats[0], wisdom: stats[1], courage: stats[2], compassion: stats[3] },
+        requiredCount,
+        books,
+        requirementLabel: `閱讀《${books.join('／')}》${requiredCount} 章`,
+        book,
+        chapter,
+        mapPos,
+        mapPlace,
+        bioName: name,
+        bioPersonId,
+        quote,
+        murmurs
+    };
+}
+
+const ADDITIONAL_BIBLICAL_FIGURES = [
+    createAdditionalFigure({
+        id: 'adam', name: '亞當', title: '人類始祖', role: '先祖', icon: '🌱', style: 'ancestor',
+        homeFacility: 'garden', stats: [98, 84, 82, 86], requiredCount: 8, books: ['創世記'],
+        book: '創世記', chapter: 2, mapPos: [38.8568, 39.9463], mapPlace: '伊甸園', bioPersonId: 'Adam001',
+        quote: '神就照著自己的形像造人。',
+        murmurs: ['「願你記得自己按著神的形像受造，帶著尊嚴與盼望生活。」', '「園子裡的工作本來不難，直到蛇開始加入意見……」']
+    }),
+    createAdditionalFigure({
+        id: 'eve', name: '夏娃', title: '眾生之母', role: '先祖', icon: '🍎', style: 'ancestor',
+        homeFacility: 'grove', stats: [90, 86, 84, 94], requiredCount: 6, books: ['創世記'],
+        book: '創世記', chapter: 4, mapPos: [38.8568, 39.9463], mapPlace: '伊甸園', bioPersonId: 'Eve001',
+        quote: '我因耶和華得了一個男子。',
+        murmurs: ['「神看顧人的生命，也在失敗之後仍為人預備盼望。」', '「園裡的果子好多，偏偏那一棵最惹人注意……」']
+    }),
+    createAdditionalFigure({
+        id: 'sarah', name: '撒拉', title: '應許之母', role: '先祖', icon: '✨', style: 'ancestor',
+        homeFacility: 'grove', stats: [94, 86, 88, 92], requiredCount: 5, books: ['創世記'],
+        book: '創世記', chapter: 18, mapPos: [31.5326, 35.0998], mapPlace: '希伯崙', bioPersonId: 'Sarah001',
+        quote: '耶和華豈有難成的事嗎？',
+        murmurs: ['「等候應許的日子雖長，神的信實卻從不遲到。」', '「帳棚裡聽見自己笑出聲，後來真的抱著以撒笑了。」']
+    }),
+    createAdditionalFigure({
+        id: 'isaac', name: '以撒', title: '應許之子', role: '先祖', icon: '🐏', style: 'ancestor',
+        homeFacility: 'grove', stats: [91, 86, 84, 90], requiredCount: 6, books: ['創世記'],
+        book: '創世記', chapter: 22, mapPos: [31.2518, 34.7915], mapPlace: '別是巴', bioPersonId: 'Isaac001',
+        quote: '神必自己預備作燔祭的羊羔。',
+        murmurs: ['「在山上經歷供應之後，我更深知道神必預備。」', '「挖井常被人搶走？那就再挖一口，總會有安身之處。」']
+    }),
+    createAdditionalFigure({
+        id: 'jacob', name: '雅各', title: '以色列的先祖', role: '先祖', icon: '🪜', style: 'ancestor',
+        homeFacility: 'lumberyard', stats: [90, 92, 88, 86], requiredCount: 8, books: ['創世記'],
+        book: '創世記', chapter: 28, mapPos: [31.9300, 35.2400], mapPlace: '伯特利', bioPersonId: 'Jacob001',
+        quote: '耶和華真在這裡，我竟不知道！',
+        murmurs: ['「神在路上與我相遇，從此我的腳步不再一樣。」', '「拉班的羊群數到眼花，還好神記得每一隻。」']
+    }),
+    createAdditionalFigure({
+        id: 'joseph', name: '約瑟', title: '埃及宰相', role: '先祖', icon: '🌾', style: 'ruler',
+        homeFacility: 'treasury', stats: [96, 97, 94, 93], requiredCount: 8, books: ['創世記'],
+        book: '創世記', chapter: 50, mapPos: [30.0444, 31.2357], mapPlace: '埃及', bioPersonId: 'Joseph001',
+        quote: '神的意思原是好的，要保全許多人的性命。',
+        murmurs: ['「饒恕不是忘記苦難，而是相信神能使苦難帶出拯救。」', '「夢解完了，接下來還有七年糧倉要管理，不能偷懶。」']
+    }),
+    createAdditionalFigure({
+        id: 'aaron', name: '亞倫', title: '以色列首任大祭司', role: '祭司', icon: '🕯️', style: 'scribe',
+        homeFacility: 'sanctuary', stats: [88, 89, 84, 91], requiredCount: 8,
+        books: ['出埃及記', '利未記', '民數記'], book: '出埃及記', chapter: 28,
+        mapPos: [28.5392, 33.9750], mapPlace: '西乃山', bioPersonId: 'Aaron001',
+        quote: '耶和華的榮光向眾民顯現。',
+        murmurs: ['「事奉不是為自己求榮耀，而是忠心帶領百姓親近神。」', '「祭司衣袍的鈴鐺一響，大家就知道我又走到哪裡了。」']
+    }),
+    createAdditionalFigure({
+        id: 'miriam', name: '米利暗', title: '女先知與歌者', role: '先知', icon: '🥁', style: 'prophet',
+        homeFacility: 'plaza', stats: [91, 86, 89, 92], requiredCount: 5,
+        books: ['出埃及記', '民數記'], book: '出埃及記', chapter: 15,
+        mapPos: [28.5392, 33.9750], mapPlace: '西乃山', bioPersonId: 'Miriam001',
+        quote: '你們要歌頌耶和華，因他大大戰勝。',
+        murmurs: ['「過海之後，我們用歌聲記念神所成就的大事。」', '「手鼓一拿起來，連最安靜的人也想跟著拍兩下。」']
+    }),
+    createAdditionalFigure({
+        id: 'deborah', name: '底波拉', title: '女士師與先知', role: '士師／先知', icon: '🌴', style: 'prophet',
+        homeFacility: 'walls', stats: [96, 95, 92, 90], requiredCount: 6, books: ['士師記'],
+        book: '士師記', chapter: 4, mapPos: [31.9300, 35.2400], mapPlace: '以法蓮山地', bioPersonId: 'Deborah002',
+        quote: '興起！興起！底波拉！興起！興起！唱歌！',
+        murmurs: ['「勇敢回應神的呼召，祂必賜人同心前行的力量。」', '「棕樹下的諮詢時間開始了，請大家排好隊，別插隊喔。」']
+    }),
+    createAdditionalFigure({
+        id: 'gideon', name: '基甸', title: '三百勇士的士師', role: '士師', icon: '🔥', style: 'judge',
+        homeFacility: 'walls', stats: [91, 84, 95, 85], requiredCount: 6, books: ['士師記'],
+        book: '士師記', chapter: 7, mapPos: [32.1000, 35.3000], mapPlace: '俄弗拉', bioPersonId: 'Gideon001',
+        quote: '耶和華沙龍。',
+        murmurs: ['「得勝不在乎人數多少，乃在乎神的同在。」', '「夜裡拿著火把和角出發，記得先把水瓶放穩。」']
+    }),
+    createAdditionalFigure({
+        id: 'samson', name: '參孫', title: '力大無比的士師', role: '士師', icon: '💪', style: 'judge',
+        homeFacility: 'walls', stats: [82, 76, 98, 78], requiredCount: 6, books: ['士師記'],
+        book: '士師記', chapter: 16, mapPos: [31.7650, 34.9900], mapPlace: '瑣拉', bioPersonId: 'Samson001',
+        quote: '我雖然死，也與非利士人同死！',
+        murmurs: ['「力量是託付，不是任性行事的藉口。」', '「這城門真的很重……不過我今天不打算搬它。」']
+    }),
+    createAdditionalFigure({
+        id: 'samuel', name: '撒母耳', title: '先知與士師', role: '士師／先知', icon: '📯', style: 'prophet',
+        homeFacility: 'sanctuary', stats: [96, 93, 88, 91], requiredCount: 7,
+        books: ['撒母耳記上', '撒母耳記下'], book: '撒母耳記上', chapter: 3,
+        mapPos: [32.0560, 35.2900], mapPlace: '示羅', bioPersonId: 'Samuel001',
+        quote: '耶和華啊，請說，僕人敬聽！',
+        murmurs: ['「學習安靜聆聽，才聽得見神要我們走的方向。」', '「半夜聽見有人叫我，這次我記得先回答：請說。」']
+    }),
+    createAdditionalFigure({
+        id: 'elisha', name: '以利沙', title: '承接使命的先知', role: '先知', icon: '🫗', style: 'prophet',
+        homeFacility: 'garden', stats: [94, 93, 88, 92], requiredCount: 7,
+        books: ['列王紀上', '列王紀下'], book: '列王紀下', chapter: 6,
+        mapPos: [32.2723, 35.1903], mapPlace: '撒馬利亞', bioPersonId: 'Elisha001',
+        quote: '與我們同在的比與他們同在的更多。',
+        murmurs: ['「求神開我們的眼睛，看見祂比眼前困境更大。」', '「一小瓶油也能成為供應，別小看神手中的資源。」']
+    }),
+    createAdditionalFigure({
+        id: 'jeremiah', name: '耶利米', title: '流淚的先知', role: '先知', icon: '📜', style: 'prophet',
+        homeFacility: 'sanctuary', stats: [96, 94, 87, 95], requiredCount: 8,
+        books: ['耶利米書', '耶利米哀歌'], book: '耶利米書', chapter: 1,
+        mapPos: [31.8190, 35.2580], mapPlace: '亞拿突', bioPersonId: 'Jeremiah001',
+        quote: '我未將你造在腹中，我已曉得你。',
+        murmurs: ['「即使要傳講艱難的信息，也要存著盼望與憐憫。」', '「眼淚不是信心不足，有時正是仍然愛著百姓的記號。」']
+    }),
+    createAdditionalFigure({
+        id: 'ezra', name: '以斯拉', title: '律法文士', role: '祭司與文士', icon: '📖', style: 'scribe',
+        homeFacility: 'treasury', stats: [96, 98, 86, 90], requiredCount: 8,
+        books: ['以斯拉記', '尼希米記'], book: '以斯拉記', chapter: 7,
+        mapPos: [31.7767, 35.2345], mapPlace: '耶路撒冷', bioPersonId: 'Ezra001',
+        quote: '以斯拉定志考究遵行耶和華的律法。',
+        murmurs: ['「讀懂神的話，也要靠著恩典實踐出來。」', '「卷軸整理好了，現在輪到大家一起打開來讀。」']
+    }),
+    createAdditionalFigure({
+        id: 'job', name: '約伯', title: '受苦中的義人', role: '義人', icon: '🌄', style: 'faithful',
+        homeFacility: 'sanctuary', stats: [98, 91, 93, 92], requiredCount: 8, books: ['約伯記'],
+        book: '約伯記', chapter: 19, mapPos: [32.0000, 36.0000], mapPlace: '烏斯地', bioPersonId: 'Job002',
+        quote: '我知道我的救贖主活著。',
+        murmurs: ['「有些問題暫時沒有答案，仍可把自己交託給神。」', '「朋友來陪伴很好；若能少講幾句大道理就更好了。」']
+    }),
+    createAdditionalFigure({
+        id: 'ezekiel', name: '以西結', title: '異象中的先知', role: '先知', icon: '🌬️', style: 'prophet',
+        homeFacility: 'treasury', stats: [94, 96, 91, 88], requiredCount: 8, books: ['以西結書'],
+        book: '以西結書', chapter: 37, mapPos: [32.5364, 44.4208], mapPlace: '迦巴魯河邊', bioPersonId: 'Ezekiel001',
+        quote: '我又要將我的靈放在你們裡面，你們就要活了。',
+        murmurs: ['「枯骨也能重新站立，神的盼望不受絕境限制。」', '「異象看起來很奇妙，先記下來，再慢慢領受其中的信息。」']
+    }),
+    createAdditionalFigure({
+        id: 'joseph_carpenter', name: '約瑟（耶穌的養父）', title: '忠心的木匠', role: '義人', icon: '🪚', style: 'faithful',
+        homeFacility: 'lumberyard', stats: [95, 86, 91, 94], requiredCount: 6,
+        books: ['馬太福音', '路加福音'], book: '馬太福音', chapter: 2,
+        mapPos: [32.6996, 35.3035], mapPlace: '拿撒勒', bioPersonId: 'Joseph003',
+        quote: '約瑟就起來，夜間帶著小孩子和他母親往埃及去。',
+        murmurs: ['「在沒有人看見的日常裡忠心行事，也是重要的信仰。」', '「木工先量兩次再下鋸，保護家人也要步步謹慎。」']
+    }),
+    createAdditionalFigure({
+        id: 'john_baptist', name: '施洗約翰', title: '為主預備道路的先知', role: '先知', icon: '💧', style: 'prophet',
+        homeFacility: 'garden', stats: [95, 91, 98, 86], requiredCount: 8,
+        books: ['馬太福音', '馬可福音', '路加福音', '約翰福音'], book: '馬太福音', chapter: 3,
+        mapPos: [31.8350, 35.5500], mapPlace: '約旦河', bioPersonId: 'JohntheBaptist001',
+        quote: '看哪，神的羔羊，除去世人罪孽的！',
+        murmurs: ['「預備主的道路，也預備自己的心，讓祂在生命中居首位。」', '「曠野生活簡單，信息可不能含糊。」']
+    }),
+    createAdditionalFigure({
+        id: 'matthew', name: '馬太', title: '蒙召的福音作者', role: '使徒', icon: '✒️', style: 'apostle',
+        homeFacility: 'plaza', stats: [93, 95, 88, 90], requiredCount: 8,
+        books: ['馬太福音', '使徒行傳'], book: '馬太福音', chapter: 9,
+        mapPos: [32.8803, 35.5753], mapPlace: '迦百農', bioPersonId: 'Matthew001',
+        quote: '所以你們要去，使萬民作我的門徒。',
+        murmurs: ['「蒙召之後，舊帳本放下了，新的使命開始了。」', '「別只顧著算帳，也要記得數算恩典。」']
+    }),
+    createAdditionalFigure({
+        id: 'mary_magdalene', name: '抹大拉的馬利亞', title: '復活的首位見證人', role: '門徒／使徒', icon: '🌅', style: 'witness',
+        homeFacility: 'sanctuary', stats: [96, 88, 94, 98], requiredCount: 6,
+        books: ['馬太福音', '馬可福音', '路加福音', '約翰福音'], book: '約翰福音', chapter: 20,
+        mapPos: [32.8360, 35.5200], mapPlace: '抹大拉', bioPersonId: 'MaryMagdalene001',
+        quote: '我已經看見了主。',
+        murmurs: ['「悲傷的清晨有了新的盼望，我要把好消息告訴弟兄。」', '「天還沒亮就出門，幸好最重要的消息值得早起。」']
+    }),
+    createAdditionalFigure({
+        id: 'timothy', name: '提摩太', title: '忠心的年輕牧者', role: '使徒', icon: '📜', style: 'apostle',
+        homeFacility: 'plaza', stats: [94, 91, 88, 96], requiredCount: 6,
+        books: ['使徒行傳', '提摩太前書', '提摩太後書'], book: '提摩太前書', chapter: 4,
+        mapPos: [37.5773, 32.4653], mapPlace: '路司得', bioPersonId: 'Timothy001',
+        quote: '總要在言語、行為、愛心、信心、清潔上，都作信徒的榜樣。',
+        murmurs: ['「年輕不妨礙忠心，願你在每件小事上作榜樣。」', '「提摩太，記得照顧身體，也別忘了把信上的提醒讀完。」']
+    }),
+    createAdditionalFigure({
+        id: 'luke', name: '路加', title: '忠心的醫者與作者', role: '使徒', icon: '🩺', style: 'apostle',
+        homeFacility: 'sanctuary', stats: [93, 97, 87, 95], requiredCount: 8,
+        books: ['路加福音', '使徒行傳'], book: '路加福音', chapter: 1,
+        mapPos: [36.2021, 36.1604], mapPlace: '安提阿', bioPersonId: 'Luke001',
+        quote: '我既從起頭都詳細考察了，就定意要按著次序寫給你。',
+        murmurs: ['「仔細查考、按著次序記錄，讓讀者確知所領受的道理。」', '「今天先整理見證，再陪保羅走下一段路。」']
+    })
+];
+
 const BIBLICAL_FIGURES = [
     {
         id: 'abraham',
@@ -120,7 +348,6 @@ const BIBLICAL_FIGURES = [
         icon: '⛺',
         robeColor: '#d4a373',
         accentColor: '#f4e285',
-        prop: 'staff',
         headgear: 'keffiyeh',
         homeFacility: 'grove',
         element: 'starlight',
@@ -133,6 +360,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [31.5326, 35.0998],
         mapPlace: '希伯崙',
         bioName: '亞伯拉罕',
+        bioPersonId: 'Abraham001',
         quote: '你要離開本地、本族、父家，往我所要指示你的地去。',
         murmurs: [
             '「只要信靠主的應許，即使前路未明，每一步都有祂的同在與祝福。」',
@@ -149,7 +377,6 @@ const BIBLICAL_FIGURES = [
         icon: '🪨',
         robeColor: '#5c6f68',
         accentColor: '#e9c46a',
-        prop: 'staff',
         headgear: 'beard_hood',
         homeFacility: 'garden',
         element: 'water',
@@ -162,6 +389,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [28.5392, 33.9750],
         mapPlace: '西乃山',
         bioName: '摩西',
+        bioPersonId: 'Moses001',
         quote: '不要懼怕，只管站住！看耶和華今天向你們所要施行的救恩。',
         murmurs: [
             '「不要懼怕，只管站住！主今天仍然在你生命中為你開出紅海般的道路。」',
@@ -178,7 +406,6 @@ const BIBLICAL_FIGURES = [
         icon: '👑',
         robeColor: '#6d3b47',
         accentColor: '#f6bd60',
-        prop: 'harp',
         headgear: 'crown',
         homeFacility: 'sanctuary',
         element: 'music',
@@ -191,6 +418,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [31.7767, 35.2345],
         mapPlace: '耶路撒冷',
         bioName: '大衛',
+        bioPersonId: 'David001',
         quote: '耶和華是我的牧者，我必不致缺乏。',
         murmurs: [
             '「耶和華是我的牧者，願你今日的心靈安歇在青草地與可安歇的水邊。」',
@@ -207,7 +435,6 @@ const BIBLICAL_FIGURES = [
         icon: '🔥',
         robeColor: '#8c4a27',
         accentColor: '#f28482',
-        prop: 'flame',
         headgear: 'wild_mantle',
         homeFacility: 'walls',
         element: 'fire',
@@ -220,6 +447,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [32.7340, 35.0470],
         mapPlace: '迦密山',
         bioName: '以利亞',
+        bioPersonId: 'Elijah001',
         quote: '耶和華是神！耶和華是神！',
         murmurs: [
             '「在微小的聲音裡靜心聆聽，你會發現主從未離開，一直溫柔扶持你。」',
@@ -236,7 +464,6 @@ const BIBLICAL_FIGURES = [
         icon: '📜',
         robeColor: '#3d5a80',
         accentColor: '#e0fbfc',
-        prop: 'scroll',
         headgear: 'turban',
         homeFacility: 'treasury',
         element: 'light',
@@ -249,6 +476,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [31.7660, 35.2220],
         mapPlace: '耶路撒冷聖殿山',
         bioName: '以賽亞',
+        bioPersonId: 'Isaiah001',
         quote: '但那等候耶和華的必從新得力，他們必如鷹展翅上騰。',
         murmurs: [
             '「那等候耶和華的必從新得力，願你今天如鷹展翅上騰，奔跑卻不困倦。」',
@@ -265,7 +493,6 @@ const BIBLICAL_FIGURES = [
         icon: '🦁',
         robeColor: '#4a4e69',
         accentColor: '#f2cc8f',
-        prop: 'lamp',
         headgear: 'sash_cap',
         homeFacility: 'treasury',
         element: 'vision',
@@ -278,6 +505,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [32.5364, 44.4208],
         mapPlace: '巴比倫',
         bioName: '但以理',
+        bioPersonId: 'Daniel002',
         quote: '智慧人必發光，如同天上的光；那使多人歸義的，必發光如星。',
         murmurs: [
             '「無論環境如何變動，每日向神屈膝禱告，祂必賜下從上頭來的智慧與平安。」',
@@ -294,7 +522,6 @@ const BIBLICAL_FIGURES = [
         icon: '🔑',
         robeColor: '#2a6f97',
         accentColor: '#a9d6e5',
-        prop: 'keys',
         headgear: 'fisherman',
         homeFacility: 'garden',
         element: 'rock',
@@ -307,6 +534,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [32.8803, 35.5753],
         mapPlace: '迦百農',
         bioName: '彼得',
+        bioPersonId: 'Peter001',
         quote: '你是基督，是永生神的兒子。',
         murmurs: [
             '「將一切憂慮卸給神，因為祂顧念你；跌倒了也別灰心，主的愛總能重新堅固你。」',
@@ -323,7 +551,6 @@ const BIBLICAL_FIGURES = [
         icon: '✉️',
         robeColor: '#7f4f24',
         accentColor: '#dde5b6',
-        prop: 'scroll',
         headgear: 'traveler',
         homeFacility: 'plaza',
         element: 'wind',
@@ -336,6 +563,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [36.2021, 36.1604],
         mapPlace: '安提阿',
         bioName: '保羅',
+        bioPersonId: 'Paul001',
         quote: '我靠著那加給我力量的，凡事都能做。',
         murmurs: [
             '「我靠著那加給我力量的，凡事都能做；願主豐盛的恩典成為你今日的力量。」',
@@ -352,7 +580,6 @@ const BIBLICAL_FIGURES = [
         icon: '🕊️',
         robeColor: '#52796f',
         accentColor: '#cad2c5',
-        prop: 'star',
         headgear: 'halo_robe',
         homeFacility: 'sanctuary',
         element: 'heaven',
@@ -365,6 +592,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [37.3167, 26.5467],
         mapPlace: '拔摩海島',
         bioName: '約翰',
+        bioPersonId: 'John001',
         quote: '看哪，神的帳幕在人間。祂要與人同住，他們要作祂的子民。',
         murmurs: [
             '「神就是愛；願你今天深深體會主的同在，也在彼此相愛中經歷真實的喜樂。」',
@@ -381,7 +609,6 @@ const BIBLICAL_FIGURES = [
         icon: '🚢',
         robeColor: '#6c584c',
         accentColor: '#a98467',
-        prop: 'staff',
         headgear: 'beard_hood',
         homeFacility: 'lumberyard',
         element: 'water',
@@ -394,6 +621,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [39.7019, 44.2983],
         mapPlace: '亞拉臘山',
         bioName: '挪亞',
+        bioPersonId: 'Noah001',
         quote: '我把虹放在雲彩中，這就可作我與地立約的記號了。',
         murmurs: [
             '「天上的彩虹提醒我們，神的慈愛與立約永不改變，今日也安心交託吧。」',
@@ -410,7 +638,6 @@ const BIBLICAL_FIGURES = [
         icon: '🛡️',
         robeColor: '#7f3c2d',
         accentColor: '#e9c46a',
-        prop: 'staff',
         headgear: 'sash_cap',
         homeFacility: 'walls',
         element: 'rock',
@@ -423,6 +650,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [31.8700, 35.4430],
         mapPlace: '耶利哥',
         bioName: '約書亞',
+        bioPersonId: 'Joshua001',
         quote: '你當剛強壯膽！不要懼怕，也不要驚惶；因為你無論往哪裡去，耶和華你的神必與你同在。',
         murmurs: [
             '「剛強壯膽！無論今天面對什麼高牆，主必與你同在，領你得勝。」',
@@ -439,7 +667,6 @@ const BIBLICAL_FIGURES = [
         icon: '🌾',
         robeColor: '#bc6c25',
         accentColor: '#fefae0',
-        prop: 'scroll',
         headgear: 'keffiyeh',
         homeFacility: 'grove',
         element: 'starlight',
@@ -452,6 +679,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [31.7054, 35.2024],
         mapPlace: '伯利恆',
         bioName: '路得',
+        bioPersonId: 'Ruth001',
         quote: '你往哪裡去，我也往哪裡去；你的國就是我的國，你的神就是我的神。',
         murmurs: [
             '「願耶和華照你所行的賞賜你，你來投靠在祂翅膀下，必得著滿滿的恩典。」',
@@ -468,7 +696,6 @@ const BIBLICAL_FIGURES = [
         icon: '⚖️',
         robeColor: '#5e3a6e',
         accentColor: '#ffd166',
-        prop: 'lamp',
         headgear: 'crown',
         homeFacility: 'treasury',
         element: 'light',
@@ -481,6 +708,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [31.7781, 35.2354],
         mapPlace: '耶路撒冷聖殿',
         bioName: '所羅門',
+        bioPersonId: 'Solomon001',
         quote: '敬畏耶和華是智慧的開端；認識至聖者便是聰明。',
         murmurs: [
             '「你要專心仰賴耶和華，不可倚靠自己的聰明，祂必指引你今日的每一步。」',
@@ -497,7 +725,6 @@ const BIBLICAL_FIGURES = [
         icon: '🌟',
         robeColor: '#9b2226',
         accentColor: '#ee9b00',
-        prop: 'star',
         headgear: 'crown',
         homeFacility: 'plaza',
         element: 'heaven',
@@ -510,6 +737,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [32.1889, 48.2578],
         mapPlace: '書珊城',
         bioName: '以斯帖',
+        bioPersonId: 'Esther001',
         quote: '焉知你得了王后的位分，不是為現今的機會嗎？',
         murmurs: [
             '「神將你放在今日的位置必有美意，放膽倚靠祂，你必成為別人的祝福。」',
@@ -526,7 +754,6 @@ const BIBLICAL_FIGURES = [
         icon: '🧱',
         robeColor: '#3a5a40',
         accentColor: '#dad7cd',
-        prop: 'keys',
         headgear: 'traveler',
         homeFacility: 'walls',
         element: 'rock',
@@ -539,6 +766,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [31.7746, 35.2348],
         mapPlace: '耶路撒冷城牆',
         bioName: '尼希米',
+        bioPersonId: 'Nehemiah002',
         quote: '你們不要憂愁，因靠耶和華而得的喜樂是你們的力量。',
         murmurs: [
             '「靠耶和華而得的喜樂是我們的力量！無論重建多艱鉅，主必賜你堅持到底的恩典。」',
@@ -555,7 +783,6 @@ const BIBLICAL_FIGURES = [
         icon: '🐋',
         robeColor: '#1d3557',
         accentColor: '#a8dadc',
-        prop: 'scroll',
         headgear: 'fisherman',
         homeFacility: 'garden',
         element: 'water',
@@ -568,6 +795,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [36.3594, 43.1528],
         mapPlace: '尼尼微',
         bioName: '約拿',
+        bioPersonId: 'Jonah001',
         quote: '我遭遇患難求告耶和華，你就應允我；救恩出於耶和華。',
         murmurs: [
             '「即使走到最深的海底，只要回轉呼求主，祂滿有憐憫與恩典，必拉你上來。」',
@@ -584,7 +812,6 @@ const BIBLICAL_FIGURES = [
         icon: '🕯️',
         robeColor: '#457b9d',
         accentColor: '#f1faee',
-        prop: 'lamp',
         headgear: 'halo_robe',
         homeFacility: 'sanctuary',
         element: 'light',
@@ -597,6 +824,7 @@ const BIBLICAL_FIGURES = [
         mapPos: [32.6996, 35.3035],
         mapPlace: '拿撒勒',
         bioName: '馬利亞',
+        bioPersonId: 'Mary001',
         quote: '我心尊主為大，我靈以神我的救主為樂。',
         murmurs: [
             '「願你心尊主為大，將神的話語反覆思想存在心裡，必得著深沉的平安。」',
@@ -604,8 +832,27 @@ const BIBLICAL_FIGURES = [
             '「出於神的話，沒有一句不帶能力的；今日也以溫柔順服的心回應祂吧。」',
             '「迦拿婚宴冇酒嗰陣我一早知交俾佢就搞掂，唔使慌張嘅～」'
         ]
+    },
+    ...ADDITIONAL_BIBLICAL_FIGURES
+].map(figure => {
+    const propIds = CHARACTER_PROP_MAP[figure.id];
+    if (!Array.isArray(propIds) || propIds.length === 0) {
+        throw new Error(`Missing handheld prop mapping for biblical figure "${figure.id}"`);
     }
-];
+    if (propIds.length > PROP_HANDS.length) {
+        throw new Error(`Too many handheld props for biblical figure "${figure.id}"`);
+    }
+    const props = propIds.map((prop, index) => {
+        const hand = PROP_HANDS[index];
+        if (!prop || !PROP_HANDS.includes(hand)) {
+            throw new Error(`Invalid handheld prop mapping for biblical figure "${figure.id}"`);
+        }
+        return { prop, hand };
+    });
+    return { ...figure, props };
+}).sort((first, second) =>
+    BIBLICAL_FIGURE_ORDER_INDEX.get(first.id) - BIBLICAL_FIGURE_ORDER_INDEX.get(second.id)
+);
 
 const RESOURCE_LABELS = {
     wood: '木材（香柏木）',
@@ -684,6 +931,10 @@ let achievementToastTransitionTimer = null;
 let resourceRateNoticeFadeTimer = null;
 let achievementToastQueue = [];
 let achievementToastVisible = false;
+let figureUnlockRevealQueue = [];
+let figureUnlockRevealActive = false;
+let figureUnlockRevealWaiters = [];
+let figureUnlockRevealReturnFocus = null;
 let progressChecklistDraft = null;
 let progressChecklistActiveBook = '';
 
@@ -818,6 +1069,194 @@ function getFigureBookChapterCount(figure, completedSet) {
     return count;
 }
 
+function waitForFigureUnlockReveals() {
+    if (!figureUnlockRevealActive && figureUnlockRevealQueue.length === 0) {
+        return Promise.resolve();
+    }
+    return new Promise(resolve => figureUnlockRevealWaiters.push(resolve));
+}
+
+function resolveFigureUnlockRevealWaiters() {
+    if (figureUnlockRevealActive || figureUnlockRevealQueue.length > 0) return;
+    const waiters = figureUnlockRevealWaiters;
+    figureUnlockRevealWaiters = [];
+    waiters.forEach(resolve => resolve());
+}
+
+function showNextFigureUnlockReveal() {
+    if (
+        figureUnlockRevealActive ||
+        figureUnlockRevealQueue.length === 0 ||
+        !document.body ||
+        typeof document.createElement !== 'function'
+    ) return;
+
+    const figure = figureUnlockRevealQueue.shift();
+    const overlay = document.createElement('div');
+    overlay.className = 'figure-unlock-overlay';
+    overlay.tabIndex = -1;
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', `新角色解鎖：${figure.name}，${figure.title}`);
+
+    const stage = document.createElement('div');
+    stage.className = 'figure-unlock-stage';
+    const rays = document.createElement('div');
+    rays.className = 'figure-unlock-gold-rays';
+    rays.setAttribute('aria-hidden', 'true');
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'figure-unlock-card';
+    card.setAttribute('aria-label', `翻開${figure.name}的角色卡`);
+    card.setAttribute('aria-pressed', 'false');
+    const cardInner = document.createElement('div');
+    cardInner.className = 'figure-unlock-card-inner';
+
+    const back = document.createElement('div');
+    back.className = 'figure-unlock-card-face figure-unlock-card-back';
+    const backImage = document.createElement('img');
+    backImage.src = '/asset/zion3d/cards/bible-adventure-card-back.jpg';
+    backImage.alt = '';
+    backImage.draggable = false;
+    back.appendChild(backImage);
+
+    const front = document.createElement('div');
+    front.className = 'figure-unlock-card-face figure-unlock-card-front';
+    const portraitFallback = document.createElement('span');
+    portraitFallback.className = 'figure-unlock-portrait-fallback';
+    portraitFallback.textContent = figure.icon || '👤';
+    const portrait = document.createElement('img');
+    portrait.className = 'figure-unlock-portrait';
+    portrait.src = `/asset/zion3d/cards/${figure.id}.jpg`;
+    portrait.alt = `${figure.name} · ${figure.title}`;
+    portrait.draggable = false;
+    if (typeof portrait.addEventListener === 'function') {
+        portrait.addEventListener('error', () => {
+            portrait.hidden = true;
+        });
+    }
+    const glbCanvas = document.createElement('canvas');
+    glbCanvas.className = 'figure-unlock-glb-canvas';
+    glbCanvas.dataset.figureId = figure.id;
+    glbCanvas.setAttribute('aria-hidden', 'true');
+
+    const frontBadge = document.createElement('span');
+    frontBadge.className = 'figure-unlock-front-badge';
+    frontBadge.textContent = '✨ 新角色解鎖';
+    const frontDetails = document.createElement('div');
+    frontDetails.className = 'figure-unlock-front-details';
+    const title = document.createElement('h2');
+    title.textContent = `${figure.icon || '👤'} ${figure.name}`;
+    const subtitle = document.createElement('p');
+    subtitle.textContent = figure.title;
+    const quote = document.createElement('p');
+    quote.textContent = `「${figure.quote}」`;
+    frontDetails.append(title, subtitle, quote);
+    front.append(portraitFallback, portrait, glbCanvas, frontBadge, frontDetails);
+
+    const cardPrompt = document.createElement('span');
+    cardPrompt.className = 'figure-unlock-card-prompt';
+    cardPrompt.textContent = '點擊卡片翻開，迎接新角色！';
+    const sparks = document.createElement('span');
+    sparks.className = 'figure-unlock-sparks';
+    sparks.setAttribute('aria-hidden', 'true');
+    for (let index = 0; index < 40; index += 1) {
+        const spark = document.createElement('span');
+        spark.className = 'figure-unlock-spark';
+        spark.style.cssText = `--spark-angle:${index * 9}deg;--spark-delay:${(index % 10) * 12}ms;`;
+        sparks.appendChild(spark);
+    }
+    cardInner.append(back, front);
+    card.append(cardInner, cardPrompt);
+    const dismissButton = document.createElement('button');
+    dismissButton.type = 'button';
+    dismissButton.className = 'figure-unlock-dismiss';
+    dismissButton.hidden = true;
+    dismissButton.textContent = '繼續';
+    dismissButton.setAttribute('aria-label', `關閉${figure.name}解鎖動畫`);
+    stage.append(rays, sparks, card, dismissButton);
+    overlay.appendChild(stage);
+
+    let glbPreviewStarted = false;
+    let disposeGlbPreview = () => {};
+    const startGlbPreview = () => {
+        if (glbPreviewStarted || !glbCanvas.isConnected) return;
+        glbPreviewStarted = true;
+        import('./tcg-glb-preview.js')
+            .then(({ mountTcgGlbRevealPreview }) => {
+                if (!glbCanvas.isConnected) return;
+                disposeGlbPreview = mountTcgGlbRevealPreview(glbCanvas, () => {
+                    portraitFallback.hidden = true;
+                });
+            })
+            .catch(error => {
+                console.error('無法載入角色卡 3D 動畫：', error);
+            });
+    };
+    cardInner.addEventListener('transitionend', event => {
+        if (event.propertyName === 'transform') startGlbPreview();
+    });
+
+    card.addEventListener('click', () => {
+        if (card.classList.contains('is-revealed')) return;
+        card.classList.add('is-revealed');
+        card.setAttribute('aria-pressed', 'true');
+        card.setAttribute('aria-label', `${figure.name}，${figure.title}`);
+        stage.classList.add('is-revealed');
+        dismissButton.hidden = false;
+        const prefersReducedMotion = typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (prefersReducedMotion) {
+            startGlbPreview();
+        } else {
+            window.setTimeout(startGlbPreview, 1200);
+        }
+    });
+
+    let closing = false;
+    const closeReveal = () => {
+        if (closing) return;
+        closing = true;
+        overlay.classList.add('is-closing');
+        window.setTimeout(() => {
+            disposeGlbPreview();
+            overlay.remove();
+            figureUnlockRevealActive = false;
+            if (figureUnlockRevealQueue.length > 0) {
+                window.setTimeout(showNextFigureUnlockReveal, 220);
+            } else {
+                if (figureUnlockRevealReturnFocus?.isConnected) {
+                    figureUnlockRevealReturnFocus.focus?.();
+                }
+                figureUnlockRevealReturnFocus = null;
+                resolveFigureUnlockRevealWaiters();
+            }
+        }, 260);
+    };
+
+    dismissButton.addEventListener('click', closeReveal);
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) closeReveal();
+    });
+    overlay.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeReveal();
+    });
+
+    document.body.appendChild(overlay);
+    figureUnlockRevealActive = true;
+    card.focus?.();
+}
+
+function showFigureUnlockReveal(figure) {
+    if (!document.body || typeof document.createElement !== 'function') return;
+    if (!figureUnlockRevealActive && figureUnlockRevealQueue.length === 0) {
+        figureUnlockRevealReturnFocus = document.activeElement;
+    }
+    figureUnlockRevealQueue.push(figure);
+    showNextFigureUnlockReveal();
+}
+
 function reconcileUnlockedFigures(showToast = false) {
     const completedSet = new Set(readingProgress.completed);
     const unlockedSet = new Set(readingProgress.unlockedFigures);
@@ -847,6 +1286,7 @@ function reconcileUnlockedFigures(showToast = false) {
                 title: `${figure.icon} 聖城迎來：${figure.name}（${figure.title}）`,
                 description: `「${figure.quote}」\n獎勵：木材 +10 · 石材 +10 · 銀幣 +5 · 金幣 +1`
             });
+            showFigureUnlockReveal(figure);
         });
     }
     return newlyUnlocked;
@@ -1051,8 +1491,8 @@ function updateChapterCompletion(key, isRead, deferAchievementUpdates = false) {
         removeIncompleteAchievements();
     }
 
-    if (isRead && !alreadyCompleted) {
-        reconcileUnlockedFigures(!deferAchievementUpdates);
+    if (isRead && !alreadyCompleted && !deferAchievementUpdates) {
+        reconcileUnlockedFigures(true);
     }
 
     return {
@@ -1482,54 +1922,97 @@ function renderFigures() {
         countEl.textContent = `${unlockedCount} / ${figures.length} 位已進駐`;
     }
     if (!grid) return;
+    const figureStateSignature = JSON.stringify(
+        figures.map(({ id, unlocked, currentCount }) => [id, unlocked, currentCount])
+    );
+    if (grid.dataset.figureStateSignature === figureStateSignature &&
+        grid.children.length === figures.length) {
+        return;
+    }
+    grid.dataset.figureStateSignature = figureStateSignature;
     grid.replaceChildren();
 
-    figures.forEach(figure => {
+    figures.forEach((figure, idx) => {
         const card = document.createElement('article');
         card.className = `progress-figure-card ${figure.unlocked ? 'is-unlocked' : 'is-locked'}`;
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+        card.setAttribute('aria-label', `${figure.name} 角色卡，點擊翻面`);
 
-        const header = document.createElement('div');
-        header.className = 'progress-figure-header';
+        const inner = document.createElement('div');
+        inner.className = 'tcg-card-inner';
 
+        // === FRONT FACE ===
+        const front = document.createElement('div');
+        front.className = 'tcg-card-face tcg-card-front';
+
+        const topBar = document.createElement('div');
+        topBar.className = 'tcg-top-bar';
+
+        const basicBadge = document.createElement('span');
+        basicBadge.className = 'tcg-basic-badge';
+        basicBadge.textContent = 'BASIC';
+
+        const name = document.createElement('h3');
+        name.textContent = figure.name;
+
+        const hpWrap = document.createElement('div');
+        hpWrap.className = 'tcg-hp-wrap';
+        const hp = document.createElement('span');
+        hp.className = 'tcg-hp';
+        hp.innerHTML = `<small>HP</small> ${figure.stats?.faith ?? 80}`;
         const avatar = document.createElement('span');
         avatar.className = 'progress-figure-avatar';
         avatar.textContent = figure.unlocked ? figure.icon : '🔒';
+        hpWrap.append(hp, avatar);
 
-        const meta = document.createElement('div');
-        const name = document.createElement('h3');
-        name.textContent = `${figure.name} · ${figure.title}`;
-        const role = document.createElement('span');
-        role.className = 'progress-figure-role';
-        role.textContent = figure.unlocked ? `已進駐聖城（${figure.mapPlace}）` : figure.requirementLabel;
-        meta.append(name, role);
-        header.append(avatar, meta);
-        if (figure.unlocked && typeof card.addEventListener === 'function') {
-            const focusFigureInTown = () => {
-                window.mapBibleSettings?.closeZionPanels?.();
-                window.mapBibleZion3D?.inspectFigure?.(figure.id);
-            };
-            header.classList.add('is-clickable');
-            header.tabIndex = 0;
-            header.setAttribute('role', 'button');
-            header.setAttribute('aria-label', `前往聖城查看${figure.name}`);
-            header.addEventListener('keydown', event => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                focusFigureInTown();
-            });
-            card.addEventListener('click', event => {
-                if (event.target.closest?.('.progress-figure-actions')) return;
-                focusFigureInTown();
+        topBar.append(basicBadge, name, hpWrap);
+
+        const banner = document.createElement('div');
+        banner.className = 'tcg-location-banner';
+        banner.textContent = figure.unlocked ? `已進駐聖城（${figure.mapPlace}）` : figure.requirementLabel;
+
+        const artFrame = document.createElement('div');
+        artFrame.className = 'tcg-art-frame';
+        const artFallback = document.createElement('div');
+        artFallback.className = 'tcg-art-fallback';
+        artFallback.textContent = figure.unlocked ? figure.icon : '';
+        const artImg = document.createElement('img');
+        artImg.className = 'tcg-art-img';
+        artImg.src = `/asset/zion3d/cards/${figure.id}.jpg`;
+        artImg.alt = `${figure.name} · ${figure.title}`;
+        artImg.loading = 'lazy';
+        if (typeof artImg.addEventListener === 'function') {
+            artImg.addEventListener('error', () => {
+                artImg.style.display = 'none';
             });
         }
+        artFrame.append(artFallback, artImg);
+        if (figure.unlocked) {
+            const glbCanvas = document.createElement('canvas');
+            glbCanvas.className = 'tcg-glb-canvas';
+            glbCanvas.dataset.figureId = figure.id;
+            glbCanvas.dataset.props = JSON.stringify(figure.props || []);
+            artFrame.append(glbCanvas);
+        } else {
+            const lockVisual = document.createElement('span');
+            lockVisual.className = 'tcg-locked-visual';
+            lockVisual.setAttribute('aria-hidden', 'true');
+            const lock = document.createElement('span');
+            lock.className = 'tcg-lock-3d';
+            const shackle = document.createElement('span');
+            shackle.className = 'tcg-lock-shackle';
+            const body = document.createElement('span');
+            body.className = 'tcg-lock-body';
+            const keyhole = document.createElement('span');
+            keyhole.className = 'tcg-lock-keyhole';
+            body.append(keyhole);
+            lock.append(shackle, body);
+            lockVisual.append(lock);
+            artFrame.append(lockVisual);
+        }
 
-        const quote = document.createElement('p');
-        quote.className = 'progress-figure-quote';
-        quote.textContent = figure.unlocked
-            ? `「${figure.quote}」`
-            : `解鎖進度：${figure.currentCount} / ${figure.requiredCount} 章`;
-
-        card.append(header, quote);
+        front.append(topBar, banner, artFrame);
 
         if (figure.stats) {
             const statsRow = document.createElement('div');
@@ -1563,8 +2046,64 @@ function renderFigures() {
                 item.append(head, track);
                 statsRow.appendChild(item);
             });
-            card.appendChild(statsRow);
+            front.appendChild(statsRow);
         }
+
+        const quote = document.createElement('p');
+        quote.className = 'progress-figure-quote tcg-quote-box';
+        quote.textContent = figure.unlocked
+            ? `「${figure.quote}」`
+            : `解鎖進度：${figure.currentCount} / ${figure.requiredCount} 章`;
+
+        const footer = document.createElement('div');
+        footer.className = 'tcg-footer';
+        const numSpan = document.createElement('span');
+        numSpan.textContent = `No. ${String(idx + 1).padStart(3, '0')}/${String(figures.length).padStart(3, '0')} ★`;
+        const title = document.createElement('span');
+        title.className = 'tcg-footer-title';
+        title.textContent = figure.title;
+        footer.append(numSpan, title);
+        if (figure.unlocked) {
+            const findBtn = document.createElement('button');
+            findBtn.type = 'button';
+            findBtn.className = 'tcg-find-btn';
+            findBtn.textContent = `🔍 找${figure.name}`;
+            if (typeof findBtn.addEventListener === 'function') {
+                findBtn.addEventListener('click', event => {
+                    event.stopPropagation();
+                    window.mapBibleSettings?.closeZionPanels?.();
+                    window.mapBibleZion3D?.inspectFigure?.(figure.id);
+                });
+            }
+            footer.append(findBtn);
+        } else {
+            const lockSpan = document.createElement('span');
+            lockSpan.textContent = '尚未解鎖';
+            footer.append(lockSpan);
+        }
+
+        front.append(quote, footer);
+
+        // === BACK FACE ===
+        const back = document.createElement('div');
+        back.className = 'tcg-card-face tcg-card-back';
+
+        const backHeader = document.createElement('div');
+        backHeader.className = 'tcg-back-header';
+        const backTitle = document.createElement('h3');
+        backTitle.textContent = `${figure.unlocked ? figure.icon : '🔒'} ${figure.name} · ${figure.title}`;
+        const flipHint = document.createElement('span');
+        flipHint.className = 'tcg-flip-hint';
+        flipHint.textContent = '↻ 點擊翻回正面';
+        backHeader.append(backTitle, flipHint);
+
+        const backMeta = document.createElement('p');
+        backMeta.className = 'tcg-back-meta';
+        backMeta.textContent = figure.unlocked
+            ? `常駐聖城：${figure.mapPlace}｜「${figure.quote}」`
+            : `尚未解鎖：${figure.requirementLabel}（${figure.currentCount} / ${figure.requiredCount} 章）`;
+
+        back.append(backHeader, backMeta);
 
         if (figure.unlocked) {
             const actions = document.createElement('div');
@@ -1598,17 +2137,57 @@ function renderFigures() {
             if (typeof bioBtn.addEventListener === 'function') {
                 bioBtn.addEventListener('click', () => {
                     if (typeof window.openFigureBio === 'function') {
-                        window.openFigureBio(figure.bioName);
+                        window.openFigureBio(figure.bioPersonId || figure.bioName);
                     }
                 });
             }
 
-            actions.append(readBtn, mapBtn, bioBtn);
-            card.appendChild(actions);
+            const zionBtn = document.createElement('button');
+            zionBtn.type = 'button';
+            zionBtn.textContent = '🏛️ 前往聖城查看';
+            if (typeof zionBtn.addEventListener === 'function') {
+                zionBtn.addEventListener('click', () => {
+                    window.mapBibleSettings?.closeZionPanels?.();
+                    window.mapBibleZion3D?.inspectFigure?.(figure.id);
+                });
+            }
+
+            actions.append(readBtn, mapBtn, bioBtn, zionBtn);
+            back.appendChild(actions);
+        }
+
+        inner.append(front, back);
+        card.appendChild(inner);
+
+        if (typeof card.addEventListener === 'function') {
+            const toggleFlip = () => {
+                card.classList.toggle('is-flipped');
+            };
+            card.addEventListener('click', event => {
+                if (event.target.closest?.('.progress-figure-actions button, .tcg-find-btn')) return;
+                toggleFlip();
+            });
+            card.addEventListener('keydown', event => {
+                if (event.target.closest?.('.progress-figure-actions button, .tcg-find-btn')) return;
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                toggleFlip();
+            });
         }
 
         grid.appendChild(card);
     });
+
+    if (typeof IntersectionObserver !== 'undefined') {
+        import('./tcg-glb-preview.js')
+            .then(({ mountTcgGlbPreviews, setTcgGlbPropsEnabled }) => {
+                setTcgGlbPropsEnabled(figureCardPropsEnabled);
+                mountTcgGlbPreviews(grid);
+            })
+            .catch(error => {
+                console.error('Unable to mount 3D figure card previews.', error);
+            });
+    }
 }
 
 function renderOfflineBanner() {
@@ -2590,6 +3169,7 @@ function collectActiveTime() {
 
 window.mapBibleProgress = {
     openProgressChecklist,
+    waitForFigureUnlockReveals,
     getSnapshot() {
         if (readingProgressStorageError) return null;
         return JSON.parse(JSON.stringify(readingProgress));
@@ -2663,6 +3243,24 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-resource-rate]').forEach(button => {
         button.addEventListener('click', () => showResourceHourlyRate(button.dataset.resourceRate));
     });
+    const figurePropsToggle = document.getElementById('figurePropsToggle');
+    if (figurePropsToggle) {
+        figurePropsToggle.addEventListener('click', async () => {
+            const showProps = figurePropsToggle.getAttribute('aria-pressed') !== 'true';
+            figurePropsToggle.disabled = true;
+            try {
+                const { setTcgGlbPropsEnabled } = await import('./tcg-glb-preview.js');
+                setTcgGlbPropsEnabled(showProps);
+                figureCardPropsEnabled = showProps;
+                figurePropsToggle.setAttribute('aria-pressed', String(showProps));
+                figurePropsToggle.textContent = showProps ? '🧰 道具：顯示' : '🧰 道具：隱藏';
+            } catch (error) {
+                console.error('Unable to change character card props visibility.', error);
+            } finally {
+                figurePropsToggle.disabled = false;
+            }
+        });
+    }
     document.addEventListener('pointerdown', dismissResourceHourlyRate);
 
     window.setInterval(collectActiveTime, 1000);

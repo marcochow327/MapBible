@@ -1454,13 +1454,17 @@ function showChapterCompletionStars(indicator, completedMessage) {
     indicator.classList.remove('is-pulling', 'is-ready');
     indicator.classList.add('is-celebrating');
 
-    for (let index = 0; index < 8; index += 1) {
-        const star = document.createElement('span');
-        star.className = 'bible-chapter-completion-star';
-        star.textContent = '✦';
-        star.style.left = `${10 + index * 11}%`;
-        star.style.setProperty('--star-delay', `${(index % 4) * 55}ms`);
-        indicator.appendChild(star);
+    const sparkCount = 40;
+    for (let index = 0; index < sparkCount; index += 1) {
+        const progress = index / (sparkCount - 1);
+        const spark = document.createElement('span');
+        spark.className = 'bible-chapter-completion-spark';
+        spark.textContent = '✦';
+        spark.style.left = `${20 + progress * 60}%`;
+        spark.style.setProperty('--spark-angle', `${-42 + progress * 84}deg`);
+        spark.style.setProperty('--spark-distance', `${24 + (index % 5) * 4}vh`);
+        spark.style.setProperty('--spark-delay', `${(index % 8) * 32}ms`);
+        indicator.appendChild(spark);
     }
 
     window.setTimeout(() => {

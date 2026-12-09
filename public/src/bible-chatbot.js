@@ -5,9 +5,14 @@ const CHAT_THINKING_MIN_DELAY_MS = 420;
 const CHAT_TYPEWRITER_CHARS_PER_STEP = 3;
 const CHAT_TYPEWRITER_STEP_MS = 18;
 const CHAT_TYPEWRITER_SEGMENT_PAUSE_MS = 85;
+const CHAT_VARIANT_HISTORY_LIMIT = 2;
+const FAQ_ANSWER_HISTORY_LIMIT = 3;
+const FAQ_ANSWER_HISTORY_MAX_KEYS = 100;
 let chatToggleDrag = null;
 let suppressNextChatToggleClick = false;
 let activeChatTypewriter = null;
+const chatVariantHistory = new Map();
+const faqAnswerHistory = new Map();
 
 const CHAT_POPULAR_QUESTIONS = [
     { label: '摩西為何不能進迦南？', query: '為什麼摩西不能進入迦南地？' },
@@ -44,26 +49,38 @@ const CHAT_TONE_TEMPLATES = {
         },
         warm: {
             openings: [
-                '這是一個很貼近生命與日常實踐的問題，我們一起來看看聖經怎麼說：',
-                '很高興和你一起思想這個主題，經文在這方面留下了很實際的指引：',
-                '在信仰與生活的步伐裡，這確實是很值得細細體會的一環：'
+                '這個主題很貼近日常，我們可以先看看經文怎麼提醒我們：',
+                '讀到這裡，不妨停一停，想想它和生活有什麼關係：',
+                '好問題。經文在這方面有幾個很實際的提醒：'
             ],
-            transitions: ['進一步來看，', '同時，經文也提醒：'],
+            transitions: ['另外，', '還有一點值得留意：'],
             closings: [
-                '如果把這份提醒放進日常裡，你會想先從哪個角度多認識一點呢？',
-                '你想接著翻閱這段經文，還是點選下方問題繼續探索呢？'
+                '有哪一句特別觸動你？我們可以從那裡繼續聊。',
+                '如果你想，我也可以陪你看看相關章節。'
             ]
         },
         steady: {
             openings: [
-                '若把這個問題放回當時的聖經歷史與經文脈絡中，重點會清晰許多：',
-                '這正好觸及聖經敘事中很關鍵的一段脈絡，以下為你梳理核心重點：',
-                '我們可以順著經文的記載與背景，一步步看清當中的來龍去脈：'
+                '好問題。先看經文前後的脈絡，會比較容易理解：',
+                '這段內容可以從當時的背景和上下文來看：',
+                '我們先抓住經文中的關鍵，再看它為什麼這樣記載：'
             ],
-            transitions: ['進一步來看，', '此外，在經文脈絡中：'],
+            transitions: ['再看下一點，', '這裡還有一點值得留意：'],
             closings: [
-                '順著這條脈絡，你會想接著了解相關背景，還是開啟經文對照看看？',
-                '對這段記載有沒有哪個細節特別引起你的好奇？可以點選下方問題繼續追問。'
+                '如果你想，我也可以陪你往前後章節再看一步。',
+                '你想先了解哪個細節？我們可以從那裡繼續。'
+            ]
+        },
+        devotion: {
+            openings: [
+                '今天一起慢慢讀這段經文，留意最觸動你的地方：',
+                '不必急著找很深的答案；先看看這段經文帶來什麼提醒：',
+                '讀完這段後，可以停一停，想想它和今天的生活有什麼連結：'
+            ],
+            transitions: ['也可以留意，', '另一個值得帶著想想的地方是：'],
+            closings: [
+                '今天可以帶著哪一句話往前走？',
+                '如果願意，停一停想想：這段經文今天提醒了我什麼？'
             ]
         }
     },
@@ -103,13 +120,25 @@ const CHAT_TONE_TEMPLATES = {
         },
         steady: {
             openings: [
-                'Placing this question in its biblical and historical context helps make the main points clear:',
-                'Here is a concise look at the core scriptural context behind your question:'
+                'Good question. The surrounding passage helps make the main point clearer:',
+                'Let us start with the context and follow what the passage is saying:'
             ],
-            transitions: ['In addition,', 'Looking further into the context,'],
+            transitions: ['There is another detail worth noticing:', 'Looking a little further,'],
             closings: [
-                'Would you like to dig deeper into the historical background or open the passage to read along?',
-                'Curious about a connected detail? Feel free to tap one of the follow-up questions below.'
+                'Would you like to look at the surrounding chapters together?',
+                'Which detail would you like to explore next?'
+            ]
+        },
+        devotion: {
+            openings: [
+                'Take a moment with this passage and notice what stands out to you today:',
+                'There is no need to rush to an answer. Let us sit with what this passage says:',
+                'As you read, consider how this passage might meet an ordinary moment in your day:'
+            ],
+            transitions: ['Another detail to sit with is:', 'You might also notice that'],
+            closings: [
+                'What is one line you would like to carry with you today?',
+                'What might this passage invite you to reflect on today?'
             ]
         }
     }
@@ -617,18 +646,60 @@ async function searchBibleChatFaq(input, limit = 4) {
     }));
 }
 
-function hashChatTextSeed(text) {
-    const source = String(text || '');
-    let hash = 0;
-    for (let index = 0; index < source.length; index++) {
-        hash = ((hash << 5) - hash + source.charCodeAt(index)) | 0;
-    }
-    return Math.abs(hash);
+function pickChatVariant(items, historyKey) {
+    if (!Array.isArray(items) || items.length === 0) return '';
+    const previous = chatVariantHistory.get(historyKey) || [];
+    const candidates = items
+        .map((_, index) => index)
+        .filter(index => !previous.includes(index));
+    const available = candidates.length > 0 ? candidates : items.map((_, index) => index);
+    const selected = available[Math.floor(Math.random() * available.length)];
+    chatVariantHistory.set(historyKey, [selected, ...previous].slice(0, CHAT_VARIANT_HISTORY_LIMIT));
+    return items[selected];
 }
 
-function pickChatVariant(items, seedText) {
-    if (!Array.isArray(items) || items.length === 0) return '';
-    return items[hashChatTextSeed(seedText) % items.length];
+function isDailyDevotionFaqResult(result) {
+    const normalizeMarker = value => normalizeChatFaqText(value).toLowerCase();
+    const markers = ['每日靈修', 'daily devotion'];
+    const keywords = parseChatFaqKeywords(result?.keywords).map(normalizeMarker);
+    const question = normalizeMarker(result?.question);
+    return markers.some(marker => {
+        const normalizedMarker = normalizeMarker(marker);
+        return keywords.includes(normalizedMarker) || question.includes(normalizedMarker);
+    });
+}
+
+function pickFaqAnswerResult(faqResults, input, { dailyDevotion = false } = {}) {
+    if (!Array.isArray(faqResults) || faqResults.length === 0) return null;
+
+    const devotionResults = dailyDevotion ? faqResults.filter(isDailyDevotionFaqResult) : [];
+    const rankedResults = devotionResults.length > 0 ? devotionResults : faqResults;
+    const first = rankedResults[0];
+    const firstScore = Number(first.score);
+    let candidates = Number.isFinite(firstScore)
+        ? rankedResults.filter((result, index) => index === 0 ||
+            (Number.isFinite(Number(result.score)) && Number(result.score) >= firstScore * 0.82))
+        : [first];
+
+    if (first.exact && candidates.length > 1) {
+        const exactResults = candidates.filter(result => result.exact);
+        if (exactResults.length > 0) candidates = exactResults;
+    }
+
+    const historyKey = `${dailyDevotion ? 'devotion' : 'bible'}:${normalizeChatFaqText(input)}`;
+    const previous = faqAnswerHistory.get(historyKey) || [];
+    const unseen = candidates.filter(result => !previous.includes(result.question));
+    const available = unseen.length > 0 ? unseen : candidates;
+    const selected = available[Math.floor(Math.random() * available.length)];
+    const updatedHistory = [
+        selected.question,
+        ...previous.filter(question => question !== selected.question)
+    ].slice(0, FAQ_ANSWER_HISTORY_LIMIT);
+    faqAnswerHistory.set(historyKey, updatedHistory);
+    if (faqAnswerHistory.size > FAQ_ANSWER_HISTORY_MAX_KEYS) {
+        faqAnswerHistory.delete(faqAnswerHistory.keys().next().value);
+    }
+    return selected;
 }
 
 function isPrimarilyEnglishText(text) {
@@ -734,7 +805,8 @@ function composeGroundedHumanAnswer(rawAnswer, options = {}) {
     const complexity = options.complexity || analyzeChatQuestionComplexity(question || cleanedRaw);
     const tone = options.tone || detectChatQuestionTone(question, options.semanticTone);
     const templates = CHAT_TONE_TEMPLATES[language][tone] || CHAT_TONE_TEMPLATES[language].steady;
-    const seed = `${question}|${cleanedRaw.slice(0, 48)}`;
+    const responseStyle = options.responseStyle || tone;
+    const responseTemplates = CHAT_TONE_TEMPLATES[language][responseStyle] || templates;
 
     const rawBlocks = parseAnswerBlocks(cleanedRaw);
     const filteredBlocks = rawBlocks
@@ -844,7 +916,7 @@ function composeGroundedHumanAnswer(rawAnswer, options = {}) {
         }
         if (idx > 0 && chosenBlocks[idx - 1].kind === 'paragraph' &&
             !/^(?:首先|第一|第二|同時|此外|另外|因此|其次|再者|然而|最後|總括|furthermore|first|second|in addition|at the same time|moreover|therefore)/i.test(text)) {
-            const transition = pickChatVariant(templates.transitions, `${seed}:${idx}`);
+            const transition = pickChatVariant(responseTemplates.transitions, `${language}:${responseStyle}:transition:${idx}`);
             const joiner = language === 'en' ? `${transition} ` : transition;
             return `${joiner}${text}`;
         }
@@ -852,8 +924,8 @@ function composeGroundedHumanAnswer(rawAnswer, options = {}) {
     });
 
     const coreBody = formattedBlocks.join(chosenBlocks.every(item => item.kind === 'bullet') ? '\n' : '\n\n');
-    const opening = pickChatVariant(templates.openings, seed);
-    const closing = pickChatVariant(templates.closings, `${seed}:close`);
+    const opening = pickChatVariant(responseTemplates.openings, `${language}:${responseStyle}:opening`);
+    const closing = pickChatVariant(responseTemplates.closings, `${language}:${responseStyle}:closing`);
     const endsWithQuestion = /[？?]\s*$/.test(coreBody);
 
     return endsWithQuestion
@@ -1120,7 +1192,9 @@ async function computeSemanticSegmentScores(question, primaryFaq) {
     }
 }
 
-async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true) {
+async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true, options = {}) {
+    const dailyDevotion = options.dailyDevotion === true;
+    const searchQuery = dailyDevotion ? `每日靈修 daily devotion ${input}` : input;
     const startedAt = Date.now();
     const canShowTyping = typeof document.createElement === 'function' && typeof document.getElementById === 'function' && Boolean(document.getElementById('bibleChatMessages'));
     const removeTyping = canShowTyping ? appendChatTypingIndicator() : () => {};
@@ -1133,20 +1207,21 @@ async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true
     try {
         const semantic = globalThis.__MAPBIBLE_CHAT_SEMANTIC__;
         const [searchedFaqs, toneClassification] = await Promise.all([
-            searchBibleChatFaq(input).catch(error => {
+            searchBibleChatFaq(searchQuery, dailyDevotion ? 8 : 4).catch(error => {
                 faqAvailable = false;
                 console.error('無法載入 FAQ：', error);
                 return [];
             }),
             semantic && typeof semantic.classifyTone === 'function'
-                ? semantic.classifyTone(input, { timeoutMs: 1800 }).catch(() => null)
+                ? semantic.classifyTone(searchQuery, { timeoutMs: 1800 }).catch(() => null)
                 : Promise.resolve(null)
         ]);
         faqResults = searchedFaqs;
         semanticTone = toneClassification;
+        const selectedFaq = pickFaqAnswerResult(faqResults, input, { dailyDevotion });
 
-        if (faqResults[0]) {
-            segmentScores = await computeSemanticSegmentScores(input, faqResults[0]);
+        if (selectedFaq) {
+            segmentScores = await computeSemanticSegmentScores(input, selectedFaq);
         }
 
         const followUps = await pickShortFollowUpQuestions(input, faqResults, summaryResults);
@@ -1167,8 +1242,8 @@ async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true
 
         if (faqResults.length || summaryResults.length || (faqAvailable && summaryAvailable)) {
             let bestSummary = summaryResults[0] || null;
-            if (faqResults[0]?.answer && summaryResults.length > 1) {
-                const answerTerms = getChatSummarySearchTerms(`${input} ${faqResults[0].question || ''} ${faqResults[0].answer}`);
+            if (selectedFaq?.answer && summaryResults.length > 1) {
+                const answerTerms = getChatSummarySearchTerms(`${input} ${selectedFaq.question || ''} ${selectedFaq.answer}`);
                 bestSummary = summaryResults
                     .slice()
                     .sort((a, b) => {
@@ -1183,8 +1258,12 @@ async function showLocalFaqAnswer(input, summaryResults, summaryAvailable = true
                         return scoreOf(b) - scoreOf(a);
                     })[0] || bestSummary;
             }
-            await appendFaqAnswerMessage(faqResults, summaryResults, {
+            await appendFaqAnswerMessage(selectedFaq ? [selectedFaq] : [], summaryResults, {
                 question: input,
+                responseStyle: dailyDevotion ? 'devotion' : undefined,
+                complexity: dailyDevotion
+                    ? { tier: 'balanced', maxPoints: 3, maxChars: 380 }
+                    : undefined,
                 summaryResults,
                 fallbackReference: bestSummary?.book && bestSummary?.chapter
                     ? `${bestSummary.book}第${bestSummary.chapter}章`
@@ -1670,9 +1749,9 @@ function openRandomBibleLocationFromChat() {
 }
 
 function appendBibleSummaryResults(results, options = {}) {
-    const complexity = options.question
+    const complexity = options.complexity || (options.question
         ? analyzeChatQuestionComplexity(options.question)
-        : { tier: 'balanced', maxPoints: 2, maxChars: 260 };
+        : { tier: 'balanced', maxPoints: 2, maxChars: 260 });
     const count = complexity.tier === 'concise' ? 1 : 2;
     const relevantResults = results.slice(0, count);
     const rawCombined = relevantResults
@@ -1995,18 +2074,27 @@ function pickRandomDailyDevotionChapter() {
         '哥林多前書 第 13 章', '以弗所書 第 6 章', '腓立比書 第 4 章',
         '歌羅西書 第 3 章', '提摩太後書 第 1 章', '希伯來書 第 11 章', '雅各書 第 1 章', '彼得前書 第 5 章'
     ];
-    const bibleData = window.bibleData;
-    if (bibleData && typeof bibleData === 'object') {
-        const books = Object.keys(bibleData).filter(book => {
-            const chapters = bibleData[book];
-            return chapters && typeof chapters === 'object' && Object.keys(chapters).length > 0;
-        });
-        if (books.length > 0) {
-            const book = books[Math.floor(Math.random() * books.length)];
-            const chapters = Object.keys(bibleData[book]);
-            const chapter = chapters[Math.floor(Math.random() * chapters.length)];
-            return `${book} 第 ${chapter} 章`;
+    const chapterCandidates = [];
+    if (typeof window.getBibleBookChapterCounts === 'function') {
+        for (const book of window.getBibleBookChapterCounts()) {
+            if (!book?.name || !Number.isInteger(book.chapters) || book.chapters < 1) continue;
+            for (let chapter = 1; chapter <= book.chapters; chapter += 1) {
+                chapterCandidates.push(`${book.name} 第 ${chapter} 章`);
+            }
         }
+    } else {
+        const bibleData = window.bibleData;
+        if (bibleData && typeof bibleData === 'object') {
+            for (const [book, chapters] of Object.entries(bibleData)) {
+                if (!chapters || typeof chapters !== 'object') continue;
+                for (const chapter of Object.keys(chapters).filter(key => /^\d+$/.test(key))) {
+                    chapterCandidates.push(`${book} 第 ${Number(chapter)} 章`);
+                }
+            }
+        }
+    }
+    if (chapterCandidates.length > 0) {
+        return chapterCandidates[Math.floor(Math.random() * chapterCandidates.length)];
     }
     return fallbackChapters[Math.floor(Math.random() * fallbackChapters.length)];
 }
@@ -2029,7 +2117,7 @@ async function respondToChatQuestion(input) {
             `今日靈修經文：${selectedChapter}`,
             chapterReference ? { book: chapterReference.book, chapter: chapterReference.chapter } : null
         );
-        await showLocalFaqAnswer(selectedChapter, summaries, summaryAvailable);
+        await showLocalFaqAnswer(selectedChapter, summaries, summaryAvailable, { dailyDevotion: true });
         return;
     }
     if (quickAction === '繼續讀經' || quickAction === 'continue reading') {

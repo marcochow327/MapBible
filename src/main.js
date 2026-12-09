@@ -8,6 +8,7 @@ let selectedMapType = 'satellite';
 let offlineBasemapUnavailable = false;
 let mapTypeControlRoot = null;
 let mapTypeControlOptions = [];
+let mapStoryCharactersEnabled = false;
 let layers = {}; // 解決 ReferenceError: layers is not defined
 let offlineWorldCountriesLayer;
 let offlineRegionalCountriesLayer;
@@ -23,6 +24,8 @@ let unlockedFigureMarkers = new Map();
 let searchTimeout = null;
 let searchLogicAbortController = null;
 let sidebarVerseRequestId = 0;
+let bundledLocationsReady = false;
+let liveLocationsReady = false;
 const STARTUP_TIMEOUT_DELAY_MS = 15000;
 const STARTUP_PROGRESS_STORAGE_KEY = 'mapbible-startup-step-timings-v1';
 const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
@@ -56,6 +59,7 @@ let offlineAccessPreferenceSent = false;
 let offlineAccessPreferenceLastSent = null;
 let zion3DPreloadTimerId = null;
 let zion3DPreloadScheduled = false;
+let pageTourReadyScheduled = false;
 
 // 定義每個模式的 UI 配置
 const MODE_SETTINGS = {
@@ -354,19 +358,22 @@ function updateMapTypeControl() {
     const english = document.documentElement.lang === 'en';
     const labels = english
         ? {
-            title: 'Map type',
+            title: 'Map layers',
             terrain: 'Terrain map',
             street: 'Street map',
-            satellite: 'Satellite map'
+            satellite: 'Satellite map',
+            storyCharacters: 'Story characters'
         }
         : {
-            title: '地圖類型',
+            title: '地圖圖層',
             terrain: '地形地圖',
             street: '街道地圖',
-            satellite: '衛星地圖'
+            satellite: '衛星地圖',
+            storyCharacters: '故事人物'
         };
     const toggle = mapTypeControlRoot.querySelector('.map-type-control__toggle');
     const panel = mapTypeControlRoot.querySelector('.map-type-control__panel');
+    const storyCharactersToggle = mapTypeControlRoot.querySelector('.map-type-control__story-toggle');
     toggle.setAttribute('aria-label', labels.title);
     toggle.title = labels.title;
     panel.setAttribute('aria-label', labels.title);
@@ -382,6 +389,9 @@ function updateMapTypeControl() {
             ? labels[option.type]
             : (english ? 'Unavailable' : '目前無法使用');
     }
+    storyCharactersToggle.textContent = labels.storyCharacters;
+    storyCharactersToggle.setAttribute('aria-pressed', String(mapStoryCharactersEnabled));
+    storyCharactersToggle.title = labels.storyCharacters;
 }
 
 function getMapTypeLayer(type) {
@@ -427,6 +437,12 @@ function handleMapConnectivityChange() {
     }
 }
 
+function setMapStoryCharactersEnabled(enabled) {
+    mapStoryCharactersEnabled = Boolean(enabled);
+    updateMapTypeControl();
+    renderUnlockedFiguresOnMap();
+}
+
 function createMapTypeControl() {
     const control = L.control({ position: 'bottomleft' });
     control.onAdd = () => {
@@ -441,6 +457,17 @@ function createMapTypeControl() {
             button.type = 'button';
             button.addEventListener('click', () => selectMapType(type));
             return { type, button };
+        });
+
+        const storyCharactersToggle = L.DomUtil.create(
+            'button',
+            'map-type-control__option map-type-control__story-toggle',
+            panel
+        );
+        storyCharactersToggle.type = 'button';
+        storyCharactersToggle.setAttribute('aria-pressed', 'false');
+        storyCharactersToggle.addEventListener('click', () => {
+            setMapStoryCharactersEnabled(!mapStoryCharactersEnabled);
         });
 
         const toggle = L.DomUtil.create('button', 'map-type-control__toggle', root);
@@ -655,6 +682,10 @@ async function syncLocationData(url) {
         transformHeader: (header) => header.trim()
     });
 
+    return mapLocationRows(rows);
+}
+
+function mapLocationRows(rows) {
     return rows.map(row => ({
         id: parseInt(row.id),
         name: row.name,
@@ -664,6 +695,23 @@ async function syncLocationData(url) {
         history: row.history,
         verse: { ref: row.verse_ref, text: row.verse_text }
     }));
+}
+
+async function loadLocalLocationSnapshot() {
+    const feed = window.MAPBIBLE_REFERENCE_FEEDS.locations;
+    const response = await fetch(feed.snapshotPath);
+    if (!response.ok) {
+        throw new Error(`Failed to load bundled location data (${response.status}): ${feed.snapshotPath}`);
+    }
+
+    const rows = parseReferenceCsv(await response.text(), {
+        transformHeader: header => header.trim()
+    });
+    const locations = mapLocationRows(rows);
+    if (locations.length === 0) {
+        throw new Error(`Bundled location data is empty: ${feed.snapshotPath}`);
+    }
+    return locations;
 }
 
 async function syncJourneyData(url) {
@@ -884,7 +932,7 @@ function renderUnlockedFiguresOnMap() {
     unlockedFiguresLayer.clearLayers();
     unlockedFigureMarkers.clear();
 
-    if (mode !== 'default') {
+    if (mode !== 'default' || !mapStoryCharactersEnabled) {
         if (map.hasLayer(unlockedFiguresLayer)) map.removeLayer(unlockedFiguresLayer);
         return;
     }
@@ -943,7 +991,7 @@ function renderUnlockedFiguresOnMap() {
         bioBtn.textContent = '📜 人物生平';
         bioBtn.addEventListener('click', () => {
             if (typeof window.openFigureBio === 'function') {
-                window.openFigureBio(figure.bioName);
+                window.openFigureBio(figure.bioPersonId || figure.bioName);
             }
         });
 
@@ -1298,9 +1346,20 @@ const modeConfigs = {
 };
 
 function offerPageTour(page) {
-    if (document.getElementById('startupLoader')?.classList.contains('hidden')) {
+    if (!document.getElementById('startupLoader')?.classList.contains('hidden')) return;
+    if (document.readyState === 'complete') {
         window.dispatchEvent(new CustomEvent('mapbible:page-tour-ready', { detail: page }));
+        return;
     }
+    if (pageTourReadyScheduled) return;
+
+    pageTourReadyScheduled = true;
+    window.addEventListener('load', () => {
+        pageTourReadyScheduled = false;
+        if (document.getElementById('startupLoader')?.classList.contains('hidden')) {
+            window.dispatchEvent(new CustomEvent('mapbible:page-tour-ready', { detail: mode }));
+        }
+    }, { once: true });
 }
 
 /**
@@ -2879,7 +2938,7 @@ function handleStartupTimeout() {
 startupTimeoutTimer = window.setTimeout(handleStartupTimeout, STARTUP_TIMEOUT_DELAY_MS);
 
 // ====================== 載入初始化（支援本機測試 Online CSV） ======================
-window.addEventListener('load', async function() {
+async function initializeMapBibleApp() {
     if (isInitialized) return;
     isInitialized = true;
 
@@ -2903,7 +2962,6 @@ window.addEventListener('load', async function() {
         if (typeof initApp === 'function') initApp(initialLandingMode);
         completeStartupProgressStep('appMap');
         beginStartupProgressStep('basemap');
-        await window.OFFLINE_BASEMAP_READY;
         completeStartupProgressStep('basemap');
 
         beginStartupProgressStep('landing');
@@ -2970,6 +3028,16 @@ window.addEventListener('load', async function() {
         // 在發起請求前，先載入本地資料，這樣使用者不用等 1-2 秒的 API 延遲
         createLocalFamilyBackup();
         if (typeof createLocalJourneyBackup === 'function') createLocalJourneyBackup();
+        loadLocalLocationSnapshot().then(locations => {
+            bundledLocationsReady = true;
+            if (!liveLocationsReady) {
+                bibleLocations = locations;
+                renderData();
+                hideStartupLoader();
+            }
+        }).catch(error => {
+            console.error('Unable to load bundled location snapshot; waiting for online data.', error);
+        });
         // -------------------------
 
         const isLocalFile = window.location.protocol === 'file:';
@@ -2984,6 +3052,7 @@ window.addEventListener('load', async function() {
                     id: 'Locations',
                     promise: syncLocationData(location_CSV_URL).then(latestData => {
                         if (latestData?.length > 0) {
+                            liveLocationsReady = true;
                             bibleLocations = latestData;
                             if (typeof renderData === 'function') renderData();
                             return latestData.length;
@@ -3008,7 +3077,7 @@ window.addEventListener('load', async function() {
                 hideStartupLoader,
                 error => {
                     console.error('❌ 地點資料載入失敗:', error);
-                    showStartupError();
+                    if (!bundledLocationsReady) showStartupError();
                 }
             );
 
@@ -3037,7 +3106,21 @@ window.addEventListener('load', async function() {
     setTimeout(() => {
         if (typeof initSearchLogic === 'function') initSearchLogic();
     }, 800);
-});
+}
+
+function startMapBibleApp() {
+    if (window.MAPBIBLE_VENDOR_READY) {
+        void initializeMapBibleApp();
+        return;
+    }
+
+    window.addEventListener('mapbible:vendor-ready', initializeMapBibleApp, { once: true });
+    window.addEventListener('load', () => {
+        if (!isInitialized) void initializeMapBibleApp();
+    }, { once: true });
+}
+
+startMapBibleApp();
 
 window.jumpToBible = function(book, chapter, verse) {
     const bookName = getFullBookName(book);
@@ -3111,9 +3194,12 @@ window.openFigureBio = function(personName) {
     changeMode('bio');
     window.setTimeout(() => {
         const rows = Array.isArray(window.familyDataRows) ? window.familyDataRows : [];
-        const match = rows.find(row => {
+        const match = rows.find(row => row?.PersonID === personName) || rows.find(row => {
             const cn = String(row?.['人物'] || row?.Name || '').trim();
-            return cn === personName || cn.includes(personName);
+            return cn === personName;
+        }) || rows.find(row => {
+            const cn = String(row?.['人物'] || row?.Name || '').trim();
+            return cn.includes(personName);
         });
         if (match && match.PersonID && typeof window.selectBioPerson === 'function') {
             window.selectBioPerson(match.PersonID);

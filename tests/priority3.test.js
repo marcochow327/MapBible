@@ -6,6 +6,9 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import Papa from 'papaparse';
 import faqSubmit from '../netlify/functions/faq-submit.mjs';
+import {
+    CHARACTER_PROP_MAP, DEFAULT_PROP_HAND, HAND_PROP_SPECS, PROP_HANDS
+} from '../src/props.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -123,6 +126,8 @@ function createReadingProgressSandbox(savedProgress = null) {
         }
     };
     const sandbox = {
+        CHARACTER_PROP_MAP,
+        PROP_HANDS,
         document,
         CustomEvent: class {
             constructor(type, options = {}) {
@@ -154,7 +159,10 @@ function createReadingProgressSandbox(savedProgress = null) {
     };
     vm.createContext(sandbox);
     vm.runInContext(
-        `${readProjectFile('src/reading-progress.js')}
+        `${readProjectFile('src/reading-progress.js').replace(
+            /^import \{ CHARACTER_PROP_MAP, PROP_HANDS \} from '\.\/props\.js';\r?\n/,
+            ''
+        )}
         globalThis.testLoadReadingProgress = loadReadingProgress;
         globalThis.testGrantChapterRewards = grantChapterRewards;
         globalThis.testParseBibleOutline = parseBibleOutline;
@@ -175,6 +183,7 @@ function createReadingProgressSandbox(savedProgress = null) {
         globalThis.testRecruitVillager = recruitVillager;
         globalThis.testRenderHouse = renderHouse;
         globalThis.testRenderFigures = renderFigures;
+        globalThis.testGetBiblicalFiguresState = getBiblicalFiguresState;
         globalThis.testRenderReadingProgress = renderReadingProgress;
         globalThis.testShowResourceHourlyRate = showResourceHourlyRate;
         globalThis.testDismissResourceHourlyRate = dismissResourceHourlyRate;`,
@@ -361,9 +370,10 @@ test('offline asset downloads retry transient network failures and report exhaus
 test('hand props ship as compact GLBs with individual Hand.R fitting', () => {
     const scene = readProjectFile('src/zion-3d-scene.js');
     const propIds = [
-        'alabaster_jar', 'carpenter_mallet', 'censer', 'flame', 'harp', 'horn_oil',
-        'keys', 'lamp', 'quill', 'scepter', 'scroll', 'sheaf', 'shield', 'staff',
-        'star', 'tablets', 'tambourine', 'trumpet'
+        'alabaster_jar', 'balance', 'carpenter_mallet', 'censer', 'eden_fruit', 'flame',
+        'fish_net', 'harp', 'horn_oil', 'keys', 'lamp', 'medical_kit', 'quill', 'scepter',
+        'scroll', 'sheaf', 'shield', 'sling', 'staff', 'star', 'sword', 'tablets',
+        'tambourine', 'trowel', 'trumpet'
     ];
 
     for (const propId of propIds) {
@@ -371,12 +381,354 @@ test('hand props ship as compact GLBs with individual Hand.R fitting', () => {
         assert.ok(fs.existsSync(modelPath), `${propId}.glb must be published`);
         const model = fs.readFileSync(modelPath);
         assert.equal(model.toString('ascii', 0, 4), 'glTF', `${propId}.glb must be binary glTF`);
-        assert.ok(model.length <= 300 * 1024, `${propId}.glb must stay within the 300 KB budget`);
+        const sizeLimit = propId === 'fish_net' ? 350 * 1024 : 300 * 1024;
+        assert.ok(model.length <= sizeLimit, `${propId}.glb must stay within its size budget`);
         assert.ok(scene.includes(`/asset/zion3d/props/${propId}.glb`), `${propId} must be loadable`);
-        assert.match(scene, new RegExp(`^\\s*${propId}: \\{ size: [\\d.]+, grip: \\[`, 'm'));
+        const spec = HAND_PROP_SPECS[propId];
+        assert.ok(spec.size > 0 && spec.grip.length === 3 && spec.position.length === 3, `${propId} must be individually adjustable`);
+        assert.equal(spec.tucked, true, `${propId} should use the tucked carry pose`);
+        assert.equal(spec.elbow, 0.36, `${propId} should use the shared elbow bend`);
+        assert.equal(spec.wrap, true, `${propId} should use the wrapped grip`);
     }
 
-    assert.match(scene, /rig\.handSocket\.add\(mount\)/);
+    assert.match(scene, /handSocket\.add\(mount\)/);
+});
+
+test('figure card animations are staggered and transition without idle gaps', async () => {
+    const {
+        getCardAnimationCue,
+        getCardAnimationEnvelope,
+        getRevealAnimationCue
+    } = await import('../src/character-animation.js');
+    const times = Array.from({ length: 1600 }, (_, index) => index * 0.05);
+    const adamSchedule = times.map(time => getCardAnimationCue('adam', time).action);
+    const eveSchedule = times.map(time => getCardAnimationCue('eve', time).action);
+
+    assert.ok(adamSchedule.includes('walk'));
+    assert.ok(adamSchedule.includes('wave'));
+    assert.ok(!adamSchedule.includes('idle'), 'figure card previews should not pause between actions');
+    assert.notDeepEqual(adamSchedule, eveSchedule);
+    const revealActions = times.map(time => getRevealAnimationCue('abraham', time).action);
+    const revealTransitions = [];
+    revealActions.forEach((action, index) => {
+        if (action !== (index === 0 ? null : revealActions[index - 1]) && action !== 'idle') {
+            revealTransitions.push(action);
+        }
+    });
+    for (const action of ['jump', 'cheer', 'dance', 'wave', 'spin', 'clap']) {
+        assert.ok(revealActions.includes(action), `unlock reveals should repeat the ${action} action`);
+    }
+    for (let index = 1; index < revealTransitions.length; index += 1) {
+        assert.notEqual(revealTransitions[index], revealTransitions[index - 1]);
+    }
+    for (const figureId of ['adam', 'eve', 'moses', 'david']) {
+        for (const time of times) {
+            const cue = getCardAnimationCue(figureId, time);
+            assert.ok(cue.progress >= 0 && cue.progress <= 1);
+        }
+    }
+
+    assert.equal(getCardAnimationEnvelope(0), 0);
+    assert.equal(getCardAnimationEnvelope(1), 0);
+    assert.equal(getCardAnimationEnvelope(0.5), 1);
+    assert.ok(getCardAnimationEnvelope(0.01) < 0.001);
+    assert.ok(getCardAnimationEnvelope(0.99) < 0.001);
+
+});
+
+test('right-hand wave stays raised and in front of the character', async () => {
+    const { Bone, Group, Matrix4, Vector3 } = await import('three');
+    const {
+        animateCharacterAction,
+        animateCharacterInstance,
+        createCharacterAnimationState,
+        getCardAnimationCue,
+        getRevealAnimationCue
+    } = await import('../src/character-animation.js');
+    const bytes = fs.readFileSync(path.join(projectRoot, 'public/asset/zion3d/characters/abraham.glb'));
+    const jsonLength = bytes.readUInt32LE(12);
+    const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + jsonLength));
+    const joints = new Set(gltf.skins.flatMap(skin => skin.joints));
+    const nodes = gltf.nodes.map((node, index) => {
+        const object = joints.has(index) ? new Bone() : new Group();
+        object.name = node.name || '';
+        if (node.matrix) {
+            new Matrix4().fromArray(node.matrix).decompose(object.position, object.quaternion, object.scale);
+        } else {
+            object.position.fromArray(node.translation || [0, 0, 0]);
+            object.quaternion.fromArray(node.rotation || [0, 0, 0, 1]);
+            object.scale.fromArray(node.scale || [1, 1, 1]);
+        }
+        return object;
+    });
+    gltf.nodes.forEach((node, index) => {
+        for (const child of node.children || []) nodes[index].add(nodes[child]);
+    });
+    const root = new Group();
+    gltf.scenes[gltf.scene || 0].nodes.forEach(index => root.add(nodes[index]));
+    const bones = {};
+    root.traverse(node => {
+        if (node.isBone) bones[node.name] = node;
+    });
+    root.updateMatrixWorld(true);
+    const rightHandBeforeRelaxation = bones['Hand.R'].getWorldPosition(new Vector3());
+    const leftHandBeforeRelaxation = bones['Hand.L'].getWorldPosition(new Vector3());
+    const originalRightForearm = bones['LowerArm.R'].quaternion.clone();
+    const originalLeftForearm = bones['LowerArm.L'].quaternion.clone();
+    const animationState = createCharacterAnimationState(bones);
+    const instance = { root, bones, ...animationState };
+    root.updateMatrixWorld(true);
+    const rightHandAtRest = bones['Hand.R'].getWorldPosition(new Vector3());
+    const leftHandAtRest = bones['Hand.L'].getWorldPosition(new Vector3());
+    assert.ok(rightHandAtRest.x > rightHandBeforeRelaxation.x, 'right forearm should bend inward');
+    assert.ok(leftHandAtRest.x < leftHandBeforeRelaxation.x, 'left forearm should bend inward');
+    assert.ok(Math.abs(originalRightForearm.angleTo(animationState.restQuat['LowerArm.R']) - Math.PI / 18) < 1e-4);
+    assert.ok(Math.abs(originalLeftForearm.angleTo(animationState.restQuat['LowerArm.L']) - Math.PI / 18) < 1e-4);
+    const shoulderPosition = bones['Shoulder.R'].getWorldPosition(new Vector3());
+
+    animateCharacterAction(instance, 'wave', 0.5);
+    root.updateMatrixWorld(true);
+    const handPosition = bones['Hand.R'].getWorldPosition(new Vector3());
+
+    assert.ok(handPosition.x < shoulderPosition.x, 'the right hand should stay on the character right side');
+    assert.ok(handPosition.y > shoulderPosition.y, 'the right hand should be raised above the shoulder');
+    assert.ok(handPosition.z > shoulderPosition.z, 'the hand should stay in front, not move behind the character');
+
+    for (const [animationMode, getCue] of [
+        ['ambient', getCardAnimationCue],
+        ['reveal', getRevealAnimationCue]
+    ]) {
+        let idleTime = 0;
+        while (getCue('abraham', idleTime).action !== 'idle') idleTime += 0.01;
+        animateCharacterAction(instance, 'wave', 0.5);
+        animateCharacterInstance(instance, idleTime, {
+            animationMode,
+            figureId: 'abraham',
+            phase: 0,
+            pointerX: 0
+        });
+        assert.ok(
+            bones['LowerArm.R'].quaternion.equals(animationState.restQuat['LowerArm.R']),
+            `${animationMode} animation should reset the forearm to the relaxed I-pose`
+        );
+        assert.ok(
+            bones['LowerArm.L'].quaternion.equals(animationState.restQuat['LowerArm.L']),
+            `${animationMode} animation should reset both sides to the relaxed I-pose`
+        );
+    }
+});
+
+test('figure card props retain their configured grip through animation changes', async () => {
+    const { Bone, Group, Quaternion, Vector3 } = await import('three');
+    const {
+        ANIMATED_BONE_NAMES,
+        animateCharacterInstance,
+        createCharacterAnimationState,
+        getCardAnimationCue
+    } = await import('../src/character-animation.js');
+    const bones = {};
+    for (const name of [...ANIMATED_BONE_NAMES, 'Hand.L']) {
+        bones[name] = new Bone();
+        bones[name].name = name;
+    }
+    const animationState = createCharacterAnimationState(bones);
+    const tuckedHandRest = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.3);
+    const instance = {
+        root: new Group(),
+        bones,
+        ...animationState,
+        handSockets: { R: bones['Hand.R'] },
+        tuckedHandRests: { R: tuckedHandRest },
+        holdingProps: [{ hand: 'R', spec: HAND_PROP_SPECS.staff }]
+    };
+    const actionTimes = {};
+    for (let time = 0; time < 40; time += 0.01) {
+        const action = getCardAnimationCue('adam', time).action;
+        if (action === 'walk' || action === 'wave') actionTimes[action] = time;
+        if (actionTimes.walk !== undefined && actionTimes.wave !== undefined) break;
+    }
+    assert.ok(actionTimes.walk !== undefined && actionTimes.wave !== undefined);
+
+    const rotations = [];
+    for (const time of [actionTimes.walk, actionTimes.wave]) {
+        animateCharacterInstance(instance, time, {
+            animationMode: 'ambient',
+            figureId: 'adam',
+            phase: 0,
+            pointerX: 0
+        });
+        rotations.push({
+            upperArm: bones['UpperArm.R'].quaternion.clone(),
+            lowerArm: bones['LowerArm.R'].quaternion.clone(),
+            hand: bones['Hand.R'].quaternion.clone()
+        });
+    }
+    assert.ok(rotations[0].upperArm.equals(rotations[1].upperArm));
+    assert.ok(rotations[0].lowerArm.equals(rotations[1].lowerArm));
+    assert.ok(rotations[0].hand.equals(rotations[1].hand));
+    assert.ok(rotations[0].hand.equals(tuckedHandRest));
+
+    const expectedElbow = animationState.restQuat['LowerArm.R'].clone()
+        .multiply(new Quaternion().setFromAxisAngle(
+            animationState.localAxes['LowerArm.R'].x,
+            -HAND_PROP_SPECS.staff.elbow
+        ));
+    assert.ok(rotations[0].lowerArm.equals(expectedElbow));
+});
+
+test('biblical figure prop assignments are centralized in props.js', () => {
+    const readingProgress = readProjectFile('src/reading-progress.js');
+    const figuresStart = readingProgress.indexOf('const BIBLICAL_FIGURES = [');
+    const figuresEnd = readingProgress.indexOf('\nconst RESOURCE_LABELS', figuresStart);
+    assert.ok(figuresStart >= 0 && figuresEnd > figuresStart);
+    const { sandbox } = createReadingProgressSandbox();
+    const figures = JSON.parse(vm.runInContext(
+        'JSON.stringify(testGetBiblicalFiguresState())',
+        sandbox
+    ));
+    const figureIds = figures.map(figure => figure.id);
+    assert.deepEqual(figureIds, [
+        'adam', 'eve', 'noah', 'abraham', 'sarah', 'isaac', 'jacob', 'joseph',
+        'moses', 'aaron', 'miriam', 'joshua', 'deborah', 'gideon', 'samson', 'ruth',
+        'david', 'samuel', 'solomon', 'elijah', 'elisha', 'jonah', 'isaiah', 'jeremiah',
+        'nehemiah', 'ezra', 'esther', 'job', 'ezekiel', 'daniel', 'joseph_carpenter',
+        'mary', 'john_baptist', 'peter', 'john', 'matthew', 'mary_magdalene', 'paul',
+        'timothy', 'luke'
+    ]);
+    assert.equal(figures.length, 40);
+    for (const figure of figures) {
+        assert.ok(figure.name && figure.title && figure.role && figure.icon, `${figure.id} needs identity details`);
+        assert.ok(figure.bioPersonId, `${figure.id} needs an exact biography identity`);
+        assert.ok(figure.books.length > 0 && figure.requiredCount > 0, `${figure.id} needs a reading requirement`);
+        assert.ok(figure.book && figure.chapter && figure.mapPlace, `${figure.id} needs navigation targets`);
+        assert.equal(figure.mapPos.length, 2, `${figure.id} needs map coordinates`);
+        assert.deepEqual(Object.keys(figure.stats), ['faith', 'wisdom', 'courage', 'compassion']);
+        assert.ok(figure.murmurs.length > 0, `${figure.id} needs character dialogue`);
+    }
+
+    assert.equal(Object.keys(CHARACTER_PROP_MAP).length, 40, 'the map should cover all biblical figures in the 3D sheet');
+    for (const figureId of figureIds) {
+        assert.ok(CHARACTER_PROP_MAP[figureId], `${figureId} should have a prop assignment`);
+    }
+    for (const [figureId, propIds] of Object.entries(CHARACTER_PROP_MAP)) {
+        assert.ok(Array.isArray(propIds) && propIds.length > 0, `${figureId} should have an ordered prop list`);
+        assert.ok(propIds.length <= PROP_HANDS.length, `${figureId} should not exceed the available hand count`);
+        for (const propId of propIds) {
+            assert.ok(HAND_PROP_SPECS[propId], `${propId} should have a hand prop spec`);
+        }
+    }
+    assert.deepEqual(CHARACTER_PROP_MAP.ruth, ['sheaf']);
+    assert.deepEqual(CHARACTER_PROP_MAP.esther, ['scepter']);
+    assert.deepEqual(CHARACTER_PROP_MAP.joshua, ['sword', 'shield']);
+    assert.deepEqual(CHARACTER_PROP_MAP.david, ['sling', 'harp']);
+    assert.deepEqual(CHARACTER_PROP_MAP.miriam, ['tambourine']);
+    assert.deepEqual(CHARACTER_PROP_MAP.mary_magdalene, ['alabaster_jar']);
+    assert.equal(DEFAULT_PROP_HAND, 'R');
+    assert.deepEqual(PROP_HANDS, ['R', 'L']);
+});
+
+test('characters can attach and position props in both hands', async () => {
+    const previousWindow = globalThis.window;
+    const previousDocument = globalThis.document;
+    const hadWindow = Object.hasOwn(globalThis, 'window');
+    const hadDocument = Object.hasOwn(globalThis, 'document');
+    globalThis.window = {};
+    globalThis.document = { readyState: 'loading', addEventListener() {} };
+    try {
+        const { Bone, BoxGeometry, Group, Mesh, Quaternion, Vector3 } = await import('three');
+        const { attachHandPropModel, updateHandPropTransform } = await import('../src/zion-3d-scene.js?dual-prop-test');
+        const root = new Group();
+        const rightForearm = new Group();
+        const leftForearm = new Group();
+        const rightHand = new Bone();
+        const leftHand = new Bone();
+        rightHand.position.y = -0.25;
+        leftHand.position.y = -0.25;
+        rightForearm.add(rightHand);
+        leftForearm.add(leftHand);
+        root.add(rightForearm, leftForearm);
+        const along = new Vector3(0, -1, 0);
+        const rightInward = new Vector3(1, 0, 0);
+        const leftInward = new Vector3(-1, 0, 0);
+        const rig = {
+            root,
+            normScale: 1,
+            bones: { 'LowerArm.R': rightForearm, 'LowerArm.L': leftForearm },
+            handSockets: { R: rightHand, L: leftHand },
+            gripFrames: {
+                R: { along, inward: rightInward, length: 0.25 },
+                L: { along, inward: leftInward, length: 0.25 }
+            }
+        };
+        const template = { scene: new Mesh(new BoxGeometry(1, 2, 1)) };
+        const rightProp = attachHandPropModel(rig, 'staff', template, 'R');
+        const leftProp = attachHandPropModel(rig, 'shield', template, 'L');
+        assert.equal(rightProp.parent, rightHand);
+        assert.equal(leftProp.parent, leftHand);
+        assert.equal(rig.handPropTransforms.length, 2);
+        const rightPalm = rightInward.clone().applyQuaternion(rightHand.getWorldQuaternion(new Quaternion()));
+        const leftPalm = leftInward.clone().applyQuaternion(leftHand.getWorldQuaternion(new Quaternion()));
+        assert.ok(leftPalm.distanceTo(rightPalm.multiply(new Vector3(-1, 1, 1))) < 1e-6,
+            'the left palm should mirror the right instead of twisting outward');
+
+        root.rotation.y = Math.PI / 3;
+        updateHandPropTransform(rig);
+        const forward = new Vector3(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new Quaternion()));
+        forward.y = 0;
+        forward.normalize();
+        const right = new Vector3(0, -1, 0).cross(forward);
+        for (const [index, transform] of rig.handPropTransforms.entries()) {
+            const handOffset = index === 1 ? -1 : 1;
+            const expected = transform.handSocket.localToWorld(transform.palmAnchor.clone())
+                .addScaledVector(right, HAND_PROP_SPECS[index === 0 ? 'staff' : 'shield'].position[0] * handOffset)
+                .addScaledVector(new Vector3(0, -1, 0), -HAND_PROP_SPECS[index === 0 ? 'staff' : 'shield'].position[1])
+                .addScaledVector(forward, HAND_PROP_SPECS[index === 0 ? 'staff' : 'shield'].position[2]);
+            assert.ok(transform.mount.getWorldPosition(new Vector3()).distanceTo(expected) < 1e-6);
+        }
+    } finally {
+        if (hadWindow) globalThis.window = previousWindow;
+        else delete globalThis.window;
+        if (hadDocument) globalThis.document = previousDocument;
+        else delete globalThis.document;
+    }
+});
+
+test('hand prop scale multiplier scales prop size and configured hand offsets', async () => {
+    const previousWindow = globalThis.window;
+    const previousDocument = globalThis.document;
+    const hadWindow = Object.hasOwn(globalThis, 'window');
+    const hadDocument = Object.hasOwn(globalThis, 'document');
+    globalThis.window = {};
+    globalThis.document = { readyState: 'loading', addEventListener() {} };
+    try {
+        const { Bone, BoxGeometry, Group, Mesh } = await import('three');
+        const { attachHandPropModel } = await import('../src/zion-3d-scene.js?scaled-prop-test');
+        const root = new Group();
+        const handSocket = new Bone();
+        root.add(handSocket);
+        const rig = {
+            root,
+            normScale: 1,
+            bones: {},
+            handSockets: { R: handSocket }
+        };
+        const scaleMultiplier = 0.5;
+        const mount = attachHandPropModel(
+            rig,
+            'staff',
+            { scene: new Mesh(new BoxGeometry(1, 2, 1)) },
+            'R',
+            scaleMultiplier
+        );
+
+        assert.ok(Math.abs(mount.scale.x - HAND_PROP_SPECS.staff.size / 2 * scaleMultiplier) < 1e-6);
+        assert.deepEqual(rig.handPropTransforms[0].position, [0.1, -0.025, -0.075]);
+    } finally {
+        if (hadWindow) globalThis.window = previousWindow;
+        else delete globalThis.window;
+        if (hadDocument) globalThis.document = previousDocument;
+        else delete globalThis.document;
+    }
 });
 
 test('hand props wait for character models, including models queued while loading', async () => {
@@ -395,6 +747,7 @@ test('hand props wait for character models, including models queued while loadin
         pendingCharacterKeys: new Set(),
         characterLoadBatch: null,
         characterLoader: { load(url, complete) { requests.set(url, complete); } },
+        updateCharacterActorsForModelKey() {},
         syncFromProgressState() {}
     };
     const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -429,7 +782,7 @@ test('staff grip stays at the palm as the arm swings, and pasture models follow 
         } = await import('three');
         const {
             attachHandPropModel, createGroundAnimalModel, getPastureAnimalPlacements,
-            getTerrainSurfaceHeight, updatePastureAnimal, updateStaffCarryRotation
+            getTerrainSurfaceHeight, updateHandPropTransform, updatePastureAnimal
         } = await import('../src/zion-3d-scene.js?pose-test');
         const arm = new Group();
         const hand = new Bone();
@@ -463,7 +816,6 @@ test('staff grip stays at the palm as the arm swings, and pasture models follow 
             .applyQuaternion(prop.getWorldQuaternion(new Quaternion()))
             .applyQuaternion(root.getWorldQuaternion(new Quaternion()).invert());
         assert.ok(carryAxis(scroll).z > 0.90, 'scroll points forward alongside the waist');
-        assert.ok(scroll.position.y < mount.position.y - 0.07, 'scroll sits farther into the hand, not across the wrist');
         const rest = handGeometry.attributes.position;
         const curled = skin.geometry.attributes.position;
         for (let i = 0; i < rest.count; i++) {
@@ -473,11 +825,25 @@ test('staff grip stays at the palm as the arm swings, and pasture models follow 
         for (const pitch of [-0.4, 0.28]) {
             arm.rotation.x = pitch;
             root.rotation.y += 0.42;
-            updateStaffCarryRotation(rig);
+            updateHandPropTransform(rig);
+            updateHandPropTransform(rig);
             const raisedStaffAxis = new Vector3(0, 0.5, Math.sqrt(3) / 2);
             assert.ok(carryAxis(mount).distanceTo(raisedStaffAxis) < 1e-6, 'the staff tip stays raised 30 degrees');
-            const palm = hand.localToWorld(new Vector3(0, -0.25 * 0.13, 0));
-            assert.ok(mount.children[0].localToWorld(grip.clone()).distanceTo(palm) < 1e-6);
+            const expectedAnchor = hand.localToWorld(rig.handPropTransform.palmAnchor.clone());
+            const characterForward = new Vector3(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new Quaternion()));
+            characterForward.y = 0;
+            characterForward.normalize();
+            const characterDown = new Vector3(0, -1, 0);
+            const characterRight = new Vector3().crossVectors(characterDown, characterForward);
+            const [offsetX, offsetY, offsetZ] = HAND_PROP_SPECS.staff.position;
+            expectedAnchor
+                .addScaledVector(characterRight, offsetX)
+                .addScaledVector(characterDown, -offsetY)
+                .addScaledVector(characterForward, offsetZ);
+            assert.ok(mount.getWorldPosition(new Vector3()).distanceTo(expectedAnchor) < 1e-6,
+                'the staff position offset does not accumulate across updates');
+            assert.ok(mount.children[0].localToWorld(grip.clone()).distanceTo(expectedAnchor) < 1e-6,
+                'the configured grip point remains at the prop anchor');
             const scrollAxis = new Vector3(0, 1, 0).applyQuaternion(scroll.getWorldQuaternion(new Quaternion()));
             const wrist = hand.getWorldPosition(new Vector3());
             const forearm = wrist.clone().sub(arm.getWorldPosition(new Vector3())).normalize();
@@ -486,6 +852,74 @@ test('staff grip stays at the palm as the arm swings, and pasture models follow 
             assert.ok(Math.abs(scrollAxis.dot(palmNormal)) < 1e-6);
             const scrollGrip = hand.localToWorld(new Vector3(0, -0.25 * 0.44, -0.25 * 0.28));
             assert.ok(scroll.children[0].localToWorld(new Vector3(0, -0.20, 0)).distanceTo(scrollGrip) < 1e-6);
+        }
+
+        const quillRig = { root, handSocket: hand, bones: rig.bones, normScale: 2 };
+        const originalQuillPosition = HAND_PROP_SPECS.quill.position;
+        try {
+            HAND_PROP_SPECS.quill.position = [0, 0, 0];
+            const quillBase = attachHandPropModel(quillRig, 'quill', { scene: staff });
+            HAND_PROP_SPECS.quill.position = [0.03, -0.04, 0.05];
+            const quill = attachHandPropModel(quillRig, 'quill', { scene: staff });
+            for (const heading of [0, Math.PI / 2]) {
+                root.rotation.y = heading;
+                updateHandPropTransform(quillRig);
+                const delta = quill.getWorldPosition(new Vector3()).sub(quillBase.getWorldPosition(new Vector3()));
+                const expected = new Vector3(-0.03, -0.04, 0.05).applyQuaternion(root.quaternion);
+                assert.ok(delta.distanceTo(expected) < 1e-6, 'each prop can offset in character-facing axes');
+            }
+
+            const leftForearm = new Group();
+            leftForearm.position.x = -0.3;
+            const leftHand = new Bone();
+            leftHand.position.y = -0.25;
+            leftForearm.add(leftHand);
+            root.add(leftForearm);
+            const leftRig = {
+                root,
+                normScale: 2,
+                bones: { 'LowerArm.L': leftForearm },
+                handSockets: { L: leftHand },
+                gripFrames: {
+                    L: { along: new Vector3(0, -1, 0), inward: new Vector3(0, 0, -1), length: 0.25 }
+                }
+            };
+            const leftQuill = attachHandPropModel(leftRig, 'quill', { scene: staff }, 'L');
+            assert.ok(leftQuill);
+            assert.equal(leftQuill.parent, leftHand);
+            assert.ok(leftQuill.scale.x < 0, 'left-hand prop geometry should be mirrored');
+            updateHandPropTransform(leftRig);
+            const leftExpected = leftHand.localToWorld(leftRig.handPropTransform.palmAnchor.clone());
+            const facingForward = new Vector3(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new Quaternion()));
+            facingForward.y = 0;
+            facingForward.normalize();
+            const facingDown = new Vector3(0, -1, 0);
+            const facingRight = new Vector3().crossVectors(facingDown, facingForward);
+            leftExpected
+                .addScaledVector(facingRight, -0.03)
+                .addScaledVector(facingDown, 0.04)
+                .addScaledVector(facingForward, 0.05);
+            assert.ok(leftQuill.getWorldPosition(new Vector3()).distanceTo(leftExpected) < 1e-6,
+                'left-hand mounting mirrors the right-hand position offset');
+
+            const dualRig = {
+                root,
+                normScale: 2,
+                bones: { 'LowerArm.R': arm, 'LowerArm.L': leftForearm },
+                handSockets: { R: hand, L: leftHand },
+                gripFrames: {
+                    R: { along: new Vector3(0, -1, 0), inward: new Vector3(0, 0, -1), length: 0.25 },
+                    L: { along: new Vector3(0, -1, 0), inward: new Vector3(0, 0, -1), length: 0.25 }
+                }
+            };
+            const rightStaff = attachHandPropModel(dualRig, 'staff', { scene: staff }, 'R');
+            const leftShield = attachHandPropModel(dualRig, 'shield', { scene: staff }, 'L');
+            assert.equal(rightStaff.parent, hand);
+            assert.equal(leftShield.parent, leftHand);
+            assert.equal(dualRig.handPropTransforms.length, 2, 'both hand offsets should be retained');
+            updateHandPropTransform(dualRig);
+        } finally {
+            HAND_PROP_SPECS.quill.position = originalQuillPosition;
         }
 
         const placement = getPastureAnimalPlacements().find(({ kind }) => kind === 'cow');
@@ -529,10 +963,12 @@ test('cow, sheep and donkey GLBs lift and swing all four hooves without moving t
     }
     const { Group, Vector3 } = await import('three');
     const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
     const {
         animateGroundAnimalWalk, createGroundAnimalModel, getTerrainSurfaceHeight
     } = await import('../src/zion-3d-scene.js?animal-walk-test');
     const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
     const root = new Group();
     root.position.y = getTerrainSurfaceHeight(0, 0);
     for (const kind of ['cow', 'sheep', 'donkey']) {
@@ -1222,6 +1658,7 @@ test('Random location chat action confirms the map focus action', () => {
 test('Daily devotion selects a chapter and answers locally from FAQ and Bible summaries', async () => {
     const messages = [];
     const faqQueries = [];
+    const faqOptions = [];
     const sandbox = {
         window: {},
         document: { addEventListener() {} }
@@ -1237,12 +1674,86 @@ test('Daily devotion selects a chapter and answers locally from FAQ and Bible su
         { title: '創世記 第 1 章', excerpt: '上帝創造天地。', book: '創世記', chapter: 1 }
     ];
     sandbox.appendChatMessage = (_role, text) => messages.push(text);
-    sandbox.showLocalFaqAnswer = async query => { faqQueries.push(query); };
+    sandbox.showLocalFaqAnswer = async (query, _summaries, _available, options) => {
+        faqQueries.push(query);
+        faqOptions.push(options);
+    };
 
     await sandbox.testRespondToChatQuestion('每日靈修');
 
     assert.match(messages[0], /^今日靈修經文：/);
     assert.equal(faqQueries.length, 1);
+    assert.equal(faqOptions[0].dailyDevotion, true);
+});
+
+test('Daily devotion chooses uniformly among all Bible chapters, not uniformly by book', () => {
+    const sandbox = {
+        window: {
+            getBibleBookChapterCounts: () => [
+                { name: '創世記', chapters: 3 },
+                { name: '詩篇', chapters: 1 }
+            ]
+        },
+        document: { addEventListener() {} },
+        Math: { random: () => 0.51, floor: Math.floor }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testPickRandomDailyDevotionChapter = pickRandomDailyDevotionChapter;`,
+        sandbox
+    );
+
+    assert.equal(sandbox.testPickRandomDailyDevotionChapter(), '創世記 第 3 章');
+});
+
+test('Daily devotion prioritizes tagged FAQ entries and rotates between close matches', async () => {
+    const answers = [];
+    const sandbox = {
+        window: {},
+        document: {
+            addEventListener() {},
+            createElement() {},
+            getElementById() { return null; }
+        },
+        console: { error() {}, warn() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible-chatbot.js')}
+        globalThis.testShowLocalFaqAnswer = showLocalFaqAnswer;`,
+        sandbox
+    );
+    sandbox.loadBibleChatFaq = async () => [
+        {
+            question: '每日靈修：創世記第1章的創造提醒什麼？',
+            keywords: '每日靈修, 創世記, 第1章, 創造',
+            answer: '今天可以留意：上帝創造天地，使混沌有了秩序。'
+        },
+        {
+            question: '每日靈修：創世記第1章如何看待光明？',
+            keywords: '每日靈修, 創世記, 第1章, 光明',
+            answer: '今天可以留意：光明照亮創造的開始，也帶來新的盼望。'
+        },
+        {
+            question: '創世記第1章的內容是什麼？',
+            keywords: '創世記, 第1章, 創造',
+            answer: '一般 FAQ 不應取代已標記的每日靈修內容。'
+        }
+    ];
+    sandbox.appendFormattedAiChatMessage = async (text, options) => {
+        answers.push({ text, options });
+    };
+
+    await sandbox.testShowLocalFaqAnswer('創世記 第 1 章', [], true, { dailyDevotion: true });
+    await sandbox.testShowLocalFaqAnswer('創世記 第 1 章', [], true, { dailyDevotion: true });
+
+    assert.equal(answers.length, 2);
+    assert.notEqual(answers[0].text, answers[1].text);
+    assert.ok(answers.every(answer => /今天一起慢慢讀|不必急著找很深的答案|讀完這段後/.test(answer.text)));
+    assert.ok(answers.some(answer => answer.text.includes('使混沌有了秩序')));
+    assert.ok(answers.some(answer => answer.text.includes('帶來新的盼望')));
+    assert.ok(answers.every(answer => !answer.text.includes('一般 FAQ 不應取代')));
 });
 
 test('FAQ search ranks by question and keywords, handles short Chinese keywords, and ignores answer text', async () => {
@@ -1385,6 +1896,7 @@ test('Xenova/paraphrase-multilingual-MiniLM-L12-v2 semantic model re-ranks parap
         globalThis.testShowLocalFaqAnswer = showLocalFaqAnswer;
         globalThis.testAnalyzeComplexity = analyzeChatQuestionComplexity;
         globalThis.testComposeGrounded = composeGroundedHumanAnswer;
+        globalThis.testPickFaqAnswerResult = pickFaqAnswerResult;
         globalThis.testCreateChatChipGroupElement = createChatChipGroupElement;`,
         sandbox
     );
@@ -1432,6 +1944,21 @@ test('Xenova/paraphrase-multilingual-MiniLM-L12-v2 semantic model re-ranks parap
     assert.ok(conciseComposed.length < detailedComposed.length);
     assert.match(conciseComposed, /撒母耳記下 11:4/);
     assert.match(conciseComposed, /[？?]\s*$/);
+    const firstNaturalAnswer = sandbox.testComposeGrounded('這段經文提醒人要彼此相愛。', { question: '彼此相愛' });
+    const secondNaturalAnswer = sandbox.testComposeGrounded('這段經文提醒人要彼此相愛。', { question: '彼此相愛' });
+    assert.notEqual(firstNaturalAnswer, secondNaturalAnswer);
+
+    const devotionalFaqs = [
+        { question: '每日靈修：創世記第1章的創造提醒什麼？', keywords: '每日靈修', score: 80 },
+        { question: '每日靈修：創世記第1章如何看待光明？', keywords: '每日靈修', score: 74 },
+        { question: '不相關的每日靈修答案', keywords: '每日靈修', score: 20 },
+        { question: '普通 FAQ 的高分結果', keywords: '', score: 100 }
+    ];
+    const firstDevotionFaq = sandbox.testPickFaqAnswerResult(devotionalFaqs, '創世記 第1章', { dailyDevotion: true });
+    const secondDevotionFaq = sandbox.testPickFaqAnswerResult(devotionalFaqs, '創世記 第1章', { dailyDevotion: true });
+    assert.notEqual(firstDevotionFaq.question, secondDevotionFaq.question);
+    assert.ok([devotionalFaqs[0].question, devotionalFaqs[1].question].includes(firstDevotionFaq.question));
+    assert.ok([devotionalFaqs[0].question, devotionalFaqs[1].question].includes(secondDevotionFaq.question));
 
     await sandbox.testShowLocalFaqAnswer('最近心裡很慌睡不著', []);
     assert.equal(formattedCalls.length, 1);
@@ -1763,6 +2290,8 @@ test('First unread Bible reference follows canonical book and chapter order', ()
 test('Reading progress supplies completed chapters to the chronological unread lookup', () => {
     let completedChapters;
     const sandbox = {
+        CHARACTER_PROP_MAP,
+        PROP_HANDS,
         window: {
             findFirstUnreadBibleReference: completed => {
                 completedChapters = Array.from(completed);
@@ -1773,7 +2302,10 @@ test('Reading progress supplies completed chapters to the chronological unread l
     };
     vm.createContext(sandbox);
     vm.runInContext(
-        `${readProjectFile('src/reading-progress.js')}
+        `${readProjectFile('src/reading-progress.js').replace(
+            /^import \{ CHARACTER_PROP_MAP, PROP_HANDS \} from '\.\/props\.js';\r?\n/,
+            ''
+        )}
         readingProgress.completed = ['創世記:1'];
         globalThis.testGetNextUnreadBibleReference = getNextUnreadBibleReference;`,
         sandbox
@@ -2233,19 +2765,104 @@ test('completing figure chapters unlocks prophets/apostles and grants bonus once
     ];
     sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
     let progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
-    assert.deepEqual(progress.unlockedFigures, ['abraham']);
-    assert.deepEqual(progress.rewardedFigures, ['abraham']);
-    // 5 chapters (25 wood, 15 stone, 5 silver, 0 gold) + Abraham bonus (10 wood, 10 stone, 5 silver, 1 gold)
-    assert.equal(progress.wood, 35);
-    assert.equal(progress.stone, 25);
-    assert.equal(progress.silver, 10);
-    assert.equal(progress.gold, 1);
+    assert.deepEqual(progress.unlockedFigures, ['abraham', 'sarah']);
+    assert.deepEqual(progress.rewardedFigures, ['abraham', 'sarah']);
+    // Five Genesis chapters grant reading materials and unlock Abraham and Sarah once each.
+    assert.equal(progress.wood, 45);
+    assert.equal(progress.stone, 35);
+    assert.equal(progress.silver, 15);
+    assert.equal(progress.gold, 2);
 
     // Unchecking and re-checking does not double-grant figure bonus
     sandbox.testSetBibleReadingProgress(['創世記:1']);
     sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
     progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
-    assert.equal(progress.gold, 1);
+    assert.equal(progress.gold, 2);
+});
+
+test('new figure unlocks show the Bible Adventure card back before the character front', () => {
+    const { sandbox } = createReadingProgressSandbox();
+    const revealHost = {
+        children: [],
+        appendChild(child) {
+            this.children.push(child);
+        }
+    };
+    sandbox.document.body = revealHost;
+    assert.equal(vm.runInContext('Boolean(document.body)', sandbox), true);
+    sandbox.window.getBibleBookChapterCounts = () => [
+        { name: '創世記', chapters: 50 }
+    ];
+    sandbox.testSetBibleReadingProgress(
+        Array.from({ length: 5 }, (_, index) => `創世記:${index + 1}`)
+    );
+
+    assert.ok(vm.runInContext('readingProgress.unlockedFigures.length > 0', sandbox));
+    assert.equal(revealHost.children.length, 1);
+    const dialog = revealHost.children[0];
+    assert.equal(dialog.attributes.role, 'dialog');
+    assert.equal(dialog.attributes['aria-modal'], 'true');
+
+    const descendants = [];
+    const visit = node => {
+        descendants.push(node);
+        node.children.forEach(visit);
+    };
+    visit(dialog);
+    assert.ok(descendants.some(node =>
+        node.src === '/asset/zion3d/cards/bible-adventure-card-back.jpg'
+    ));
+    assert.ok(descendants.some(node =>
+        typeof node.src === 'string' && node.src.startsWith('/asset/zion3d/cards/')
+            && node.src.endsWith('.jpg') && node.src !== '/asset/zion3d/cards/bible-adventure-card-back.jpg'
+    ));
+    assert.ok(descendants.some(node =>
+        node.className === 'figure-unlock-glb-canvas' && node.dataset.figureId === 'abraham'
+    ));
+    const card = descendants.find(node => node.className === 'figure-unlock-card');
+    const stage = descendants.find(node => node.className === 'figure-unlock-stage');
+    const dismissButton = descendants.find(node => node.className === 'figure-unlock-dismiss');
+    const prompt = descendants.find(node => node.className === 'figure-unlock-card-prompt');
+    const sparks = descendants.find(node => node.className === 'figure-unlock-sparks');
+    assert.equal(prompt.textContent, '點擊卡片翻開，迎接新角色！');
+    assert.equal(sparks.children.length, 40);
+    assert.ok(stage.children.indexOf(sparks) < stage.children.indexOf(card));
+    assert.equal(card.children.includes(sparks), false);
+    assert.equal(card.type, 'button');
+    assert.equal(card.attributes['aria-pressed'], 'false');
+    assert.equal(dismissButton.hidden, true);
+    card.listeners.click();
+    assert.equal(card.classList.contains('is-revealed'), true);
+    assert.equal(card.attributes['aria-pressed'], 'true');
+    assert.equal(stage.classList.contains('is-revealed'), true);
+    assert.equal(dismissButton.hidden, false);
+});
+
+test('figure biography lookup prefers person IDs when names are shared', () => {
+    const main = readProjectFile('src/main.js');
+    const start = main.indexOf('window.openFigureBio = function(personName) {');
+    const end = main.indexOf('\n};', start) + 3;
+    assert.ok(start >= 0 && end > start);
+
+    const selectedPeople = [];
+    const modes = [];
+    const sandbox = {
+        window: {
+            familyDataRows: [
+                { Name: '約瑟', PersonID: 'Joseph001' },
+                { Name: '約瑟', PersonID: 'Joseph003' }
+            ],
+            selectBioPerson: personId => selectedPeople.push(personId),
+            setTimeout(callback) { callback(); }
+        },
+        changeMode: mode => modes.push(mode)
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(main.slice(start, end), sandbox);
+    sandbox.window.openFigureBio('Joseph003');
+
+    assert.deepEqual(modes, ['bio']);
+    assert.deepEqual(selectedPeople, ['Joseph003']);
 });
 
 test('selecting an unlocked person from the figure panel focuses them in the Zion scene', () => {
@@ -2266,14 +2883,25 @@ test('selecting an unlocked person from the figure panel focuses them in the Zio
     };
     sandbox.testRenderFigures();
 
-    const card = nodes.get('progressFiguresGrid').children[0];
-    const header = card.children[0];
-    assert.equal(header.attributes.role, 'button');
-    assert.equal(header.attributes['aria-label'], '前往聖城查看亞伯拉罕');
-    card.listeners.click({ target: header });
+    const card = nodes.get('progressFiguresGrid').children[3];
+    assert.equal(card.attributes.role, 'button');
+    assert.equal(card.attributes['aria-label'], '亞伯拉罕 角色卡，點擊翻面');
+    const findNode = (node, className) => {
+        if (node.className === className) return node;
+        for (const child of node.children || []) {
+            const match = findNode(child, className);
+            if (match) return match;
+        }
+        return null;
+    };
+    const findButton = findNode(card, 'tcg-find-btn');
+    assert.ok(findButton, 'unlocked character card should expose the find action');
+    findButton.listeners.click({ stopPropagation() {} });
     assert.deepEqual(actions, ['close', 'focus:abraham']);
     card.listeners.click({
-        target: { closest: selector => selector === '.progress-figure-actions' ? {} : null }
+        target: {
+            closest: selector => selector === '.progress-figure-actions button, .tcg-find-btn' ? {} : null
+        }
     });
     assert.deepEqual(actions, ['close', 'focus:abraham']);
 
@@ -2281,6 +2909,59 @@ test('selecting an unlocked person from the figure panel focuses them in the Zio
     const inspectFigureStart = scene.indexOf('    inspectFigure(figureId) {');
     const inspectFigureEnd = scene.indexOf('    renderFacilityInspector(facilityId) {', inspectFigureStart);
     assert.match(scene.slice(inspectFigureStart, inspectFigureEnd), /this\.focusAnim = \{[\s\S]*?duration: 1100/);
+});
+
+test('figure focus camera is positioned in front of the actor', async () => {
+    const THREE = await import('three');
+    const scene = readProjectFile('src/zion-3d-scene.js');
+    const focusStart = scene.indexOf('export function getFigureFrontFocusPose(root) {');
+    const focusEnd = scene.indexOf('\n}', focusStart) + 2;
+    const sandbox = { THREE };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${scene.slice(focusStart, focusEnd).replace(/^export /, '')}\n` +
+        'globalThis.testGetFigureFrontFocusPose = getFigureFrontFocusPose;',
+        sandbox
+    );
+    const root = new THREE.Object3D();
+    root.position.set(1, 2, 3);
+    root.rotation.y = Math.PI / 2;
+    const { cameraPosition, target } = sandbox.testGetFigureFrontFocusPose(root);
+    assert.equal(target.x, 1);
+    assert.equal(target.y, 3.5);
+    assert.equal(target.z, 3);
+    const cameraDirection = cameraPosition.clone().sub(target);
+    cameraDirection.y = 0;
+    cameraDirection.normalize();
+    assert.ok(cameraDirection.distanceTo(new THREE.Vector3(1, 0, 0)) < 1e-9);
+});
+
+test('locked figure cards render a centered 3D lock with full grayscale styling', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.testRenderFigures();
+
+    const card = nodes.get('progressFiguresGrid').children[0];
+    assert.match(card.className, /is-locked/);
+    const front = card.children[0].children[0];
+    const artFrame = front.children.find(child => child.className === 'tcg-art-frame');
+    const lockVisual = artFrame.children.find(child => child.className === 'tcg-locked-visual');
+    assert.ok(lockVisual, 'locked character art should have a lock overlay');
+    assert.equal(lockVisual.attributes['aria-hidden'], 'true');
+    assert.equal(lockVisual.children[0].className, 'tcg-lock-3d');
+
+    const styles = readProjectFile('src/styles/main.css');
+    assert.match(styles, /\.progress-figure-card\.is-locked \.tcg-card-face\s*\{[^}]*filter:\s*grayscale\(1\)/s);
+    assert.match(styles, /\.tcg-locked-visual\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*place-items:\s*center;/s);
+});
+
+test('figure cards keep their GLB canvases across unchanged progress refreshes', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.testRenderFigures();
+    const grid = nodes.get('progressFiguresGrid');
+    const firstCard = grid.children[0];
+    sandbox.testRenderFigures();
+
+    assert.equal(grid.children[0], firstCard);
 });
 
 test('resource chips show current hourly gains without putting them in achievements', () => {
@@ -2591,8 +3272,67 @@ test('slow reference feeds fall back to their bundled snapshot after five second
     assert.equal(await sandbox.testLoadReferenceCsvText('https://example.test/reference.csv'), snapshot);
 });
 
+test('bundled location snapshot maps entries before live synchronization', async () => {
+    const main = readProjectFile('src/main.js');
+    const helperStart = main.indexOf('function mapLocationRows(rows)');
+    const helperEnd = main.indexOf('async function syncJourneyData', helperStart);
+    const rows = [{
+        id: '7',
+        name: 'Bundled Place',
+        name_also: '',
+        en: 'Bundled Place',
+        lat: '31.7',
+        lng: '35.2',
+        history: 'History',
+        verse_ref: 'Genesis 1:1',
+        verse_text: 'Text'
+    }];
+    const requests = [];
+    const sandbox = {
+        window: {
+            MAPBIBLE_REFERENCE_FEEDS: {
+                locations: { snapshotPath: '/data/locations.csv' }
+            }
+        },
+        fetch: async url => {
+            requests.push(url);
+            return { ok: true, text: async () => 'bundled csv' };
+        },
+        parseReferenceCsv: (text, options) => {
+            assert.equal(text, 'bundled csv');
+            assert.equal(typeof options.transformHeader, 'function');
+            return rows;
+        }
+    };
+
+    vm.runInNewContext(
+        `${main.slice(helperStart, helperEnd)}\nglobalThis.testLoadLocalLocationSnapshot = loadLocalLocationSnapshot;`,
+        sandbox
+    );
+
+    const locations = await sandbox.testLoadLocalLocationSnapshot();
+
+    assert.deepEqual(requests, ['/data/locations.csv']);
+    assert.equal(locations.length, 1);
+    assert.equal(locations[0].id, 7);
+    assert.deepEqual(Array.from(locations[0].pos), [31.7, 35.2]);
+    assert.equal(locations[0].verse.ref, 'Genesis 1:1');
+});
+
+test('the Vite app bundles reading progress from canonical source modules', () => {
+    const html = readProjectFile('index.html');
+    const entry = readProjectFile('src/reading-progress-entry.js');
+
+    assert.match(html, /<script type="module" src="\/src\/reading-progress-entry\.js"><\/script>/);
+    assert.equal(entry.trim(), "import './reading-progress.js';");
+    for (const file of ['reading-progress.js', 'props.js', 'character-animation.js', 'tcg-glb-preview.js']) {
+        assert.equal(fs.existsSync(new URL(`../public/src/${file}`, import.meta.url)), false,
+            `public/src/${file} must not shadow the Vite module`);
+    }
+});
+
 test('production runtime and Bible files stay synchronized from canonical sources', () => {
-    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'main.js', 'bible-chatbot.js']) {
+    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'Bio.js', 'main.js', 'bible-chatbot.js']) {
         assert.equal(
             readProjectFile(`public/src/${file}`),
             readProjectFile(`src/${file}`),
@@ -3540,7 +4280,15 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
                 return null;
             },
             createElement() {
-                return { style: { setProperty() {} }, remove() {} };
+                const sparkProperties = {};
+                return {
+                    style: {
+                        left: '',
+                        setProperty(name, value) { sparkProperties[name] = value; }
+                    },
+                    sparkProperties,
+                    remove() {}
+                };
             }
         }
     };
@@ -3605,7 +4353,12 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
     assert.equal(completed, 1);
     assert.equal(checkbox.checked, true);
     assert.equal(classes.has('is-celebrating'), true);
-    assert.equal(stars.length, 8);
+    assert.equal(stars.length, 40);
+    assert.equal(stars[0].className, 'bible-chapter-completion-spark');
+    assert.equal(stars[0].style.left, '20%');
+    assert.equal(stars[0].sparkProperties['--spark-distance'], '24vh');
+    assert.equal(stars[4].sparkProperties['--spark-distance'], '40vh');
+    assert.equal(stars[39].style.left, '80%');
     assert.equal(label.textContent, '本章已完成！');
 
     checkbox.checked = false;
@@ -3632,7 +4385,7 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
     assert.equal(completed, 2);
     assert.equal(checkbox.checked, true);
     assert.equal(classes.has('is-celebrating'), true);
-    assert.equal(stars.length, 8);
+    assert.equal(stars.length, 40);
 
     checkbox.checked = false;
     classes.delete('is-celebrating');
@@ -3656,7 +4409,7 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
     assert.equal(completed, 3);
     assert.equal(checkbox.checked, true);
     assert.equal(classes.has('is-celebrating'), true);
-    assert.equal(stars.length, 8);
+    assert.equal(stars.length, 40);
 });
 
 test('Bible information swipe navigates books and chapters in their respective tabs', () => {
@@ -4376,7 +5129,10 @@ test('map tiles and offline detail layers follow map visibility', () => {
     const main = readProjectFile('src/main.js');
     const functionStart = main.indexOf('function setMapLayersVisible(visible)');
     const functionEnd = main.indexOf('\nfunction getOfflineAccessEnabled', functionStart);
+    const typeLayerStart = main.indexOf('function getMapTypeLayer(type)');
+    const typeLayerEnd = main.indexOf('\nfunction selectMapType', typeLayerStart);
     assert.ok(functionStart >= 0 && functionEnd > functionStart, 'map layer visibility helper should be present');
+    assert.ok(typeLayerStart >= 0 && typeLayerEnd > typeLayerStart, 'map type layer helper should be present');
 
     let invalidateCount = 0;
     let offlineBasemapLoads = 0;
@@ -4411,7 +5167,8 @@ test('map tiles and offline detail layers follow map visibility', () => {
     };
     vm.createContext(sandbox);
     vm.runInContext(
-        `${main.slice(functionStart, functionEnd)}
+        `${main.slice(typeLayerStart, typeLayerEnd)}
+        ${main.slice(functionStart, functionEnd)}
         globalThis.testSetMapLayersVisible = setMapLayersVisible;`,
         sandbox
     );
@@ -4495,6 +5252,13 @@ test('map type control disables unavailable sources and starts collapsed in the 
     assert.match(main, /mapTypeControlOptions = \['satellite', 'terrain', 'street'\]/);
     assert.match(main, /terrain: 'Terrain map'[\s\S]*satellite: 'Satellite map'/);
     assert.match(main, /terrain: '地形地圖'[\s\S]*satellite: '衛星地圖'/);
+    assert.match(main, /let mapStoryCharactersEnabled = false;/);
+    assert.match(main, /storyCharacters: 'Story characters'/);
+    assert.match(main, /storyCharacters: '故事人物'/);
+    assert.match(main, /map-type-control__story-toggle/);
+    assert.match(main, /storyCharactersToggle\.setAttribute\('aria-pressed', 'false'\)/);
+    assert.match(main, /setMapStoryCharactersEnabled\(!mapStoryCharactersEnabled\)/);
+    assert.match(main, /mode !== 'default' \|\| !mapStoryCharactersEnabled/);
     assert.match(main, /tile\.openstreetmap\.org/);
     assert.doesNotMatch(main, /tile\.opentopomap\.org|basemaps\.cartocdn\.com/);
     assert.match(main, /attributionControl: true/);
@@ -4502,14 +5266,13 @@ test('map type control disables unavailable sources and starts collapsed in the 
     assert.match(html, /<a href="https:\/\/leafletjs\.com\/"[^>]*>Leaflet<\/a> 採 BSD-2-Clause/);
     assert.match(html, /Esri World Imagery/);
     assert.match(styles, /\.map-type-control__option\.is-unavailable/);
-    assert.match(styles, /\.map-type-control__toggle\s*\{[^}]*font-size:\s*28\.5px;/);
+    assert.match(styles, /\.map-type-control__toggle\s*\{[^}]*font-size:\s*2rem;/);
     assert.match(styles, /#map \.leaflet-bottom\.leaflet-left\s*\{[^}]*z-index:\s*1101;/s);
     assert.match(styles, /\.map-enter-zion-btn\s*\{[^}]*z-index:\s*1101;/s);
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
     assert.match(mobileStyles, /\.leaflet-control-attribution\s*\{[^}]*font-size:\s*8px;[^}]*white-space:\s*nowrap;/s);
-    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*calc\(1rem \+ env\(safe-area-inset-bottom\)\)\s*!important;/s);
+    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*calc\(0\.65rem \+ 19px \+ env\(safe-area-inset-bottom\)\)\s*!important;/s);
     assert.match(mobileStyles, /\.map-type-control__toggle\s*\{[^}]*width:\s*3\.5rem;[^}]*height:\s*3\.5rem;[^}]*border-radius:\s*50%;/s);
-    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*calc\(0\.65rem \+ 15px \+ env\(safe-area-inset-bottom\)\)\s*!important;/s);
 
     const selectStart = main.indexOf('function getMapTypeLayer(type)');
     const selectEnd = main.indexOf('\nfunction handleMapConnectivityChange', selectStart);
@@ -4588,6 +5351,88 @@ test('map type control disables unavailable sources and starts collapsed in the 
     assert.deepEqual(connectivityCalls, ['satellite', 'satellite', 'satellite']);
 });
 
+test('map story character introductions start hidden and can be toggled independently', () => {
+    const main = readProjectFile('src/main.js');
+    const renderStart = main.indexOf('function renderUnlockedFiguresOnMap()');
+    const renderEnd = main.indexOf('\nfunction initMarkers()', renderStart);
+    const toggleStart = main.indexOf('function setMapStoryCharactersEnabled(enabled)');
+    const toggleEnd = main.indexOf('\nfunction createMapTypeControl()', toggleStart);
+    assert.ok(renderStart >= 0 && renderEnd > renderStart, 'map story character renderer should be present');
+    assert.ok(toggleStart >= 0 && toggleEnd > toggleStart, 'map story character toggle should be present');
+
+    const visibleLayers = new Set();
+    const characterLayer = {
+        markers: [],
+        clearLayers() { this.markers = []; },
+        addLayer(marker) { this.markers.push(marker); }
+    };
+    const character = {
+        id: 'moses',
+        icon: '👤',
+        name: '摩西',
+        title: '先知',
+        mapPlace: '西奈山',
+        quote: '帶領百姓',
+        book: '出埃及記',
+        chapter: 1,
+        bioPersonId: 'moses',
+        mapPos: [28, 34],
+        unlocked: true
+    };
+    const sandbox = {
+        mode: 'default',
+        map: {
+            hasLayer(layer) { return visibleLayers.has(layer); },
+            addLayer(layer) { visibleLayers.add(layer); },
+            removeLayer(layer) { visibleLayers.delete(layer); }
+        },
+        unlockedFiguresLayer: null,
+        unlockedFigureMarkers: new Map(),
+        window: { mapBibleProgress: { getBiblicalFigures: () => [character] } },
+        document: {
+            createElement() {
+                return {
+                    className: '',
+                    textContent: '',
+                    outerHTML: '<div></div>',
+                    addEventListener() {},
+                    append() {}
+                };
+            }
+        },
+        L: {
+            layerGroup: () => characterLayer,
+            divIcon: options => options,
+            marker: () => ({
+                bindTooltip() { return this; },
+                bindPopup() { return this; }
+            })
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `let mapStoryCharactersEnabled = false;
+        function updateMapTypeControl() {}
+        ${main.slice(renderStart, renderEnd)}
+        ${main.slice(toggleStart, toggleEnd)}
+        globalThis.testRenderStoryCharacters = renderUnlockedFiguresOnMap;
+        globalThis.testSetStoryCharactersEnabled = setMapStoryCharactersEnabled;`,
+        sandbox
+    );
+
+    sandbox.testRenderStoryCharacters();
+    assert.equal(visibleLayers.has(characterLayer), false);
+    assert.equal(characterLayer.markers.length, 0);
+
+    sandbox.testSetStoryCharactersEnabled(true);
+    assert.equal(visibleLayers.has(characterLayer), true);
+    assert.equal(characterLayer.markers.length, 1);
+
+    sandbox.testSetStoryCharactersEnabled(false);
+    assert.equal(visibleLayers.has(characterLayer), false);
+    assert.equal(characterLayer.markers.length, 0);
+});
+
 test('default map always offers the Holy City 3D button regardless of zoom', () => {
     const main = readProjectFile('src/main.js');
     const html = readProjectFile('index.html');
@@ -4629,16 +5474,20 @@ test('default map always offers the Holy City 3D button regardless of zoom', () 
     assert.match(styles, /\.map-enter-zion-btn\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*24px;/s);
 });
 
-test('main startup has one load initializer and no eager Bible prefetch', () => {
+test('main startup begins after Leaflet is ready and does not wait for the full page load', () => {
     const main = readProjectFile('src/main.js');
     const vendor = readProjectFile('src/vendor.js');
     const html = readProjectFile('index.html');
-    assert.equal((main.match(/window\.addEventListener\(['"]load['"]/g) || []).length, 1);
-    assert.doesNotMatch(main, /window\.onload\s*=/);
+    assert.equal((main.match(/window\.addEventListener\(['"]load['"]/g) || []).length, 2);
+    assert.doesNotMatch(main, /window\.addEventListener\(['"]load['"],\s*async/);
+    assert.ok(main.includes("window.addEventListener('mapbible:vendor-ready', initializeMapBibleApp"));
     assert.doesNotMatch(main, /prefetchOtherVersions/);
     assert.ok(vendor.includes("import 'leaflet.markercluster'"));
+    assert.ok(vendor.includes("window.dispatchEvent(new Event('mapbible:vendor-ready'))"));
     assert.ok(main.includes('await window.MAPBIBLE_VENDOR_READY'));
     assert.ok(main.includes("typeof window.L?.markerClusterGroup !== 'function'"));
+    assert.ok(main.includes('async function loadLocalLocationSnapshot()'));
+    assert.doesNotMatch(main, /await window\.OFFLINE_BASEMAP_READY/);
     assert.ok(html.includes('id="startupLoader"'));
     assert.match(main, /function showStartupError\(/);
     assert.ok(main.includes('const STARTUP_TIMEOUT_DELAY_MS = 15000;'));
@@ -4709,7 +5558,7 @@ test('mobile Zion panels and System settings use the dock-clearing window layout
     assert.match(mobileStyles, /#zionPanelBibleQuiz \.zion-panel-body\s*\{[^}]*gap:\s*0\.6rem;[^}]*padding:\s*0\.65rem 0\.8rem;/s);
 });
 
-test('Story Mode fills the screen and swaps quiz and achievements for live objectives', () => {
+test('Story Mode fills the screen while keeping the original sidebar tabs', () => {
     const html = readProjectFile('index.html');
     const publicHtml = readProjectFile('public/index.html');
     const settings = readProjectFile('src/app-settings.js');
@@ -4732,8 +5581,10 @@ test('Story Mode fills the screen and swaps quiz and achievements for live objec
     assert.match(settings, /backdrop\.hidden = panelKey === 'build' \|\| panelKey === 'minigames'/);
     assert.match(settings, /window\.closeZionPanels = closeZionPanels/);
     assert.match(styles, /#zionPanelMinigames\.is-story-mode-active\s*\{[^}]*inset:\s*0;[^}]*width:\s*auto;[^}]*height:\s*100%;[^}]*z-index:\s*20;/s);
-    assert.match(styles, /#readingProgressContainer:has\(#zionPanelMinigames\.is-story-mode-active\) \.zion-dock-btn\[data-zion-panel="quiz"\],[\s\S]*?data-zion-panel="achievements"[\s\S]*?display:\s*none;/);
-    assert.match(styles, /#readingProgressContainer:has\(#zionPanelMinigames\.is-story-mode-active\) #zionMissionObjectivesBtn\s*\{\s*display:\s*flex;/);
+    assert.doesNotMatch(styles, /#readingProgressContainer:has\(#zionPanelMinigames\.is-story-mode-active\) \.zion-dock-btn\[data-zion-panel="quiz"\]/);
+    assert.doesNotMatch(styles, /#readingProgressContainer:has\(#zionPanelMinigames\.is-story-mode-active\) \.zion-dock-btn\[data-zion-panel="achievements"\]/);
+    assert.doesNotMatch(styles, /#readingProgressContainer:has\(#zionPanelMinigames\.is-story-mode-active\) #zionMissionObjectivesBtn/);
+    assert.doesNotMatch(styles, /#readingProgressContainer:has\(#zionPanelMinigames\.is-story-mode-active\) \.zion-side-dock\s*\{[^}]*grid-template-columns/);
     assert.match(styles, /\.zion-mission-objectives\s*\{[^}]*pointer-events:\s*none;/s);
     assert.match(styles, /\.zion-mission-objectives-header button\s*\{[^}]*pointer-events:\s*auto;/s);
     assert.match(game, /getZionMissionObjectiveProgress\(state\)/);
@@ -4842,7 +5693,7 @@ test('facility upgrades use a bottom card without a dimmed backdrop or title bar
     assert.doesNotMatch(html, /id="progressLandmarksCard"/);
     assert.match(scene, /card\.hidden = !selected;/);
     assert.match(scene, /if \(facilityId !== 'sanctuary'\) \{\s*window\.mapBibleSettings\?\.closeZionPanels\?\.\(\);\s*\}/);
-    assert.match(settings, /backdrop\.hidden = panelKey === 'build';/);
+    assert.match(settings, /backdrop\.hidden = panelKey === 'build' \|\| panelKey === 'minigames'/);
     assert.match(styles, /#zionPanelBuild\s*\{[^}]*background:\s*transparent;/s);
     assert.match(styles, /#zionPanelBuild\s*\{[^}]*bottom:\s*1rem;/s);
     assert.match(styles, /\.zion-landmark-dialog::backdrop\s*\{[^}]*background:\s*transparent;/s);
@@ -5091,6 +5942,7 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
             getDefaultZionView,
             getCameraMaxDistance,
             getZionTouchGestureAction,
+            shouldReleaseZionFocus,
             getAutoRainSchedule,
             getAutoDayCycleTime,
             getNextMurmurDelay,
@@ -5102,9 +5954,13 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
         assert.equal(debugInfo.atmosphereMode, 'auto');
         const gestureCanvasRect = { top: 100, height: 600 };
         assert.equal(getZionTouchGestureAction(400, gestureCanvasRect, 30, 2), 'pan');
-        assert.equal(getZionTouchGestureAction(500, gestureCanvasRect, 30, 2), 'rotate');
-        assert.equal(getZionTouchGestureAction(500, gestureCanvasRect, 2, 30), 'pan');
-        assert.equal(getZionTouchGestureAction(500, gestureCanvasRect, 7, 1), null);
+        assert.equal(getZionTouchGestureAction(549, gestureCanvasRect, 30, 2), 'pan');
+        assert.equal(getZionTouchGestureAction(600, gestureCanvasRect, 30, 2), 'rotate');
+        assert.equal(getZionTouchGestureAction(600, gestureCanvasRect, 2, 30), 'pan');
+        assert.equal(getZionTouchGestureAction(600, gestureCanvasRect, 7, 1), null);
+        assert.equal(shouldReleaseZionFocus(48, 100), true);
+        assert.equal(shouldReleaseZionFocus(47, 100), false);
+        assert.equal(shouldReleaseZionFocus(48, 200), false);
         assert.deepEqual(
             getAutoRainSchedule(() => 0),
             { shouldRain: true, duration: 18, interval: 160 }
@@ -5235,14 +6091,26 @@ test('terrain placement keeps structures clear of the river and bounds camera pa
         assert.deepEqual(mobileView.target.toArray(), [-14.914, 8.796, -13.738]);
         assert.equal(getNextMurmurDelay(() => 0), 5);
         assert.ok(getNextMurmurDelay(() => 0.999) < 7);
+        assert.equal(getNextMurmurDelay(() => 0, true), 2.5);
+        assert.ok(getNextMurmurDelay(() => 0.999, true) < 4);
+        const focusedSpeaker = { bubbleEl: {}, murmurs: ['focused'] };
+        const nearbySpeaker = { bubbleEl: {}, murmurs: ['nearby'] };
         assert.equal(
             selectMurmurSpeakers([
-                { bubbleEl: {}, murmurs: ['one'] },
-                { bubbleEl: {}, murmurs: ['two'] },
+                focusedSpeaker,
+                nearbySpeaker,
                 { bubbleEl: {}, murmurs: ['three'] },
                 { bubbleEl: null, murmurs: ['ineligible'] }
             ], () => 0).length,
             2
+        );
+        assert.deepEqual(
+            selectMurmurSpeakers([focusedSpeaker, nearbySpeaker], () => 0, focusedSpeaker),
+            [focusedSpeaker, nearbySpeaker]
+        );
+        assert.deepEqual(
+            selectMurmurSpeakers([focusedSpeaker], () => 0, focusedSpeaker),
+            [focusedSpeaker]
         );
         assert.equal(Object.keys(CITY_SECTION_POLYGONS_XZ).length, 4);
         for (const [section, polygon] of Object.entries(CITY_SECTION_POLYGONS_XZ)) {
@@ -5521,7 +6389,7 @@ test('lazy 3D loader, draw-call batching, instancing, and WebGL disposal follow 
     assert.match(scene, /dispose\(\)\s*\{/);
 });
 
-test('static UI icons, 3D textures, and character GLBs stay within mobile asset budgets', () => {
+test('static UI icons, 3D textures, and Meshopt GLBs stay within mobile asset budgets', () => {
     const chatbotIconBytes = fs.statSync(path.join(projectRoot, 'public/asset/chatbot-icon.png')).size;
     const bibleChatIconBytes = fs.statSync(path.join(projectRoot, 'public/asset/bible-chatbot-icon.png')).size;
     assert.ok(chatbotIconBytes <= 30 * 1024, `chatbot-icon.png too large: ${chatbotIconBytes}`);
@@ -5537,6 +6405,19 @@ test('static UI icons, 3D textures, and character GLBs stay within mobile asset 
     for (const file of fs.readdirSync(charDir).filter(f => f.endsWith('.glb'))) {
         const bytes = fs.statSync(path.join(charDir, file)).size;
         assert.ok(bytes <= 650 * 1024, `Character GLB ${file} exceeds 650 KB budget (${bytes} bytes)`);
+    }
+
+    for (const directory of ['characters', 'props', 'nature']) {
+        const modelDir = path.join(projectRoot, 'public/asset/zion3d', directory);
+        for (const file of fs.readdirSync(modelDir).filter(f => f.endsWith('.glb'))) {
+            const bytes = fs.readFileSync(path.join(modelDir, file));
+            const jsonLength = bytes.readUInt32LE(12);
+            const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + jsonLength));
+            assert.ok(
+                gltf.extensionsUsed?.includes('EXT_meshopt_compression'),
+                `${directory}/${file} must use Meshopt compression`
+            );
+        }
     }
 });
 

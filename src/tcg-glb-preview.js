@@ -1,0 +1,388 @@
+import * as THREE from 'three';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { createMeshoptGLTFLoader } from './meshopt-gltf-loader.js';
+import {
+    ANIMATED_BONE_NAMES,
+    animateCharacterInstance,
+    createCharacterAnimationState,
+    createCharacterHandRig
+} from './character-animation.js';
+import {
+    HAND_PROP_SPECS,
+    PROP_HANDS,
+    PROP_REFERENCE_CHARACTER_HEIGHT
+} from './props.js';
+
+const CANVAS_W = 320;
+const CANVAS_H = 240;
+const CHARACTER_PREVIEW_HEIGHT = 1.65;
+const CARD_PROP_SCALE = CHARACTER_PREVIEW_HEIGHT / PROP_REFERENCE_CHARACTER_HEIGHT;
+
+let sharedRenderer = null;
+let sharedScene = null;
+let sharedCamera = null;
+let loader = null;
+const templateCache = new Map();
+const loadingPromises = new Map();
+const propTemplateCache = new Map();
+const propLoadingPromises = new Map();
+const activeSlots = new Map();
+let rafId = 0;
+let observer = null;
+let lastFrameMs = 0;
+let cardPropsEnabled = true;
+let propAttachmentHelpersPromise = null;
+let updateAttachedPropTransforms = null;
+
+function ensureStage() {
+    if (sharedRenderer) return;
+    sharedRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+    sharedRenderer.setSize(CANVAS_W, CANVAS_H, false);
+    sharedRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    sharedRenderer.setClearColor(0x000000, 0);
+
+    sharedScene = new THREE.Scene();
+    const hemi = new THREE.HemisphereLight(0xfff7e6, 0x6b7c59, 1.35);
+    const key = new THREE.DirectionalLight(0xfff2d6, 1.45);
+    key.position.set(1.8, 3.2, 2.6);
+    const rim = new THREE.DirectionalLight(0xd8ecff, 0.55);
+    rim.position.set(-2.0, 2.0, -2.0);
+    sharedScene.add(hemi, key, rim);
+
+    sharedCamera = new THREE.PerspectiveCamera(30, CANVAS_W / CANVAS_H, 0.1, 20);
+    sharedCamera.position.set(0, 1.02, 3.35);
+    sharedCamera.lookAt(0, 0.92, 0);
+
+    loader = createMeshoptGLTFLoader();
+}
+
+function loadCharacterTemplate(figureId) {
+    if (templateCache.has(figureId)) return Promise.resolve(templateCache.get(figureId));
+    if (loadingPromises.has(figureId)) return loadingPromises.get(figureId);
+
+    ensureStage();
+    const promise = new Promise((resolve) => {
+        loader.load(
+            `/asset/zion3d/characters/${figureId}.glb`,
+            (gltf) => {
+                templateCache.set(figureId, gltf);
+                loadingPromises.delete(figureId);
+                resolve(gltf);
+            },
+            undefined,
+            (error) => {
+                loadingPromises.delete(figureId);
+                console.warn(`Unable to load card model "${figureId}".`, error);
+                resolve(null);
+            }
+        );
+    });
+    loadingPromises.set(figureId, promise);
+    return promise;
+}
+
+function loadPropTemplate(propId) {
+    if (propTemplateCache.has(propId)) return Promise.resolve(propTemplateCache.get(propId));
+    if (propLoadingPromises.has(propId)) return propLoadingPromises.get(propId);
+
+    ensureStage();
+    const promise = new Promise((resolve) => {
+        loader.load(
+            `/asset/zion3d/props/${propId}.glb`,
+            (gltf) => {
+                propTemplateCache.set(propId, gltf);
+                propLoadingPromises.delete(propId);
+                resolve(gltf);
+            },
+            undefined,
+            (error) => {
+                propLoadingPromises.delete(propId);
+                console.warn(`Unable to load card prop "${propId}".`, error);
+                resolve(null);
+            }
+        );
+    });
+    propLoadingPromises.set(propId, promise);
+    return promise;
+}
+
+function loadPropAttachmentHelpers() {
+    if (!propAttachmentHelpersPromise) {
+        propAttachmentHelpersPromise = import('./zion-3d-scene.js')
+            .then((scene) => {
+                if (typeof scene.attachHandPropModel !== 'function' ||
+                    typeof scene.updateHandPropTransform !== 'function') {
+                    throw new Error('Character prop attachment helpers are unavailable.');
+                }
+                updateAttachedPropTransforms = scene.updateHandPropTransform;
+                return scene.attachHandPropModel;
+            })
+            .catch((error) => {
+                propAttachmentHelpersPromise = null;
+                throw error;
+            });
+    }
+    return propAttachmentHelpersPromise;
+}
+
+function prepareCharacterInstance(gltf) {
+    const cloned = SkeletonUtils.clone(gltf.scene);
+    cloned.traverse((node) => {
+        if (node.isMesh) {
+            node.boundingBox = null;
+            node.boundingSphere = null;
+        }
+    });
+    cloned.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(cloned);
+    const h = Math.max(box.max.y - box.min.y, 0.5);
+    const scale = CHARACTER_PREVIEW_HEIGHT / h;
+    cloned.scale.setScalar(scale);
+    cloned.position.y = -box.min.y * scale;
+    cloned.updateMatrixWorld(true);
+
+    const bones = {};
+    cloned.traverse((node) => {
+        if (node.isBone) {
+            bones[node.name] = node;
+            const dotted = node.name.replace(
+                /(UpperArm|LowerArm|UpperLeg|LowerLeg|Hand|Foot|Shoulder|Toes)(L|R)$/,
+                '$1.$2'
+            );
+            if (dotted !== node.name && !bones[dotted]) {
+                bones[dotted] = node;
+            }
+        }
+    });
+
+    const root = new THREE.Group();
+    root.add(cloned);
+    const animationState = createCharacterAnimationState(bones);
+    const handRig = createCharacterHandRig(bones);
+    return {
+        root,
+        bones,
+        normScale: scale,
+        propMounts: [],
+        ...animationState,
+        ...handRig
+    };
+}
+
+function animateInstance(slot, nowSec) {
+    if (!slot.instance) return;
+    animateCharacterInstance(slot.instance, nowSec, {
+        animationMode: slot.animationMode,
+        figureId: slot.figureId,
+        phase: slot.phase,
+        pointerX: slot.pointerX
+    });
+}
+
+function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = null) {
+    const figureId = canvas.dataset.figureId;
+    if (!figureId) return null;
+    const props = canvas.dataset.props ? JSON.parse(canvas.dataset.props) : [];
+    if (!Array.isArray(props) || props.some(({ prop, hand }) =>
+        typeof prop !== 'string' || !PROP_HANDS.includes(hand)
+    )) {
+        console.error(`Invalid card prop data for "${figureId}".`);
+        return null;
+    }
+    canvas.width = CANVAS_W;
+    canvas.height = CANVAS_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        console.error(`Unable to create a 2D canvas context for "${figureId}".`);
+        return null;
+    }
+    const slot = {
+        figureId,
+        canvas,
+        ctx,
+        props,
+        propMounts: [],
+        propsLoading: false,
+        propsLoaded: false,
+        instance: null,
+        loading: false,
+        visible: false,
+        phase: idx * 0.85,
+        pointerX: 0,
+        animationMode,
+        onReady
+    };
+    canvas.dataset.propsVisible = String(cardPropsEnabled);
+    const frame = canvas.closest('.tcg-art-frame');
+    if (frame) {
+        frame.addEventListener('pointermove', (event) => {
+            const rect = frame.getBoundingClientRect();
+            if (rect.width > 0) {
+                slot.pointerX = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
+            }
+        });
+        frame.addEventListener('pointerleave', () => {
+            slot.pointerX = 0;
+        });
+    }
+    activeSlots.set(canvas, slot);
+    return slot;
+}
+
+async function loadPreviewProps(slot) {
+    if (!slot?.instance || !slot.props.length || slot.propsLoading || slot.propsLoaded || !cardPropsEnabled) {
+        return;
+    }
+    slot.propsLoading = true;
+    try {
+        const attachHandPropModel = await loadPropAttachmentHelpers();
+        for (const { prop, hand } of slot.props) {
+            const template = await loadPropTemplate(prop);
+            if (!template) continue;
+            const mount = attachHandPropModel(slot.instance, prop, template, hand, CARD_PROP_SCALE);
+            if (!mount) continue;
+            mount.visible = cardPropsEnabled;
+            slot.propMounts.push(mount);
+            slot.instance.holdingProps = slot.instance.holdingProps || [];
+            slot.instance.holdingProps.push({ hand, spec: HAND_PROP_SPECS[prop] });
+        }
+        slot.propsLoaded = true;
+        slot.canvas.dataset.propsReady = String(slot.propMounts.length);
+    } catch (error) {
+        console.error(`Unable to attach card props for "${slot.figureId}".`, error);
+    } finally {
+        slot.propsLoading = false;
+        slot.canvas.dataset.propsVisible = String(cardPropsEnabled);
+    }
+}
+
+function loadPreviewSlot(slot) {
+    if (!slot || slot.loading || slot.instance) return;
+    slot.loading = true;
+    Promise.resolve()
+        .then(async () => {
+            const gltf = await loadCharacterTemplate(slot.figureId);
+            slot.loading = false;
+            if (!gltf || !slot.canvas.isConnected) {
+                activeSlots.delete(slot.canvas);
+                return;
+            }
+            slot.instance = prepareCharacterInstance(gltf);
+            if (cardPropsEnabled) await loadPreviewProps(slot);
+            if (!slot.canvas.isConnected) {
+                activeSlots.delete(slot.canvas);
+                return;
+            }
+            slot.canvas.classList.add('is-ready');
+            slot.onReady?.();
+            if (!rafId) rafId = requestAnimationFrame(tick);
+        })
+        .catch((error) => {
+            slot.loading = false;
+            activeSlots.delete(slot.canvas);
+            console.error(`Unable to initialize or prepare card model "${slot.figureId}".`, error);
+        });
+}
+
+function tick(nowMs) {
+    rafId = requestAnimationFrame(tick);
+    if (nowMs - lastFrameMs < 42) return; // ~24 fps
+    lastFrameMs = nowMs;
+
+    const nowSec = nowMs * 0.001;
+    let anyVisible = false;
+    for (const [canvas, slot] of activeSlots) {
+        if (!canvas.isConnected) {
+            activeSlots.delete(canvas);
+            continue;
+        }
+        if (!slot.visible || !slot.instance) continue;
+        anyVisible = true;
+        animateInstance(slot, nowSec);
+        sharedScene.add(slot.instance.root);
+        if (slot.propMounts.length) updateAttachedPropTransforms?.(slot.instance);
+        sharedRenderer.render(sharedScene, sharedCamera);
+        sharedScene.remove(slot.instance.root);
+
+        const ctx = slot.ctx;
+        if (ctx) {
+            ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+            ctx.drawImage(sharedRenderer.domElement, 0, 0, CANVAS_W, CANVAS_H);
+        }
+    }
+
+    if (!anyVisible && activeSlots.size === 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+    }
+}
+
+export function mountTcgGlbPreviews(grid) {
+    if (!grid || typeof IntersectionObserver === 'undefined') return;
+
+    for (const [canvas, slot] of activeSlots) {
+        if (slot.animationMode !== 'reveal') activeSlots.delete(canvas);
+    }
+    if (observer) observer.disconnect();
+
+    observer = new IntersectionObserver(
+        (entries) => {
+            for (const entry of entries) {
+                const slot = activeSlots.get(entry.target);
+                if (!slot) continue;
+                slot.visible = entry.isIntersecting;
+                if (slot.visible) {
+                    if (slot.instance) {
+                        if (cardPropsEnabled) void loadPreviewProps(slot);
+                    } else {
+                        loadPreviewSlot(slot);
+                    }
+                }
+            }
+        },
+        { root: grid.closest('.progress-modal-body') || null, rootMargin: '120px' }
+    );
+
+    const canvases = grid.querySelectorAll('canvas.tcg-glb-canvas[data-figure-id]');
+    canvases.forEach((canvas, idx) => {
+        if (!createPreviewSlot(canvas, idx)) return;
+        observer.observe(canvas);
+    });
+
+    if (!rafId && activeSlots.size > 0) {
+        rafId = requestAnimationFrame(tick);
+    }
+}
+
+export function mountTcgGlbRevealPreview(canvas, onReady) {
+    if (!canvas?.dataset?.figureId) {
+        throw new Error('A character ID is required to mount the unlock preview.');
+    }
+    ensureStage();
+    const slot = createPreviewSlot(canvas, activeSlots.size, 'reveal', onReady);
+    if (!slot) throw new Error(`Unable to mount the unlock preview for "${canvas.dataset.figureId}".`);
+    slot.visible = true;
+    loadPreviewSlot(slot);
+    if (!rafId) rafId = requestAnimationFrame(tick);
+
+    return () => {
+        activeSlots.delete(canvas);
+        if (activeSlots.size === 0 && rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+        }
+    };
+}
+
+export function setTcgGlbPropsEnabled(enabled) {
+    cardPropsEnabled = Boolean(enabled);
+    for (const slot of activeSlots.values()) {
+        slot.canvas.dataset.propsVisible = String(cardPropsEnabled);
+        slot.propMounts.forEach(mount => {
+            mount.visible = cardPropsEnabled;
+        });
+        if (cardPropsEnabled && slot.visible && slot.instance) {
+            void loadPreviewProps(slot);
+        }
+    }
+}

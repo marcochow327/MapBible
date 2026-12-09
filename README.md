@@ -12,8 +12,8 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 ### 主要功能
 
 - **首次使用導覽**：首次進入全地圖、聖城 3D、旅程、勢力、族譜、人物生平或聖經研讀時，逐步標示該頁主要功能。每個模式各自記住完成或跳過的狀態，亦可從系統設定重看。詳見[快速入門](docs/0.%20guide.md)。
-- **聖城 3D（地圖優先首頁）**：全螢幕 Three.js 互動場景；所有裝置預設先顯示 2D 地圖，地圖啟動後延遲至瀏覽器閒置時，才透過 [`src/zion-3d-loader.js`](src/zion-3d-loader.js) 背景載入 3D，使用者也可隨時切換。以耶路撒冷經緯度與海拔比例建構，設有 10 座可點擊查看資訊的城門（9 座開放通行、金門封閉）、連續城牆、7 座可升級建築及獨立的村民招募設施；僅按需串流已解鎖的聖經人物 3D 模型。支援旋轉、縮放、點擊建築或人物聚焦，以及與 2D 耶路撒冷地圖平滑切換。手機單指從畫布上方 2/3 拖曳可向任意方向平移；從下方 1/3 開始的水平滑動會旋轉，垂直滑動仍會平移，雙指縮放／旋轉維持不變。
-- **我的進度與聖經小遊戲**：在讀經畫面按章勾選完成狀態；進度頁整合完成百分比、陪伴時間、最近完成書卷及近期章節。首次完成章節可領取一次性資源，並依閱讀里程碑升級聖殿、解鎖 17 位聖經人物及六座城市設施。食物與活水會隨線上停留時間累積，離線最多補算 8 小時；點擊資源列可查看每小時產量。三種小遊戲、經文大綱成就、人物移動與城內對話讓閱讀進度反映在聖城中。詳細規則見[我的進度指南](docs/1.%20progress.md)。
+- **聖城 3D（地圖優先首頁）**：全螢幕 Three.js 互動場景；所有裝置預設先顯示 2D 地圖，地圖啟動後延遲至瀏覽器閒置時，才透過 [`src/zion-3d-loader.js`](src/zion-3d-loader.js) 背景載入 3D，使用者也可隨時切換。以耶路撒冷經緯度與海拔比例建構，設有 10 座可點擊查看資訊的城門（9 座開放通行、金門封閉）、連續城牆、7 座可升級建築及獨立的村民招募設施；僅按需串流已解鎖的聖經人物 3D 模型。鏡頭內有已解鎖人物時至少顯示一則語錄氣泡；聚焦人物後語錄輪替更頻繁，並優先由該人物發言。支援旋轉、縮放、點擊建築或人物聚焦，以及與 2D 耶路撒冷地圖平滑切換。手機單指從畫布上方 2/3 拖曳可向任意方向平移；從下方 1/3 開始的水平滑動會旋轉，垂直滑動仍會平移，雙指縮放／旋轉維持不變。
+- **我的進度與聖經小遊戲**：在讀經畫面按章勾選完成狀態；進度頁整合完成百分比、陪伴時間、最近完成書卷及近期章節。首次完成章節可領取一次性資源，並依閱讀里程碑升級聖殿、解鎖 17 位聖經人物及六座城市設施；新角色以可翻開的角色卡依序揭示。食物與活水會隨線上停留時間累積，離線最多補算 8 小時；點擊資源列可查看每小時產量。三種小遊戲、經文大綱成就、人物移動與城內對話讓閱讀進度反映在聖城中。詳細規則見[我的進度指南](docs/1.%20progress.md)。
 - **地圖模式**：探索聖經地點、歷史背景及經文參照；地圖底部常駐「🏰 聖城 3D」按鈕，不論目前縮放位置都可進入 3D 場景。
 - **旅程模式**：瀏覽聖經人物或事件相關路線與站點。
 - **勢力模式**：配合時間軸查看不同時期的歷史疆域。
@@ -90,16 +90,17 @@ GitHub 原始碼、譯本與參照資料
   - [`docs/0. render.md`](docs/0.%20render.md)：3D 渲染基準與畫質檔位規格（[`src/app-settings.js`](src/app-settings.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)）
 - **Level `1.`（單一子單元／頁面）**
   - [`docs/1. bible.md`](docs/1.%20bible.md)：聖經書卷與譯本（[`src/bible.js`](src/bible.js)、[`public/data/bible.csv`](public/data/bible.csv)、`json/*.json`）
-  - [`docs/1. character.md`](docs/1.%20character.md)：人物傳記與 3D 角色（[`src/Bio.js`](src/Bio.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)）
+  - [`docs/1. character.md`](docs/1.%20character.md)：人物傳記、3D 角色與聖城語錄氣泡（[`src/Bio.js`](src/Bio.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/reading-progress.js`](src/reading-progress.js)）
   - [`docs/1. family.md`](docs/1.%20family.md)：耶穌家譜樹（[`src/family.js`](src/family.js)、[`public/data/family.csv`](public/data/family.csv)、[`docs/family-planning.json`](docs/family-planning.json)）
   - [`docs/1. FAQ.md`](docs/1.%20FAQ.md)：FAQ 與本機語意聊天（[`src/bible-chatbot.js`](src/bible-chatbot.js)、[`src/bible-chat-model.js`](src/bible-chat-model.js)、[`src/faq-question-bank-1000.json`](src/faq-question-bank-1000.json)、[`public/data/faq.csv`](public/data/faq.csv)）
   - [`docs/1. geo.md`](docs/1.%20geo.md)：地理勢力與時期疆界（[`src/Geo.js`](src/Geo.js)、[`public/data/geo.csv`](public/data/geo.csv)、[`public/data/geo-timeline.geojson`](public/data/geo-timeline.geojson)）
   - [`docs/1. journey.md`](docs/1.%20journey.md)：聖經旅程與路線（[`src/journey.js`](src/journey.js)、[`public/data/journeys.csv`](public/data/journeys.csv)）
   - [`docs/1. locations.md`](docs/1.%20locations.md)：地圖地點座標（[`src/main.js`](src/main.js)、[`public/data/locations.csv`](public/data/locations.csv)）
-  - [`docs/1. progress.md`](docs/1.%20progress.md)：讀經進度與解鎖小遊戲（[`src/reading-progress.js`](src/reading-progress.js)、[`src/bible-minigames.js`](src/bible-minigames.js)）
+  - [`docs/1. progress.md`](docs/1.%20progress.md)：讀經進度、人物解鎖與小遊戲（[`src/reading-progress.js`](src/reading-progress.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/bible-minigames.js`](src/bible-minigames.js)）
   - [`docs/1. terrain.md`](docs/1.%20terrain.md)：3D 錫安聖城地形與建築（[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/zion-3d-loader.js`](src/zion-3d-loader.js)）
   - [`docs/1. timeline.md`](docs/1.%20timeline.md)：聖經事件時間軸（[`src/main.js`](src/main.js)、[`src/utils.js`](src/utils.js)）
-- **Level `2.`（支援外掛／雲端／交接）**
+- **Level `2.`（支援功能／雲端／交接）**
+  - [`docs/2. animation.md`](docs/2.%20animation.md)：角色圖鑑共用動畫、I-Pose 與解鎖卡翻牌火花特效（[`src/character-animation.js`](src/character-animation.js)、[`src/tcg-glb-preview.js`](src/tcg-glb-preview.js)）
   - [`docs/2. ai-assistant-handoff.md`](docs/2.%20ai-assistant-handoff.md)：AI 助理開發交接與核心索引（[`index.html`](index.html)、[`src/main.js`](src/main.js)、[`tests/priority3.test.js`](tests/priority3.test.js)）
   - [`docs/2. firebase-setup.md`](docs/2.%20firebase-setup.md)：Firebase 同步、App Check 與部署（[`src/firebase-progress-sync.js`](src/firebase-progress-sync.js)、[`netlify.toml`](netlify.toml)）
 
@@ -217,16 +218,17 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
   - [`docs/0. render.md`](docs/0.%20render.md): 3D rendering benchmark & quality preset metrics ([`src/app-settings.js`](src/app-settings.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js))
 - **Level `1.` (Single Sub-Unit / Page)**
   - [`docs/1. bible.md`](docs/1.%20bible.md): Bible books & translations ([`src/bible.js`](src/bible.js), [`public/data/bible.csv`](public/data/bible.csv), `json/*.json`)
-  - [`docs/1. character.md`](docs/1.%20character.md): Character bios & 3D avatars ([`src/Bio.js`](src/Bio.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js))
+  - [`docs/1. character.md`](docs/1.%20character.md): Character bios, 3D avatars & Zion murmurs ([`src/Bio.js`](src/Bio.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/reading-progress.js`](src/reading-progress.js))
   - [`docs/1. family.md`](docs/1.%20family.md): Genealogy & family tree ([`src/family.js`](src/family.js), [`public/data/family.csv`](public/data/family.csv), [`docs/family-planning.json`](docs/family-planning.json))
   - [`docs/1. FAQ.md`](docs/1.%20FAQ.md): FAQ & local semantic chatbot ([`src/bible-chatbot.js`](src/bible-chatbot.js), [`src/bible-chat-model.js`](src/bible-chat-model.js), [`src/faq-question-bank-1000.json`](src/faq-question-bank-1000.json), [`public/data/faq.csv`](public/data/faq.csv))
   - [`docs/1. geo.md`](docs/1.%20geo.md): Historical geo boundaries & periods ([`src/Geo.js`](src/Geo.js), [`public/data/geo.csv`](public/data/geo.csv), [`public/data/geo-timeline.geojson`](public/data/geo-timeline.geojson))
   - [`docs/1. journey.md`](docs/1.%20journey.md): Biblical journeys & routes ([`src/journey.js`](src/journey.js), [`public/data/journeys.csv`](public/data/journeys.csv))
   - [`docs/1. locations.md`](docs/1.%20locations.md): Map locations & coordinates ([`src/main.js`](src/main.js), [`public/data/locations.csv`](public/data/locations.csv))
-  - [`docs/1. progress.md`](docs/1.%20progress.md): Reading progress & unlockable minigames ([`src/reading-progress.js`](src/reading-progress.js), [`src/bible-minigames.js`](src/bible-minigames.js))
+  - [`docs/1. progress.md`](docs/1.%20progress.md): Reading progress, figure unlocks & minigames ([`src/reading-progress.js`](src/reading-progress.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/bible-minigames.js`](src/bible-minigames.js))
   - [`docs/1. terrain.md`](docs/1.%20terrain.md): Zion 3D terrain & architecture ([`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/zion-3d-loader.js`](src/zion-3d-loader.js))
   - [`docs/1. timeline.md`](docs/1.%20timeline.md): Biblical events timeline ([`src/main.js`](src/main.js), [`src/utils.js`](src/utils.js))
-- **Level `2.` (Supporting Services & Handoff)**
+- **Level `2.` (Supporting Features, Services & Handoff)**
+  - [`docs/2. animation.md`](docs/2.%20animation.md): Shared character catalog/unlock animations, I-Pose, and card-flip spark effects ([`src/character-animation.js`](src/character-animation.js), [`src/tcg-glb-preview.js`](src/tcg-glb-preview.js))
   - [`docs/2. ai-assistant-handoff.md`](docs/2.%20ai-assistant-handoff.md): AI assistant handoff & core module index ([`index.html`](index.html), [`src/main.js`](src/main.js), [`tests/priority3.test.js`](tests/priority3.test.js))
   - [`docs/2. firebase-setup.md`](docs/2.%20firebase-setup.md): Firebase sync, App Check & deployment ([`src/firebase-progress-sync.js`](src/firebase-progress-sync.js), [`netlify.toml`](netlify.toml))
 
@@ -246,6 +248,8 @@ npm run dev:5500
 ```
 
 Then open `http://127.0.0.1:5500/`. If Vite reports that the port is already in use, stop VS Code Live Server or choose another Vite port. Use Vite rather than Live Server: Live Server serves the source files directly and cannot resolve this project's npm modules or `public/` asset paths.
+
+Only classic scripts are mirrored to `public/src/`. Keep reading progress, figure-card previews, and their ES module dependencies in `src/`: public copies bypass Vite's import rewriting and can cause the browser to fail to resolve `three`. Run `node scripts/sync-static-assets.js` to remove stale generated copies, then reload the Vite page.
 
 To test Firebase AI chat and cloud sync locally, create a `.env.local` file in the project root (ignored by `.gitignore`) with your `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, etc. The first AI request on `localhost` / `127.0.0.1` enables the App Check debug provider and prints a token in the browser developer-tools Console. Register the current token under **Security -> App Check -> Apps -> matching Web app -> Manage debug tokens** in Firebase Console. A 401/invalid-token response usually means the token is not registered or belongs to a different Web app. Production requires `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY`; never ship a debug token. Offline requests automatically fall back to local summary search. Never commit `.env.local`.
 

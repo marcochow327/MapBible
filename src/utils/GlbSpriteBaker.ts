@@ -3,7 +3,7 @@ import {
     Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Scene, SkinnedMesh, SphereGeometry,
     Texture, Vector3, WebGLRenderer
 } from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createMeshoptGLTFLoader } from '../meshopt-gltf-loader.js';
 
 const SIZE = 128;
 const directions = { down: 0, right: Math.PI / 2, up: Math.PI, left: -Math.PI / 2 };
@@ -109,7 +109,7 @@ export function bakeModelToSprites(url: string, fallback: () => Object3D = defau
     const pending = (async () => {
         let model: Object3D;
         try {
-            model = (await new GLTFLoader().loadAsync(url)).scene;
+            model = (await createMeshoptGLTFLoader().loadAsync(url)).scene;
         } catch (error) {
             console.warn(`無法載入戰役模型 ${url}，改用簡化模型。`, error);
             model = fallback();

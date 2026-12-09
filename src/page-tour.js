@@ -13,8 +13,8 @@ const MAP_STEPS = [
     },
     {
         target: '.map-type-control__toggle',
-        'zh-TW': ['切換地圖圖層', '可在衛星、地形與街道地圖之間切換。街道地圖需要網路連線。'],
-        en: ['Switch map layers', 'Choose between satellite, terrain and street maps. The street map requires an internet connection.']
+        'zh-TW': ['切換地圖圖層', '可切換衛星、地形與街道底圖，也可顯示或隱藏已解鎖的人物介紹按鈕。街道地圖需要網路連線。'],
+        en: ['Switch map layers', 'Choose satellite, terrain or street maps, and show or hide unlocked character introductions. The street map requires an internet connection.']
     },
     {
         target: '#mapEnterZion3DBtn',
@@ -316,6 +316,7 @@ async function offerFirstVisitProgressSetup() {
             checklist.addEventListener('close', resolve, { once: true });
             window.mapBibleProgress.openProgressChecklist({ firstVisit: true });
         });
+        await window.mapBibleProgress.waitForFigureUnlockReveals();
         saveProgressOnboardingStatus('checklist-complete');
     }
     await window.mapBibleCloudSync.showEntryDialog();

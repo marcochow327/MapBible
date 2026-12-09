@@ -115,7 +115,7 @@ async function routeReferenceFeeds(page: Page, isOnline: () => boolean) {
 test.describe('first visit reading progress', () => {
   test.use({ firstVisit: true, firstVisitProgress: true });
 
-  test('saves questionnaire progress locally and offers Google sync before the page tour', async ({ page }) => {
+  test('opens new figure cards before Google sync and the page tour', async ({ page }) => {
     await routeReferenceFeeds(page, () => false);
     await page.goto('/');
     const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
@@ -128,9 +128,48 @@ test.describe('first visit reading progress', () => {
 
     await checklist.getByRole('button', { name: /^創世記，/ }).press('Shift+Enter');
     const editor = page.getByRole('dialog', { name: '創世記 章節進度' });
-    await editor.getByRole('checkbox', { name: '1', exact: true }).check();
+    for (let chapter = 1; chapter <= 5; chapter += 1) {
+      await editor.getByRole('checkbox', { name: String(chapter), exact: true }).check();
+    }
     await editor.getByRole('button', { name: '儲存進度' }).click();
     await checklist.getByRole('button', { name: '儲存進度' }).click();
+
+    const reveal = page.getByRole('dialog', { name: /新角色解鎖/ });
+    for (let cardIndex = 0; cardIndex < 2; cardIndex += 1) {
+      await expect(reveal).toBeVisible();
+      const card = reveal.locator('.figure-unlock-card');
+      await expect(card).toContainText('點擊卡片翻開，迎接新角色！');
+      await expect(card).toHaveAttribute('aria-pressed', 'false');
+      await card.click();
+      await expect(card).toHaveAttribute('aria-pressed', 'true');
+      const sparks = reveal.locator('.figure-unlock-sparks');
+      await expect(sparks.locator('.figure-unlock-spark')).toHaveCount(40);
+      await expect.poll(() =>
+        sparks.locator('.figure-unlock-spark').first().evaluate(element => getComputedStyle(element).animationName)
+      ).toBe('figure-unlock-spark-burst');
+      await expect.poll(() =>
+        card.locator('.figure-unlock-card-face').first().evaluate(element => getComputedStyle(element).animationName)
+      ).toBe('figure-unlock-border-glow');
+      if (cardIndex === 0) {
+        const character = reveal.locator('.figure-unlock-glb-canvas');
+        await expect(character).toHaveClass(/is-ready/, { timeout: 15_000 });
+        await expect(reveal.locator('.figure-unlock-portrait')).toBeVisible();
+      }
+      const sparkRange = () =>
+        sparks.locator('.figure-unlock-spark').first().evaluate(element => {
+          const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+          const cardWidth = element.closest('.figure-unlock-stage')
+            .querySelector('.figure-unlock-card')
+            .getBoundingClientRect().width;
+          return Math.abs(matrix.m41) / cardWidth;
+        });
+      await expect.poll(sparkRange).toBeGreaterThan(1.4);
+      await expect.poll(sparkRange).toBeLessThan(1.6);
+      await reveal.getByRole('button', { name: /關閉.+解鎖動畫/ }).click();
+      await expect(sync).toBeHidden();
+      await expect(tour).toBeHidden();
+    }
+
     await expect(sync).toBeVisible();
     await expect(tour).toBeHidden();
     await expect(sync.getByRole('button', { name: '使用 Google 登入' })).toBeVisible();
@@ -145,7 +184,7 @@ test.describe('first visit reading progress', () => {
     await expect(sync).toBeHidden();
     await expect.poll(() => page.evaluate(() =>
       JSON.parse(localStorage.getItem('mapbible-reading-progress') || '{}').completed
-    )).toEqual(['創世記:1']);
+    )).toEqual(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
   });
 });
 
@@ -384,6 +423,9 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await expect(page.locator('#startupLoader')).toBeHidden();
   await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
   await page.getByRole('button', { name: '故事模式', exact: true }).click();
+  await expect(page.locator('.zion-side-dock [data-zion-panel="quiz"]')).toBeVisible();
+  await expect(page.locator('.zion-side-dock [data-zion-panel="achievements"]')).toBeVisible();
+  await expect(page.locator('#zionMissionObjectivesBtn')).toBeHidden();
   const atlas = page.waitForResponse('**/assets/maps/exodus_hd_map.jpg');
   await page.getByRole('button', { name: '進入戰役' }).click();
   expect((await atlas).ok()).toBe(true);
@@ -728,12 +770,13 @@ test('renders the regional basemap after the application is ready on mobile', as
   console.log(`Mobile cold start: load ${startupMetrics.navigationLoadMs} ms, app ready ${startupMetrics.appReadyMs} ms, regional map ${regionalReadyMs} ms`);
 });
 
-test('keeps unpositioned Zion speech bubbles from flashing on mobile startup', async ({ page }) => {
+test('keeps Zion murmurs visible and more frequent for focused characters on mobile', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await routeReferenceFeeds(page, () => true);
   await page.addInitScript(() => {
     localStorage.setItem('mapbible-app-settings', JSON.stringify({ landingMode: 'progress' }));
-    const completed = Array.from({ length: 5 }, (_, index) => `創世記:${index + 1}`);
+    const completed = Array.from({ length: 8 }, (_, index) => `創世記:${index + 1}`);
     localStorage.setItem('mapbible-reading-progress', JSON.stringify({
       version: 1, completed, rewarded: completed,
       tokens: 0, seeds: 0, activeSeconds: 0, tokenSeconds: 0, seedSeconds: 0,
@@ -758,6 +801,43 @@ test('keeps unpositioned Zion speech bubbles from flashing on mobile startup', a
   await expect(page.locator('#progressVillageScene')).toHaveClass(/is-3d-ready/, { timeout: 30_000 });
   await expect(page.locator('html')).toHaveAttribute('data-zion-bubble-observed', 'true');
   await expect(page.locator('html')).not.toHaveAttribute('data-zion-bubble-flashed', 'true');
+
+  const visibleMurmur = page.locator('.zion-murmur-bubble.is-hero.is-visible').first();
+  await expect(visibleMurmur).toBeVisible({ timeout: 8_000 });
+  expect(await visibleMurmur.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight;
+  })).toBe(true);
+
+  const figureId = await visibleMurmur.getAttribute('data-figure-id');
+  expect(figureId).toBeTruthy();
+  const focusedMurmur = page.locator(`.zion-murmur-bubble.is-hero[data-figure-id="${figureId}"]`);
+  await visibleMurmur.dispatchEvent('click');
+  await expect(page.locator('#zionFacilityInspector')).toBeVisible();
+  const focusedState = () => page.evaluate(() => {
+    const zion = (window as Window & {
+      mapBibleZion3D?: {
+        getDebugInfo: () => {
+          focusedFigureId: string | null;
+          murmurCooldown: number;
+          activeMurmurFigureIds: string[];
+        };
+      };
+    }).mapBibleZion3D;
+    const info = zion?.getDebugInfo();
+    return info ? {
+      focusedFigureId: info.focusedFigureId,
+      murmurCooldown: info.murmurCooldown,
+      activeMurmurFigureIds: info.activeMurmurFigureIds
+    } : null;
+  });
+  await expect.poll(async () => {
+    const state = await focusedState();
+    return state?.activeMurmurFigureIds.includes(figureId!) && state.focusedFigureId === figureId;
+  }).toBe(true);
+  const dialogueState = await focusedState();
+  expect(dialogueState?.murmurCooldown).toBeGreaterThan(0);
+  expect(dialogueState?.murmurCooldown).toBeLessThan(5);
 });
 
 test('keeps Zion controls within the mobile viewport without overlapping chat', async ({ page }) => {
@@ -794,6 +874,109 @@ test('keeps Zion controls within the mobile viewport without overlapping chat', 
   expect(layout.hud.bottom).toBeLessThan(layout.dock.top);
   expect(layout.buttonHeights).toHaveLength(6);
   expect(layout.buttonHeights.every(height => height >= 44)).toBe(true);
+});
+
+test('renders unlocked figure GLBs and centered locks on locked cards', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.route('https://gibs.earthdata.nasa.gov/**', route => route.abort());
+  await page.addInitScript(() => {
+    const completed = Array.from({ length: 5 }, (_, index) => `創世記:${index + 1}`);
+    localStorage.setItem('mapbible-reading-progress', JSON.stringify({
+      version: 5,
+      completed,
+      rewarded: [],
+      unlockedAchievements: [],
+      rewardedAchievements: [],
+      tokens: 0,
+      seeds: 0,
+      wood: 0,
+      stone: 0,
+      silver: 0,
+      gold: 0,
+      houseLevel: 0,
+      villagers: 1,
+      activeSeconds: 0,
+      tokenSeconds: 0,
+      seedSeconds: 0,
+      upgrades: {},
+      unlockedFigures: [],
+      rewardedFigures: [],
+      miniGameStats: { dateKey: '', dailyRewardsClaimed: 0, totalCorrect: 0, streak: 0, lastPlayDate: '' },
+      lastActiveTimestamp: 0,
+    }));
+  });
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  const glbResponse = page.waitForResponse(response => response.url().endsWith('/abraham.glb'));
+  const propResponse = page.waitForResponse(response => response.url().endsWith('/props/staff.glb'));
+  await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  await page.locator('.zion-side-dock [data-zion-panel="figures"]').click();
+
+  const panel = page.locator('#zionPanelFigures');
+  await expect(panel).toBeVisible();
+  const galleryLayout = await panel.locator('#progressFiguresGrid').evaluate(grid => {
+    const cards = [...grid.children];
+    const cardHeights = cards.map(card => card.getBoundingClientRect().height);
+    const artOffsets = cards.map(card =>
+      card.querySelector('.tcg-art-frame')!.getBoundingClientRect().top - card.getBoundingClientRect().top
+    );
+    return {
+      heightSpread: Math.max(...cardHeights) - Math.min(...cardHeights),
+      artOffsetSpread: Math.max(...artOffsets) - Math.min(...artOffsets),
+      overflow: grid.scrollWidth - grid.clientWidth,
+      framesFit: cards.every(card => {
+        const face = card.querySelector('.tcg-card-front')!.getBoundingClientRect();
+        const frame = card.querySelector('.tcg-art-frame')!.getBoundingClientRect();
+        return Math.abs(face.width - card.getBoundingClientRect().width) < 1 &&
+          Math.abs(frame.width / frame.height - 4 / 3) < 0.01;
+      }),
+    };
+  });
+  expect(galleryLayout.heightSpread).toBeLessThan(1);
+  expect(galleryLayout.artOffsetSpread).toBeLessThan(1);
+  expect(galleryLayout.overflow).toBe(0);
+  expect(galleryLayout.framesFit).toBe(true);
+  const propsToggle = panel.getByRole('button', { name: '角色道具' });
+  await expect(propsToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(propsToggle).toContainText('道具：顯示');
+  const unlockedCard = panel.locator('.progress-figure-card.is-unlocked').first();
+  const glbCanvas = unlockedCard.locator('canvas.tcg-glb-canvas');
+  await glbCanvas.scrollIntoViewIfNeeded();
+  expect((await glbResponse).ok()).toBe(true);
+  expect((await propResponse).ok()).toBe(true);
+  await expect(glbCanvas).toHaveClass(/is-ready/, { timeout: 20_000 });
+  await expect(glbCanvas).toHaveAttribute('data-props-ready', '1', { timeout: 20_000 });
+  await expect(glbCanvas).toHaveAttribute('data-props-visible', 'true');
+  await expect.poll(() => glbCanvas.evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d');
+    if (!context) return -1;
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let visiblePixels = 0;
+    for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+      if (pixels[alpha] > 0) visiblePixels += 1;
+    }
+    return visiblePixels;
+  })).toBeGreaterThan(0);
+
+  await propsToggle.click();
+  await expect(propsToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(propsToggle).toContainText('道具：隱藏');
+  await expect(glbCanvas).toHaveAttribute('data-props-visible', 'false');
+
+  const lockedCard = panel.locator('.progress-figure-card.is-locked').first();
+  const lockVisual = lockedCard.locator('.tcg-locked-visual');
+  await expect(lockVisual).toBeVisible();
+  await expect(lockedCard.locator('.tcg-card-front')).toHaveCSS('filter', 'grayscale(1)');
+  const lockIsCentered = await lockVisual.evaluate(element => {
+    const lock = element.getBoundingClientRect();
+    const frame = element.parentElement?.getBoundingClientRect();
+    return Boolean(frame) &&
+      Math.abs((lock.left + lock.right) / 2 - (frame.left + frame.right) / 2) < 1 &&
+      Math.abs((lock.top + lock.bottom) / 2 - (frame.top + frame.bottom) / 2) < 1;
+  });
+  expect(lockIsCentered).toBe(true);
 });
 
 test('offline access defaults on, can be disabled, and reports acknowledgements', async ({ page }) => {

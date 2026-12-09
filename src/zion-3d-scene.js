@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createMeshoptGLTFLoader } from './meshopt-gltf-loader.js';
+import {
+    DEFAULT_PROP_HAND,
+    HAND_PROP_SPECS,
+    PROP_HANDS,
+    PROP_REFERENCE_CHARACTER_HEIGHT
+} from './props.js';
+import { createCharacterHandRig } from './character-animation.js';
 
 const ORIGIN_LAT = 31.7767;
 const ORIGIN_LNG = 35.2345;
@@ -21,8 +28,10 @@ const MOBILE_CAMERA_MAX_DISTANCE = 300;
 const CAMERA_MAX_DISTANCE = MOBILE_CAMERA_MAX_DISTANCE;
 const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.36;
 const CAMERA_PAN_TARGET_LIMIT = TERRAIN_SKIRT_SIZE / 2 - CAMERA_FAR_PLANE - CAMERA_MAX_DISTANCE - 100;
-const TOUCH_ROTATE_ZONE_TOP_RATIO = 2 / 3;
+const TOUCH_ROTATE_ZONE_TOP_RATIO = 3 / 4;
 const TOUCH_GESTURE_THRESHOLD = 8;
+const ZION_FOCUS_RELEASE_DISTANCE = 48;
+const ZION_FOCUS_RELEASE_SPEED = 0.35;
 const KIDRON_RIVER_Z_START = -88;
 const KIDRON_RIVER_Z_END = 140;
 const KIDRON_WATER_LEVEL_OFFSET = 0.72;
@@ -70,6 +79,18 @@ export function getCameraMaxDistance(isDesktop = typeof window !== 'undefined' &
     return isDesktop ? DESKTOP_CAMERA_MAX_DISTANCE : MOBILE_CAMERA_MAX_DISTANCE;
 }
 
+export function getFigureFrontFocusPose(root) {
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-6) forward.set(0, 0, 1);
+    forward.normalize();
+
+    const target = new THREE.Vector3(root.position.x, root.position.y + 1.5, root.position.z);
+    const cameraPosition = target.clone().addScaledVector(forward, 20);
+    cameraPosition.y += 7;
+    return { cameraPosition, target };
+}
+
 export function getZionTouchGestureAction(startY, canvasRect, deltaX, deltaY) {
     const rotateZoneTop = canvasRect.top + canvasRect.height * TOUCH_ROTATE_ZONE_TOP_RATIO;
     if (startY < rotateZoneTop) return 'pan';
@@ -77,14 +98,89 @@ export function getZionTouchGestureAction(startY, canvasRect, deltaX, deltaY) {
     return Math.abs(deltaX) > Math.abs(deltaY) ? 'rotate' : 'pan';
 }
 
-export function getNextMurmurDelay(random = Math.random) {
-    return 5 + random() * 2;
+export function shouldReleaseZionFocus(distance, elapsedMs) {
+    return distance >= ZION_FOCUS_RELEASE_DISTANCE &&
+        distance / Math.max(elapsedMs, 1) >= ZION_FOCUS_RELEASE_SPEED;
 }
 
-export function selectMurmurSpeakers(actors, random = Math.random) {
+function createCharacterSelectionMaterial(material) {
+    if (!material?.isMeshStandardMaterial) return material;
+    const highlightedMaterial = material.clone();
+    const originalOnBeforeCompile = highlightedMaterial.onBeforeCompile;
+    const originalProgramCacheKey = highlightedMaterial.customProgramCacheKey.bind(highlightedMaterial);
+    highlightedMaterial.onBeforeCompile = function (shader, renderer) {
+        originalOnBeforeCompile.call(this, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <lights_fragment_maps>',
+            `#include <lights_fragment_maps>
+            float zionRimFacing = abs(dot(normalize(normal), normalize(vViewPosition)));
+            float zionRimGlow = pow(1.0 - zionRimFacing, 2.0);
+            totalEmissiveRadiance += vec3(1.0, 0.68, 0.06) * zionRimGlow * 2.2;`
+        );
+    };
+    highlightedMaterial.customProgramCacheKey = () =>
+        `${originalProgramCacheKey()}|zion-character-selection`;
+    highlightedMaterial.needsUpdate = true;
+    return highlightedMaterial;
+}
+
+function applyCharacterSelectionOutline(actor) {
+    if (actor.selectionOriginalMaterials) return;
+    const originalMaterials = new Map();
+    const highlightedMaterials = new Map();
+    const getHighlightedMaterial = material => {
+        if (!material?.isMeshStandardMaterial) return material;
+        if (!highlightedMaterials.has(material)) {
+            highlightedMaterials.set(material, createCharacterSelectionMaterial(material));
+        }
+        return highlightedMaterials.get(material);
+    };
+    actor.rig.root.traverse(object => {
+        if (!object.isMesh) return;
+        const source = object.material;
+        const highlighted = Array.isArray(source)
+            ? source.map(getHighlightedMaterial)
+            : getHighlightedMaterial(source);
+        const unchanged = Array.isArray(source)
+            ? highlighted.every((material, index) => material === source[index])
+            : highlighted === source;
+        if (unchanged) return;
+        originalMaterials.set(object, source);
+        object.material = highlighted;
+    });
+    actor.selectionOriginalMaterials = originalMaterials;
+    actor.selectionOutlineMaterials = [...highlightedMaterials.values()];
+}
+
+function clearCharacterSelectionOutline(actor) {
+    if (!actor.selectionOriginalMaterials) return;
+    for (const [object, material] of actor.selectionOriginalMaterials) {
+        object.material = material;
+    }
+    for (const material of actor.selectionOutlineMaterials || []) {
+        material.dispose();
+    }
+    actor.selectionOriginalMaterials = null;
+    actor.selectionOutlineMaterials = null;
+}
+
+export function getNextMurmurDelay(random = Math.random, focused = false) {
+    return focused ? 2.5 + random() * 1.5 : 5 + random() * 2;
+}
+
+export function selectMurmurSpeakers(actors, random = Math.random, preferredActor = null) {
     const candidates = actors.filter(actor =>
         actor.bubbleEl && Array.isArray(actor.murmurs) && actor.murmurs.length > 0
     );
+    const preferred = candidates.find(actor => actor === preferredActor);
+    if (preferred) {
+        const others = candidates.filter(actor => actor !== preferred);
+        for (let index = others.length - 1; index > 0; index -= 1) {
+            const swapIndex = Math.floor(random() * (index + 1));
+            [others[index], others[swapIndex]] = [others[swapIndex], others[index]];
+        }
+        return [preferred, ...others.slice(0, 1)];
+    }
     for (let index = candidates.length - 1; index > 0; index -= 1) {
         const swapIndex = Math.floor(random() * (index + 1));
         [candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]];
@@ -184,46 +280,38 @@ const NATURE_MODEL_PATHS = {
 
 const PROP_MODEL_PATHS = {
     alabaster_jar: '/asset/zion3d/props/alabaster_jar.glb',
+    balance: '/asset/zion3d/props/balance.glb',
     carpenter_mallet: '/asset/zion3d/props/carpenter_mallet.glb',
     censer: '/asset/zion3d/props/censer.glb',
+    eden_fruit: '/asset/zion3d/props/eden_fruit.glb',
     flame: '/asset/zion3d/props/flame.glb',
+    fish_net: '/asset/zion3d/props/fish_net.glb',
     harp: '/asset/zion3d/props/harp.glb',
     horn_oil: '/asset/zion3d/props/horn_oil.glb',
     keys: '/asset/zion3d/props/keys.glb',
     lamp: '/asset/zion3d/props/lamp.glb',
+    medical_kit: '/asset/zion3d/props/medical_kit.glb',
     quill: '/asset/zion3d/props/quill.glb',
     scepter: '/asset/zion3d/props/scepter.glb',
     scroll: '/asset/zion3d/props/scroll.glb',
     sheaf: '/asset/zion3d/props/sheaf.glb',
     shield: '/asset/zion3d/props/shield.glb',
+    sling: '/asset/zion3d/props/sling.glb',
     staff: '/asset/zion3d/props/staff.glb',
     star: '/asset/zion3d/props/star.glb',
+    sword: '/asset/zion3d/props/sword.glb',
     tablets: '/asset/zion3d/props/tablets.glb',
     tambourine: '/asset/zion3d/props/tambourine.glb',
+    trowel: '/asset/zion3d/props/trowel.glb',
     trumpet: '/asset/zion3d/props/trumpet.glb'
 };
 
-// Grip coordinates are fractions of the model bounds measured from its center.
-const HAND_PROP_SPECS = {
-    alabaster_jar: { size: 0.62, grip: [0, 0.32, 0] },
-    carpenter_mallet: { size: 0.68, grip: [0, -0.28, 0] },
-    censer: { size: 0.66, grip: [0, 0.43, 0] },
-    flame: { size: 0.92, grip: [-0.27, -0.18, -0.25], pitch: 0.22 },
-    harp: { size: 0.85, grip: [0.35, 0.08, 0] },
-    horn_oil: { size: 0.64, grip: [0.02, -0.15, 0.05] },
-    keys: { size: 0.58, grip: [0, 0.34, 0] },
-    lamp: { size: 0.64, grip: [0.37, 0.13, 0] },
-    quill: { size: 0.62, grip: [-0.12, -0.33, 0] },
-    scepter: { size: 1.15, grip: [0, -0.18, 0], pitch: 0.20 },
-    scroll: { size: 0.52, grip: [0, -0.10, 0], tucked: true, elbow: 0.36, wrap: true },
-    sheaf: { size: 0.78, grip: [0, -0.12, 0] },
-    shield: { size: 0.84, grip: [0, 0, -0.40] },
-    staff: { size: 2.05, grip: [-0.21, -0.10, -0.11], tucked: true, elbow: 0.16, wrap: true },
-    star: { size: 0.78, grip: [-0.23, -0.16, -0.11], pitch: 0.20 },
-    tablets: { size: 0.76, grip: [0.31, -0.25, 0] },
-    tambourine: { size: 0.72, grip: [0.36, 0.14, 0] },
-    trumpet: { size: 0.78, grip: [-0.13, -0.12, 0.08] }
-};
+function getFigureProps(figure) {
+    if (Array.isArray(figure?.props)) return figure.props;
+    return figure?.prop
+        ? [{ prop: figure.prop, hand: figure.propHand || DEFAULT_PROP_HAND }]
+        : [];
+}
 
 const FIGURE_MODEL_MAP = {
     aaron: 'aaron',
@@ -274,6 +362,40 @@ const _animDeltaQuat2 = new THREE.Quaternion();
 const _tuckedShoulderDelta = new THREE.Quaternion();
 const _tuckedElbowDelta = new THREE.Quaternion();
 const TUCKED_CARRY_LIFT = { shoulderIn: 0.08, elbowBend: 0.21 };
+const handPropCarryBasis = new THREE.Matrix4();
+const handPropForward = new THREE.Vector3();
+const handPropDown = new THREE.Vector3(0, -1, 0);
+const handPropRight = new THREE.Vector3();
+const handPropWorldAnchor = new THREE.Vector3();
+const handPropRootRotation = new THREE.Quaternion();
+const handPropHandRotation = new THREE.Quaternion();
+
+export function updateHandPropTransform(rig) {
+    const transforms = rig.handPropTransforms?.length
+        ? rig.handPropTransforms
+        : (rig.handPropTransform ? [rig.handPropTransform] : []);
+    for (const transform of transforms) {
+        const { mount, palmAnchor, position: [x, y, z], staffRotation, handSocket } = transform;
+        rig.root.getWorldQuaternion(handPropRootRotation);
+        handPropForward.set(0, 0, 1).applyQuaternion(handPropRootRotation);
+        handPropForward.y = 0;
+        handPropForward.normalize();
+        handPropRight.crossVectors(handPropDown, handPropForward);
+
+        handSocket.localToWorld(handPropWorldAnchor.copy(palmAnchor));
+        handPropWorldAnchor
+            .addScaledVector(handPropRight, x)
+            .addScaledVector(handPropDown, -y)
+            .addScaledVector(handPropForward, z);
+        mount.position.copy(handSocket.worldToLocal(handPropWorldAnchor));
+        if (staffRotation) {
+            handPropCarryBasis.makeBasis(handPropDown, handPropForward, handPropRight);
+            handPropRootRotation.setFromRotationMatrix(handPropCarryBasis).multiply(staffRotation);
+            handSocket.getWorldQuaternion(handPropHandRotation);
+            mount.quaternion.copy(handPropHandRotation.invert()).multiply(handPropRootRotation);
+        }
+    }
+}
 
 const ATMOSPHERE_MODES = [
     { id: 'auto', label: '🌤️ 自動天氣' },
@@ -1306,6 +1428,9 @@ function createPropMesh(prop, element) {
     const group = new THREE.Group();
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x4b3621, roughness: 0.8 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xf6bd60, metalness: 0.65, roughness: 0.28 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0xc6c0b5, metalness: 0.65, roughness: 0.32 });
+    const fruitMat = new THREE.MeshStandardMaterial({ color: 0x9d302e, roughness: 0.65 });
+    const clothMat = new THREE.MeshStandardMaterial({ color: 0x9a7957, roughness: 0.9 });
     const glowColor = getElementBurstColor(element);
     const glowMat = new THREE.MeshStandardMaterial({
         color: glowColor,
@@ -1337,6 +1462,58 @@ function createPropMesh(prop, element) {
         );
         scroll.rotation.z = Math.PI / 3;
         group.add(scroll);
+    } else if (prop === 'balance') {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.72, 8), goldMat);
+        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.62, 8), goldMat);
+        beam.rotation.z = Math.PI / 2;
+        beam.position.y = 0.31;
+        const leftPan = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.025, 10), goldMat);
+        const rightPan = leftPan.clone();
+        leftPan.position.set(-0.2, 0.02, 0);
+        rightPan.position.set(0.2, 0.02, 0);
+        group.add(post, beam, leftPan, rightPan);
+    } else if (prop === 'eden_fruit') {
+        const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), fruitMat);
+        fruit.scale.set(1, 0.9, 0.95);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.12, 6), darkMat);
+        stem.position.y = 0.2;
+        group.add(fruit, stem);
+    } else if (prop === 'fish_net') {
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.68, 6), darkMat);
+        handle.position.y = -0.15;
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.018, 6, 14), darkMat);
+        hoop.position.y = 0.24;
+        const net = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), clothMat);
+        net.position.y = 0.22;
+        group.add(handle, hoop, net);
+    } else if (prop === 'medical_kit') {
+        const caseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.2), clothMat);
+        const cross = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.025), fruitMat);
+        const crossBar = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.025), fruitMat);
+        cross.position.z = 0.115;
+        crossBar.position.z = 0.115;
+        group.add(caseMesh, cross, crossBar);
+    } else if (prop === 'sling') {
+        const loop = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 6, 12, Math.PI * 1.5), clothMat);
+        loop.rotation.z = Math.PI / 2;
+        const pouch = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), darkMat);
+        pouch.position.y = -0.12;
+        group.add(loop, pouch);
+    } else if (prop === 'sword') {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.7, 0.025), metalMat);
+        blade.position.y = 0.32;
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.045, 0.06), goldMat);
+        guard.position.y = -0.05;
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 8), darkMat);
+        handle.position.y = -0.18;
+        group.add(blade, guard, handle);
+    } else if (prop === 'trowel') {
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.28, 8), darkMat);
+        handle.position.y = -0.18;
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.28, 4), metalMat);
+        blade.position.y = 0.08;
+        blade.rotation.y = Math.PI / 4;
+        group.add(handle, blade);
     }
     return group;
 }
@@ -1389,13 +1566,25 @@ function curlHandMesh(mesh, hand, along, inward, forearmLength) {
     mesh.boundingSphere = null;
 }
 
-export function attachHandPropModel(rig, propId, templateGltf) {
+export function attachHandPropModel(rig, propId, templateGltf, hand = DEFAULT_PROP_HAND, propScale = 1) {
     const spec = HAND_PROP_SPECS[propId];
-    if (!rig?.handSocket || !templateGltf?.scene || !spec) return null;
+    if (!PROP_HANDS.includes(hand)) {
+        console.error('[Zion3D] Hand prop has invalid hand side', { propId, hand });
+        return null;
+    }
+    const handSocket = rig?.handSockets?.[hand] || (hand === 'R' ? rig?.handSocket : null);
+    const gripFrame = rig?.gripFrames?.[hand] || (hand === 'R' ? rig?.gripFrame : null);
+    const forearm = rig?.bones?.[`LowerArm.${hand}`];
+    if (!handSocket || !templateGltf?.scene || !spec) {
+        if (hand === 'L' && rig && !handSocket) {
+            console.error('[Zion3D] Character model has no left-hand bone for prop', { propId });
+        }
+        return null;
+    }
 
     const prop = templateGltf.scene.clone(true);
     const mount = new THREE.Group();
-    mount.name = `${propId}-hand-mount`;
+    mount.name = `${propId}-${hand}-hand-mount`;
     mount.add(prop);
     prop.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(prop, true);
@@ -1412,50 +1601,58 @@ export function attachHandPropModel(rig, propId, templateGltf) {
     }
 
     const characterScale = Math.max(rig.normScale || 1, 0.001);
-    const fitScale = spec.size / (maxDimension * characterScale);
+    const fitScale = spec.size * propScale / (maxDimension * characterScale);
     const grip = new THREE.Vector3(...spec.grip).multiply(dimensions)
         .add(bounds.getCenter(new THREE.Vector3()));
+    const mirror = hand === 'L' ? -1 : 1;
     const carryRotation = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(spec.pitch ?? 0, spec.yaw ?? 0, spec.roll ?? 0, 'YXZ')
+        new THREE.Euler(
+            spec.pitch ?? 0,
+            (spec.yaw ?? 0) * mirror,
+            (spec.roll ?? 0) * mirror,
+            'YXZ'
+        )
     );
-    const wristRotation = rig.handSocket.getWorldQuaternion(new THREE.Quaternion());
+    const wristRotation = handSocket.getWorldQuaternion(new THREE.Quaternion());
     const characterRotation = rig.root.getWorldQuaternion(new THREE.Quaternion());
-    if (spec.tucked && rig.gripFrame) {
-        const { along, inward } = rig.gripFrame;
-        const across = new THREE.Vector3().crossVectors(along, inward).normalize();
+    const gripAxis = spec.tucked && gripFrame
+        ? new THREE.Vector3().crossVectors(gripFrame.along, gripFrame.inward).normalize().multiplyScalar(mirror)
+        : null;
+    if (gripAxis) {
+        const { along } = gripFrame;
         const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(characterRotation)
             .applyQuaternion(wristRotation.clone().invert());
         forward.addScaledVector(along, -forward.dot(along)).normalize();
-        const twist = Math.atan2(new THREE.Vector3().crossVectors(across, forward).dot(along),
-            across.dot(forward));
+        const twist = Math.atan2(new THREE.Vector3().crossVectors(gripAxis, forward).dot(along),
+            gripAxis.dot(forward));
         // Turn the palm toward the waist so the prop runs front to back.
-        rig.handSocket.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(along, twist));
-        rig.tuckedHandRest = rig.handSocket.quaternion.clone();
-        rig.handSocket.getWorldQuaternion(wristRotation);
+        handSocket.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(along, twist));
+        rig.tuckedHandRests = rig.tuckedHandRests || {};
+        rig.tuckedHandRests[hand] = handSocket.quaternion.clone();
+        rig.tuckedHandRest = rig.tuckedHandRests[hand];
+        rig.tuckedHandSide = hand;
+        handSocket.getWorldQuaternion(wristRotation);
     }
-    const forearm = rig.bones['LowerArm.R'];
     if (forearm) {
         // Continue a short way past the wrist joint toward the center of the palm.
         const elbow = forearm.getWorldPosition(new THREE.Vector3());
-        const forearmInHand = rig.handSocket.worldToLocal(elbow).negate();
+        const forearmInHand = handSocket.worldToLocal(elbow).negate();
         mount.position.copy(forearmInHand).multiplyScalar(0.13);
-        if (spec.wrap && rig.gripFrame) {
-            const { along, inward, length } = rig.gripFrame;
+        if (spec.wrap && gripFrame) {
+            const { along, inward, length } = gripFrame;
             mount.position.copy(along).multiplyScalar(length * 0.44)
                 .addScaledVector(inward, length * 0.28);
             rig.root.traverse(node => {
-                if (node.isSkinnedMesh) curlHandMesh(node, rig.handSocket, along, inward, length);
+                if (node.isSkinnedMesh) curlHandMesh(node, handSocket, along, inward, length);
             });
         }
     }
     prop.position.sub(grip);
-    mount.scale.setScalar(fitScale);
+    mount.scale.set(fitScale * mirror, fitScale, fitScale);
     mount.quaternion.copy(wristRotation.invert()).multiply(characterRotation).multiply(carryRotation);
-    if (spec.tucked && rig.gripFrame) {
-        const { along, inward } = rig.gripFrame;
+    if (gripAxis) {
         // The long axis (+Y) runs across the palm, not down the forearm.
-        const across = new THREE.Vector3().crossVectors(along, inward).normalize();
-        mount.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), across);
+        mount.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), gripAxis).multiply(carryRotation);
     }
     mount.traverse(node => {
         if (node.isMesh) {
@@ -1464,33 +1661,32 @@ export function attachHandPropModel(rig, propId, templateGltf) {
         }
     });
 
-    rig.handSocket.add(mount);
-    if (propId === 'staff') {
-        rig.staffMount = mount;
-        updateStaffCarryRotation(rig);
+    handSocket.add(mount);
+    rig.holdingHand = hand;
+    const staffRotation = spec.staffTilt === undefined ? null
+        : new THREE.Quaternion()
+            .setFromAxisAngle(new THREE.Vector3(0, 0, 1), spec.staffTilt * mirror)
+            .multiply(carryRotation);
+    const handPropTransform = staffRotation || spec.position.some(offset => offset !== 0)
+        ? {
+            mount,
+            palmAnchor: mount.position.clone(),
+            position: [
+                spec.position[0] * mirror * propScale,
+                spec.position[1] * propScale,
+                spec.position[2] * propScale
+            ],
+            staffRotation,
+            handSocket
+        }
+        : null;
+    if (handPropTransform) {
+        rig.handPropTransforms = rig.handPropTransforms || [];
+        rig.handPropTransforms.push(handPropTransform);
+        if (!rig.handPropTransform) rig.handPropTransform = handPropTransform;
+        updateHandPropTransform(rig);
     }
     return mount;
-}
-
-const staffCarryBasis = new THREE.Matrix4();
-const staffCarryForward = new THREE.Vector3();
-const staffCarryDown = new THREE.Vector3(0, -1, 0);
-const staffCarrySide = new THREE.Vector3();
-const staffCarryRotation = new THREE.Quaternion();
-const staffHandRotation = new THREE.Quaternion();
-const staffTipLift = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 6);
-
-export function updateStaffCarryRotation(rig) {
-    rig.root.getWorldQuaternion(staffCarryRotation);
-    staffCarryForward.set(0, 0, 1).applyQuaternion(staffCarryRotation);
-    staffCarryForward.y = 0;
-    staffCarryForward.normalize();
-    staffCarrySide.crossVectors(staffCarryDown, staffCarryForward);
-    // Start from a level shaft, then pitch the front tip up around the palm.
-    staffCarryBasis.makeBasis(staffCarryDown, staffCarryForward, staffCarrySide);
-    staffCarryRotation.setFromRotationMatrix(staffCarryBasis).multiply(staffTipLift);
-    rig.handSocket.getWorldQuaternion(staffHandRotation);
-    rig.staffMount.quaternion.copy(staffHandRotation.invert()).multiply(staffCarryRotation);
 }
 
 function createHeadgearMesh(headgear, accentColor, element) {
@@ -1756,12 +1952,16 @@ function buildProceduralCharacterRig(figure, isVillager = false, villagerIndex =
     const leftArmPivot = buildArm(-1);
     const rightArmPivot = buildArm(1);
 
-    if (!isVillager && figure.prop) {
-        const propMesh = createPropMesh(figure.prop, figure.element);
-        propMesh.position.set(0, -0.43, 0.11);
-        rightArmPivot.add(propMesh);
+    const figureProps = getFigureProps(figure);
+    if (!isVillager) {
+        for (const { prop, hand } of figureProps) {
+            const propMesh = createPropMesh(prop, figure.element);
+            propMesh.position.set(0, -0.43, 0.11);
+            if (hand === 'L') propMesh.scale.x = -1;
+            (hand === 'L' ? leftArmPivot : rightArmPivot).add(propMesh);
+        }
     }
-    if (!isVillager && (figure.id === 'moses' || figure.prop === 'staff')) {
+    if (!isVillager && (figure.id === 'moses' || figureProps.some(({ prop }) => prop === 'staff'))) {
         const tabletShape = new THREE.Shape();
         tabletShape.moveTo(-0.075, -0.085);
         tabletShape.lineTo(0.075, -0.085);
@@ -1814,7 +2014,7 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     // Measure height in skinned world space and normalize to Jerusalem world scale
     const box = new THREE.Box3().setFromObject(cloned);
     const height = Math.max(box.max.y - box.min.y, 0.5);
-    const targetHeight = isVillager ? 3.05 : 3.75;
+    const targetHeight = isVillager ? 3.05 : PROP_REFERENCE_CHARACTER_HEIGHT;
     const normScale = targetHeight / height;
     cloned.scale.setScalar(normScale);
     cloned.position.y = -box.min.y * normScale;
@@ -1902,28 +2102,18 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
     const hipsBaseY = bones.Hips ? bones.Hips.position.y : 0;
 
     // Attach biblical prop only for legacy untextured models; custom Chibi Clay GLBs use handSocket for prop GLBs
-    if (!hasCustomTexture && !isVillager && figure && figure.prop && !bones['Hand.R']) {
-        const prop = createPropMesh(figure.prop, figure.element);
-        prop.scale.setScalar(0.95);
-        prop.position.set(0.45, targetHeight * 0.42, 0.24);
-        root.add(prop);
+    if (!hasCustomTexture && !isVillager && figure) {
+        for (const { prop, hand } of getFigureProps(figure)) {
+            if (bones[`Hand.${hand}`]) continue;
+            const propMesh = createPropMesh(prop, figure.element);
+            propMesh.scale.setScalar(hand === 'L' ? -0.95 : 0.95);
+            propMesh.position.set(hand === 'L' ? -0.45 : 0.45, targetHeight * 0.42, 0.24);
+            root.add(propMesh);
+        }
     }
 
     root.add(cloned);
-    const handSocket = bones['Hand.R'];
-    const elbow = bones['LowerArm.R'];
-    let gripFrame = null;
-    if (handSocket && elbow) {
-        const along = handSocket.worldToLocal(elbow.getWorldPosition(new THREE.Vector3())).negate();
-        const length = along.length();
-        if (length > 0) {
-            along.divideScalar(length);
-            const inward = new THREE.Vector3(1, 0, 0)
-                .applyQuaternion(handSocket.getWorldQuaternion(new THREE.Quaternion()).invert());
-            inward.addScaledVector(along, -inward.dot(along)).normalize();
-            gripFrame = { along, inward, length };
-        }
-    }
+    const { handSockets, gripFrames, handSocket, gripFrame } = createCharacterHandRig(bones);
     return {
         isGlb: true,
         hasCustomTexture,
@@ -1938,7 +2128,9 @@ function buildGlbCharacterRig(templateGltf, figure, isVillager = false, villager
         normScale,
         armDropAngle: hasCustomTexture ? 0.38 : 0,
         handSocket: handSocket || null,
-        gripFrame
+        gripFrame,
+        handSockets,
+        gripFrames
     };
 }
 
@@ -2271,6 +2463,7 @@ class Zion3DSceneController {
         this.facilityHitboxes = [];
         this.redRoofHouses = [];
         this.figureActors = [];
+        this.selectedFigureActor = null;
         this.villagerActors = [];
         this.donkeyActors = [];
         this.pastureAnimals = [];
@@ -2334,6 +2527,7 @@ class Zion3DSceneController {
         this.touchGesture = null;
 
         this.selectedFacilityId = null;
+        this.selectedFigureActor = null;
         this.murmurLayer = null;
         this.murmurCooldown = getNextMurmurDelay();
         this.defaultView = null;
@@ -2952,8 +3146,8 @@ class Zion3DSceneController {
             if (modelKey && CUSTOM_GLB_FIGURES.has(figure.id) && CHARACTER_MODEL_PATHS[modelKey]) {
                 keys.add(modelKey);
             }
-            if (figure.prop && PROP_MODEL_PATHS[figure.prop]) {
-                keys.add(figure.prop);
+            for (const { prop } of getFigureProps(figure)) {
+                if (PROP_MODEL_PATHS[prop]) keys.add(prop);
             }
         }
         return Array.from(keys);
@@ -2970,7 +3164,7 @@ class Zion3DSceneController {
         if (queue.size === 0) return;
 
         if (!this.characterLoader) {
-            this.characterLoader = new GLTFLoader();
+            this.characterLoader = createMeshoptGLTFLoader();
         }
         const loader = this.characterLoader;
         const maxConcurrency = 2;
@@ -2997,7 +3191,7 @@ class Zion3DSceneController {
                     } else if (key === 'dove') {
                         this.rebuildBirdsWithGlb();
                     } else {
-                        this.syncFromProgressState(true);
+                        this.updateCharacterActorsForModelKey(key);
                     }
                 }
                 return gltf;
@@ -3027,7 +3221,7 @@ class Zion3DSceneController {
     async loadNatureModelsInBackground() {
         if (this.natureLoaded) return;
         if (this.natureLoadPromise) return this.natureLoadPromise;
-        const loader = new GLTFLoader();
+        const loader = createMeshoptGLTFLoader();
         this.natureLoadPromise = Promise.all(
             Object.entries(NATURE_MODEL_PATHS).map(([key, url]) => new Promise((resolve) => {
                 loader.load(url, gltf => resolve([key, gltf]), undefined, () => resolve([key, null]));
@@ -4211,20 +4405,12 @@ class Zion3DSceneController {
         const snapshot = progress.getSnapshot?.() || { villagers: 1 };
 
         const unlockedIds = figures.filter(f => f.unlocked).map(f => f.id).sort();
-        const loadedGlbIds = unlockedIds.filter(id => Boolean(this.glbTemplates[FIGURE_MODEL_MAP[id]]));
-        const loadedPropIds = Array.from(new Set(
-            figures
-                .filter(figure => figure.unlocked && figure.prop && this.glbTemplates[figure.prop])
-                .map(figure => figure.prop)
-        )).sort();
         const sig = JSON.stringify({
             houseLevel: sanctuaryLevel,
             landmarks: landmarks.map(l => `${l.id}:${l.level}`),
             villagers: snapshot.villagers || 1,
             figures: unlockedIds,
-            quality: this.quality,
-            glbs: this.quality !== 'low' ? loadedGlbIds : [],
-            props: this.quality !== 'low' ? loadedPropIds : []
+            quality: this.quality
         });
 
         if (this.quality !== 'low') {
@@ -4323,13 +4509,79 @@ class Zion3DSceneController {
         }
     }
 
+    createFigureRig(figure, index) {
+        const modelKey = FIGURE_MODEL_MAP[figure.id];
+        const templateGltf = (this.quality !== 'low' && CUSTOM_GLB_FIGURES.has(figure.id) && modelKey)
+            ? this.glbTemplates[modelKey]
+            : null;
+        const rig = templateGltf
+            ? buildGlbCharacterRig(templateGltf, figure, false, index)
+            : buildProceduralCharacterRig(figure, false, index);
+        const propAttachments = templateGltf
+            ? getFigureProps(figure)
+                .filter(({ prop, hand }) => this.glbTemplates[prop] && HAND_PROP_SPECS[prop] && PROP_HANDS.includes(hand))
+                .map(({ prop, hand }) => ({ prop, hand, template: this.glbTemplates[prop] }))
+            : [];
+        rig.holdingProps = propAttachments.map(({ prop, hand }) => ({
+            hand,
+            spec: HAND_PROP_SPECS[prop]
+        }));
+        if (rig.holdingProps.some(({ hand }) => rig.handSockets?.[hand])) {
+            this.animateCharacterRig(rig, 0, false);
+        }
+        for (const { prop, hand, template } of propAttachments) {
+            if (!attachHandPropModel(rig, prop, template, hand)) {
+                rig.holdingProps = rig.holdingProps.filter(holding => holding.hand !== hand);
+            }
+        }
+        return rig;
+    }
+
+    replaceActorRig(actor, rig) {
+        const previousRoot = actor.rig.root;
+        rig.root.position.copy(previousRoot.position);
+        rig.root.rotation.copy(previousRoot.rotation);
+        clearCharacterSelectionOutline(actor);
+        this.worldGroup.add(rig.root);
+        this.worldGroup.remove(previousRoot);
+        actor.rig = rig;
+        this.animateCharacterRig(
+            rig,
+            actor.walkPhase || 0,
+            actor.routeMode === 'gate' || !(actor.idlePause > 0)
+        );
+        this.disposeObjectSubtree(previousRoot);
+        if (actor === this.selectedFigureActor) applyCharacterSelectionOutline(actor);
+    }
+
+    updateCharacterActorsForModelKey(key) {
+        if (!this.worldGroup || this.quality === 'low') return;
+        this.figureActors.forEach(actor => {
+            const modelKey = FIGURE_MODEL_MAP[actor.figure.id];
+            const modelLoaded = modelKey === key;
+            const propLoaded = getFigureProps(actor.figure)
+                .some(({ prop }) => prop === key && Boolean(this.glbTemplates[modelKey]));
+            if (!modelLoaded && !propLoaded) return;
+            this.replaceActorRig(actor, this.createFigureRig(actor.figure, actor.figureIndex));
+        });
+        this.villagerActors.forEach(actor => {
+            if (actor.villagerKey !== key) return;
+            const rig = buildGlbCharacterRig(this.glbTemplates[key], null, true, actor.villagerIndex);
+            this.replaceActorRig(actor, rig);
+        });
+    }
+
     rebuildCharacters(figures, villagerCount) {
         for (const actor of [...this.figureActors, ...this.villagerActors]) {
             this.worldGroup.remove(actor.rig.root);
+            clearCharacterSelectionOutline(actor);
             this.disposeObjectSubtree(actor.rig.root);
             actor.bubbleEl?.remove();
+            actor.namePopupEl?.remove();
+            actor.nameLabelEl?.remove();
         }
         this.figureActors = [];
+        this.selectedFigureActor = null;
         this.villagerActors = [];
         if (this.murmurLayer) this.murmurLayer.replaceChildren();
 
@@ -4337,21 +4589,9 @@ class Zion3DSceneController {
 
         unlockedFigures.forEach((figure, index) => {
             const home = resolveFacilityWorldPos(figure.homeFacility || 'sanctuary');
-            const modelKey = FIGURE_MODEL_MAP[figure.id];
-            const templateGltf = (this.quality !== 'low' && CUSTOM_GLB_FIGURES.has(figure.id) && modelKey)
-                ? this.glbTemplates[modelKey]
-                : null;
-            const rig = templateGltf
-                ? buildGlbCharacterRig(templateGltf, figure, false, index)
-                : buildProceduralCharacterRig(figure, false, index);
-            const propTemplate = templateGltf && this.glbTemplates[figure.prop];
-            if (propTemplate && rig.handSocket) {
-                rig.holdingProp = HAND_PROP_SPECS[figure.prop];
-                this.animateCharacterRig(rig, 0, false);
-                if (!attachHandPropModel(rig, figure.prop, propTemplate)) rig.holdingProp = null;
-            }
+            const rig = this.createFigureRig(figure, index);
 
-            const patrolRadius = 4.5 + (index % 4) * 1.1;
+            const patrolRadius = (4.5 + (index % 4) * 1.1) * 1.5;
             const startAngle = (index * 2.1) % (Math.PI * 2);
             const startX = home.x + Math.cos(startAngle) * patrolRadius;
             const startZ = home.z + Math.sin(startAngle) * patrolRadius;
@@ -4373,9 +4613,29 @@ class Zion3DSceneController {
             });
             this.murmurLayer?.appendChild(bubbleEl);
 
+            const namePopupEl = document.createElement('button');
+            namePopupEl.type = 'button';
+            namePopupEl.className = 'zion-murmur-bubble zion-character-name-popup';
+            namePopupEl.dataset.figureId = figure.id;
+            namePopupEl.textContent = `${figure.icon} ${figure.name}`;
+            namePopupEl.setAttribute('aria-label', `Focus ${figure.name}`);
+            namePopupEl.addEventListener('click', (event) => {
+                event.stopPropagation();
+                window.mapBibleAudio?.playSfx?.('click');
+                this.inspectFigure(figure.id);
+            });
+            this.murmurLayer?.appendChild(namePopupEl);
+
+            const nameLabelEl = document.createElement('div');
+            nameLabelEl.className = 'zion-character-name-label';
+            nameLabelEl.textContent = figure.name;
+            nameLabelEl.setAttribute('aria-hidden', 'true');
+            this.murmurLayer?.appendChild(nameLabelEl);
+
             this.figureActors.push({
                 type: 'figure',
                 figure,
+                figureIndex: index,
                 rig,
                 home,
                 patrolRadius,
@@ -4386,7 +4646,11 @@ class Zion3DSceneController {
                 murmurs,
                 murmurIndex: 0,
                 murmurVisible: false,
-                bubbleEl
+                bubbleEl,
+                namePopupEl,
+                nameLabelEl,
+                selectionOriginalMaterials: null,
+                selectionOutlineMaterials: null
             });
         });
 
@@ -4419,6 +4683,8 @@ class Zion3DSceneController {
             this.villagerActors.push({
                 type: 'villager',
                 routeMode: 'gate',
+                villagerKey,
+                villagerIndex: i,
                 rig,
                 startPoint,
                 endPoint,
@@ -4470,26 +4736,45 @@ class Zion3DSceneController {
             applyAxis('UpperLeg.R', localAxisX, oppSwing * 0.42);
             applyAxis('LowerLeg.L', localAxisX, kneeL);
             applyAxis('LowerLeg.R', localAxisX, kneeR);
-            applyArmPose('UpperArm.L', oppSwing * 0.34, -armDrop);
-            const tucked = rig.holdingProp?.tucked;
-            applyArmPose('UpperArm.R', tucked ? -0.04 + swing * 0.06 : rig.holdingProp ? -0.13 + swing * 0.11 : swing * 0.30,
-                tucked ? 0.25 : rig.holdingProp ? 0.20 : armDrop);
-            applyAxis('LowerArm.L', localAxisX, -(isMoving ? 0.10 + Math.max(0, -oppSwing) * 0.18 : 0.06));
-            applyAxis('LowerArm.R', localAxisX, rig.holdingProp
-                ? -(rig.holdingProp.elbow ?? 0.31) - swing * 0.07
-                : -(isMoving ? 0.12 + Math.max(0, -swing) * 0.16 : 0.06));
-            const upperArm = bones['UpperArm.R'];
-            const forearm = bones['LowerArm.R'];
-            if (rig.tuckedHandRest && upperArm && forearm?.parent === upperArm && rig.handSocket.parent === forearm) {
-                _tuckedShoulderDelta.setFromAxisAngle(localAxisZ['UpperArm.R'], TUCKED_CARRY_LIFT.shoulderIn);
-                _tuckedElbowDelta.setFromAxisAngle(localAxisX['LowerArm.R'], -TUCKED_CARRY_LIFT.elbowBend);
-                upperArm.quaternion.multiply(_tuckedShoulderDelta);
-                // Counter the lift at the wrist without moving the grip relative to the palm.
-                rig.handSocket.quaternion.copy(rig.tuckedHandRest)
-                    .premultiply(forearm.quaternion)
-                    .premultiply(_tuckedShoulderDelta.invert());
-                forearm.quaternion.multiply(_tuckedElbowDelta);
-                rig.handSocket.quaternion.premultiply(_animDeltaQuat.copy(forearm.quaternion).invert());
+            const holdingProps = rig.holdingProps
+                || (rig.holdingProp ? [{ hand: rig.holdingHand === 'L' ? 'L' : 'R', spec: rig.holdingProp }] : []);
+            for (const side of PROP_HANDS) {
+                const sideSwing = side === 'L' ? oppSwing : swing;
+                const shoulderIn = side === 'L' ? -1 : 1;
+                const upperArmKey = `UpperArm.${side}`;
+                const lowerArmKey = `LowerArm.${side}`;
+                const holdingProp = holdingProps.find(holding => holding.hand === side);
+                if (holdingProp) {
+                    const tucked = holdingProp.spec?.tucked;
+                    applyArmPose(upperArmKey,
+                        tucked ? -0.04 + sideSwing * 0.06 : -0.13 + sideSwing * 0.11,
+                        shoulderIn * (tucked ? 0.25 : 0.20));
+                    applyAxis(lowerArmKey, localAxisX,
+                        -(holdingProp.spec?.elbow ?? 0.31) - sideSwing * 0.07);
+                } else {
+                    applyArmPose(upperArmKey, sideSwing * (side === 'L' ? 0.34 : 0.30),
+                        side === 'L' ? -armDrop : 0);
+                    const swingAmount = side === 'L'
+                        ? 0.10 + Math.max(0, -sideSwing) * 0.18
+                        : 0.12 + Math.max(0, -sideSwing) * 0.16;
+                    applyAxis(lowerArmKey, localAxisX, -(isMoving ? swingAmount : 0.06));
+                }
+                const tuckedHandRest = rig.tuckedHandRests?.[side]
+                    || (rig.tuckedHandSide === side ? rig.tuckedHandRest : null);
+                const upperArm = bones[upperArmKey];
+                const forearm = bones[lowerArmKey];
+                const handSocket = rig.handSockets?.[side] || (side === 'R' ? rig.handSocket : null);
+                if (holdingProp?.spec?.tucked && tuckedHandRest
+                    && upperArm && forearm?.parent === upperArm && handSocket?.parent === forearm) {
+                    _tuckedShoulderDelta.setFromAxisAngle(localAxisZ[upperArmKey], shoulderIn * TUCKED_CARRY_LIFT.shoulderIn);
+                    _tuckedElbowDelta.setFromAxisAngle(localAxisX[lowerArmKey], -TUCKED_CARRY_LIFT.elbowBend);
+                    upperArm.quaternion.multiply(_tuckedShoulderDelta);
+                    handSocket.quaternion.copy(tuckedHandRest)
+                        .premultiply(forearm.quaternion)
+                        .premultiply(_tuckedShoulderDelta.invert());
+                    forearm.quaternion.multiply(_tuckedElbowDelta);
+                    handSocket.quaternion.premultiply(_animDeltaQuat.copy(forearm.quaternion).invert());
+                }
             }
             if (bones.Hips) {
                 const invScale = 1 / (normScale || 1);
@@ -4497,7 +4782,7 @@ class Zion3DSceneController {
                 applyAxis('Hips', localAxisY, isMoving ? swing * 0.08 : 0);
             }
             applyAxis('Head', localAxisY, Math.sin(phase * 0.35) * 0.16);
-            if (rig.staffMount) updateStaffCarryRotation(rig);
+            if (rig.handPropTransform) updateHandPropTransform(rig);
             return;
         }
 
@@ -4879,9 +5164,11 @@ class Zion3DSceneController {
                 event.clientY - this.pointerDownPos.y
             );
             const elapsedMs = Math.max(1, performance.now() - (this.pointerDownTime || performance.now()));
-            const swipeSpeed = dist / elapsedMs;
-            if (this.followedActor && dist > 80 && swipeSpeed > 0.8) {
-                this.followedActor = null;
+            if (
+                (this.followedActor || this.selectedFigureActor || this.selectedFacilityId) &&
+                shouldReleaseZionFocus(dist, elapsedMs)
+            ) {
+                this.clearFocusedSelection();
             }
             const gateTarget = this.finishGateNoticePress(event);
             if (dist > 6) return;
@@ -4914,6 +5201,15 @@ class Zion3DSceneController {
             this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
             this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
             this.raycaster.setFromCamera(this.pointer, this.camera);
+            const figureActor = this.pickFigureActorAtPointer();
+            if (figureActor) {
+                if (this.selectedFigureActor === figureActor) {
+                    if (this.followedActor !== figureActor) this.inspectFigure(figureActor.figure.id);
+                } else {
+                    this.selectFigureActor(figureActor);
+                }
+                return;
+            }
             const hits = this.raycaster.intersectObjects(this.facilityHitboxes, false);
             if (hits.length > 0 && hits[0].object?.userData?.redRoofHouse) {
                 window.mapBibleAudio?.playSfx?.('click');
@@ -4970,6 +5266,74 @@ class Zion3DSceneController {
         this.canvas.addEventListener('pointerup', this.onCanvasPointerUp);
 
         window.addEventListener('mapbible:reading-progress-rendered', this.onProgressRendered);
+    }
+
+    pickFigureActorAtPointer() {
+        if (!this.camera) return null;
+        const actorRoots = this.figureActors.flatMap(actor => {
+            actor.rig.root.updateMatrixWorld(true);
+            return actor.rig.root.children;
+        });
+        const hits = this.raycaster.intersectObjects(actorRoots, true);
+        for (const hit of hits) {
+            let object = hit.object;
+            while (object) {
+                const actor = this.figureActors.find(candidate => candidate.rig.root === object);
+                if (actor) return actor;
+                object = object.parent;
+            }
+        }
+        return null;
+    }
+
+    selectFigureActor(actor) {
+        if (this.selectedFigureActor && this.selectedFigureActor !== actor) {
+            this.selectedFigureActor.namePopupEl?.classList.remove('is-visible');
+            this.selectedFigureActor.nameLabelEl?.classList.remove('is-visible');
+            clearCharacterSelectionOutline(this.selectedFigureActor);
+            this.followedActor = null;
+        }
+
+        const previousGroup = this.facilityGroups.get(this.selectedFacilityId);
+        const previousRing = previousGroup?.getObjectByName('facility-selection-ring');
+        if (previousRing) previousGroup.remove(previousRing);
+        document.querySelectorAll('.is-selected-facility').forEach(element => {
+            element.classList.remove('is-selected-facility');
+        });
+        this.selectedFacilityId = null;
+        this.selectedFigureActor = actor;
+        actor.murmurVisible = false;
+        actor.bubbleEl?.classList.remove('is-visible');
+        this.murmurCooldown = 0;
+        actor.namePopupEl?.classList.add('is-visible');
+        actor.nameLabelEl?.classList.remove('is-visible');
+
+        applyCharacterSelectionOutline(actor);
+    }
+
+    clearFocusedSelection() {
+        this.followedActor = null;
+        this.focusAnim = null;
+        if (this.selectedFigureActor) {
+            this.selectedFigureActor.murmurVisible = false;
+            this.selectedFigureActor.bubbleEl?.classList.remove('is-visible');
+            this.selectedFigureActor.namePopupEl?.classList.remove('is-visible');
+            this.selectedFigureActor.nameLabelEl?.classList.remove('is-visible');
+            clearCharacterSelectionOutline(this.selectedFigureActor);
+            this.selectedFigureActor = null;
+        }
+
+        const selectedGroup = this.facilityGroups.get(this.selectedFacilityId);
+        const selectionRing = selectedGroup?.getObjectByName('facility-selection-ring');
+        if (selectionRing) selectedGroup.remove(selectionRing);
+        if (this.selectedFacilityId) {
+            this.landmarkDialog?.close?.();
+            this.recruitDialog?.close?.();
+            document.querySelectorAll('.is-selected-facility').forEach(element => {
+                element.classList.remove('is-selected-facility');
+            });
+        }
+        this.selectedFacilityId = null;
     }
 
     isSceneVisible() {
@@ -5037,6 +5401,13 @@ class Zion3DSceneController {
 
     inspectFacility(facilityId) {
         if (!this.facilityGroups.has(facilityId)) return;
+        this.followedActor = null;
+        if (this.selectedFigureActor) {
+            this.selectedFigureActor.namePopupEl?.classList.remove('is-visible');
+            this.selectedFigureActor.nameLabelEl?.classList.remove('is-visible');
+            clearCharacterSelectionOutline(this.selectedFigureActor);
+            this.selectedFigureActor = null;
+        }
         const zoomFactor = this.selectedFacilityId ? 1 : 0.9;
         const previousGroup = this.facilityGroups.get(this.selectedFacilityId);
         const previousRing = previousGroup?.getObjectByName('facility-selection-ring');
@@ -5145,11 +5516,10 @@ class Zion3DSceneController {
         if (!figure || !this.inspectorEl) return;
 
         const actor = this.figureActors.find(a => a.figure.id === figureId);
+        if (actor) this.selectFigureActor(actor);
         this.followedActor = actor || null;
         if (actor && this.controls && this.camera) {
-            const p = actor.rig.root.position;
-            const endTarget = new THREE.Vector3(p.x, p.y + 1.5, p.z);
-            const endCamPos = new THREE.Vector3(p.x - 8, p.y + 12, p.z + 18);
+            const { cameraPosition: endCamPos, target: endTarget } = getFigureFrontFocusPose(actor.rig.root);
             clampCameraPan(endCamPos, endTarget);
             this.focusAnim = {
                 startCamPos: this.camera.position.clone(),
@@ -5228,7 +5598,7 @@ class Zion3DSceneController {
         bioBtn.type = 'button';
         bioBtn.textContent = '📜 查看生平';
         bioBtn.addEventListener('click', () => {
-            window.openFigureBio?.(figure.bioName);
+            window.openFigureBio?.(figure.bioPersonId || figure.bioName);
         });
 
         actions.append(readBtn, bioBtn);
@@ -5390,37 +5760,73 @@ class Zion3DSceneController {
         const w = this.sceneEl.clientWidth || window.innerWidth;
         const h = this.sceneEl.clientHeight || window.innerHeight;
         const tmpVec = new THREE.Vector3();
+        const projectedFigures = this.figureActors.map(actor => {
+            tmpVec.copy(actor.rig.root.position);
+            tmpVec.y += 4.4;
+            tmpVec.project(this.camera);
 
+            const headOnScreen = tmpVec.z > -1 && tmpVec.z < 1 &&
+                tmpVec.x > -0.9 && tmpVec.x < 0.9 && tmpVec.y > -0.82 && tmpVec.y < 0.85;
+            return {
+                actor,
+                headOnScreen,
+                sx: (tmpVec.x * 0.5 + 0.5) * w,
+                sy: (-tmpVec.y * 0.5 + 0.5) * h
+            };
+        });
+        const visibleActors = projectedFigures
+            .filter(({ actor, headOnScreen }) => headOnScreen && actor.bubbleEl)
+            .map(({ actor }) => actor);
+        const hasVisibleMurmur = visibleActors.some(actor => actor.murmurVisible);
         this.murmurCooldown -= dt;
-        if (this.murmurCooldown <= 0) {
+        if (this.murmurCooldown <= 0 || (visibleActors.length > 0 && !hasVisibleMurmur)) {
             this.figureActors.forEach(actor => {
                 actor.murmurVisible = false;
             });
-            selectMurmurSpeakers(this.figureActors).forEach(actor => {
+            const preferredSpeaker = visibleActors.includes(this.selectedFigureActor)
+                ? this.selectedFigureActor
+                : null;
+            selectMurmurSpeakers(visibleActors, Math.random, preferredSpeaker).forEach(actor => {
                 actor.murmurIndex = (actor.murmurIndex + 1) % actor.murmurs.length;
                 actor.murmurVisible = true;
                 const span = actor.bubbleEl.querySelector('span');
                 if (span) span.textContent = actor.murmurs[actor.murmurIndex];
             });
-            this.murmurCooldown = getNextMurmurDelay();
+            this.murmurCooldown = getNextMurmurDelay(Math.random, Boolean(this.selectedFigureActor));
         }
 
-        this.figureActors.forEach((actor) => {
-            if (!actor.bubbleEl) return;
-            tmpVec.copy(actor.rig.root.position);
-            tmpVec.y += 4.4;
-            tmpVec.project(this.camera);
-
-            const onScreen = tmpVec.z < 1 && tmpVec.x > -0.9 && tmpVec.x < 0.9 && tmpVec.y > -0.82 && tmpVec.y < 0.85;
-            if (!onScreen || !actor.murmurVisible) {
-                actor.bubbleEl.classList.remove('is-visible');
-                return;
+        projectedFigures.forEach(({ actor, headOnScreen, sx, sy }) => {
+            if (headOnScreen) {
+                actor.namePopupEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
+                if (actor === this.selectedFigureActor && actor !== this.followedActor && !actor.murmurVisible) {
+                    actor.namePopupEl.classList.add('is-visible');
+                } else {
+                    actor.namePopupEl.classList.remove('is-visible');
+                }
+                if (actor.bubbleEl && actor.murmurVisible) {
+                    actor.bubbleEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
+                    actor.bubbleEl.classList.add('is-visible');
+                } else {
+                    actor.bubbleEl?.classList.remove('is-visible');
+                }
+            } else {
+                actor.namePopupEl.classList.remove('is-visible');
+                actor.bubbleEl?.classList.remove('is-visible');
             }
 
-            const sx = (tmpVec.x * 0.5 + 0.5) * w;
-            const sy = (-tmpVec.y * 0.5 + 0.5) * h;
-            actor.bubbleEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
-            actor.bubbleEl.classList.add('is-visible');
+            tmpVec.copy(actor.rig.root.position);
+            tmpVec.y += 0.2;
+            tmpVec.project(this.camera);
+            const feetOnScreen = tmpVec.z > -1 && tmpVec.z < 1 &&
+                tmpVec.x > -0.9 && tmpVec.x < 0.9 && tmpVec.y > -0.9 && tmpVec.y < 0.9;
+            if (feetOnScreen && actor === this.followedActor) {
+                const sx = (tmpVec.x * 0.5 + 0.5) * w;
+                const sy = (-tmpVec.y * 0.5 + 0.5) * h;
+                actor.nameLabelEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, 0)`;
+                actor.nameLabelEl.classList.add('is-visible');
+            } else {
+                actor.nameLabelEl.classList.remove('is-visible');
+            }
         });
     }
 
@@ -5722,6 +6128,11 @@ class Zion3DSceneController {
             atmosphereMode: ATMOSPHERE_MODES[this.atmosphereModeIndex]?.id || 'auto',
             cycleTime: this.cycleTime,
             rainIntensity: this.rainIntensity,
+            focusedFigureId: this.selectedFigureActor?.figure.id || null,
+            murmurCooldown: this.murmurCooldown,
+            activeMurmurFigureIds: this.figureActors
+                .filter(actor => actor.murmurVisible)
+                .map(actor => actor.figure.id),
             originLatLng: [ORIGIN_LAT, ORIGIN_LNG],
             facilityCoords: FACILITY_COORDS,
             gates: JERUSALEM_GATES.map(({
