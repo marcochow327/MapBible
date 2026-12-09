@@ -136,6 +136,10 @@ function createReadingProgressSandbox(savedProgress = null) {
             }
         },
         window: {
+            location: {
+                href: 'https://mapbible.example/',
+                origin: 'https://mapbible.example'
+            },
             setTimeout() { return 1; },
             clearTimeout() {},
             requestAnimationFrame: callback => callback(),
@@ -436,8 +440,8 @@ test('figure card animations are staggered and transition without idle gaps', as
 
 });
 
-test('right-hand wave stays raised and in front of the character', async () => {
-    const { Bone, Group, Matrix4, Vector3 } = await import('three');
+test('right-hand wave and two-handed cheer use natural raised poses', async () => {
+    const { Bone, Group, Matrix4, Quaternion, Vector3 } = await import('three');
     const {
         animateCharacterAction,
         animateCharacterInstance,
@@ -493,6 +497,10 @@ test('right-hand wave stays raised and in front of the character', async () => {
     assert.ok(handPosition.x < shoulderPosition.x, 'the right hand should stay on the character right side');
     assert.ok(handPosition.y > shoulderPosition.y, 'the right hand should be raised above the shoulder');
     assert.ok(handPosition.z > shoulderPosition.z, 'the hand should stay in front, not move behind the character');
+    const wavePalmNormal = new Vector3(0, 0, 1).applyQuaternion(
+        bones['Hand.R'].getWorldQuaternion(new Quaternion())
+    );
+    assert.ok(wavePalmNormal.z < -0.2, 'the raised right palm should face outward');
 
     for (const [animationMode, getCue] of [
         ['ambient', getCardAnimationCue],
@@ -515,6 +523,24 @@ test('right-hand wave stays raised and in front of the character', async () => {
             bones['LowerArm.L'].quaternion.equals(animationState.restQuat['LowerArm.L']),
             `${animationMode} animation should reset both sides to the relaxed I-pose`
         );
+    }
+
+    for (const [name, rotation] of Object.entries(animationState.restQuat)) {
+        bones[name].quaternion.copy(rotation);
+    }
+    root.position.set(0, 0, 0);
+    root.rotation.set(0, 0, 0);
+    animateCharacterAction(instance, 'cheer', 0.5);
+    root.updateMatrixWorld(true);
+
+    for (const side of ['L', 'R']) {
+        const hand = bones[`Hand.${side}`].getWorldPosition(new Vector3());
+        const shoulder = bones[`Shoulder.${side}`].getWorldPosition(new Vector3());
+        const palmNormal = new Vector3(0, 0, 1).applyQuaternion(
+            bones[`Hand.${side}`].getWorldQuaternion(new Quaternion())
+        );
+        assert.ok(hand.y > shoulder.y, `the ${side} cheering hand should be raised above the shoulder`);
+        assert.ok(palmNormal.z < -0.2, `the ${side} cheering palm should face outward`);
     }
 });
 
@@ -599,6 +625,10 @@ test('biblical figure prop assignments are centralized in props.js', () => {
     for (const figure of figures) {
         assert.ok(figure.name && figure.title && figure.role && figure.icon, `${figure.id} needs identity details`);
         assert.ok(figure.bioPersonId, `${figure.id} needs an exact biography identity`);
+        assert.ok(
+            figure.bioSummary.length >= 50 && figure.bioSummary.length <= 130,
+            `${figure.id} needs a concise biography summary`
+        );
         assert.ok(figure.books.length > 0 && figure.requiredCount > 0, `${figure.id} needs a reading requirement`);
         assert.ok(figure.book && figure.chapter && figure.mapPlace, `${figure.id} needs navigation targets`);
         assert.equal(figure.mapPos.length, 2, `${figure.id} needs map coordinates`);
@@ -2825,20 +2855,37 @@ test('new figure unlocks show the Bible Adventure card back before the character
     const card = descendants.find(node => node.className === 'figure-unlock-card');
     const stage = descendants.find(node => node.className === 'figure-unlock-stage');
     const dismissButton = descendants.find(node => node.className === 'figure-unlock-dismiss');
+    const skipButton = descendants.find(node => node.className === 'figure-unlock-skip');
+    const shareActions = descendants.find(node => node.className === 'figure-unlock-share-actions');
+    const savePhotoButton = descendants.find(node => node.textContent === '儲存照片');
+    const saveVideoButton = descendants.find(node => node.textContent === '儲存影片');
+    const socialShareButton = descendants.find(node => node.textContent === '分享到社交平台');
     const prompt = descendants.find(node => node.className === 'figure-unlock-card-prompt');
     const sparks = descendants.find(node => node.className === 'figure-unlock-sparks');
     assert.equal(prompt.textContent, '點擊卡片翻開，迎接新角色！');
+    assert.equal(skipButton.textContent, '跳過');
+    assert.equal(skipButton.attributes['aria-label'], '跳過所有角色解鎖卡片');
+    assert.equal(savePhotoButton.textContent, '儲存照片');
+    assert.equal(saveVideoButton.textContent, '儲存影片');
+    assert.equal(savePhotoButton.disabled, true);
+    assert.equal(saveVideoButton.disabled, true);
+    assert.equal(socialShareButton.disabled, true);
+    assert.equal(shareActions.children.indexOf(savePhotoButton) < shareActions.children.indexOf(saveVideoButton), true);
+    assert.equal(shareActions.children.indexOf(saveVideoButton) < shareActions.children.indexOf(socialShareButton), true);
+    assert.equal(vm.runInContext('figureUnlockRevealQueue.length', sandbox), 1);
     assert.equal(sparks.children.length, 40);
     assert.ok(stage.children.indexOf(sparks) < stage.children.indexOf(card));
     assert.equal(card.children.includes(sparks), false);
     assert.equal(card.type, 'button');
     assert.equal(card.attributes['aria-pressed'], 'false');
-    assert.equal(dismissButton.hidden, true);
+    assert.equal(dismissButton.disabled, true);
     card.listeners.click();
     assert.equal(card.classList.contains('is-revealed'), true);
     assert.equal(card.attributes['aria-pressed'], 'true');
     assert.equal(stage.classList.contains('is-revealed'), true);
-    assert.equal(dismissButton.hidden, false);
+    assert.equal(dismissButton.disabled, false);
+    skipButton.listeners.click();
+    assert.equal(vm.runInContext('figureUnlockRevealQueue.length', sandbox), 0);
 });
 
 test('figure biography lookup prefers person IDs when names are shared', () => {
@@ -2899,11 +2946,32 @@ test('selecting an unlocked person from the figure panel focuses them in the Zio
     };
     const findButton = findNode(card, 'tcg-find-btn');
     assert.ok(findButton, 'unlocked character card should expose the find action');
+    const biography = findNode(card, 'tcg-bio-summary');
+    assert.ok(biography, 'unlocked character card should show a biography summary');
+    assert.equal(biography.children[0].textContent, '📜 生平概要');
+    assert.match(biography.children[1].textContent, /蒙召離開故鄉前往迦南/);
+    const cardBack = card.children[0].children[1];
+    const backMeta = findNode(cardBack, 'tcg-back-meta');
+    const figureActions = findNode(cardBack, 'progress-figure-actions');
+    const shareActions = findNode(cardBack, 'figure-unlock-share-actions');
+    assert.ok(backMeta);
+    assert.ok(figureActions);
+    assert.ok(shareActions);
+    assert.match(backMeta.textContent, /^常駐聖城：.+｜「.+」$/);
+    assert.deepEqual(
+        cardBack.children.map(node => node.className),
+        ['tcg-back-header', 'tcg-bio-summary', 'tcg-back-meta', 'progress-figure-actions',
+            'figure-unlock-share-actions', 'figure-unlock-share-status']
+    );
+    assert.deepEqual(
+        shareActions.children.map(node => node.textContent),
+        ['儲存照片', '儲存影片', '分享到社交平台']
+    );
     findButton.listeners.click({ stopPropagation() {} });
     assert.deepEqual(actions, ['close', 'focus:abraham']);
     card.listeners.click({
         target: {
-            closest: selector => selector === '.progress-figure-actions button, .tcg-find-btn' ? {} : null
+            closest: selector => selector.includes('.progress-figure-actions button') ? {} : null
         }
     });
     assert.deepEqual(actions, ['close', 'focus:abraham']);
@@ -2945,6 +3013,10 @@ test('locked figure cards render a centered 3D lock with full grayscale styling'
 
     const card = nodes.get('progressFiguresGrid').children[0];
     assert.match(card.className, /is-locked/);
+    const containsBiography = node =>
+        node.className === 'tcg-bio-summary' ||
+        (node.children || []).some(containsBiography);
+    assert.equal(containsBiography(card), false, 'locked character cards should not reveal biography summaries');
     const front = card.children[0].children[0];
     const artFrame = front.children.find(child => child.className === 'tcg-art-frame');
     const lockVisual = artFrame.children.find(child => child.className === 'tcg-locked-visual');

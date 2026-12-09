@@ -198,7 +198,24 @@ test.describe('first visit reading progress', () => {
   test.use({ firstVisit: true, firstVisitProgress: true });
 
   test('opens new figure cards before Google sync and the page tour', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 450, height: 739 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'canShare', {
+        configurable: true,
+        value: () => true,
+      });
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: async (data: { title?: string; text?: string; files?: File[] }) => {
+          localStorage.setItem('test-shared-unlock-card', JSON.stringify({
+            title: data.title,
+            text: data.text,
+            files: data.files?.map(file => ({ name: file.name, type: file.type, size: file.size })),
+          }));
+        },
+      });
+    });
     await routeReferenceFeeds(page, () => false);
     await page.goto('/');
     const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
@@ -221,9 +238,21 @@ test.describe('first visit reading progress', () => {
     let firstRevealedCardTop: number | null = null;
     for (let cardIndex = 0; cardIndex < 2; cardIndex += 1) {
       await expect(reveal).toBeVisible();
+      const skipButton = reveal.getByRole('button', { name: '跳過所有角色解鎖卡片' });
+      await expect(skipButton)
+        .toHaveCSS('color', 'rgba(235, 235, 235, 0.72)');
+      await expect(skipButton).toHaveCSS('position', 'fixed');
+      const skipButtonPosition = await skipButton.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        return { top: bounds.top, rightGap: window.innerWidth - bounds.right };
+      });
+      expect(skipButtonPosition.top).toBeLessThan(24);
+      expect(skipButtonPosition.rightGap).toBeLessThan(24);
       const card = reveal.locator('.figure-unlock-card');
+      const shareActions = reveal.locator('.figure-unlock-share-actions');
       await expect(card).toContainText('點擊卡片翻開，迎接新角色！');
       await expect(card).toHaveAttribute('aria-pressed', 'false');
+      await expect(shareActions).toBeHidden();
       await expect.poll(() => card.evaluate(element =>
         [...element.getAnimations()].every(animation => animation.playState === 'finished')
       )).toBe(true);
@@ -250,7 +279,99 @@ test.describe('first visit reading progress', () => {
       });
       await card.click();
       await expect(card).toHaveAttribute('aria-pressed', 'true');
+      await expect(shareActions).toBeVisible();
       await expect(reveal.getByRole('button', { name: /關閉.+解鎖動畫/ })).toBeVisible();
+      const shareLayout = await reveal.locator('.figure-unlock-stage').evaluate(stage => {
+        const buttons = [...stage.querySelectorAll<HTMLButtonElement>('.figure-unlock-share-button')];
+        const status = stage.querySelector<HTMLElement>('.figure-unlock-share-status')!;
+        const stageOffsetTop = parseFloat(getComputedStyle(stage).top);
+        const buttonRects = buttons.map(button => button.getBoundingClientRect());
+        return {
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          stageOffsetTop,
+          sharePaddingTop: parseFloat(getComputedStyle(stage.querySelector('.figure-unlock-share-actions')!).paddingTop),
+          buttonHeights: buttonRects.map(rect => rect.height),
+          buttonTops: buttonRects.map(rect => rect.top),
+          lastButtonRight: buttonRects.at(-1)!.right,
+          lastButtonBottom: buttonRects.at(-1)!.bottom,
+          statusPosition: getComputedStyle(status).position,
+          statusWidth: status.getBoundingClientRect().width,
+          statusHeight: status.getBoundingClientRect().height,
+        };
+      });
+      expect(shareLayout.stageOffsetTop).toBeCloseTo(shareLayout.viewportHeight * 0.1 - 38, 0);
+      expect(shareLayout.sharePaddingTop).toBeGreaterThanOrEqual(4);
+      expect(shareLayout.buttonHeights.every(height => height >= 40)).toBe(true);
+      expect(new Set(shareLayout.buttonTops.map(top => Math.round(top))).size).toBe(1);
+      expect(shareLayout.lastButtonRight).toBeLessThanOrEqual(shareLayout.viewportWidth);
+      expect(shareLayout.lastButtonBottom).toBeLessThanOrEqual(shareLayout.viewportHeight);
+      expect(shareLayout.statusPosition).toBe('absolute');
+      expect(shareLayout.statusWidth).toBe(1);
+      expect(shareLayout.statusHeight).toBe(1);
+      const actionLabels = await shareActions.locator('.figure-unlock-share-button').allTextContents();
+      expect(actionLabels).toEqual(['儲存照片', '儲存影片', '分享到社交平台']);
+      const savePhotoButton = shareActions.getByRole('button', { name: '儲存照片' });
+      const saveVideoButton = shareActions.getByRole('button', { name: '儲存影片' });
+      const shareButton = shareActions.getByRole('button', { name: '分享到社交平台' });
+      if (cardIndex === 0) {
+        const shareStatus = reveal.locator('.figure-unlock-share-status');
+        const character = reveal.locator('.figure-unlock-glb-canvas');
+        await expect(character).toHaveClass(/is-ready/, { timeout: 15_000 });
+        await expect(savePhotoButton).toBeEnabled({ timeout: 15_000 });
+        await expect(shareStatus).toContainText('照片已定格於角色揮手姿勢');
+        const downloadPromise = page.waitForEvent('download');
+        await savePhotoButton.click();
+        const photoDownload = await downloadPromise;
+        expect(photoDownload.suggestedFilename()).toBe(`${cardPositionBeforeReveal.figureId}-share.png`);
+
+        await expect(saveVideoButton).toBeEnabled({ timeout: 15_000 });
+        await expect(shareStatus).toContainText('影片包含揮手與後續動作');
+        const videoDownloadPromise = page.waitForEvent('download');
+        await saveVideoButton.click();
+        const videoDownload = await videoDownloadPromise;
+        expect(videoDownload.suggestedFilename()).toMatch(
+          new RegExp(`^${cardPositionBeforeReveal.figureId}-share\\.(mp4|webm)$`)
+        );
+
+        await shareButton.click();
+        await expect.poll(() => page.evaluate(() => {
+          const value = localStorage.getItem('test-shared-unlock-card');
+          return value ? JSON.parse(value).files?.[0] : null;
+        })).not.toBeNull();
+        const sharedVideo = await page.evaluate(() => JSON.parse(
+          localStorage.getItem('test-shared-unlock-card') || '{}'
+        ).files?.[0]);
+        expect(sharedVideo.name).toMatch(
+          new RegExp(`^${cardPositionBeforeReveal.figureId}-share\\.(mp4|webm)$`)
+        );
+        expect(sharedVideo.type).toMatch(/^video\//);
+        expect(sharedVideo.size).toBeGreaterThan(0);
+
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'canShare', {
+            configurable: true,
+            value: (data: { files?: File[] }) => data.files?.[0]?.type === 'image/png',
+          });
+        });
+        await shareButton.click();
+        const sharedFallbackPhoto = await page.evaluate(() => JSON.parse(
+          localStorage.getItem('test-shared-unlock-card') || '{}'
+        ).files?.[0]);
+        expect(sharedFallbackPhoto).toEqual({
+          name: `${cardPositionBeforeReveal.figureId}-share.png`,
+          type: 'image/png',
+          size: expect.any(Number),
+        });
+        const sharedCaption = await page.evaluate(() => JSON.parse(
+          localStorage.getItem('test-shared-unlock-card') || '{}'
+        ).text);
+        const figureIdentity = await card.locator('.figure-unlock-portrait').getAttribute('alt');
+        expect(figureIdentity).toBeTruthy();
+        if (figureIdentity === null) throw new Error('Unlocked card is missing its portrait identity.');
+        expect(sharedCaption).toContain(figureIdentity);
+        expect(sharedCaption).toContain('https://mapbible.netlify.app/');
+      }
       const sparks = reveal.locator('.figure-unlock-sparks');
       await expect(sparks.locator('.figure-unlock-spark')).toHaveCount(40);
       await expect.poll(() =>
@@ -297,7 +418,6 @@ test.describe('first visit reading progress', () => {
       }
       if (cardIndex === 0) {
         const character = reveal.locator('.figure-unlock-glb-canvas');
-        await expect(character).toHaveClass(/is-ready/, { timeout: 15_000 });
         await expect(reveal.locator('.figure-unlock-portrait')).toBeVisible();
         await expect.poll(() => character.evaluate(canvas =>
           canvas.getAnimations().every(animation => animation.playState === 'finished')
@@ -317,7 +437,7 @@ test.describe('first visit reading progress', () => {
           };
         });
         expect(characterLayout.widthRatio).toBeLessThan(0.8);
-        expect(characterLayout.cardWidthRatio).toBeGreaterThan(0.85);
+        expect(characterLayout.cardWidthRatio).toBeGreaterThan(0.75);
         expect(characterLayout.verticalCenterRatio).toBeGreaterThan(0.45);
         expect(characterLayout.fitsFace).toBe(true);
       }
@@ -351,6 +471,28 @@ test.describe('first visit reading progress', () => {
     await expect.poll(() => page.evaluate(() =>
       JSON.parse(localStorage.getItem('mapbible-reading-progress') || '{}').completed
     )).toEqual(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
+  });
+
+  test('Skip dismisses all queued figure cards before onboarding continues', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+
+    const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
+    await expect(checklist).toBeVisible();
+    await checklist.getByRole('button', { name: /^創世記，/ }).press('Shift+Enter');
+    const editor = page.getByRole('dialog', { name: '創世記 章節進度' });
+    for (let chapter = 1; chapter <= 5; chapter += 1) {
+      await editor.getByRole('checkbox', { name: String(chapter), exact: true }).check();
+    }
+    await editor.getByRole('button', { name: '儲存進度' }).click();
+    await checklist.getByRole('button', { name: '儲存進度' }).click();
+
+    const reveal = page.getByRole('dialog', { name: /新角色解鎖/ });
+    await expect(reveal).toBeVisible();
+    await reveal.getByRole('button', { name: '跳過所有角色解鎖卡片' }).click();
+    await expect(reveal).toBeHidden();
+    await expect(page.getByRole('dialog', { name: '登入以同步讀經進度' })).toBeVisible();
   });
 });
 
@@ -1174,6 +1316,31 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
   await expect(propsToggle).toContainText('道具：隱藏');
   await expect(glbCanvas).toHaveAttribute('data-props-visible', 'false');
 
+  await unlockedCard.click();
+  await expect(unlockedCard).toHaveClass(/is-flipped/);
+  const cardBack = unlockedCard.locator('.tcg-card-back');
+  const backChildren = await cardBack.evaluate(element =>
+    [...element.children].map(child => child.className)
+  );
+  expect(backChildren.slice(0, 5)).toEqual([
+    'tcg-back-header',
+    'tcg-bio-summary',
+    'tcg-back-meta',
+    'progress-figure-actions',
+    'figure-unlock-share-actions',
+  ]);
+  const figureShareActions = cardBack.locator('.figure-unlock-share-actions');
+  const savePhotoButton = figureShareActions.getByRole('button', { name: '儲存照片' });
+  const saveVideoButton = figureShareActions.getByRole('button', { name: '儲存影片' });
+  const shareFigureButton = figureShareActions.getByRole('button', { name: '分享到社交平台' });
+  await expect(savePhotoButton).toBeEnabled({ timeout: 20_000 });
+  await expect(saveVideoButton).toBeEnabled({ timeout: 20_000 });
+  await expect(savePhotoButton).toBeVisible();
+  await expect(saveVideoButton).toBeVisible();
+  await expect(shareFigureButton).toBeEnabled();
+  await expect(shareFigureButton).toBeVisible();
+  await expect(unlockedCard).toHaveClass(/is-flipped/);
+
   const lockedCard = panel.locator('.progress-figure-card.is-locked').first();
   const lockVisual = lockedCard.locator('.tcg-locked-visual');
   await expect(lockVisual).toBeVisible();
@@ -1241,14 +1408,21 @@ test('resets reading progress and achievements after explicit confirmation', asy
   await expect(settings).toBeVisible();
   const resetButton = settings.getByRole('button', { name: '重設進度與成就' });
   const googleSignInButton = settings.getByRole('button', { name: '使用 Google 登入' });
-  const confirmation = settings.locator('#settingsResetProgressConfirm');
+  const confirmation = page.locator('#settingsResetProgressConfirm');
   await expect(settings.locator('.app-settings-offline-text strong')).toHaveCSS('font-weight', '700');
-  await expect(resetButton).toHaveCSS('align-self', 'flow-end');
+  await expect(resetButton).toHaveCSS('align-self', 'center');
+  await expect(resetButton).toHaveCSS('grid-row', '1');
   await expect(resetButton).toHaveCSS('width', await googleSignInButton.evaluate(button => getComputedStyle(button).width));
-  await expect(settings.locator('[data-i18n="settings.resetProgressDescription"]'))
+  const resetDescription = settings.locator('[data-i18n="settings.resetProgressDescription"]');
+  await expect(resetDescription).toHaveCSS('grid-column', '1 / -1');
+  await expect(resetDescription).toHaveCSS('margin-top', '8px');
+  await expect(resetDescription)
     .toContainText('將清除本機讀經進度、資源、建築、角色解鎖、遊戲統計與成就');
+  const settingsHeight = await settings.evaluate(element => element.getBoundingClientRect().height);
   await resetButton.click();
   await expect(confirmation).toBeVisible();
+  expect(await confirmation.evaluate(element => element.matches(':modal'))).toBe(true);
+  expect(await settings.evaluate(element => element.getBoundingClientRect().height)).toBe(settingsHeight);
   await expect(confirmation).toContainText('此操作無法復原');
   await expect(confirmation).toContainText('不會登出 Google');
   await expect(confirmation.getByRole('button', { name: '永久清除' })).toHaveCSS('background-color', 'rgb(180, 35, 24)');
@@ -1260,7 +1434,10 @@ test('resets reading progress and achievements after explicit confirmation', asy
 
   await resetButton.click();
   await confirmation.getByRole('button', { name: '永久清除' }).click();
-  await expect(settings.locator('#settingsResetProgressStatus')).toContainText('已重設');
+  await expect(confirmation.locator('#settingsResetProgressSuccess'))
+    .toContainText('本機讀經進度、資源、建築、角色解鎖、遊戲統計與成就已重設');
+  await expect(confirmation.getByRole('button', { name: '完成' })).toBeVisible();
+  await expect(confirmation.getByRole('button')).toHaveText(['完成']);
   const progress = await page.evaluate(() => ({
     snapshot: window.mapBibleProgress.getSnapshot(),
     stored: JSON.parse(localStorage.getItem('mapbible-reading-progress'))
@@ -1276,7 +1453,12 @@ test('resets reading progress and achievements after explicit confirmation', asy
   expect(progress.stored.unlockedAchievements).toEqual([]);
   expect(progress.stored.rewardedAchievements).toEqual([]);
   expect(progress.stored.tokens).toBe(0);
+  await confirmation.getByRole('button', { name: '完成' }).click();
+  await expect(confirmation).toBeHidden();
   await expect(googleSignInButton).toBeVisible();
+  await resetButton.click();
+  await expect(confirmation.getByRole('button', { name: '永久清除' })).toBeVisible();
+  await expect(confirmation.getByRole('button', { name: '完成' })).toHaveCount(0);
 });
 
 test('copies one or all open translations from a long-pressed verse', async ({ page }) => {

@@ -5,6 +5,8 @@ const CARD_ACTION_DURATION = 4.8;
 const REVEAL_ACTION_DURATION = 2.25;
 const REVEAL_IDLE_PAUSE = 0.16;
 const RELAXED_ELBOW_INWARD_ANGLE = Math.PI / 18;
+const GREETING_FOREARM_TWIST = 170 * Math.PI / 180;
+const _localYAxis = new THREE.Vector3(0, 1, 0);
 const CARD_ACTION_PATTERNS = [
     ['wave', 'walk', 'look', 'bow'],
     ['walk', 'gesture', 'look', 'wave'],
@@ -27,6 +29,19 @@ export const ANIMATED_BONE_NAMES = [
 ];
 
 const _tmpQuat = new THREE.Quaternion();
+
+function smoothstep(value) {
+    const clamped = Math.max(0, Math.min(1, value));
+    return clamped * clamped * clamped * (clamped * (clamped * 6 - 15) + 10);
+}
+
+function getHeldPoseEnvelope(progress, rampFraction = 0.18) {
+    const clamped = Math.max(0, Math.min(1, progress));
+    return Math.min(
+        smoothstep(clamped / rampFraction),
+        smoothstep((1 - clamped) / rampFraction)
+    );
+}
 
 function hashFigureId(figureId) {
     let hash = 2166136261;
@@ -79,7 +94,6 @@ export function getCardAnimationEnvelope(progress) {
     if (!Number.isFinite(progress)) return 0;
     const clamped = Math.max(0, Math.min(1, progress));
     if (clamped === 0 || clamped === 1) return 0;
-    const smoothstep = (value) => value * value * value * (value * (value * 6 - 15) + 10);
     return clamped < 0.5
         ? smoothstep(clamped * 2)
         : smoothstep((1 - clamped) * 2);
@@ -168,15 +182,34 @@ function rotateBone(instance, name, axisName, angle) {
     bone.quaternion.multiply(_tmpQuat);
 }
 
+function rotateBoneAroundLocalY(instance, name, angle) {
+    const bone = instance.bones[name];
+    if (!bone || !Number.isFinite(angle) || angle === 0) return;
+    _tmpQuat.setFromAxisAngle(_localYAxis, angle);
+    bone.quaternion.multiply(_tmpQuat);
+}
+
+function poseRaisedArm(instance, side, envelope, wristWave = 0) {
+    const sideSign = side === 'L' ? 1 : -1;
+    rotateBone(instance, `UpperArm.${side}`, 'x', 0.8 * envelope);
+    rotateBone(instance, `UpperArm.${side}`, 'z', 1.41 * sideSign * envelope);
+    rotateBone(instance, `LowerArm.${side}`, 'x', 0.89 * envelope);
+    rotateBone(instance, `LowerArm.${side}`, 'z', 0.61 * sideSign * envelope);
+    rotateBoneAroundLocalY(
+        instance,
+        `LowerArm.${side}`,
+        -sideSign * GREETING_FOREARM_TWIST * envelope
+    );
+    if (wristWave !== 0) {
+        rotateBone(instance, `Hand.${side}`, 'z', wristWave);
+    }
+}
+
 function animateWave(instance, progress) {
-    const envelope = getCardAnimationEnvelope(progress);
-    const wave = Math.sin(progress * Math.PI * 8) * envelope;
-    rotateBone(instance, 'UpperArm.R', 'x', 0.8 * envelope);
-    rotateBone(instance, 'UpperArm.R', 'z', -1.41 * envelope);
-    rotateBone(instance, 'LowerArm.R', 'x', 0.89 * envelope);
-    rotateBone(instance, 'LowerArm.R', 'z', -0.61 * envelope);
-    rotateBone(instance, 'Hand.R', 'z', wave * 0.55);
-    rotateBone(instance, 'Head', 'y', Math.sin(progress * Math.PI * 2) * 0.12 * envelope);
+    const envelope = getHeldPoseEnvelope(progress);
+    const wave = Math.sin(progress * Math.PI * 6) * 0.18 * envelope;
+    poseRaisedArm(instance, 'R', envelope, wave);
+    rotateBone(instance, 'Head', 'y', Math.sin(progress * Math.PI * 2) * 0.06 * envelope);
 }
 
 function animateWalk(instance, progress) {
@@ -235,15 +268,13 @@ function animateJump(instance, progress) {
 }
 
 function animateCheer(instance, progress) {
-    const envelope = getCardAnimationEnvelope(progress);
-    const bounce = Math.pow(Math.max(0, Math.sin(progress * Math.PI * 4)), 2);
-    instance.root.position.y += bounce * 0.12 * envelope;
-    instance.root.rotation.y += Math.sin(progress * Math.PI * 2) * 0.16 * envelope;
-    rotateBone(instance, 'UpperArm.L', 'z', -1.2 * envelope);
-    rotateBone(instance, 'UpperArm.R', 'z', 1.2 * envelope);
-    rotateBone(instance, 'LowerArm.L', 'x', -0.4 * envelope);
-    rotateBone(instance, 'LowerArm.R', 'x', -0.4 * envelope);
-    rotateBone(instance, 'Head', 'x', -0.08 * envelope);
+    const envelope = getHeldPoseEnvelope(progress);
+    const bounce = Math.pow(Math.sin(progress * Math.PI * 2), 2) * envelope;
+    poseRaisedArm(instance, 'L', envelope);
+    poseRaisedArm(instance, 'R', envelope);
+    instance.root.position.y += bounce * 0.055;
+    instance.root.rotation.y += Math.sin(progress * Math.PI * 2) * 0.06 * envelope;
+    rotateBone(instance, 'Head', 'x', -0.04 * envelope);
 }
 
 function animateDance(instance, progress) {
@@ -364,4 +395,5 @@ export function animateCharacterInstance(instance, nowSec, {
     const propArmPoses = poseCardPropArms(instance);
     animateCharacterAction(instance, cue.action, cue.progress);
     restoreCardPropArms(propArmPoses);
+    return cue;
 }

@@ -603,18 +603,33 @@ function initializeAppSettings() {
     const resetProgressConfirmation = document.getElementById('settingsResetProgressConfirm');
     const resetProgressConfirmButton = document.getElementById('settingsResetProgressConfirmBtn');
     const resetProgressCancelButton = document.getElementById('settingsResetProgressCancelBtn');
+    const resetProgressCloseButton = document.getElementById('settingsResetProgressCloseBtn');
+    const resetProgressWarning = document.getElementById('settingsResetProgressWarning');
     const resetProgressStatus = document.getElementById('settingsResetProgressStatus');
+    const resetProgressSuccess = document.getElementById('settingsResetProgressSuccess');
     resetProgressStart?.addEventListener('click', () => {
-        if (resetProgressStatus) {
-            resetProgressStatus.hidden = true;
-            resetProgressStatus.textContent = '';
+        if (resetProgressWarning) resetProgressWarning.hidden = false;
+        if (resetProgressStatus) resetProgressStatus.hidden = true;
+        if (resetProgressSuccess) resetProgressSuccess.hidden = true;
+        if (resetProgressCancelButton) resetProgressCancelButton.hidden = false;
+        if (resetProgressConfirmButton) {
+            resetProgressConfirmButton.hidden = false;
+            resetProgressConfirmButton.disabled = false;
         }
-        if (resetProgressConfirmation) resetProgressConfirmation.hidden = false;
+        if (resetProgressCloseButton) resetProgressCloseButton.hidden = true;
+        resetProgressConfirmation?.setAttribute('aria-describedby', 'settingsResetProgressWarning');
+        resetProgressConfirmation?.showModal();
         resetProgressConfirmButton?.focus();
     });
     resetProgressCancelButton?.addEventListener('click', () => {
-        if (resetProgressConfirmation) resetProgressConfirmation.hidden = true;
+        resetProgressConfirmation?.close();
         resetProgressStart?.focus();
+    });
+    resetProgressConfirmation?.addEventListener('close', () => {
+        if (settingsDialog?.open) resetProgressStart?.focus();
+    });
+    resetProgressCloseButton?.addEventListener('click', () => {
+        resetProgressConfirmation?.close();
     });
     resetProgressConfirmButton?.addEventListener('click', () => {
         resetProgressConfirmButton.disabled = true;
@@ -623,13 +638,18 @@ function initializeAppSettings() {
                 throw new Error('Reading progress reset is unavailable.');
             }
             window.mapBibleProgress.resetProgress();
-            if (resetProgressConfirmation) resetProgressConfirmation.hidden = true;
-            if (resetProgressStatus) {
+            if (resetProgressWarning) resetProgressWarning.hidden = true;
+            if (resetProgressStatus) resetProgressStatus.hidden = true;
+            if (resetProgressSuccess) {
                 const dictionary = I18N_DICTIONARY[currentSettings.language] || I18N_DICTIONARY['zh-TW'];
-                resetProgressStatus.textContent = dictionary['settings.resetProgressSuccess'];
-                resetProgressStatus.hidden = false;
+                resetProgressSuccess.textContent = dictionary['settings.resetProgressSuccess'];
+                resetProgressSuccess.hidden = false;
             }
-            resetProgressStart?.focus();
+            if (resetProgressCancelButton) resetProgressCancelButton.hidden = true;
+            resetProgressConfirmButton.hidden = true;
+            if (resetProgressCloseButton) resetProgressCloseButton.hidden = false;
+            resetProgressConfirmation?.setAttribute('aria-describedby', 'settingsResetProgressSuccess');
+            resetProgressCloseButton?.focus();
         } catch (error) {
             console.error('無法重設讀經進度與成就：', error);
             if (resetProgressStatus) {
@@ -637,6 +657,7 @@ function initializeAppSettings() {
                 resetProgressStatus.textContent = dictionary['settings.resetProgressError'];
                 resetProgressStatus.hidden = false;
             }
+            resetProgressConfirmation?.setAttribute('aria-describedby', 'settingsResetProgressStatus');
         } finally {
             resetProgressConfirmButton.disabled = false;
         }

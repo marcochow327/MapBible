@@ -126,6 +126,49 @@ const BIBLICAL_FIGURE_ORDER_INDEX = new Map(
     BIBLICAL_FIGURE_ORDER.map((id, index) => [id, index])
 );
 
+const BIBLICAL_FIGURE_BIO_SUMMARIES = {
+    adam: '神按自己的形像造亞當，安置他在伊甸園修理看守；他與夏娃違命後被逐出樂園，仍蒙神賜衣並繁衍後代。新約以他說明罪與死進入世界，也以基督帶來生命作對照。',
+    eve: '夏娃由神創造，成為亞當的配偶與眾生之母；她受蛇引誘吃下禁果，也把果子給亞當。離開伊甸園後，她生養兒女，聖經並記下女人後裔勝過蛇的應許。',
+    noah: '挪亞在世代敗壞時仍敬畏神，遵命建造方舟，使家人和各類活物在洪水中得保全；洪水退後他築壇敬拜，領受神以彩虹為記號的立約。',
+    abraham: '亞伯拉罕蒙召離開故鄉前往迦南，憑信等候後裔與土地的應許；他年老時得子以撒，並在摩利亞山順服獻子，神預備祭牲並堅定立約。',
+    sarah: '撒拉多年不孕，仍隨亞伯拉罕離開吾珥、哈蘭寄居迦南；神應許她年老時生以撒，她曾因不敢相信而笑，後來親身經歷應許成真，成為信心的見證。',
+    isaac: '以撒是應許之子，少年時隨父親上摩利亞山；成年後娶利百加，為她禱告得雙生子。他在飢荒中依神吩咐留居基拉耳，重挖水井並與亞比米勒立約。',
+    jacob: '雅各在伯特利夢見天梯，後在哈蘭服事拉班多年、成家立業；返迦南途中與神摔跤後改名以色列。神使他與以掃和好，並藉十二個兒子成為以色列各支派的先祖。',
+    joseph: '約瑟因父親偏愛遭兄長嫉妒，被賣到埃及；他在波提乏家與監牢中仍忠心，為法老解夢後升任宰相。饑荒時他保存糧食、寬恕兄長，使全家得以遷居埃及。',
+    moses: '摩西從尼羅河獲救，在米甸牧羊時蒙神呼召，帶領以色列人經十災與紅海出埃及；他在西奈領受律法，於曠野牧養百姓四十年，臨終前遠望應許之地。',
+    aaron: '亞倫受神差遣作摩西的代言人，與他一同帶領以色列人出埃及，並成為首任大祭司；他曾在金牛犢事件中失職，後由神以發芽的杖確認祭司職任。',
+    miriam: '米利暗年幼時守望尼羅河中的摩西，助他回到母親身邊；出埃及後她以女先知身分擊鼓領唱讚美。她曾因毀謗摩西患痲瘋，蒙摩西代求後復原，仍與百姓同行。',
+    joshua: '約書亞曾作摩西忠心助手與探子，接續帶領以色列人渡約旦河、攻取耶利哥並進入迦南。他將地分給各支派，臨終勉勵百姓專心事奉耶和華，表明全家立志跟從主。',
+    deborah: '底波拉作以色列的女先知與士師，在棕樹下為百姓斷案；她傳達神的命令，與巴拉一同迎戰迦南軍隊。得勝後她作歌讚美神，帶領百姓記念拯救，國中太平四十年。',
+    gideon: '基甸在酒醡打麥時蒙召，拆毀巴力壇並求羊毛印證；神將軍隊縮減為三百人，使他擊退米甸人。他拒絕作王，卻因製作金以弗得使百姓陷入偶像崇拜。',
+    samson: '參孫出生前已被分別作拿細耳人，得神賜力成為士師；他屢與非利士人衝突，後因告訴大利拉力量秘密而被擒。臨終時他求神賜力推倒大袞廟柱，與仇敵同歸於盡。',
+    ruth: '路得喪夫後仍忠心跟隨婆婆拿俄米回伯利恆，靠拾穗供養兩人；波阿斯按親屬贖業娶她，她成為大衛的曾祖母，也列在耶穌家譜中。',
+    david: '大衛在伯利恆牧羊時受膏，靠信心擊敗歌利亞，後統一以色列並定耶路撒冷為都城；他犯下重罪後聽從先知責備、悔改歸向神，並留下許多詩篇。',
+    samuel: '撒母耳自幼在示羅事奉，夜間蒙神呼召成為先知；他帶領百姓悔改並擊退非利士人，膏立掃羅與大衛為王。作為最後一位士師，他忠心傳達神的話語。',
+    solomon: '所羅門向神求智慧，成為以色列王並在耶路撒冷建造聖殿，國勢興盛、聲名遠播；晚年受外邦妃嬪影響偏離神，國度也因此在他死後分裂。',
+    elijah: '以利亞在亞哈王時代宣告旱災，於迦密山挑戰巴力先知，神以火回應他的禱告；逃避耶洗別追殺時，他在何烈山聽見神微聲，並膏以利沙接續使命。',
+    elisha: '以利沙承接以利亞的先知職分，求得雙倍的靈感；他行神蹟醫治乃縵、使書念婦人的兒子復活，也使斧頭浮起。他多次向以色列王預警亞蘭軍情，忠心服事直到晚年。',
+    jonah: '約拿起初逃避神差遣，乘船往他施途中遇風暴，被投入海中後由大魚吞下；他悔改蒙救，再往尼尼微宣告審判，城中百姓悔改。神藉蓖麻教導他憐憫萬民。',
+    isaiah: '以賽亞在聖殿見主榮耀異象後蒙召作先知，服事多位猶大王；他在危難中勸百姓信靠神，宣告以馬內利與彌賽亞盼望，也預言受苦僕人與復興。',
+    jeremiah: '耶利米年少時蒙召作列國先知，長年警告猶大悔改，因宣告耶路撒冷將被巴比倫攻陷而遭逼迫；城破後他仍向百姓傳達神的安慰與復興應許。',
+    nehemiah: '尼希米在波斯王宮任酒政，聽聞耶路撒冷城牆破敗便禁食禱告，獲准歸回重建；面對威嚇仍激勵百姓五十二日完成城牆，並改革貧困與信仰問題。',
+    ezra: '以斯拉是祭司與文士，帶領被擄者第二批歸回耶路撒冷；他定志考究、遵行並教導律法，公開宣讀神的話，引導百姓認罪立約、重整信仰生活。',
+    esther: '以斯帖由末底改撫養，後成為波斯王后；她冒生命危險進見王，揭露哈曼滅族陰謀，為猶太百姓求情並促成拯救。猶太人因此設立普珥節記念這場翻轉。',
+    job: '約伯在苦難前被稱為完全正直、敬畏神的人；他失去兒女、財產並身受疾病，仍向神傾訴而不放棄信靠。神最後回應他並恢復家業，使他更深認識神。',
+    ezekiel: '以西結在巴比倫被擄時蒙召作先知，以異象和象徵行動警告耶路撒冷將陷落；城破後他宣告復興，見枯骨復生與新聖殿異象，傳達神仍與百姓同在。',
+    daniel: '但以理被擄至巴比倫後立志不玷污自己，靠神解夢而在王朝中任高位；他持續禱告，雖被投入獅子坑仍蒙保守。神藉異象向他啟示列國興衰與末後盼望。',
+    joseph_carpenter: '約瑟是大衛後裔與木匠，得知馬利亞懷孕後按天使指示接納她；他帶家人前往伯利恆，並在希律追殺時逃往埃及，悉心養育耶穌，順服保守家人。',
+    mary: '馬利亞領受天使報信，謙卑順服成為耶穌的母親，於伯利恆生子並將所見存在心裡；她陪伴耶穌成長、在十字架下守候，並與門徒同心禱告。',
+    john_baptist: '施洗約翰在曠野呼籲悔改、為主預備道路，並在約旦河為耶穌施洗，見證祂是神的羔羊；他勇於責備希律的罪行，最後遭囚禁並殉道。',
+    peter: '彼得原是加利利漁夫，蒙召作門徒並認信耶穌是基督；他曾三次不認主，復活後重新受託牧養群羊，五旬節講道帶領多人信主，並向外邦人哥尼流傳福音。',
+    john: '約翰是耶穌親近的門徒，在十字架下受託照顧馬利亞；他與彼得傳道、牧養教會，晚年被放逐拔摩島並領受啟示錄異象，也藉福音書和書信教導信徒彼此相愛。',
+    matthew: '馬太原為稅吏利未，耶穌呼召他時便離開稅關跟從主；他成為十二使徒之一，見證耶穌的教導、神蹟與復活。傳統將《馬太福音》歸於他，突出耶穌是應許的彌賽亞。',
+    mary_magdalene: '抹大拉的馬利亞蒙耶穌醫治後忠心跟隨，以財物供應事工；耶穌受難時她在場，安息日後清晨前往墳墓，成為最早遇見復活主並向門徒報信的人之一。',
+    paul: '保羅原名掃羅，曾逼迫教會，往大馬士革途中蒙復活主呼召，生命由迫害者轉為使徒；他多次宣教建立外邦教會，受囚仍傳福音，並寫下多卷新約書信。',
+    timothy: '提摩太自幼受母親與外祖母教導聖經，後與保羅同行宣教，成為忠心同工；保羅託付他牧養以弗所教會，勉勵他在言語、行為、愛心、信心與清潔上作榜樣。',
+    luke: '路加是醫者與保羅的同工，細心查考使徒與見證人的記述，按次序寫成福音書，使讀者確知所信；他又記錄教會從耶路撒冷到羅馬的宣教歷程，完成《使徒行傳》。'
+};
+
 const FIGURE_STYLE_PRESETS = {
     ancestor: { robeColor: '#8b6f47', accentColor: '#ead7a1', headgear: 'keffiyeh', element: 'starlight' },
     prophet: { robeColor: '#365b73', accentColor: '#d8e7e8', headgear: 'wild_mantle', element: 'vision' },
@@ -849,7 +892,11 @@ const BIBLICAL_FIGURES = [
         }
         return { prop, hand };
     });
-    return { ...figure, props };
+    const bioSummary = BIBLICAL_FIGURE_BIO_SUMMARIES[figure.id];
+    if (!bioSummary) {
+        throw new Error(`Missing biography summary for biblical figure "${figure.id}"`);
+    }
+    return { ...figure, props, bioSummary };
 }).sort((first, second) =>
     BIBLICAL_FIGURE_ORDER_INDEX.get(first.id) - BIBLICAL_FIGURE_ORDER_INDEX.get(second.id)
 );
@@ -1083,6 +1130,216 @@ function resolveFigureUnlockRevealWaiters() {
     waiters.forEach(resolve => resolve());
 }
 
+function waitForFigureShareCanvas(canvas, signal) {
+    if (canvas.classList.contains('is-ready')) return Promise.resolve(true);
+    if (!canvas.isConnected || typeof MutationObserver !== 'function') return Promise.resolve(false);
+
+    return new Promise(resolve => {
+        const observer = new MutationObserver(() => {
+            if (canvas.classList.contains('is-ready')) finish(true);
+            else if (!canvas.isConnected) finish(false);
+        });
+        let timeoutId = 0;
+        let settled = false;
+        const finish = ready => {
+            if (settled) return;
+            settled = true;
+            observer.disconnect();
+            window.clearTimeout(timeoutId);
+            signal.removeEventListener('abort', cancel);
+            resolve(ready);
+        };
+        const cancel = () => finish(false);
+
+        observer.observe(canvas, { attributes: true, attributeFilter: ['class'] });
+        timeoutId = window.setTimeout(() => finish(false), 15_000);
+        signal.addEventListener('abort', cancel, { once: true });
+    });
+}
+
+function createFigureShareActions(figure, characterCanvas) {
+    const shareActions = document.createElement('div');
+    shareActions.className = 'figure-unlock-share-actions';
+    const savePhotoButton = document.createElement('button');
+    savePhotoButton.type = 'button';
+    savePhotoButton.className = 'figure-unlock-share-button';
+    savePhotoButton.textContent = '儲存照片';
+    savePhotoButton.disabled = true;
+    const saveVideoButton = document.createElement('button');
+    saveVideoButton.type = 'button';
+    saveVideoButton.className = 'figure-unlock-share-button';
+    saveVideoButton.textContent = '儲存影片';
+    saveVideoButton.disabled = true;
+    const socialShareButton = document.createElement('button');
+    socialShareButton.type = 'button';
+    socialShareButton.className = 'figure-unlock-share-button';
+    socialShareButton.textContent = '分享到社交平台';
+    socialShareButton.disabled = true;
+    shareActions.append(savePhotoButton, saveVideoButton, socialShareButton);
+    shareActions.addEventListener('click', event => event.stopPropagation());
+
+    const shareStatus = document.createElement('p');
+    shareStatus.className = 'figure-unlock-share-status';
+    shareStatus.setAttribute('role', 'status');
+    shareStatus.setAttribute('aria-live', 'polite');
+    shareStatus.style.visibility = 'hidden';
+
+    const shareCaption = `${figure.name} · ${figure.title}\n「${figure.quote}」`;
+    let shareText = '';
+    let posterFile = null;
+    let videoFile = null;
+    let shareGenerationStarted = false;
+    let shareGenerationController = null;
+
+    const downloadShareFile = file => {
+        const fileUrl = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = fileUrl;
+        link.download = file.name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
+    };
+
+    const generateShareFiles = async includeVideo => {
+        const {
+            FIGURE_SHARE_URL,
+            canRecordFigureShareVideo,
+            createFigureShareRenderer,
+            recordFigureShareVideo
+        } = await import('./figure-share-media.js');
+        if (!characterCanvas.isConnected || shareGenerationController.signal.aborted) return;
+        shareText = `${shareCaption}\n${FIGURE_SHARE_URL}`;
+        const renderer = await createFigureShareRenderer(
+            figure,
+            includeVideo ? characterCanvas : null,
+            shareGenerationController.signal
+        );
+        if (!characterCanvas.isConnected || shareGenerationController.signal.aborted) return;
+        posterFile = new File([renderer.posterBlob], `${figure.id}-share.png`, {
+            type: 'image/png'
+        });
+        savePhotoButton.disabled = false;
+        shareStatus.textContent = renderer.posterPose === 'wave'
+            ? '照片已定格於角色揮手姿勢；正在準備 5 秒影片…'
+            : '分享照片已就緒；正在準備 5 秒影片…';
+
+        if (!includeVideo || !canRecordFigureShareVideo()) {
+            socialShareButton.disabled = false;
+            shareStatus.textContent = includeVideo
+                ? '此瀏覽器不支援 5 秒影片；照片與系統分享仍可使用。'
+                : '角色動畫未能載入；仍可儲存分享卡照片或使用系統分享。';
+            return;
+        }
+
+        try {
+            const { blob, mimeType } = await recordFigureShareVideo(
+                renderer,
+                shareGenerationController.signal
+            );
+            if (!characterCanvas.isConnected) return;
+            const extension = mimeType.includes('mp4') ? 'mp4' : 'webm';
+            videoFile = new File([blob], `${figure.id}-share.${extension}`, { type: mimeType });
+            saveVideoButton.disabled = false;
+            socialShareButton.disabled = false;
+            shareStatus.textContent = renderer.posterPose === 'wave'
+                ? '分享素材已就緒；照片定格於揮手姿勢，影片包含揮手與後續動作。'
+                : '分享素材已就緒；可儲存影片，或選擇手機支援的分享 App。';
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            console.error('無法製作角色解鎖分享影片：', error);
+            socialShareButton.disabled = false;
+            shareStatus.textContent = '5 秒影片未能製作；分享時將改用靜態照片。';
+        }
+    };
+
+    const startShareGeneration = (waitForAnimation = true) => {
+        if (shareGenerationStarted || !characterCanvas.isConnected) return;
+        shareGenerationStarted = true;
+        shareGenerationController = new AbortController();
+        characterCanvas.dataset.sharePoseRequested = 'wave';
+        shareStatus.style.visibility = 'visible';
+        shareStatus.textContent = waitForAnimation
+            ? '正在準備分享卡與 5 秒角色影片…'
+            : '正在準備分享卡照片…';
+        const generate = includeVideo => {
+            if (shareGenerationController.signal.aborted || !characterCanvas.isConnected) return;
+            void generateShareFiles(includeVideo).catch(error => {
+                if (shareGenerationController.signal.aborted) return;
+                console.error('無法製作角色解鎖分享素材：', error);
+                shareStatus.textContent = '分享素材製作失敗，請重新開啟解鎖卡再試。';
+            });
+        };
+
+        if (!waitForAnimation) {
+            generate(false);
+            return;
+        }
+        waitForFigureShareCanvas(characterCanvas, shareGenerationController.signal)
+            .then(generate)
+            .catch(error => {
+                if (shareGenerationController.signal.aborted) return;
+                console.error('無法確認角色動畫是否已載入：', error);
+                generate(false);
+            });
+    };
+
+    savePhotoButton.addEventListener('click', () => {
+        if (!posterFile) return;
+        try {
+            downloadShareFile(posterFile);
+        } catch (error) {
+            console.error('無法儲存角色解鎖分享照片：', error);
+            shareStatus.textContent = '無法儲存分享照片，請檢查瀏覽器下載權限。';
+        }
+    });
+    saveVideoButton.addEventListener('click', () => {
+        if (!videoFile) return;
+        try {
+            downloadShareFile(videoFile);
+        } catch (error) {
+            console.error('無法儲存角色解鎖分享影片：', error);
+            shareStatus.textContent = '無法儲存分享影片，請檢查瀏覽器下載權限。';
+        }
+    });
+    socialShareButton.addEventListener('click', async () => {
+        shareStatus.style.visibility = 'hidden';
+        try {
+            if (typeof navigator.share !== 'function') {
+                throw new Error('This browser does not support the system share panel.');
+            }
+            const title = `${figure.name} · ${figure.title}`;
+            const shareData = { title, text: shareText };
+            if (typeof navigator.canShare === 'function') {
+                if (videoFile && navigator.canShare({ files: [videoFile] })) {
+                    shareData.files = [videoFile];
+                } else if (posterFile && navigator.canShare({ files: [posterFile] })) {
+                    shareData.files = [posterFile];
+                }
+            }
+            const sharePromise = navigator.share(shareData);
+            await sharePromise;
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            console.error('無法開啟角色卡分享面板：', error);
+            shareStatus.textContent = '無法開啟系統分享面板；可先儲存照片或影片，再由手機分享到 Instagram、X、Threads 或 Facebook。';
+            shareStatus.style.visibility = 'visible';
+        }
+    });
+
+    return {
+        actions: shareActions,
+        status: shareStatus,
+        start: () => startShareGeneration(true),
+        startWithoutAnimation: () => startShareGeneration(false),
+        dispose: () => {
+            shareGenerationController?.abort();
+            delete characterCanvas.dataset.sharePoseRequested;
+            delete characterCanvas.dataset.animationAction;
+            delete characterCanvas.dataset.animationProgress;
+        }
+    };
+}
+
 function showNextFigureUnlockReveal() {
     if (
         figureUnlockRevealActive ||
@@ -1175,7 +1432,13 @@ function showNextFigureUnlockReveal() {
     dismissButton.disabled = true;
     dismissButton.textContent = '繼續';
     dismissButton.setAttribute('aria-label', `關閉${figure.name}解鎖動畫`);
-    stage.append(stars, sparks, card, dismissButton);
+    const skipButton = document.createElement('button');
+    skipButton.type = 'button';
+    skipButton.className = 'figure-unlock-skip';
+    skipButton.textContent = '跳過';
+    skipButton.setAttribute('aria-label', '跳過所有角色解鎖卡片');
+    const figureShare = createFigureShareActions(figure, glbCanvas);
+    stage.append(stars, sparks, card, dismissButton, figureShare.actions, figureShare.status, skipButton);
     overlay.appendChild(stage);
 
     let glbPreviewStarted = false;
@@ -1188,10 +1451,15 @@ function showNextFigureUnlockReveal() {
                 if (!glbCanvas.isConnected) return;
                 disposeGlbPreview = mountTcgGlbRevealPreview(glbCanvas, () => {
                     portraitFallback.hidden = true;
+                    figureShare.start();
+                }, error => {
+                    console.error('無法載入角色卡 3D 動畫：', error);
+                    figureShare.startWithoutAnimation();
                 });
             })
             .catch(error => {
                 console.error('無法載入角色卡 3D 動畫：', error);
+                figureShare.startWithoutAnimation();
             });
     };
     cardInner.addEventListener('transitionend', event => {
@@ -1218,6 +1486,7 @@ function showNextFigureUnlockReveal() {
     const closeReveal = () => {
         if (closing) return;
         closing = true;
+        figureShare.dispose();
         overlay.classList.add('is-closing');
         window.setTimeout(() => {
             disposeGlbPreview();
@@ -1236,6 +1505,10 @@ function showNextFigureUnlockReveal() {
     };
 
     dismissButton.addEventListener('click', closeReveal);
+    skipButton.addEventListener('click', () => {
+        figureUnlockRevealQueue = [];
+        closeReveal();
+    });
     overlay.addEventListener('click', event => {
         if (event.target === overlay) closeReveal();
     });
@@ -1945,6 +2218,8 @@ function renderFigures() {
         // === FRONT FACE ===
         const front = document.createElement('div');
         front.className = 'tcg-card-face tcg-card-front';
+        let figureShare = null;
+        let figureShareCanvas = null;
 
         const topBar = document.createElement('div');
         topBar.className = 'tcg-top-bar';
@@ -1993,6 +2268,7 @@ function renderFigures() {
             glbCanvas.className = 'tcg-glb-canvas';
             glbCanvas.dataset.figureId = figure.id;
             glbCanvas.dataset.props = JSON.stringify(figure.props || []);
+            figureShareCanvas = glbCanvas;
             artFrame.append(glbCanvas);
         } else {
             const lockVisual = document.createElement('span');
@@ -2103,9 +2379,18 @@ function renderFigures() {
             ? `常駐聖城：${figure.mapPlace}｜「${figure.quote}」`
             : `尚未解鎖：${figure.requirementLabel}（${figure.currentCount} / ${figure.requiredCount} 章）`;
 
-        back.append(backHeader, backMeta);
+        back.appendChild(backHeader);
 
         if (figure.unlocked) {
+            const biography = document.createElement('section');
+            biography.className = 'tcg-bio-summary';
+            const biographyTitle = document.createElement('h4');
+            biographyTitle.textContent = '📜 生平概要';
+            const biographyText = document.createElement('p');
+            biographyText.textContent = figure.bioSummary;
+            biography.append(biographyTitle, biographyText);
+            back.append(biography, backMeta);
+
             const actions = document.createElement('div');
             actions.className = 'progress-figure-actions';
 
@@ -2154,6 +2439,10 @@ function renderFigures() {
 
             actions.append(readBtn, mapBtn, bioBtn, zionBtn);
             back.appendChild(actions);
+            figureShare = createFigureShareActions(figure, figureShareCanvas);
+            back.append(figureShare.actions, figureShare.status);
+        } else {
+            back.appendChild(backMeta);
         }
 
         inner.append(front, back);
@@ -2161,14 +2450,18 @@ function renderFigures() {
 
         if (typeof card.addEventListener === 'function') {
             const toggleFlip = () => {
-                card.classList.toggle('is-flipped');
+                if (card.classList.toggle('is-flipped')) figureShare?.start();
             };
             card.addEventListener('click', event => {
-                if (event.target.closest?.('.progress-figure-actions button, .tcg-find-btn')) return;
+                if (event.target.closest?.(
+                    '.progress-figure-actions button, .tcg-find-btn, .figure-unlock-share-actions button'
+                )) return;
                 toggleFlip();
             });
             card.addEventListener('keydown', event => {
-                if (event.target.closest?.('.progress-figure-actions button, .tcg-find-btn')) return;
+                if (event.target.closest?.(
+                    '.progress-figure-actions button, .tcg-find-btn, .figure-unlock-share-actions button'
+                )) return;
                 if (event.key !== 'Enter' && event.key !== ' ') return;
                 event.preventDefault();
                 toggleFlip();

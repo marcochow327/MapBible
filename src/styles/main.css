@@ -2123,12 +2123,27 @@ body.geo-active #historyTimeline,
 }
 
 .app-settings-reset-group {
-    gap: 0.25rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 0.75rem;
+    row-gap: 0.25rem;
     padding-bottom: 0;
 }
 
 .app-settings-dialog .app-settings-reset-group > .app-settings-status {
     margin: 0;
+}
+
+.app-settings-dialog .app-settings-reset-group > [data-i18n="settings.resetProgressDescription"] {
+    grid-column: 1 / -1;
+    margin-top: 0.5rem;
+}
+
+.app-settings-reset-group > #settingsResetProgressStart {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
 }
 
 .app-settings-reset-group > #settingsResetProgressStart,
@@ -2138,29 +2153,51 @@ body.geo-active #historyTimeline,
     white-space: nowrap;
 }
 
-.app-settings-reset-group > #settingsResetProgressStart {
-    align-self: flex-end;
-}
-
 .app-settings-reset-confirm .app-settings-row-actions {
     justify-content: flex-end;
 }
 
-.app-settings-reset-confirm:not([hidden]) {
-    display: grid;
-    gap: 0.65rem;
-    padding: 0.75rem;
+.app-settings-reset-dialog {
+    width: min(22rem, calc(100vw - 2rem));
+    padding: 0.9rem;
     border: 1px solid #fecaca;
     border-radius: 0.75rem;
     background: #fff7f6;
+    color: #344a3b;
+    box-shadow: 0 22px 54px rgba(31, 43, 33, 0.28);
 }
 
-.app-settings-reset-warning {
+.app-settings-reset-dialog[open] {
+    display: grid;
+    gap: 0.65rem;
+}
+
+.app-settings-reset-dialog::backdrop {
+    background: rgba(31, 43, 33, 0.45);
+    backdrop-filter: blur(3px);
+}
+
+.app-settings-reset-dialog .app-settings-row-actions {
+    justify-content: flex-end;
+}
+
+.app-settings-reset-dialog .app-settings-reset-warning {
     margin: 0;
     color: #991b1b;
     font-size: 0.82rem;
     font-weight: 700;
     line-height: 1.5;
+}
+
+.app-settings-reset-dialog .app-settings-reset-message {
+    margin: 0;
+    color: #344a3b;
+    font-size: 0.88rem;
+    line-height: 1.55;
+}
+
+.app-settings-reset-dialog #settingsResetProgressStatus {
+    color: #991b1b;
 }
 
 .map-tour {
@@ -6524,7 +6561,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 .tcg-card-back {
     transform: rotateY(180deg);
-    justify-content: space-between;
+    justify-content: flex-start;
     background: linear-gradient(155deg, #f8efd0 0%, #efe2ba 100%);
 }
 
@@ -6760,9 +6797,48 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     font-size: 0.8rem;
     line-height: 1.55;
     color: #3f4e3f;
-    flex: 1;
-    display: flex;
-    align-items: center;
+    flex: 0 0 auto;
+}
+
+.tcg-bio-summary {
+    display: grid;
+    flex: 0 0 auto;
+    gap: 0.2rem;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid rgba(182, 152, 76, 0.38);
+    border-radius: 0.55rem;
+    background: rgba(255, 255, 255, 0.48);
+}
+
+.tcg-bio-summary h4 {
+    margin: 0;
+    color: #6b5422;
+    font-size: 0.72rem;
+}
+
+.tcg-bio-summary p {
+    margin: 0;
+    color: #3f4e3f;
+    font-size: 0.74rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.tcg-card-back .figure-unlock-share-actions {
+    justify-content: center;
+    gap: 0.35rem;
+}
+
+.tcg-card-back .figure-unlock-share-button {
+    min-height: 1.75rem;
+    padding: 0.28rem 0.4rem;
+    font-size: 0.66rem;
+}
+
+.tcg-card-back .figure-unlock-share-status {
+    height: 2.4rem;
+    font-size: 0.65rem;
+    line-height: 1.35;
 }
 
 .figure-unlock-overlay {
@@ -6789,6 +6865,109 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     gap: 1rem;
     width: min(100%, 27rem);
     padding: 1.5rem 1rem;
+    top: calc(10vh - 2.375rem);
+}
+
+.figure-unlock-skip {
+    position: fixed;
+    z-index: 4;
+    top: calc(0.75rem + env(safe-area-inset-top));
+    right: calc(0.75rem + env(safe-area-inset-right));
+    padding: 0.4rem 0.55rem;
+    border: 0;
+    background: transparent;
+    color: rgba(235, 235, 235, 0.72);
+    font-size: 0.88rem;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    cursor: pointer;
+}
+
+.figure-unlock-skip:hover,
+.figure-unlock-skip:focus-visible {
+    color: #fff;
+}
+
+.figure-unlock-share-actions {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    padding-top: 0.25rem;
+}
+
+.figure-unlock-stage:not(.is-revealed) .figure-unlock-share-actions {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.figure-unlock-share-actions[hidden],
+.figure-unlock-share-status[hidden] {
+    display: none;
+}
+
+.figure-unlock-share-button {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0.44rem 0.4rem;
+    border: 1px solid #c69a5a;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #8a5a2b, #59361d);
+    box-shadow: 0 3px 12px rgba(20, 12, 4, 0.35);
+    color: #fff0d0;
+    font: inherit;
+    font-size: 0.975rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.figure-unlock-share-button:hover,
+.figure-unlock-share-button:focus-visible {
+    border-color: #f0d18a;
+    background: linear-gradient(180deg, #9b6b38, #6d4525);
+    color: #fff;
+}
+
+.figure-unlock-share-button:disabled {
+    cursor: wait;
+    opacity: 0.58;
+}
+
+.figure-unlock-share-status {
+    display: flex;
+    width: 100%;
+    max-width: 24rem;
+    height: 3.2rem;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    margin: 0;
+    color: #eee;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    text-align: center;
+}
+
+.figure-unlock-stage .figure-unlock-share-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
 }
 
 .figure-unlock-stars {

@@ -174,7 +174,7 @@ function prepareCharacterInstance(gltf) {
 
 function animateInstance(slot, nowSec) {
     if (!slot.instance) return;
-    animateCharacterInstance(slot.instance, nowSec, {
+    return animateCharacterInstance(slot.instance, nowSec, {
         animationMode: slot.animationMode,
         figureId: slot.figureId,
         phase: slot.phase,
@@ -182,7 +182,7 @@ function animateInstance(slot, nowSec) {
     });
 }
 
-function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = null) {
+function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = null, onError = null) {
     const figureId = canvas.dataset.figureId;
     if (!figureId) return null;
     const props = canvas.dataset.props ? JSON.parse(canvas.dataset.props) : [];
@@ -213,7 +213,8 @@ function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = nul
         phase: idx * 0.85,
         pointerX: 0,
         animationMode,
-        onReady
+        onReady,
+        onError
     };
     canvas.dataset.propsVisible = String(cardPropsEnabled);
     const frame = canvas.closest('.tcg-art-frame');
@@ -268,6 +269,9 @@ function loadPreviewSlot(slot) {
             slot.loading = false;
             if (!gltf || !slot.canvas.isConnected) {
                 activeSlots.delete(slot.canvas);
+                if (!gltf && slot.canvas.isConnected) {
+                    slot.onError?.(new Error(`Unable to load card model "${slot.figureId}".`));
+                }
                 return;
             }
             slot.instance = prepareCharacterInstance(gltf);
@@ -284,6 +288,7 @@ function loadPreviewSlot(slot) {
             slot.loading = false;
             activeSlots.delete(slot.canvas);
             console.error(`Unable to initialize or prepare card model "${slot.figureId}".`, error);
+            if (slot.canvas.isConnected) slot.onError?.(error);
         });
 }
 
@@ -301,7 +306,11 @@ function tick(nowMs) {
         }
         if (!slot.visible || !slot.instance) continue;
         anyVisible = true;
-        animateInstance(slot, nowSec);
+        const cue = animateInstance(slot, nowSec);
+        if (slot.animationMode === 'reveal' && slot.canvas.dataset.sharePoseRequested === 'wave') {
+            slot.canvas.dataset.animationAction = cue.action;
+            slot.canvas.dataset.animationProgress = cue.progress.toFixed(3);
+        }
         sharedScene.add(slot.instance.root);
         if (slot.propMounts.length) updateAttachedPropTransforms?.(slot.instance);
         sharedRenderer.render(sharedScene, sharedCamera);
@@ -357,12 +366,12 @@ export function mountTcgGlbPreviews(grid) {
     }
 }
 
-export function mountTcgGlbRevealPreview(canvas, onReady) {
+export function mountTcgGlbRevealPreview(canvas, onReady, onError) {
     if (!canvas?.dataset?.figureId) {
         throw new Error('A character ID is required to mount the unlock preview.');
     }
     ensureStage();
-    const slot = createPreviewSlot(canvas, activeSlots.size, 'reveal', onReady);
+    const slot = createPreviewSlot(canvas, activeSlots.size, 'reveal', onReady, onError);
     if (!slot) throw new Error(`Unable to mount the unlock preview for "${canvas.dataset.figureId}".`);
     slot.visible = true;
     loadPreviewSlot(slot);

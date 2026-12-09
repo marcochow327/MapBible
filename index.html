@@ -808,17 +808,9 @@
         </label>
     </div>
     <div class="app-settings-group app-settings-reset-group">
-        <h3 data-i18n="settings.resetProgressTitle">重設進度與成就</h3>
+        <h3 id="settingsResetProgressTitle" data-i18n="settings.resetProgressTitle">重設進度與成就</h3>
         <p class="app-settings-status" data-i18n="settings.resetProgressDescription">將清除本機讀經進度、資源、建築、角色解鎖、遊戲統計與成就；已登入 Google 時也會同步重設，但不會登出 Google。</p>
         <button id="settingsResetProgressStart" class="app-settings-danger-btn" type="button" data-i18n="settings.resetProgressStart">重設進度與成就</button>
-        <div id="settingsResetProgressConfirm" class="app-settings-reset-confirm" hidden>
-            <p class="app-settings-reset-warning" role="alert" data-i18n="settings.resetProgressWarning">此操作無法復原。若已登入 Google，請保持網路連線讓重設同步完成；不會登出 Google。</p>
-            <div class="app-settings-row-actions">
-                <button id="settingsResetProgressCancelBtn" class="is-secondary" type="button" data-i18n="settings.resetProgressCancel">取消</button>
-                <button id="settingsResetProgressConfirmBtn" class="app-settings-danger-btn" type="button" data-i18n="settings.resetProgressConfirm">永久清除</button>
-            </div>
-        </div>
-        <p id="settingsResetProgressStatus" class="app-settings-status" role="status" aria-live="polite" hidden></p>
     </div>
     <div class="app-settings-group">
         <button id="settingsStartPageTour" class="app-settings-mini-btn" type="button" data-i18n="settings.pageTour">重看本頁導覽</button>
@@ -903,6 +895,17 @@
     <div class="progress-sync-dialog-actions">
         <span class="app-settings-version">__APP_VERSION__</span>
         <button id="settingsCloseBtn" type="button" data-i18n="settings.close">完成</button>
+    </div>
+</dialog>
+
+<dialog id="settingsResetProgressConfirm" class="app-settings-reset-dialog app-settings-reset-confirm" aria-labelledby="settingsResetProgressTitle" aria-describedby="settingsResetProgressWarning">
+    <p id="settingsResetProgressWarning" class="app-settings-reset-warning" role="alert" data-i18n="settings.resetProgressWarning">此操作無法復原。若已登入 Google，請保持網路連線讓重設同步完成；不會登出 Google。</p>
+    <p id="settingsResetProgressStatus" class="app-settings-reset-message" role="alert" aria-live="assertive" hidden></p>
+    <p id="settingsResetProgressSuccess" class="app-settings-reset-message" role="status" aria-live="polite" hidden></p>
+    <div id="settingsResetProgressActions" class="app-settings-row-actions">
+        <button id="settingsResetProgressCloseBtn" class="is-secondary" type="button" data-i18n="settings.close" hidden>完成</button>
+        <button id="settingsResetProgressCancelBtn" class="is-secondary" type="button" data-i18n="settings.resetProgressCancel">取消</button>
+        <button id="settingsResetProgressConfirmBtn" class="app-settings-danger-btn" type="button" data-i18n="settings.resetProgressConfirm">永久清除</button>
     </div>
 </dialog>
 
