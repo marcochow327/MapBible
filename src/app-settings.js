@@ -4,9 +4,9 @@ const DEFAULT_SETTINGS = {
     landingMode: 'default',
     language: 'zh-TW',
     sfxEnabled: true,
-    sfxVolume: 0.7,
-    bgmEnabled: false,
-    bgmVolume: 0.35,
+    sfxVolume: 0.5,
+    bgmEnabled: true,
+    bgmVolume: 0.5,
     graphicsQuality: 'auto',
     graphicsFps: 30
 };
@@ -274,13 +274,12 @@ function saveSettings() {
     }
 }
 
-// ==================== Web Audio Synthesizer (Offline-Ready) ====================
+// ==================== Game Audio ====================
 let audioContext = null;
+let bgmTrack = null;
 let bgmGainNode = null;
-let bgmTimerId = null;
-let bgmStep = 0;
-
-const PENTATONIC_FREQS = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 440.0, 392.0];
+const SAMPLED_EFFECTS = new Set(['page-turn', 'upgrade', 'quiz-next']);
+const soundBuffers = new Map();
 
 function ensureAudioContext() {
     if (typeof window === 'undefined') return null;
@@ -290,12 +289,14 @@ function ensureAudioContext() {
         audioContext = new AudioCtx();
     }
     if (audioContext.state === 'suspended') {
-        void audioContext.resume().catch(() => {});
+        void audioContext.resume().catch(error => {
+            if (error.name !== 'NotAllowedError') console.warn('Could not resume game audio.', error);
+        });
     }
     return audioContext;
 }
 
-function playTone(ctx, freq, startOffset, duration, gainPeak, type = 'triangle', targetNode = null) {
+function playTone(ctx, freq, startOffset, duration, gainPeak, type = 'triangle') {
     const now = ctx.currentTime + startOffset;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -305,18 +306,66 @@ function playTone(ctx, freq, startOffset, duration, gainPeak, type = 'triangle',
     gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainPeak), now + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
-    gain.connect(targetNode || ctx.destination);
+    gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + duration + 0.03);
 }
 
 function playSfx(kind = 'click') {
-    if (!currentSettings.sfxEnabled || currentSettings.sfxVolume <= 0) return;
+    if (!currentSettings.sfxEnabled || currentSettings.sfxVolume <= 0 || document.hidden) return;
     const ctx = ensureAudioContext();
     if (!ctx) return;
+    if (kind === 'card-reveal') {
+        playSynthesizedSfx(ctx, 'click');
+        return;
+    }
+    if (!SAMPLED_EFFECTS.has(kind)) {
+        playSynthesizedSfx(ctx, kind);
+        return;
+    }
+
+    if (!soundBuffers.has(kind)) {
+        const pending = fetch(`/asset/audio/${kind}.wav`).then(async response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return ctx.decodeAudioData(await response.arrayBuffer());
+        }).catch(error => {
+            soundBuffers.delete(kind);
+            console.warn(`Could not load the ${kind} sample; using the synthesized cue only.`, error);
+            return null;
+        });
+        soundBuffers.set(kind, pending);
+    }
+
+    void soundBuffers.get(kind).then(buffer => {
+        if (!currentSettings.sfxEnabled || currentSettings.sfxVolume <= 0 || document.hidden) return;
+        if (!buffer) {
+            playSynthesizedSfx(ctx, kind === 'card-reveal' ? 'achievement' : kind);
+            return;
+        }
+        const source = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        source.buffer = buffer;
+        gain.gain.value = currentSettings.sfxVolume * 0.42;
+        source.connect(gain);
+        gain.connect(ctx.destination);
+        source.start();
+    });
+}
+
+function playSynthesizedSfx(ctx, kind) {
     const vol = currentSettings.sfxVolume * 0.16;
 
-    if (kind === 'chapter') {
+    if (kind === 'sanctuary-upgrade') {
+        playTone(ctx, 261.63, 0, 0.4, vol * 0.65);
+        playTone(ctx, 392.0, 0.1, 0.4, vol * 0.55);
+        playTone(ctx, 523.25, 0.2, 0.48, vol * 0.45, 'sine');
+    } else if (kind === 'villager-recruit') {
+        playTone(ctx, 440.0, 0, 0.16, vol * 0.65, 'sine');
+        playTone(ctx, 523.25, 0.11, 0.24, vol * 0.7);
+    } else if (kind === 'quiz-hint') {
+        playTone(ctx, 659.25, 0, 0.17, vol * 0.52, 'sine');
+        playTone(ctx, 523.25, 0.09, 0.24, vol * 0.45, 'sine');
+    } else if (kind === 'chapter') {
         playTone(ctx, 523.25, 0, 0.22, vol);
         playTone(ctx, 659.25, 0.08, 0.28, vol);
     } else if (kind === 'upgrade') {
@@ -328,6 +377,8 @@ function playSfx(kind = 'click') {
         playTone(ctx, 659.25, 0.08, 0.22, vol);
         playTone(ctx, 783.99, 0.16, 0.28, vol);
         playTone(ctx, 1046.5, 0.24, 0.45, vol * 1.1);
+        playTone(ctx, 1318.51, 0.43, 0.3, vol * 0.22, 'sine');
+        playTone(ctx, 1567.98, 0.52, 0.28, vol * 0.14, 'sine');
     } else if (kind === 'correct') {
         playTone(ctx, 587.33, 0, 0.18, vol);
         playTone(ctx, 880.0, 0.08, 0.3, vol);
@@ -339,39 +390,32 @@ function playSfx(kind = 'click') {
     }
 }
 
-function stopBgm() {
-    if (bgmTimerId !== null) {
-        window.clearInterval(bgmTimerId);
-        bgmTimerId = null;
-    }
-}
-
 function syncBgmPlayback() {
     if (!currentSettings.bgmEnabled || currentSettings.bgmVolume <= 0 || document.visibilityState !== 'visible') {
-        stopBgm();
+        bgmTrack?.pause();
         return;
     }
     const ctx = ensureAudioContext();
-    if (!ctx) return;
-
-    if (!bgmGainNode) {
-        bgmGainNode = ctx.createGain();
-        bgmGainNode.connect(ctx.destination);
-    }
-    bgmGainNode.gain.setTargetAtTime(currentSettings.bgmVolume * 0.11, ctx.currentTime, 0.08);
-
-    if (bgmTimerId !== null) return;
-    bgmTimerId = window.setInterval(() => {
-        if (!currentSettings.bgmEnabled || document.visibilityState !== 'visible') return;
-        const activeCtx = ensureAudioContext();
-        if (!activeCtx || activeCtx.state !== 'running') return;
-        const freq = PENTATONIC_FREQS[bgmStep % PENTATONIC_FREQS.length];
-        bgmStep += 1;
-        playTone(activeCtx, freq, 0, 1.35, 0.42, 'sine', bgmGainNode);
-        if (bgmStep % 4 === 1) {
-            playTone(activeCtx, freq * 0.5, 0, 1.9, 0.28, 'sine', bgmGainNode);
+    if (!bgmTrack) {
+        bgmTrack = new window.Audio();
+        bgmTrack.preload = 'auto';
+        bgmTrack.loop = true;
+        bgmTrack.src = '/asset/audio/little-happiness.mp3';
+        bgmTrack.load();
+        if (ctx?.createMediaElementSource) {
+            bgmGainNode = ctx.createGain();
+            ctx.createMediaElementSource(bgmTrack).connect(bgmGainNode);
+            bgmGainNode.connect(ctx.destination);
         }
-    }, 950);
+    }
+    if (bgmGainNode) bgmGainNode.gain.setTargetAtTime(currentSettings.bgmVolume, ctx.currentTime, 0.08);
+    else bgmTrack.volume = currentSettings.bgmVolume;
+    if (!bgmTrack.paused) return;
+    void bgmTrack.play().catch(error => {
+        if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') {
+            console.warn('Could not play background music.', error);
+        }
+    });
 }
 
 // ==================== Bilingual i18n ====================
@@ -682,11 +726,12 @@ function initializeAppSettings() {
     // Unlock audio smoothly on first user interaction if BGM was enabled
     const unlockAudio = () => {
         if (currentSettings.bgmEnabled) syncBgmPlayback();
-        window.removeEventListener('pointerdown', unlockAudio);
+        window.removeEventListener('click', unlockAudio);
         window.removeEventListener('keydown', unlockAudio);
     };
-    window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('click', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
+    syncBgmPlayback();
 }
 
 window.mapBibleAudio = {

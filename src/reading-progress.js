@@ -125,6 +125,49 @@ const BIBLICAL_FIGURE_ORDER = [
 const BIBLICAL_FIGURE_ORDER_INDEX = new Map(
     BIBLICAL_FIGURE_ORDER.map((id, index) => [id, index])
 );
+const FIGURE_UNLOCK_ASSIGNMENTS = {
+    abraham: { book: '創世記', requiredCount: 5 },
+    adam: { book: '利未記', requiredCount: 8 },
+    eve: { book: '民數記', requiredCount: 6 },
+    noah: { book: '約書亞記', requiredCount: 9 },
+    sarah: { book: '路得記', requiredCount: 4 },
+    isaac: { book: '撒母耳記上', requiredCount: 6 },
+    jacob: { book: '列王紀上', requiredCount: 8 },
+    joseph: { book: '歷代志上', requiredCount: 8 },
+    moses: { book: '歷代志下', requiredCount: 10 },
+    aaron: { book: '尼希米記', requiredCount: 8 },
+    miriam: { book: '約伯記', requiredCount: 5 },
+    joshua: { book: '詩篇', requiredCount: 8 },
+    deborah: { book: '傳道書', requiredCount: 6 },
+    gideon: { book: '以賽亞書', requiredCount: 6 },
+    samson: { book: '耶利米書', requiredCount: 6 },
+    ruth: { book: '以西結書', requiredCount: 4 },
+    david: { book: '何西阿書', requiredCount: 12 },
+    samuel: { book: '約珥書', requiredCount: 3 },
+    solomon: { book: '阿摩司書', requiredCount: 9 },
+    elijah: { book: '彌迦書', requiredCount: 7 },
+    elisha: { book: '那鴻書', requiredCount: 3 },
+    jonah: { book: '西番雅書', requiredCount: 3 },
+    isaiah: { book: '撒迦利亞書', requiredCount: 12 },
+    jeremiah: { book: '瑪拉基書', requiredCount: 4 },
+    nehemiah: { book: '馬可福音', requiredCount: 8 },
+    ezra: { book: '約翰福音', requiredCount: 8 },
+    esther: { book: '使徒行傳', requiredCount: 5 },
+    job: { book: '哥林多前書', requiredCount: 8 },
+    ezekiel: { book: '加拉太書', requiredCount: 6 },
+    daniel: { book: '以弗所書', requiredCount: 6 },
+    joseph_carpenter: { book: '歌羅西書', requiredCount: 4 },
+    mary: { book: '提摩太後書', requiredCount: 3 },
+    john_baptist: { book: '提摩太前書', requiredCount: 6 },
+    peter: { book: '提多書', requiredCount: 3 },
+    john: { book: '希伯來書', requiredCount: 8 },
+    matthew: { book: '雅各書', requiredCount: 5 },
+    mary_magdalene: { book: '彼得前書', requiredCount: 5 },
+    paul: { book: '彼得後書', requiredCount: 3 },
+    timothy: { book: '約翰一書', requiredCount: 5 },
+    luke: { book: '啟示錄', requiredCount: 8 }
+};
+const assignedFigureUnlockBooks = new Set();
 
 const BIBLICAL_FIGURE_BIO_SUMMARIES = {
     adam: '神按自己的形像造亞當，安置他在伊甸園修理看守，並吩咐他不可吃分別善惡樹的果子；他與夏娃違命後被逐出樂園，仍蒙神賜衣並繁衍後代。新約以他說明罪與死進入世界，也以基督帶來生命作對照。這段記述也成為聖經救贖盼望的起點。',
@@ -878,6 +921,17 @@ const BIBLICAL_FIGURES = [
     },
     ...ADDITIONAL_BIBLICAL_FIGURES
 ].map(figure => {
+    const assignment = FIGURE_UNLOCK_ASSIGNMENTS[figure.id];
+    if (!assignment || typeof assignment.book !== 'string' ||
+        !Number.isInteger(assignment.requiredCount) ||
+        assignment.requiredCount < 1 ||
+        assignment.requiredCount > figure.requiredCount) {
+        throw new Error(`Invalid unlock assignment for biblical figure "${figure.id}"`);
+    }
+    if (assignedFigureUnlockBooks.has(assignment.book)) {
+        throw new Error(`Bible book "${assignment.book}" unlocks more than one biblical figure`);
+    }
+    assignedFigureUnlockBooks.add(assignment.book);
     const propIds = CHARACTER_PROP_MAP[figure.id];
     if (!Array.isArray(propIds) || propIds.length === 0 || propIds.every(prop => prop === '')) {
         throw new Error(`Missing handheld prop mapping for biblical figure "${figure.id}"`);
@@ -897,7 +951,14 @@ const BIBLICAL_FIGURES = [
     if (!bioSummary) {
         throw new Error(`Missing biography summary for biblical figure "${figure.id}"`);
     }
-    return { ...figure, props, bioSummary };
+    return {
+        ...figure,
+        books: [assignment.book],
+        requiredCount: assignment.requiredCount,
+        requirementLabel: `閱讀《${assignment.book}》${assignment.requiredCount} 章`,
+        props,
+        bioSummary
+    };
 }).sort((first, second) =>
     BIBLICAL_FIGURE_ORDER_INDEX.get(first.id) - BIBLICAL_FIGURE_ORDER_INDEX.get(second.id)
 );
@@ -979,6 +1040,8 @@ let achievementToastTransitionTimer = null;
 let resourceRateNoticeFadeTimer = null;
 let achievementToastQueue = [];
 let achievementToastVisible = false;
+let figureUnlockAchievementToastsHeld = false;
+let deferredAchievementToastQueue = [];
 let figureUnlockRevealQueue = [];
 let figureUnlockRevealActive = false;
 let figureUnlockRevealWaiters = [];
@@ -1126,6 +1189,12 @@ function waitForFigureUnlockReveals() {
 
 function resolveFigureUnlockRevealWaiters() {
     if (figureUnlockRevealActive || figureUnlockRevealQueue.length > 0) return;
+    figureUnlockAchievementToastsHeld = false;
+    if (deferredAchievementToastQueue.length > 0) {
+        achievementToastQueue.push(...deferredAchievementToastQueue);
+        deferredAchievementToastQueue = [];
+        showNextAchievementToast();
+    }
     const waiters = figureUnlockRevealWaiters;
     figureUnlockRevealWaiters = [];
     waiters.forEach(resolve => resolve());
@@ -1507,6 +1576,7 @@ function showNextFigureUnlockReveal() {
 
     card.addEventListener('click', () => {
         if (card.classList.contains('is-revealed')) return;
+        window.mapBibleAudio?.playSfx?.('card-reveal');
         card.classList.add('is-revealed');
         card.setAttribute('aria-pressed', 'true');
         card.setAttribute('aria-label', `${figure.name}，${figure.title}`);
@@ -1565,6 +1635,7 @@ function showFigureUnlockReveal(figure) {
     if (!figureUnlockRevealActive && figureUnlockRevealQueue.length === 0) {
         figureUnlockRevealReturnFocus = document.activeElement;
     }
+    figureUnlockAchievementToastsHeld = true;
     figureUnlockRevealQueue.push(figure);
     showNextFigureUnlockReveal();
 }
@@ -1594,11 +1665,11 @@ function reconcileUnlockedFigures(showToast = false) {
     readingProgress.rewardedFigures = [...rewardedSet];
     if (showToast) {
         newlyUnlocked.forEach(figure => {
+            showFigureUnlockReveal(figure);
             showAchievementToast({
                 title: `${figure.icon} 聖城迎來：${figure.name}（${figure.title}）`,
                 description: `「${figure.quote}」\n獎勵：木材 +10 · 石材 +10 · 銀幣 +5 · 金幣 +1`
             });
-            showFigureUnlockReveal(figure);
         });
     }
     return newlyUnlocked;
@@ -2820,28 +2891,51 @@ function showNextAchievementToast() {
     window.requestAnimationFrame(() => toast.classList.add('is-visible'));
     achievementToastVisible = true;
     achievementToastTimer = window.setTimeout(dismissAchievementToast, 5500);
+    window.mapBibleAudio?.playSfx?.('achievement');
 }
 
 function showAchievementToast(achievement) {
     if (!achievement || !document.getElementById('achievementToast')) return;
-    window.mapBibleAudio?.playSfx?.('achievement');
+    if (figureUnlockAchievementToastsHeld) {
+        deferredAchievementToastQueue.push(achievement);
+        return;
+    }
     achievementToastQueue.push(achievement);
     showNextAchievementToast();
 }
 
 function dismissAchievementToast() {
     const toast = document.getElementById('achievementToast');
-    if (!toast || !achievementToastVisible) return;
+    if (!toast || !achievementToastVisible || achievementToastTransitionTimer !== null) return;
     window.clearTimeout(achievementToastTimer);
     achievementToastTimer = null;
     toast.classList.remove('is-visible');
-    window.clearTimeout(achievementToastTransitionTimer);
     achievementToastTransitionTimer = window.setTimeout(() => {
         toast.hidden = true;
         achievementToastVisible = false;
         achievementToastTransitionTimer = null;
         showNextAchievementToast();
     }, 250);
+}
+
+function bindAchievementToastSwipe(toast) {
+    let start = null;
+    toast.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch' || !event.isPrimary) return;
+        start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    });
+    toast.addEventListener('pointercancel', event => {
+        if (event.pointerId === start?.id) start = null;
+    });
+    toast.addEventListener('pointerup', event => {
+        if (!start || event.pointerId !== start.id) return;
+        const up = start.y - event.clientY;
+        const sideways = Math.abs(start.x - event.clientX);
+        start = null;
+        if (!toast.classList.contains('is-visible') || up < 40 || up <= sideways) return;
+        achievementToastQueue.length = 0;
+        dismissAchievementToast();
+    });
 }
 
 function getSanctuaryState() {
@@ -2885,7 +2979,7 @@ function upgradeHouse() {
     }
 
     readingProgress.houseLevel += 1;
-    window.mapBibleAudio?.playSfx?.('upgrade');
+    window.mapBibleAudio?.playSfx?.('sanctuary-upgrade');
     if (status) status.textContent = `建造完成：${HOUSE_STAGES[readingProgress.houseLevel].name}！`;
     saveReadingProgress();
     renderReadingProgress();
@@ -2907,7 +3001,7 @@ function recruitVillager() {
         return;
     }
     readingProgress.villagers += 1;
-    window.mapBibleAudio?.playSfx?.('upgrade');
+    window.mapBibleAudio?.playSfx?.('villager-recruit');
     if (status) status.textContent = `新村民加入了！目前有 ${readingProgress.villagers} 位村民。`;
     saveReadingProgress();
     renderReadingProgress();
@@ -3053,16 +3147,119 @@ function initializeProgressChecklistRangeSelection(
 ) {
     let activeRange = null;
     let suppressNextClick = false;
+    let autoScrollFrame = 0;
 
     const getItemFromTarget = target => {
         const item = target?.closest?.(itemSelector);
         return item && container.contains(item) ? item : null;
     };
 
+    const getScrollableAncestor = () => {
+        let element = container;
+        while (element && element !== document.documentElement) {
+            const overflowY = window.getComputedStyle(element).overflowY;
+            if (
+                (overflowY === 'auto' || overflowY === 'scroll') &&
+                element.scrollHeight > element.clientHeight
+            ) {
+                return element;
+            }
+            element = element.parentElement;
+        }
+        return null;
+    };
+
+    const getScrollBounds = scrollTarget => {
+        const rect = scrollTarget.getBoundingClientRect();
+        let top = rect.top + 6;
+        let bottom = rect.bottom - 6;
+        if (scrollTarget.classList.contains('progress-checklist-dialog')) {
+            const heading = scrollTarget.querySelector(':scope > h2');
+            const actions = scrollTarget.querySelector('#progressChecklistActions');
+            if (heading) top = Math.max(top, heading.getBoundingClientRect().bottom + 4);
+            if (actions) bottom = Math.min(bottom, actions.getBoundingClientRect().top - 4);
+        }
+        return { top, bottom };
+    };
+
+    const updateRangeAt = (clientX, clientY, event, edgeDirection = 0) => {
+        const range = activeRange;
+        if (!range) return;
+        let item = getItemFromTarget(document.elementFromPoint(clientX, clientY));
+        if (!item && edgeDirection) {
+            const scrollTarget = getScrollableAncestor();
+            if (scrollTarget) {
+                const bounds = getScrollBounds(scrollTarget);
+                const visibleItems = range.items.filter(candidate => {
+                    const rect = candidate.getBoundingClientRect();
+                    const centerY = rect.top + rect.height / 2;
+                    return centerY >= bounds.top && centerY <= bounds.bottom;
+                });
+                item = edgeDirection > 0
+                    ? visibleItems[visibleItems.length - 1]
+                    : visibleItems[0];
+            }
+        }
+        const endIndex = range.items.indexOf(item);
+        if (endIndex < 0 || endIndex === range.endIndex) return;
+
+        if (endIndex !== range.startIndex) range.didDrag = true;
+        const result = applyProgressChecklistRange(
+            range.items,
+            range.initialSelection,
+            range.startIndex,
+            range.endIndex,
+            endIndex,
+            range.targetSelection,
+            range.rangeApplied,
+            setSelected,
+            restoreSelection
+        );
+        range.endIndex = endIndex;
+        range.rangeApplied = result.rangeApplied;
+        if (range.didDrag) event?.preventDefault();
+        if (result.changed) onChange?.();
+    };
+
+    const autoScroll = timestamp => {
+        autoScrollFrame = 0;
+        const range = activeRange;
+        if (!range) return;
+        const scrollTarget = getScrollableAncestor();
+        if (scrollTarget) {
+            const bounds = getScrollBounds(scrollTarget);
+            const edgeSize = Math.min(64, (bounds.bottom - bounds.top) / 2);
+            let intensity = 0;
+            let direction = 0;
+            if (range.pointerY < bounds.top + edgeSize) {
+                direction = -1;
+                intensity = (bounds.top + edgeSize - range.pointerY) / edgeSize;
+            } else if (range.pointerY > bounds.bottom - edgeSize) {
+                direction = 1;
+                intensity = (range.pointerY - (bounds.bottom - edgeSize)) / edgeSize;
+            }
+            if (direction) {
+                intensity = Math.min(1.5, Math.max(0, intensity));
+                const elapsedMs = range.lastAutoScrollAt
+                    ? Math.min(timestamp - range.lastAutoScrollAt, 50)
+                    : 0;
+                const speed = 900 * intensity * intensity * direction;
+                scrollTarget.scrollTop += speed * elapsedMs / 1000;
+                updateRangeAt(range.pointerX, range.pointerY, null, direction);
+            }
+            range.lastAutoScrollAt = timestamp;
+        }
+        autoScrollFrame = window.requestAnimationFrame(autoScroll);
+    };
+
     const finishRange = (event, canceled = false) => {
         if (!activeRange || (event && event.pointerId !== activeRange.pointerId)) return;
         const range = activeRange;
         activeRange = null;
+        if (autoScrollFrame) {
+            window.cancelAnimationFrame(autoScrollFrame);
+            autoScrollFrame = 0;
+        }
         document.removeEventListener('pointermove', updateRange);
         document.removeEventListener('pointerup', finishRange);
         document.removeEventListener('pointercancel', cancelRange);
@@ -3080,28 +3277,9 @@ function initializeProgressChecklistRangeSelection(
 
     const updateRange = event => {
         if (!activeRange || event.pointerId !== activeRange.pointerId) return;
-        const item = getItemFromTarget(document.elementFromPoint(event.clientX, event.clientY));
-        const endIndex = activeRange.items.indexOf(item);
-        if (endIndex < 0 || endIndex === activeRange.endIndex) return;
-
-        if (endIndex !== activeRange.startIndex) activeRange.didDrag = true;
-        const result = applyProgressChecklistRange(
-            activeRange.items,
-            activeRange.initialSelection,
-            activeRange.startIndex,
-            activeRange.endIndex,
-            endIndex,
-            activeRange.targetSelection,
-            activeRange.rangeApplied,
-            setSelected,
-            restoreSelection
-        );
-        activeRange.endIndex = endIndex;
-        activeRange.rangeApplied = result.rangeApplied;
-        if (activeRange.didDrag) event.preventDefault();
-        if (result.changed) {
-            onChange?.();
-        }
+        activeRange.pointerX = event.clientX;
+        activeRange.pointerY = event.clientY;
+        updateRangeAt(event.clientX, event.clientY, event);
     };
 
     container.addEventListener('pointerdown', event => {
@@ -3114,6 +3292,8 @@ function initializeProgressChecklistRangeSelection(
         if (startIndex < 0) return;
         activeRange = {
             pointerId: event.pointerId,
+            pointerX: event.clientX,
+            pointerY: event.clientY,
             items,
             startIndex,
             endIndex: startIndex,
@@ -3126,6 +3306,7 @@ function initializeProgressChecklistRangeSelection(
         document.addEventListener('pointerup', finishRange);
         document.addEventListener('pointercancel', cancelRange);
         window.addEventListener('blur', cancelRange);
+        autoScrollFrame = window.requestAnimationFrame(autoScroll);
     });
 
     container.addEventListener('click', event => {
@@ -3366,7 +3547,7 @@ function openProgressChapterEditor(bookName) {
         renderProgressChecklistBook(book.name);
         setProgressChecklistFeedback(
             readingProgressStorageError ||
-                '勾選已讀章節後儲存；取消勾選不會扣回已領取的獎勵。',
+                '勾選已讀章節後按「儲存進度」返回書卷清單；再按一次儲存才會套用。',
             Boolean(readingProgressStorageError)
         );
     } catch (error) {
@@ -3529,6 +3710,8 @@ window.mapBibleProgress = {
         pendingOfflineSummary = '';
         pendingAchievementRewardKeys.clear();
         figureUnlockRevealQueue = [];
+        figureUnlockAchievementToastsHeld = false;
+        deferredAchievementToastQueue = [];
         resolveFigureUnlockRevealWaiters();
 
         if (achievementToastTimer !== null) window.clearTimeout(achievementToastTimer);
@@ -3621,6 +3804,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('progressUpgradeHouse').addEventListener('click', upgradeHouse);
     document.getElementById('progressRecruitVillager').addEventListener('click', recruitVillager);
     document.getElementById('achievementToastClose').addEventListener('click', dismissAchievementToast);
+    bindAchievementToastSwipe(document.getElementById('achievementToast'));
     document.querySelectorAll('[data-resource-rate]').forEach(button => {
         button.addEventListener('click', () => showResourceHourlyRate(button.dataset.resourceRate));
     });

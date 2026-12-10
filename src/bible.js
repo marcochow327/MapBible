@@ -3143,6 +3143,7 @@ function changeChapterByOffset(offset) {
 }
 
 function updateUIAndLoad() {
+    window.mapBibleAudio?.playSfx?.('page-turn');
     const btnBook = document.getElementById('btnSelectBook');
     const btnChapter = document.getElementById('btnSelectChapter');
     

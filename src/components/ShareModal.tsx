@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type AnimationEvent, type ReactNode } from 'react';
 
 export type ShareMediaFiles = {
     image: File;
@@ -14,6 +14,12 @@ export type ShareModalProps = {
     characterElement?: ReactNode;
     characterAssetUrl?: string;
     onExportMedia: () => Promise<ShareMediaFiles> | ShareMediaFiles;
+};
+
+type RevealSpark = {
+    left: number;
+    size: number;
+    delay: number;
 };
 
 const SAVE_ACTIONS = [
@@ -49,6 +55,14 @@ function isAppleMobileDevice() {
         || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
+function createRevealSparks(): RevealSpark[] {
+    return Array.from({ length: 14 }, () => ({
+        left: 4 + Math.random() * 92,
+        size: 3 + Math.random() * 5,
+        delay: Math.round(Math.random() * 500)
+    }));
+}
+
 export function ShareModal({
     isOpen,
     onClose,
@@ -62,8 +76,13 @@ export function ShareModal({
     const [preparationError, setPreparationError] = useState('');
     const [toast, setToast] = useState('');
     const [previewUrl, setPreviewUrl] = useState('');
+    const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
+    const [videoRevealStarted, setVideoRevealStarted] = useState(false);
+    const [videoRevealed, setVideoRevealed] = useState(false);
+    const [revealSparks, setRevealSparks] = useState<RevealSpark[]>([]);
     const closeButtonRef = useRef<HTMLButtonElement>(null);
     const toastTimerRef = useRef<number | null>(null);
+    const videoRevealStartedRef = useRef(false);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -95,6 +114,20 @@ export function ShareModal({
         setPreviewUrl(url);
         return () => URL.revokeObjectURL(url);
     }, [media?.image]);
+
+    useEffect(() => {
+        videoRevealStartedRef.current = false;
+        setVideoRevealStarted(false);
+        setVideoRevealed(false);
+        setRevealSparks([]);
+        if (!media?.video) {
+            setVideoPreviewUrl('');
+            return;
+        }
+        const url = URL.createObjectURL(media.video);
+        setVideoPreviewUrl(url);
+        return () => URL.revokeObjectURL(url);
+    }, [media?.video]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -161,6 +194,23 @@ export function ShareModal({
         }
     };
 
+    const revealVideoPreview = () => {
+        if (videoRevealStartedRef.current || videoRevealed) return;
+        videoRevealStartedRef.current = true;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            setVideoRevealed(true);
+            return;
+        }
+        setRevealSparks(createRevealSparks());
+        setVideoRevealStarted(true);
+    };
+
+    const finishVideoReveal = (event: AnimationEvent<HTMLDivElement>) => {
+        if (event.target !== event.currentTarget) return;
+        setVideoRevealStarted(false);
+        setVideoRevealed(true);
+    };
+
     return (
         <div
             className="share-modal"
@@ -186,12 +236,16 @@ export function ShareModal({
             </header>
 
             <main className="share-modal__stage">
-                <article className="share-modal__card" aria-label={`${title} share card`}>
+                <article
+                    className={`share-modal__card${videoPreviewUrl ? ' has-video-preview' : ''}${videoRevealed ? ' is-video-revealed' : ''}`}
+                    aria-label={`${title} share card`}
+                >
                     {previewUrl
                         ? <img
                             className="share-modal__poster"
                             src={previewUrl}
                             alt={`${title} · ${subtitle} share card preview`}
+                            aria-hidden={videoRevealed}
                         />
                         : <div className="share-modal__scene">
                             <div className="share-modal__spotlight" aria-hidden="true" />
@@ -207,6 +261,42 @@ export function ShareModal({
                             </div>
                         </div>
                     }
+                    {videoPreviewUrl && (
+                        <div
+                            className={`share-modal__video-reveal${videoRevealStarted ? ' is-sweeping' : ''}${videoRevealed ? ' is-revealed' : ''}`}
+                            onAnimationEnd={finishVideoReveal}
+                        >
+                            <video
+                                className="share-modal__video"
+                                src={videoPreviewUrl}
+                                autoPlay
+                                loop
+                                muted
+                                playsInline
+                                preload="auto"
+                                aria-hidden="true"
+                                onCanPlay={revealVideoPreview}
+                            />
+                        </div>
+                    )}
+                    {videoRevealStarted && (
+                        <div className="share-modal__reveal-sweep" aria-hidden="true">
+                            <div className="share-modal__reveal-beam">
+                                {revealSparks.map((spark, index) => (
+                                    <span
+                                        key={index}
+                                        className="share-modal__reveal-spark"
+                                        style={{
+                                            left: `${spark.left}%`,
+                                            width: `${spark.size}px`,
+                                            height: `${spark.size}px`,
+                                            animationDelay: `${spark.delay}ms`
+                                        }}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </article>
             </main>
 

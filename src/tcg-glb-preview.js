@@ -16,6 +16,8 @@ import {
 const CANVAS_W = 320;
 const CANVAS_H = 240;
 const CHARACTER_PREVIEW_HEIGHT = 1.65;
+const CARD_CAMERA_DISTANCE = 3.35;
+const UNLOCK_CAMERA_DISTANCE = 4.4;
 const CARD_PROP_SCALE = CHARACTER_PREVIEW_HEIGHT / PROP_REFERENCE_CHARACTER_HEIGHT;
 const CARD_ROTATION_DRAG_THRESHOLD = 4;
 const CARD_ROTATION_RADIANS_PER_WIDTH = Math.PI * 2;
@@ -55,7 +57,7 @@ function ensureStage() {
     sharedScene.add(hemi, ambient, key, fill, rim);
 
     sharedCamera = new THREE.PerspectiveCamera(30, CANVAS_W / CANVAS_H, 0.1, 20);
-    sharedCamera.position.set(0, 1.02, 3.35);
+    sharedCamera.position.set(0, 1.02, CARD_CAMERA_DISTANCE);
     sharedCamera.lookAt(0, 0.92, 0);
 
     loader = createMeshoptGLTFLoader();
@@ -396,6 +398,10 @@ function tick(nowMs) {
         }
         sharedScene.add(slot.instance.root);
         if (slot.propMounts.length) updateAttachedPropTransforms?.(slot.instance);
+        sharedCamera.position.z = slot.animationMode === 'reveal'
+            ? UNLOCK_CAMERA_DISTANCE
+            : CARD_CAMERA_DISTANCE;
+        sharedCamera.lookAt(0, 0.92, 0);
         sharedRenderer.render(sharedScene, sharedCamera);
         sharedScene.remove(slot.instance.root);
 

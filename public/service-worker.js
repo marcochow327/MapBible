@@ -14,6 +14,7 @@ const SATELLITE_BOUNDS = { west: -15, east: 65, south: 5, north: 52 };
 const SATELLITE_MIN_ZOOM = 0;
 const SATELLITE_MAX_ZOOM = 8;
 const OFFLINE_ASSET_FETCH_MAX_ATTEMPTS = 3;
+const OFFLINE_CACHE_BASE_BUDGET = 35 * 1024 * 1024;
 const CORE_INSTALL_DATA = ['/data/locations.csv'];
 const PRE_CACHED_REFERENCE_DATA = [
   '/data/locations.csv',
@@ -29,6 +30,54 @@ const PRE_CACHED_MAP_DATA = [
   '/data/natural-earth-10m-biblical-details.geojson',
   '/data/natural-earth-50m-biblical-relief.webp',
   '/data/geo-timeline.geojson',
+];
+const PRE_CACHED_FIGURE_ASSETS = [
+  '/asset/zion3d/cards/bible-adventure-card-back.jpg',
+  '/asset/zion3d/characters/aaron.glb',
+  '/asset/zion3d/characters/abraham.glb',
+  '/asset/zion3d/characters/adam.glb',
+  '/asset/zion3d/characters/daniel.glb',
+  '/asset/zion3d/characters/david.glb',
+  '/asset/zion3d/characters/deborah.glb',
+  '/asset/zion3d/characters/elijah.glb',
+  '/asset/zion3d/characters/elisha.glb',
+  '/asset/zion3d/characters/esther.glb',
+  '/asset/zion3d/characters/eve.glb',
+  '/asset/zion3d/characters/ezekiel.glb',
+  '/asset/zion3d/characters/ezra.glb',
+  '/asset/zion3d/characters/gideon.glb',
+  '/asset/zion3d/characters/isaac.glb',
+  '/asset/zion3d/characters/isaiah.glb',
+  '/asset/zion3d/characters/jacob.glb',
+  '/asset/zion3d/characters/jeremiah.glb',
+  '/asset/zion3d/characters/job.glb',
+  '/asset/zion3d/characters/john.glb',
+  '/asset/zion3d/characters/john_baptist.glb',
+  '/asset/zion3d/characters/jonah.glb',
+  '/asset/zion3d/characters/joseph.glb',
+  '/asset/zion3d/characters/joseph_carpenter.glb',
+  '/asset/zion3d/characters/joshua.glb',
+  '/asset/zion3d/characters/luke.glb',
+  '/asset/zion3d/characters/mary.glb',
+  '/asset/zion3d/characters/mary_magdalene.glb',
+  '/asset/zion3d/characters/matthew.glb',
+  '/asset/zion3d/characters/miriam.glb',
+  '/asset/zion3d/characters/moses.glb',
+  '/asset/zion3d/characters/nehemiah.glb',
+  '/asset/zion3d/characters/noah.glb',
+  '/asset/zion3d/characters/paul.glb',
+  '/asset/zion3d/characters/peter.glb',
+  '/asset/zion3d/characters/ruth.glb',
+  '/asset/zion3d/characters/samson.glb',
+  '/asset/zion3d/characters/samuel.glb',
+  '/asset/zion3d/characters/sarah.glb',
+  '/asset/zion3d/characters/solomon.glb',
+  '/asset/zion3d/characters/timothy.glb',
+  '/asset/zion3d/characters/villager_child.glb',
+  '/asset/zion3d/characters/villager_elder.glb',
+  '/asset/zion3d/characters/villager_man.glb',
+  '/asset/zion3d/characters/villager_merchant.glb',
+  '/asset/zion3d/characters/villager_woman.glb',
 ];
 const PRE_CACHED_ZION3D_ASSETS = [
   '/asset/zion3d/textures/limestone_diff.jpg',
@@ -50,6 +99,7 @@ const PRE_CACHED_ZION3D_ASSETS = [
   '/asset/zion3d/nature/palm_tree.glb',
 ];
 const PRE_CACHED_OFFLINE_ASSETS = [
+  ...PRE_CACHED_FIGURE_ASSETS,
   '/json/cuv.json',
   '/json/kjv.json',
   '/assets/maps/exodus_hd_map.jpg',
@@ -148,7 +198,7 @@ async function sendOfflineStatus(source, status, errorMessage, extra = {}) {
   });
 }
 
-async function hasEnoughStorageQuota(minBytes = 25 * 1024 * 1024) {
+async function hasEnoughStorageQuota(minBytes = OFFLINE_CACHE_BASE_BUDGET) {
   try {
     if (!self.navigator?.storage?.estimate) return true;
     const { quota, usage } = await self.navigator.storage.estimate();
@@ -205,7 +255,7 @@ async function cacheOfflineAccessAssets(requestId, signal, source) {
   const missingSatelliteTiles = cachedChecks
     .slice(satelliteAssetStart)
     .filter(response => !response).length;
-  const estimatedRequiredBytes = 25 * 1024 * 1024 + missingSatelliteTiles * 12000;
+  const estimatedRequiredBytes = OFFLINE_CACHE_BASE_BUDGET + missingSatelliteTiles * 12000;
   const estimatedRequiredMb = Math.ceil(estimatedRequiredBytes / (1024 * 1024));
   if (!(await hasEnoughStorageQuota(estimatedRequiredBytes))) {
     throw new Error(`瀏覽器剩餘儲存空間不足（需約 ${estimatedRequiredMb} MB 以上，含聖經地區衛星圖磚）`);
@@ -511,6 +561,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith('/asset/audio/')
+    && request.headers.has('range')) return;
   if (/^(?:[a-z0-9-]+\.)?tile\.openstreetmap\.org$/i.test(url.hostname)) return;
 
   const isSatelliteTile = url.origin === SATELLITE_TILE_ORIGIN

@@ -106,8 +106,96 @@ function createAppSettingsSandbox(savedSettings = null, navigatorOverrides = {})
     };
     vm.createContext(sandbox);
     vm.runInContext(readProjectFile('src/app-settings.js'), sandbox);
-    return { settings: sandbox.window.mapBibleSettings, dispatchedEvents, storedValues };
+    return { settings: sandbox.window.mapBibleSettings, dispatchedEvents, storedValues, sandbox };
 }
+
+test('default interaction and background music volumes are both 50 percent', () => {
+    const { settings } = createAppSettingsSandbox();
+    assert.equal(settings.getSettings().sfxVolume, 0.5);
+    assert.equal(settings.getSettings().bgmEnabled, true);
+    assert.equal(settings.getSettings().bgmVolume, 0.5);
+});
+
+test('game audio loads on demand, reuses effects, and pauses music in the background', async () => {
+    const { settings, sandbox } = createAppSettingsSandbox();
+    const fetched = [];
+    const tracks = [];
+    const musicGains = [];
+    const notes = [];
+    let effectStarts = 0;
+    let musicLoadCalls = 0;
+    sandbox.document.visibilityState = 'visible';
+    sandbox.fetch = async url => {
+        fetched.push(url);
+        return { ok: true, arrayBuffer: async () => new ArrayBuffer(0) };
+    };
+    sandbox.window.Audio = class {
+        paused = true;
+        constructor() { tracks.push(this); }
+        load() { musicLoadCalls += 1; }
+        play() { this.paused = false; return Promise.resolve(); }
+        pause() { this.paused = true; }
+    };
+    sandbox.window.AudioContext = class {
+        state = 'running';
+        currentTime = 0;
+        createGain() {
+            return {
+                connect() {},
+                gain: { setTargetAtTime: value => musicGains.push(value), setValueAtTime() {}, exponentialRampToValueAtTime() {} }
+            };
+        }
+        createOscillator() {
+            return { connect() {}, start() {}, stop() {}, frequency: { setValueAtTime: value => notes.push(value) } };
+        }
+        createMediaElementSource() { return { connect() {} }; }
+        async decodeAudioData() { return {}; }
+        createBufferSource() { return { connect() {}, start() { effectStarts += 1; } }; }
+    };
+    assert.equal(tracks.length, 0);
+    settings.updateSettings({ bgmEnabled: true, bgmVolume: 0.2 });
+    assert.equal(tracks.length, 1);
+    assert.match(tracks[0].src, /little-happiness\.mp3$/);
+    assert.equal(tracks[0].preload, 'auto');
+    assert.equal(musicLoadCalls, 1);
+    assert.equal(tracks[0].loop, true);
+    assert.equal(tracks[0].paused, false);
+    assert.equal(musicGains.at(-1), 0.2);
+    sandbox.document.visibilityState = 'hidden';
+    vm.runInContext('syncBgmPlayback()', sandbox);
+    assert.equal(tracks[0].paused, true);
+    sandbox.document.visibilityState = 'visible';
+    vm.runInContext('syncBgmPlayback()', sandbox);
+    assert.equal(tracks[0].paused, false);
+    settings.updateSettings({ bgmEnabled: false });
+    assert.equal(tracks[0].paused, true);
+
+    const { playSfx } = sandbox.window.mapBibleAudio;
+    playSfx('card-reveal');
+    assert.deepEqual(notes, [587.33], 'card reveal uses the deployed version’s confirm beep');
+    await new Promise(resolve => setImmediate(resolve));
+    playSfx('card-reveal');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(notes, [587.33, 587.33]);
+    assert.deepEqual(fetched, []);
+    assert.equal(effectStarts, 0);
+    notes.length = 0;
+    playSfx('achievement');
+    assert.deepEqual(notes.slice(0, 4), [523.25, 659.25, 783.99, 1046.5]);
+    assert.deepEqual(notes.slice(4), [1318.51, 1567.98], 'achievement fanfare adds a soft sparkle tail');
+    const actionMelodies = ['click', 'quiz-hint', 'villager-recruit', 'sanctuary-upgrade'].map(kind => {
+        notes.length = 0;
+        playSfx(kind);
+        return notes.join(',');
+    });
+    assert.equal(new Set(actionMelodies).size, actionMelodies.length);
+    settings.updateSettings({ sfxEnabled: false });
+    notes.length = 0;
+    playSfx('card-reveal');
+    playSfx('page-turn');
+    assert.equal(fetched.length, 0);
+    assert.equal(notes.length, 0);
+});
 
 function createReadingProgressSandbox(savedProgress = null) {
     const storedValues = new Map(
@@ -226,6 +314,14 @@ function createReadingProgressSandbox(savedProgress = null) {
         };
         globalThis.testGetAchievementToastQueue = () =>
             achievementToastQueue.map(achievement => achievement.title);
+        globalThis.testGetDeferredAchievementToastQueue = () =>
+            deferredAchievementToastQueue.map(achievement => achievement.title);
+        globalThis.testShowFigureUnlockReveal = showFigureUnlockReveal;
+        globalThis.testCompleteFigureUnlockReveals = () => {
+            figureUnlockRevealQueue = [];
+            figureUnlockRevealActive = false;
+            resolveFigureUnlockRevealWaiters();
+        };
         globalThis.testUpgradeHouse = upgradeHouse;
         globalThis.testRecruitVillager = recruitVillager;
         globalThis.testRenderHouse = renderHouse;
@@ -300,6 +396,8 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(preCachedReferenceDeclaration, 'PRE_CACHED_REFERENCE_DATA should be declared');
     const preCachedMapDeclaration = worker.match(/const PRE_CACHED_MAP_DATA = \[([\s\S]*?)\];/);
     assert.ok(preCachedMapDeclaration, 'PRE_CACHED_MAP_DATA should be declared');
+    const preCachedFigureDeclaration = worker.match(/const PRE_CACHED_FIGURE_ASSETS = \[([\s\S]*?)\];/);
+    assert.ok(preCachedFigureDeclaration, 'PRE_CACHED_FIGURE_ASSETS should be declared');
     const optionalOfflineDeclaration = worker.match(/const PRE_CACHED_OFFLINE_ASSETS = \[([\s\S]*?)\];/);
     assert.ok(optionalOfflineDeclaration, 'PRE_CACHED_OFFLINE_ASSETS should be declared');
 
@@ -311,6 +409,10 @@ test('the production service worker keeps offline downloads optional and precach
         preCachedMapDeclaration[1].matchAll(/["']([^"']+)["']/g),
         match => match[1]
     );
+    const preCachedFigureAssets = Array.from(
+        preCachedFigureDeclaration[1].matchAll(/["']([^"']+)["']/g),
+        match => match[1]
+    );
     const optionalOfflineAssets = Array.from(
         optionalOfflineDeclaration[1].matchAll(/["']([^"']+)["']/g),
         match => match[1]
@@ -319,7 +421,12 @@ test('the production service worker keeps offline downloads optional and precach
         requiredAssetsDeclaration[1].matchAll(/["']([^"']+)["']/g),
         match => match[1]
     );
-    for (const asset of [...requiredAssets, ...preCachedReferenceData, ...preCachedMapData]) {
+    for (const asset of [
+        ...requiredAssets,
+        ...preCachedReferenceData,
+        ...preCachedMapData,
+        ...preCachedFigureAssets
+    ]) {
         const relativePath = asset === '/' ? 'index.html' : asset.replace(/^\/+/, '');
         const existsInProject = fs.existsSync(path.join(projectRoot, relativePath));
         const existsInPublic = fs.existsSync(path.join(projectRoot, 'public', relativePath));
@@ -341,12 +448,20 @@ test('the production service worker keeps offline downloads optional and precach
         '/data/natural-earth-50m-biblical-relief.webp',
         '/data/geo-timeline.geojson'
     ]);
+    const characterModels = fs.readdirSync(path.join(projectRoot, 'public/asset/zion3d/characters'))
+        .filter(file => file.endsWith('.glb'))
+        .sort()
+        .map(file => `/asset/zion3d/characters/${file}`);
+    assert.deepEqual(preCachedFigureAssets.slice(1), characterModels);
+    assert.equal(preCachedFigureAssets[0], '/asset/zion3d/cards/bible-adventure-card-back.jpg');
+    assert.ok(optionalOfflineDeclaration[1].indexOf('...PRE_CACHED_FIGURE_ASSETS')
+        < optionalOfflineDeclaration[1].indexOf("'/json/cuv.json'"),
+    'figure reveal assets should be at the front of the offline download queue');
     assert.ok(optionalOfflineAssets.includes('/json/cuv.json'));
     assert.ok(optionalOfflineAssets.includes('/json/kjv.json'));
-    assert.ok(!optionalOfflineAssets.some(asset => asset.startsWith('/asset/zion3d/characters/')),
-        'character GLBs must stream on demand rather than flood PRE_CACHED_OFFLINE_ASSETS');
     assert.ok(!optionalOfflineAssets.some(asset => asset.startsWith('/asset/zion3d/props/')),
         'prop GLBs must stream on demand rather than flood PRE_CACHED_OFFLINE_ASSETS');
+    assert.ok(worker.includes('const OFFLINE_CACHE_BASE_BUDGET = 35 * 1024 * 1024;'));
     assert.ok(worker.includes('...PRE_CACHED_MAP_DATA'));
     assert.ok(!requiredAssets.includes('/json/cuv.json'));
     assert.ok(!requiredAssets.includes('/json/kjv.json'));
@@ -732,6 +847,24 @@ test('biblical figure prop assignments are centralized in props.js', () => {
         'timothy', 'luke'
     ]);
     assert.equal(figures.length, 40);
+    const figureUnlockBooks = figures.map(figure => {
+        assert.equal(figure.books.length, 1, `${figure.id} must unlock from one book`);
+        return figure.books[0];
+    });
+    assert.equal(new Set(figureUnlockBooks).size, figures.length,
+        'each Bible book may unlock at most one current figure');
+    const bibleBookChapters = new Map(Array.from(
+        readProjectFile('src/bible.js').matchAll(/\{ name: "([^"]+)", chapters: (\d+) \}/g),
+        match => [match[1], Number(match[2])]
+    ));
+    const unlockBookPositions = figureUnlockBooks
+        .map(book => [...bibleBookChapters.keys()].indexOf(book))
+        .sort((first, second) => first - second);
+    assert.ok(unlockBookPositions.every(position => position >= 0),
+        'figure unlock books must be in the 66-book canon');
+    assert.ok(unlockBookPositions.slice(1).every((position, index) =>
+        position - unlockBookPositions[index] <= 4
+    ), 'current figure unlocks should be spread across the canon');
     for (const figure of figures) {
         assert.ok(figure.name && figure.title && figure.role && figure.icon, `${figure.id} needs identity details`);
         assert.ok(figure.bioPersonId, `${figure.id} needs an exact biography identity`);
@@ -744,6 +877,10 @@ test('biblical figure prop assignments are centralized in props.js', () => {
         assert.equal(figure.mapPos.length, 2, `${figure.id} needs map coordinates`);
         assert.deepEqual(Object.keys(figure.stats), ['faith', 'wisdom', 'courage', 'compassion']);
         assert.ok(figure.murmurs.length > 0, `${figure.id} needs character dialogue`);
+        assert.ok(
+            figure.requiredCount <= bibleBookChapters.get(figure.books[0]),
+            `${figure.id} unlock threshold must fit within ${figure.books[0]}`
+        );
     }
 
     assert.equal(Object.keys(CHARACTER_PROP_MAP).length, 40, 'the map should cover all biblical figures in the 3D sheet');
@@ -2731,6 +2868,99 @@ test('bulk progress saves queue achievement notifications one at a time', () => 
     assert.deepEqual(JSON.parse(JSON.stringify(sandbox.testGetAchievementToastQueue())), []);
 });
 
+test('achievement notifications wait until all figure unlock cards are revealed', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.document.body = sandbox.document.createElement('body');
+    sandbox.document.getElementById('achievementToastTitle');
+    sandbox.document.getElementById('achievementToastDescription');
+
+    sandbox.testShowFigureUnlockReveal({
+        id: 'abraham',
+        name: '亞伯拉罕',
+        title: '信心之父',
+        icon: '🧔',
+        quote: '憑信前行',
+        props: []
+    });
+    vm.runInContext(
+        "showAchievementToast({ title: '章節成就', description: '已解鎖' })",
+        sandbox
+    );
+    sandbox.testShowFigureUnlockReveal({
+        id: 'moses',
+        name: '摩西',
+        title: '帶領者',
+        icon: '🧔',
+        quote: '走過曠野',
+        props: []
+    });
+
+    assert.equal(vm.runInContext('figureUnlockRevealActive', sandbox), true);
+    assert.equal(vm.runInContext('figureUnlockRevealQueue.length', sandbox), 1);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testGetAchievementToastQueue())),
+        []
+    );
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testGetDeferredAchievementToastQueue())),
+        ['章節成就']
+    );
+    assert.equal(nodes.get('achievementToastTitle').textContent, '');
+    assert.equal(vm.runInContext('achievementToastVisible', sandbox), false);
+
+    sandbox.testCompleteFigureUnlockReveals();
+
+    assert.equal(vm.runInContext('figureUnlockRevealActive', sandbox), false);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(sandbox.testGetDeferredAchievementToastQueue())),
+        []
+    );
+    assert.equal(nodes.get('achievementToastTitle').textContent, '章節成就');
+    assert.equal(vm.runInContext('achievementToastVisible', sandbox), true);
+});
+
+test('swiping up on an achievement toast clears queued notices without undoing unlocks', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    const played = [];
+    const timers = new Map();
+    let nextTimer = 0;
+    sandbox.window.setTimeout = (callback, delay) => {
+        timers.set(++nextTimer, { callback, delay });
+        return nextTimer;
+    };
+    sandbox.window.clearTimeout = id => timers.delete(id);
+    sandbox.window.mapBibleAudio = { playSfx: kind => played.push(kind) };
+    vm.runInContext("bindAchievementToastSwipe(document.getElementById('achievementToast'))", sandbox);
+    sandbox.testPrepareGenesisAchievements('1:1–2:3 創造與安息；2:4–4:26 伊甸園、人類越界與早期家庭');
+    sandbox.window.getBibleBookChapterCounts = () => [{ name: '創世記', chapters: 4 }];
+    sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2', '創世記:3', '創世記:4']);
+
+    const toast = nodes.get('achievementToast');
+    const touch = { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 80, clientY: 105 };
+    toast.listeners.pointerdown(touch);
+    toast.listeners.pointerup({ ...touch, clientX: 150, clientY: 55 });
+    assert.equal(sandbox.testGetAchievementToastQueue().length, 1);
+    toast.listeners.pointerdown(touch);
+    toast.listeners.pointercancel(touch);
+    toast.listeners.pointerup({ ...touch, clientY: 50 });
+    assert.equal(sandbox.testGetAchievementToastQueue().length, 1);
+
+    toast.listeners.pointerdown(touch);
+    toast.listeners.pointerup({ ...touch, clientY: 50 });
+    assert.equal(sandbox.testGetAchievementToastQueue().length, 0);
+    assert.equal(toast.classList.contains('is-visible'), false);
+    const exit = [...timers.values()].find(timer => timer.delay === 250);
+    assert.ok(exit);
+    exit.callback();
+    assert.equal(toast.hidden, true);
+    assert.equal(played.filter(kind => kind === 'achievement').length, 1);
+    assert.equal(vm.runInContext('readingProgress.unlockedAchievements.length', sandbox), 2);
+
+    vm.runInContext("showAchievementToast({ title: 'Later achievement', description: '' })", sandbox);
+    assert.equal(toast.hidden, false);
+    assert.equal(nodes.get('achievementToastTitle').textContent, 'Later achievement');
+});
+
 test('chapter material rewards are granted only once', () => {
     const { sandbox } = createReadingProgressSandbox();
     assert.equal(sandbox.testGrantChapterRewards('創世記:1'), true);
@@ -2966,23 +3196,25 @@ test('completing figure chapters unlocks prophets/apostles and grants bonus once
     ];
     sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
     let progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
-    assert.deepEqual(progress.unlockedFigures, ['abraham', 'sarah']);
-    assert.deepEqual(progress.rewardedFigures, ['abraham', 'sarah']);
-    // Five Genesis chapters grant reading materials and unlock Abraham and Sarah once each.
-    assert.equal(progress.wood, 45);
-    assert.equal(progress.stone, 35);
-    assert.equal(progress.silver, 15);
-    assert.equal(progress.gold, 2);
+    assert.deepEqual(progress.unlockedFigures, ['abraham']);
+    assert.deepEqual(progress.rewardedFigures, ['abraham']);
+    // Genesis now unlocks one figure only, while Abraham's five-chapter threshold remains unchanged.
+    assert.equal(progress.wood, 35);
+    assert.equal(progress.stone, 25);
+    assert.equal(progress.silver, 10);
+    assert.equal(progress.gold, 1);
 
     // Unchecking and re-checking does not double-grant figure bonus
     sandbox.testSetBibleReadingProgress(['創世記:1']);
     sandbox.testSetBibleReadingProgress(['創世記:1', '創世記:2', '創世記:3', '創世記:4', '創世記:5']);
     progress = JSON.parse(vm.runInContext('JSON.stringify(readingProgress)', sandbox));
-    assert.equal(progress.gold, 2);
+    assert.equal(progress.gold, 1);
 });
 
 test('new figure unlocks show the Bible Adventure card back before the character front', () => {
     const { sandbox } = createReadingProgressSandbox();
+    const sounds = [];
+    sandbox.window.mapBibleAudio = { playSfx: kind => sounds.push(kind) };
     const revealHost = {
         children: [],
         appendChild(child) {
@@ -3024,6 +3256,9 @@ test('new figure unlocks show the Bible Adventure card back before the character
     assert.deepEqual(JSON.parse(revealCanvas.dataset.props), [{ prop: 'staff', hand: 'R' }]);
     const card = descendants.find(node => node.className === 'figure-unlock-card');
     const stage = descendants.find(node => node.className === 'figure-unlock-stage');
+    const styles = readProjectFile('src/styles/main.css');
+    assert.match(styles, /\.figure-unlock-overlay\s*\{[^}]*background:\s*rgba\(0, 0, 0, 0\.92\);[^}]*animation:\s*figure-unlock-overlay-in 1s/s);
+    assert.match(styles, /\.figure-unlock-card\s*\{[^}]*animation:\s*figure-unlock-card-pop 0\.5s[^;]* 1s both;/s);
     const dismissButton = descendants.find(node => node.className === 'figure-unlock-dismiss');
     const skipButton = descendants.find(node => node.className === 'figure-unlock-skip');
     const shareActions = descendants.find(node => node.className === 'figure-unlock-share-actions');
@@ -3036,19 +3271,22 @@ test('new figure unlocks show the Bible Adventure card back before the character
     assert.equal(shareModalButton.textContent, '分享角色卡');
     assert.equal(shareModalButton.disabled, true);
     assert.deepEqual(shareActions.children.map(node => node.textContent), ['分享角色卡']);
-    assert.equal(vm.runInContext('figureUnlockRevealQueue.length', sandbox), 1);
+    assert.equal(vm.runInContext('figureUnlockRevealActive', sandbox), true);
     assert.equal(sparks.children.length, 40);
     assert.ok(stage.children.indexOf(sparks) < stage.children.indexOf(card));
     assert.equal(card.children.includes(sparks), false);
     assert.equal(card.type, 'button');
     assert.equal(card.attributes['aria-pressed'], 'false');
     assert.equal(dismissButton.disabled, true);
+    assert.equal(sounds.includes('card-reveal'), false);
     card.listeners.click();
     assert.equal(card.classList.contains('is-revealed'), true);
     assert.equal(card.attributes['aria-pressed'], 'true');
     assert.equal(stage.classList.contains('is-revealed'), true);
     assert.equal(dismissButton.disabled, false);
+    card.listeners.click();
     skipButton.listeners.click();
+    assert.equal(sounds.filter(kind => kind === 'card-reveal').length, 1);
     assert.equal(vm.runInContext('figureUnlockRevealQueue.length', sandbox), 0);
 });
 

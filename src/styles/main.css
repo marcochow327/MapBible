@@ -3202,6 +3202,17 @@ body:not(.bible-active) .bible-tour-practice {
     width: min(42rem, calc(100vw - 2rem));
 }
 
+.progress-checklist-dialog #progressBookListView {
+    background: #fff;
+}
+
+.progress-checklist-dialog #progressChapterEditorView {
+    box-sizing: border-box;
+    padding: 0.55rem;
+    border-radius: 0.75rem;
+    background: #eff6fc;
+}
+
 .progress-checklist-dialog[open] {
     display: flex;
     box-sizing: border-box;
@@ -3233,8 +3244,7 @@ body:not(.bible-active) .bible-tour-practice {
     display: block;
 }
 
-.progress-checklist-intro-mobile,
-.progress-checklist-intro-spacer {
+.progress-checklist-intro-mobile {
     display: none;
 }
 
@@ -3310,14 +3320,10 @@ body:not(.bible-active) .bible-tour-practice {
         display: none;
     }
 
-    .progress-checklist-intro-mobile,
-    .progress-checklist-intro-spacer {
+    .progress-checklist-intro-mobile {
         display: block;
     }
 
-    .progress-checklist-intro-spacer {
-        height: 0.75em;
-    }
 }
 
 @media (pointer: coarse) {
@@ -3391,6 +3397,67 @@ body:not(.bible-active) .bible-tour-practice {
     width: 0.95rem;
     height: 0.95rem;
     margin: 0;
+}
+
+@media (max-width: 767px) {
+    .progress-checklist-dialog[open] {
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+    }
+
+    .progress-checklist-dialog > h2 {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        padding-block: 0.25rem;
+        background: #fffef8;
+    }
+
+    .progress-checklist-dialog > section:not([hidden]) {
+        flex: 0 0 auto;
+        overflow: visible;
+    }
+
+    .progress-checklist-dialog .progress-book-groups {
+        flex: 0 0 auto;
+        overflow: visible;
+    }
+
+    .progress-checklist-dialog .progress-chapter-checklist {
+        flex: 0 0 auto;
+        overflow: visible;
+    }
+
+    .progress-checklist-dialog > .progress-sync-dialog-actions {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        padding-top: 0.5rem;
+        background: #fffef8;
+    }
+
+    .progress-book-grid {
+        grid-template-columns: repeat(auto-fill, 5.5rem);
+        justify-content: start;
+    }
+
+    .progress-chapter-checklist {
+        grid-template-columns: repeat(auto-fill, minmax(2.65rem, 1fr));
+        gap: 0.25rem;
+        padding: 0.4rem;
+    }
+
+    .progress-chapter-checkbox {
+        min-height: 1.9rem;
+        gap: 0.15rem;
+        border-radius: 0.45rem;
+        font-size: 0.78rem;
+    }
+
+    .progress-chapter-checkbox input {
+        width: 0.8rem;
+        height: 0.8rem;
+    }
 }
 
 .progress-checklist-feedback {
@@ -3625,6 +3692,7 @@ body:not(.bible-active) .bible-tour-practice {
 .achievement-toast.is-visible {
     opacity: 1;
     pointer-events: auto;
+    touch-action: pan-x pinch-zoom;
     transform: translate(-50%, 0);
 }
 
@@ -4464,11 +4532,16 @@ ol.bible-chat-list {
 
     body.progress-active .bible-chat-widget {
         bottom: calc(4.25rem + env(safe-area-inset-bottom));
+        pointer-events: none;
     }
 
     body.progress-active #bibleChatToggle {
         visibility: hidden;
         pointer-events: none;
+    }
+
+    body.progress-active .bible-chat-widget .bible-chat-panel:not([hidden]) {
+        pointer-events: auto;
     }
 
     #readingProgressContainer.zion-fullscreen-shell .zion-3d-hint {
@@ -6917,9 +6990,9 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     place-items: center;
     overflow: clip;
     padding: 1rem;
-    background: radial-gradient(circle at center, rgba(97, 67, 25, 0.42), rgba(17, 13, 8, 0.86) 72%);
+    background: rgba(0, 0, 0, 0.92);
     backdrop-filter: blur(7px);
-    animation: figure-unlock-overlay-in 0.3s ease-out both;
+    animation: figure-unlock-overlay-in 1s ease-in-out both;
 }
 
 .figure-unlock-overlay.is-closing {
@@ -7146,7 +7219,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     cursor: pointer;
     perspective: 1400px;
     filter: drop-shadow(0 1.1rem 2rem rgba(0, 0, 0, 0.55));
-    animation: figure-unlock-card-pop 0.62s cubic-bezier(0.2, 0.85, 0.25, 1.2) both;
+    animation: figure-unlock-card-pop 0.5s cubic-bezier(0.22, 0.68, 0, 1) 1s both;
 }
 
 .figure-unlock-card:focus-visible {
@@ -7463,7 +7536,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 }
 
 @keyframes figure-unlock-card-pop {
-    from { opacity: 0; transform: translateY(85vh) scale(0.82) rotateZ(-5deg); }
+    from { opacity: 0; transform: translateY(85vh) scale(0.9) rotateZ(-3deg); }
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -8341,6 +8414,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .share-modal__card::after {
     position: absolute;
     inset: 0;
+    z-index: 5;
     background: linear-gradient(125deg, rgba(255, 255, 255, 0.12), transparent 34%, transparent 72%, rgba(35, 22, 9, 0.12));
     content: "";
     pointer-events: none;
@@ -8348,10 +8422,78 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 .share-modal__poster {
     display: block;
+    position: absolute;
+    z-index: 1;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: contain;
     animation: share-modal-preview-float 3.2s ease-in-out infinite;
+    transition: opacity 0.2s ease;
+}
+
+.share-modal__card.has-video-preview .share-modal__poster {
+    animation: none;
+}
+
+.share-modal__card.is-video-revealed .share-modal__poster {
+    opacity: 0;
+}
+
+.share-modal__video-reveal {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    overflow: hidden;
+    clip-path: inset(100% 0 0);
+    pointer-events: none;
+}
+
+.share-modal__video-reveal.is-sweeping {
+    animation: share-modal-video-reveal 2.8s cubic-bezier(0.2, 0.72, 0.24, 1) forwards;
+}
+
+.share-modal__video-reveal.is-revealed {
+    clip-path: inset(0);
+}
+
+.share-modal__video {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.share-modal__reveal-sweep {
+    position: absolute;
+    z-index: 4;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.share-modal__reveal-beam {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: 100%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #fff7c5 12%, #edc45c 48%, #fff4ad 86%, transparent);
+    box-shadow: 0 0 0.45rem 0.12rem rgba(255, 220, 112, 0.78);
+    animation: share-modal-reveal-sweep 2.8s cubic-bezier(0.2, 0.72, 0.24, 1) forwards;
+}
+
+.share-modal__reveal-spark {
+    position: absolute;
+    top: 50%;
+    display: block;
+    border-radius: 50%;
+    background: #fff9d8;
+    box-shadow: 0 0 0.35rem 0.12rem rgba(255, 218, 102, 0.95);
+    transform: translate(-50%, -50%);
+    animation: share-modal-reveal-spark 520ms ease-in-out infinite alternate;
 }
 
 .share-modal__scene {
@@ -8546,6 +8688,21 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     50% { transform: translateY(-0.3rem); }
 }
 
+@keyframes share-modal-video-reveal {
+    from { clip-path: inset(100% 0 0); }
+    to { clip-path: inset(0); }
+}
+
+@keyframes share-modal-reveal-sweep {
+    from { top: 100%; }
+    to { top: 0; }
+}
+
+@keyframes share-modal-reveal-spark {
+    from { opacity: 0.35; scale: 0.65; }
+    to { opacity: 1; scale: 1.5; }
+}
+
 @media (max-height: 760px) {
     .share-modal__card {
         width: min(107.5vw, 27.5rem, 43dvh);
@@ -8570,8 +8727,18 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 
 @media (prefers-reduced-motion: reduce) {
     .share-modal__character img,
-    .share-modal__poster {
+    .share-modal__poster,
+    .share-modal__video-reveal.is-sweeping,
+    .share-modal__reveal-beam {
         animation: none;
+    }
+
+    .share-modal__video-reveal.is-sweeping {
+        clip-path: inset(0);
+    }
+
+    .share-modal__reveal-sweep {
+        display: none;
     }
 }
 

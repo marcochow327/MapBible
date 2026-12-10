@@ -319,6 +319,18 @@ test.describe('first visit reading progress', () => {
         const character = reveal.locator('.figure-unlock-glb-canvas');
         await expect(character).toHaveClass(/is-ready/, { timeout: 15_000 });
         await expect(character).toHaveAttribute('data-props-ready', '1');
+        await expect.poll(() => character.evaluate((canvas: HTMLCanvasElement) => {
+          const context = canvas.getContext('2d');
+          if (!context) return -1;
+          const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+          let lastVisibleRow = -1;
+          for (let y = 0; y < canvas.height; y += 1) {
+            for (let x = 0; x < canvas.width; x += 1) {
+              if (data[(y * canvas.width + x) * 4 + 3] > 16) lastVisibleRow = y;
+            }
+          }
+          return lastVisibleRow < 0 ? -1 : canvas.height - 1 - lastVisibleRow;
+        })).toBeGreaterThanOrEqual(18);
         await expect(openShareButton).toBeEnabled({ timeout: 30_000 });
         await expect(shareStatus).toContainText('PNG 分享卡已定格於自然側望姿勢');
 
@@ -335,6 +347,21 @@ test.describe('first visit reading progress', () => {
         await expect(shareStatus).toContainText('影片包含左右觀望與持道具動作');
         expect(await shareModal.locator('.share-modal__action-label').allTextContents())
           .toEqual(['儲存照片', '儲存影片']);
+        const videoReveal = shareModal.locator('.share-modal__video-reveal');
+        await expect(videoReveal).toHaveClass(/is-(sweeping|revealed)/, { timeout: 10_000 });
+        await expect(shareModal.locator('.share-modal__video')).toBeVisible();
+        if (await videoReveal.evaluate(element => element.classList.contains('is-sweeping'))) {
+          const beam = shareModal.locator('.share-modal__reveal-beam');
+          await expect(beam).toBeVisible();
+          const startY = (await beam.boundingBox())?.y;
+          await page.waitForTimeout(250);
+          const nextY = (await beam.boundingBox())?.y;
+          if (startY !== undefined && nextY !== undefined) {
+            expect(nextY).toBeLessThan(startY);
+          }
+        }
+        await expect(videoReveal).toHaveClass(/is-revealed/, { timeout: 5_000 });
+        await expect(shareModal.locator('.share-modal__poster')).toHaveCSS('opacity', '0');
         await expect(shareModal.locator('.share-modal__poster')).toHaveJSProperty('naturalWidth', 1080);
         await expect(shareModal.locator('.share-modal__poster')).toHaveJSProperty('naturalHeight', 1920);
         const modalLayout = await shareModal.evaluate(element => {
@@ -523,6 +550,44 @@ test.describe('touch reading progress', () => {
       '按住滑鼠拖曳可連續選取一段書卷。長按書卷可逐章修正。'
     );
     await expect(checklist.locator('.progress-checklist-intro-desktop')).toBeHidden();
+    await expect(checklist.locator('#progressBookListView .progress-checklist-intro-line')).toHaveCount(1);
+    await expect(checklist.locator('#progressBookListView .progress-checklist-intro')).not.toContainText('獎勵');
+    await expect(checklist.locator('#progressBookListView')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(checklist).toHaveCSS('overflow-y', 'auto');
+    await expect(checklist.locator('#progressChecklistActions')).toHaveCSS('position', 'sticky');
+    const bookGrid = checklist.locator('#progressBookChecklist .progress-book-grid').first();
+    const bookGridWidth = await bookGrid.evaluate(element => element.clientWidth);
+    const bookButtonWidth = await bookGrid.locator('.progress-book-button').first()
+      .evaluate(element => element.getBoundingClientRect().width);
+    expect(bookButtonWidth).toBeLessThan(100);
+    expect(bookGridWidth - bookButtonWidth * 3 - 24).toBeGreaterThan(0);
+
+    const scrollGestureTarget = await checklist.locator('.progress-checklist-intro-mobile').boundingBox();
+    if (!scrollGestureTarget) throw new Error('Expected the mobile checklist instructions to be visible.');
+    const touchX = scrollGestureTarget.x + scrollGestureTarget.width / 2;
+    const touchY = scrollGestureTarget.y + scrollGestureTarget.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: touchX, y: touchY, id: 1 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: touchX, y: touchY - 140, id: 1 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => checklist.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    await checklist.evaluate(element => element.scrollTo(0, 0));
+
+    await checklist.getByRole('button', { name: /^創世記，/ }).press('Shift+Enter');
+    const chapterEditor = page.getByRole('dialog', { name: '創世記 章節進度' })
+      .locator('#progressChapterEditorView');
+    await expect(chapterEditor).toHaveCSS('background-color', 'rgb(239, 246, 252)');
+    await expect(chapterEditor.locator('.progress-checklist-intro-line')).toHaveCount(3);
+    await expect(chapterEditor.locator('.progress-checklist-intro')).not.toContainText('獎勵');
+    const chapterButtonMinHeight = await chapterEditor.locator('.progress-chapter-checkbox').first()
+      .evaluate(element => Number.parseFloat(getComputedStyle(element).minHeight));
+    expect(chapterButtonMinHeight).toBeLessThan(38.4);
   });
 
   test('supports dragging across books with touch pointers', async ({ page }) => {
@@ -562,6 +627,38 @@ test.describe('touch reading progress', () => {
       await expect(books.nth(index)).toHaveClass(/is-complete/);
     }
     await expect(books.nth(3)).not.toHaveClass(/is-complete/);
+  });
+
+  test('auto-scrolls the checklist while a touch range is dragged toward the bottom', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+
+    const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
+    const books = checklist.locator('#progressBookChecklist .progress-book-button');
+    const firstBook = await books.first().boundingBox();
+    const actions = await checklist.locator('#progressChecklistActions').boundingBox();
+    if (!firstBook || !actions) throw new Error('Expected the checklist and its action bar to be visible.');
+
+    const touchX = firstBook.x + firstBook.width / 2;
+    const touchY = firstBook.y + firstBook.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: touchX, y: touchY, id: 2 }],
+    });
+    try {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: touchX, y: actions.y + 8, id: 2 }],
+      });
+      await expect.poll(() => checklist.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+      await expect.poll(() => books.last().evaluate(button => button.classList.contains('is-complete')))
+        .toBe(true);
+    } finally {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+    }
   });
 });
 
@@ -833,6 +930,32 @@ test('opens a quiz hint before answering from the mobile footer', async ({ page 
   await expect(page.locator('#btnSelectBook')).toContainText(reference.book);
   await expect(page.locator('#btnSelectChapter')).toContainText(`第 ${reference.chapter} 章`);
   await expect(page.locator(`#col-cuv .verse-line-${reference.verse}`).first()).toBeInViewport();
+});
+
+test.describe('mobile Zion settings dock', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('tapping the top settings icon opens settings', async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await routeReferenceFeeds(page, () => false);
+    await page.route('https://gibs.earthdata.nasa.gov/**', route => route.abort());
+    await page.goto('/');
+    await expect(page.locator('#startupLoader')).toBeHidden();
+    await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+
+    const settingsButton = page.locator('#zionHudSettingsBtn');
+    await expect(settingsButton).toBeVisible({ timeout: 20_000 });
+    const buttonBounds = await settingsButton.boundingBox();
+    if (!buttonBounds) throw new Error('Expected the Zion settings button to be visible.');
+    const touchX = buttonBounds.x + buttonBounds.width / 2;
+    const touchY = buttonBounds.y + buttonBounds.height * 0.3;
+    const hitTargetButtonId = await page.evaluate(({ x, y }) =>
+      document.elementFromPoint(x, y)?.closest('button')?.id, { x: touchX, y: touchY });
+    expect(hitTargetButtonId).toBe('zionHudSettingsBtn');
+
+    await page.touchscreen.tap(touchX, touchY);
+    await expect(page.locator('#appSettingsDialog')).toBeVisible();
+  });
 });
 
 test('opens the tactical campaign from the mobile story dock and moves Moses on the canvas', async ({ page }) => {

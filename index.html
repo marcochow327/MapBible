@@ -725,15 +725,16 @@
             <span class="progress-checklist-intro-line">點一下書卷標記整卷已讀；整卷已讀時再點可取消。</span>
             <span class="progress-checklist-intro-mobile">按住滑鼠拖曳可連續選取一段書卷。長按書卷可逐章修正。</span>
             <span class="progress-checklist-intro-desktop">按住滑鼠拖曳可連續選取一段書卷。長按書卷，或按 Shift+Enter，可逐章修正。</span>
-            <span class="progress-checklist-intro-spacer" aria-hidden="true"></span>
-            <span class="progress-checklist-intro-line">完成後按右下「儲存進度」套用；「關閉」會放棄修改。</span>
-            <span class="progress-checklist-intro-line">每章獎勵只領取一次，取消勾選不會扣回已領取的獎勵。</span>
         </p>
         <div id="progressBookChecklist" class="progress-book-groups"></div>
     </section>
     <p id="progressChecklistFeedback" class="progress-checklist-feedback" role="status" aria-live="polite"></p>
     <section id="progressChapterEditorView" hidden>
-        <p class="progress-checklist-intro">按住滑鼠拖曳可連續選取一段章節。勾選已讀章節後按「儲存進度」返回書卷清單；再按一次儲存才會套用。按「關閉」會放棄修改；取消勾選不會扣回已領取的獎勵。</p>
+        <p class="progress-checklist-intro">
+            <span class="progress-checklist-intro-line">按住滑鼠拖曳可連續選取一段章節。</span>
+            <span class="progress-checklist-intro-line">勾選後按「儲存進度」返回書卷清單；再按一次儲存才會套用。</span>
+            <span class="progress-checklist-intro-line">按「關閉」會放棄修改。</span>
+        </p>
         <div class="progress-checklist-book-status">
             <span id="progressChecklistSummary">已讀 0 章</span>
         </div>
@@ -777,22 +778,22 @@
             <div class="app-settings-audio-control">
                 <label class="app-settings-toggle">
                     <input id="settingSfxEnabled" type="checkbox" checked>
-                    <span data-i18n="settings.sfxToggle">互動音效（點擊、讀經、升級、答題）</span>
+                    <span data-i18n="settings.sfxToggle">互動音效</span>
                 </label>
                 <label class="app-settings-slider">
                     <span class="app-settings-sr-only" data-i18n="settings.sfxVolume">音效音量</span>
-                    <input id="settingSfxVolume" type="range" min="0" max="100" value="70">
+                    <input id="settingSfxVolume" type="range" min="0" max="100" value="50">
                     <button id="settingSfxTestBtn" type="button" class="app-settings-mini-btn" data-i18n="settings.sfxTest">試聽音效</button>
                 </label>
             </div>
             <div class="app-settings-audio-control">
                 <label class="app-settings-toggle">
-                    <input id="settingBgmEnabled" type="checkbox">
-                    <span data-i18n="settings.bgmToggle">背景音樂（柔和琴聲循環）</span>
+                    <input id="settingBgmEnabled" type="checkbox" checked>
+                    <span data-i18n="settings.bgmToggle">背景音樂</span>
                 </label>
                 <label class="app-settings-slider">
                     <span class="app-settings-sr-only" data-i18n="settings.bgmVolume">背景音樂音量</span>
-                    <input id="settingBgmVolume" type="range" min="0" max="100" value="35">
+                    <input id="settingBgmVolume" type="range" min="0" max="100" value="50">
                 </label>
             </div>
         </div>
@@ -871,6 +872,7 @@
                 <li>敘利亞與埃及行省圖徵分別見 OHM <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a>、<a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>；兩者未附歷史文獻來源，地圖中標示為較低可信度。完整來源審查與未採用候選資料見 <code>docs/1. geo.md</code>。</li>
                 <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>；本專案採用 Wikidata 來源的座標，資料集採 CC BY 4.0。</li>
                 <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> 採 BSD-2-Clause；Leaflet.markercluster 及 PapaParse 採 MIT。</li>
+                <li>配樂：<a href="https://opengameart.org/content/peaceful-music" target="_blank" rel="noopener noreferrer">《小確幸》（September）</a>，Eliot Corley（ChaosIsHarmony），採 <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>；遊戲版降低音量、加入淡入淡出並重新編碼。音效：artisticdude 的 <a href="https://opengameart.org/content/rpg-sound-pack" target="_blank" rel="noopener noreferrer">RPG Sound Pack</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a>）。</li>
                 <li>隨附聖經譯本的來源及再散布授權仍待確認；請勿假設其為公有領域或可自由再散布。</li>
                 <li>本儲存庫目前未提供專案程式碼的整體授權聲明。</li>
             </ul>
@@ -886,6 +888,7 @@
                 <li>The Syria and Egypt province features are OHM relations <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a> and <a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>; neither includes a historical bibliography, so both are marked lower-confidence. See <code>docs/1. geo.md</code> for the full source review and rejected candidates.</li>
                 <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>; this project uses Wikidata-sourced coordinates. The dataset is licensed CC BY 4.0.</li>
                 <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> is BSD-2-Clause; Leaflet.markercluster and PapaParse are MIT.</li>
+                <li>Music: <a href="https://opengameart.org/content/peaceful-music" target="_blank" rel="noopener noreferrer">Little Happiness (September)</a> by Eliot Corley from ChaosIsHarmony, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>; attenuated, faded, and re-encoded for the game. Sounds: <a href="https://opengameart.org/content/rpg-sound-pack" target="_blank" rel="noopener noreferrer">RPG Sound Pack</a> by artisticdude (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a>).</li>
                 <li>Sources and redistribution terms for bundled Bible translations remain to be confirmed. Do not assume they are public domain or freely redistributable.</li>
                 <li>This repository does not currently declare an overall license for its own source code.</li>
             </ul>

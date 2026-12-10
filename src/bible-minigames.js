@@ -99,6 +99,7 @@ function renderQuestion() {
     hintBtn.textContent = '📖 提示';
     hintBtn.setAttribute('aria-label', '提示：前往相關經文');
     hintBtn.onclick = () => {
+        window.mapBibleAudio?.playSfx?.('quiz-hint');
         window.closeZionPanels();
         window.jumpToBible(book, chapter, verse);
     };
@@ -208,7 +209,10 @@ function initializeBibleMiniGames() {
     panel.querySelectorAll('.progress-minigame-tab').forEach(tab => {
         tab.addEventListener('click', () => void loadNextQuestion(tab.dataset.gameMode));
     });
-    document.getElementById('miniGameNext').addEventListener('click', () => void loadNextQuestion());
+    document.getElementById('miniGameNext').addEventListener('click', () => {
+        window.mapBibleAudio?.playSfx?.('quiz-next');
+        void loadNextQuestion();
+    });
 
     const loadOnOpen = () => {
         if (panel.hidden) return;
