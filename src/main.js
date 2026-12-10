@@ -28,7 +28,7 @@ let bundledLocationsReady = false;
 let liveLocationsReady = false;
 const STARTUP_TIMEOUT_DELAY_MS = 15000;
 const STARTUP_PROGRESS_STORAGE_KEY = 'mapbible-startup-step-timings-v1';
-const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
+const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'figureAssets', 'ready'];
 const STARTUP_PROGRESS_FALLBACK_ESTIMATE_MS = 1000;
 const ZION_3D_PRELOAD_DELAY_MS = 4000;
 const ZION_3D_PRELOAD_IDLE_TIMEOUT_MS = 8000;
@@ -2760,6 +2760,7 @@ function loadStartupProgressStepEstimates() {
 
 function updateStartupProgressFromTiming() {
     if (!startupProgressStepEstimates) return;
+    if (startupProgressCurrentStepId === 'figureAssets') return;
 
     const basemapStepIndex = STARTUP_PROGRESS_STEP_IDS.indexOf('basemap');
     let basemapElapsedMs = 0;
@@ -2889,6 +2890,7 @@ function hideStartupLoader() {
     const loader = document.getElementById('startupLoader');
     completeStartupProgressStep('ready');
     if (loader) loader.classList.add('hidden');
+    window.mapBibleProgress?.preloadRemainingFigureModels?.();
     if (!performance.getEntriesByName('mapbible:app-ready').length) {
         performance.mark('mapbible:app-ready');
         offerPageTour(mode);
@@ -2999,9 +3001,25 @@ async function initializeMapBibleApp() {
             changeMode(initialLandingMode);
         }
         completeStartupProgressStep('landing');
+        beginStartupProgressStep('figureAssets');
+        const startupMsg = document.getElementById('startupMessage');
+        if (startupMsg) startupMsg.textContent = '正在載入角色模型與貼圖，請稍候…';
+        try {
+            if (typeof window.mapBibleProgress?.preloadFigureModels !== 'function') {
+                throw new Error('角色模型預載功能尚未就緒');
+            }
+            await window.mapBibleProgress.preloadFigureModels((loaded, total) => {
+                if (startupMsg) startupMsg.textContent = `正在載入角色模型與貼圖（${loaded}/${total}）…`;
+                updateStartupProgress(Math.max(startupProgressDisplayedPercent, 27 + loaded / total * 72));
+            });
+        } catch (figurePreloadError) {
+            console.error('角色模型或貼圖預載失敗：', figurePreloadError);
+            showStartupError('角色模型或貼圖載入失敗，請檢查網路連線後按重新載入。');
+            return;
+        }
+        completeStartupProgressStep('figureAssets');
         beginStartupProgressStep('ready');
         if (initialLandingMode === 'progress') {
-            const startupMsg = document.getElementById('startupMessage');
             if (startupMsg) startupMsg.textContent = '3D 聖城載入中，請稍候…';
             try {
                 if (typeof window.loadZion3DScene !== 'function') {

@@ -2152,6 +2152,33 @@ function getBiblicalFiguresState() {
     });
 }
 
+function getStartupFigurePreloadOrder(figures) {
+    const bookOrder = new Map(BIBLE_BOOKS.map((book, index) => [book.name, index]));
+    return figures
+        .map((figure, index) => ({ figure, index }))
+        .sort((left, right) => {
+            if (left.figure.unlocked !== right.figure.unlocked) {
+                return Number(right.figure.unlocked) - Number(left.figure.unlocked);
+            }
+
+            const leftHasProgress = left.figure.currentCount > 0;
+            const rightHasProgress = right.figure.currentCount > 0;
+            if (leftHasProgress !== rightHasProgress) {
+                return Number(rightHasProgress) - Number(leftHasProgress);
+            }
+            if (leftHasProgress) {
+                const leftRemaining = Math.max(0, left.figure.requiredCount - left.figure.currentCount);
+                const rightRemaining = Math.max(0, right.figure.requiredCount - right.figure.currentCount);
+                if (leftRemaining !== rightRemaining) return leftRemaining - rightRemaining;
+            }
+
+            const leftBookOrder = bookOrder.get(left.figure.book) ?? Number.MAX_SAFE_INTEGER;
+            const rightBookOrder = bookOrder.get(right.figure.book) ?? Number.MAX_SAFE_INTEGER;
+            return leftBookOrder - rightBookOrder || left.index - right.index;
+        })
+        .map(({ figure }) => figure.id);
+}
+
 function upgradeLandmark(landmarkId) {
     const landmark = CITY_LANDMARKS.find(item => item.id === landmarkId);
     const status = document.getElementById('progressLandmarksStatus');
@@ -3691,6 +3718,9 @@ function collectActiveTime() {
     if (readingProgress.activeSeconds % 5 === 0) renderReadingProgress();
 }
 
+let backgroundFigurePreloadIds = [];
+let backgroundFigurePreloadScheduled = false;
+
 window.mapBibleProgress = {
     openProgressChecklist,
     waitForFigureUnlockReveals,
@@ -3755,6 +3785,44 @@ window.mapBibleProgress = {
     },
     getBiblicalFigures() {
         return getBiblicalFiguresState();
+    },
+    async preloadFigureModels(onProgress = () => {}) {
+        const prioritizedFigureIds = getStartupFigurePreloadOrder(getBiblicalFiguresState());
+        const startupFigureIds = prioritizedFigureIds.slice(0, 5);
+        const { preloadTcgGlbCharacterAssets } = await import('./tcg-glb-preview.js');
+        await preloadTcgGlbCharacterAssets(startupFigureIds, onProgress, 4);
+        backgroundFigurePreloadIds = prioritizedFigureIds.slice(startupFigureIds.length);
+    },
+    preloadRemainingFigureModels() {
+        if (backgroundFigurePreloadScheduled || backgroundFigurePreloadIds.length === 0 ||
+            typeof window.requestIdleCallback !== 'function') return;
+        backgroundFigurePreloadScheduled = true;
+
+        const scheduleNextBatch = () => {
+            if (backgroundFigurePreloadIds.length === 0) return;
+            window.requestIdleCallback(deadline => {
+                if (deadline.timeRemaining() < 5) {
+                    scheduleNextBatch();
+                    return;
+                }
+                void preloadNextBatch();
+            });
+        };
+
+        const preloadNextBatch = async () => {
+            const batch = backgroundFigurePreloadIds.slice(0, 2);
+            try {
+                const { preloadTcgGlbCharacterAssets } = await import('./tcg-glb-preview.js');
+                await preloadTcgGlbCharacterAssets(batch, undefined, 2);
+            } catch (error) {
+                console.error('Unable to preload the next background batch of character models.', error);
+                return;
+            }
+            backgroundFigurePreloadIds = backgroundFigurePreloadIds.slice(batch.length);
+            scheduleNextBatch();
+        };
+
+        scheduleNextBatch();
     },
     recordMiniGameReward(options) {
         return recordMiniGameReward(options);

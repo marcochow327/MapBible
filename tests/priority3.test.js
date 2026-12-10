@@ -3258,7 +3258,8 @@ test('new figure unlocks show the Bible Adventure card back before the character
     const stage = descendants.find(node => node.className === 'figure-unlock-stage');
     const styles = readProjectFile('src/styles/main.css');
     assert.match(styles, /\.figure-unlock-overlay\s*\{[^}]*background:\s*rgba\(0, 0, 0, 0\.92\);[^}]*animation:\s*figure-unlock-overlay-in 1s/s);
-    assert.match(styles, /\.figure-unlock-card\s*\{[^}]*animation:\s*figure-unlock-card-pop 0\.5s[^;]* 1s both;/s);
+    assert.match(styles, /\.figure-unlock-card\s*\{[^}]*animation:\s*figure-unlock-card-pop 1s[^;]* 1s both;/s);
+    assert.match(styles, /@keyframes figure-unlock-card-pop\s*\{\s*from\s*\{\s*opacity:\s*1;\s*transform:\s*translateY\(110vh\) scale\(1\) rotateZ\(0\);/s);
     const dismissButton = descendants.find(node => node.className === 'figure-unlock-dismiss');
     const skipButton = descendants.find(node => node.className === 'figure-unlock-skip');
     const shareActions = descendants.find(node => node.className === 'figure-unlock-share-actions');
@@ -5417,7 +5418,7 @@ test('startup loader shows accessible percentage progress', () => {
         vm.createContext(sandbox);
         vm.runInContext(
             `const STARTUP_PROGRESS_STORAGE_KEY = 'mapbible-startup-step-timings-v1';
-            const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
+            const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'figureAssets', 'ready'];
             const STARTUP_PROGRESS_FALLBACK_ESTIMATE_MS = 1000;
             let startupProgressStepsCompleted = 0;
             let startupProgressCurrentStepId = null;
@@ -5443,9 +5444,9 @@ test('startup loader shows accessible percentage progress', () => {
         };
     }
 
-    const steps = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
-    const durations = [500, 1500, 2000, 250, 750];
-    const expectedPercents = [0, 0, 99, 99, 100];
+    const steps = ['vendor', 'appMap', 'basemap', 'landing', 'figureAssets', 'ready'];
+    const durations = [500, 1500, 2000, 250, 750, 750];
+    const expectedPercents = [0, 0, 26, 27, 28, 100];
     const firstLoad = createProgressHarness();
     let elapsedMs = 0;
     steps.forEach((stepId, index) => {
@@ -5463,10 +5464,9 @@ test('startup loader shows accessible percentage progress', () => {
         elapsedMs += durations[index];
         firstLoad.setNow(elapsedMs);
         firstLoad.sandbox.testCompleteStartupProgressStep(stepId);
-        const expectedPercent = index === 2 ? 26 : index === 3 ? 27 : expectedPercents[index];
-        assert.equal(firstLoad.attributes['aria-valuenow'], String(expectedPercent));
-        assert.equal(firstLoad.fill.style.width, `${expectedPercent}%`);
-        assert.equal(firstLoad.label.textContent, `${expectedPercent}%`);
+        assert.equal(firstLoad.attributes['aria-valuenow'], String(expectedPercents[index]));
+        assert.equal(firstLoad.fill.style.width, `${expectedPercents[index]}%`);
+        assert.equal(firstLoad.label.textContent, `${expectedPercents[index]}%`);
     });
 
     const storedTimings = JSON.parse(firstLoad.storage['mapbible-startup-step-timings-v1']);
@@ -5551,6 +5551,53 @@ test('startup loader waits for slow loads and only reloads when requested', () =
     assert.equal(reloadCount, 0, 'the timeout handler should never reload by itself');
     retryButton.onclick();
     assert.equal(reloadCount, 1, 'the user can still manually retry');
+});
+
+test('startup character preload prioritizes unlocked and in-progress figures', () => {
+    const source = readProjectFile('src/reading-progress.js');
+    const functionStart = source.indexOf('function getStartupFigurePreloadOrder(');
+    const functionEnd = source.indexOf('\nfunction upgradeLandmark(', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'figure preload priority helper should be present');
+
+    const sandbox = {
+        BIBLE_BOOKS: [
+            { name: '創世記' },
+            { name: '出埃及記' },
+            { name: '利未記' },
+            { name: '民數記' },
+            { name: '約書亞記' },
+            { name: '路得記' },
+            { name: '撒母耳記上' }
+        ]
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${source.slice(functionStart, functionEnd)}
+        globalThis.testGetStartupFigurePreloadOrder = getStartupFigurePreloadOrder;`,
+        sandbox
+    );
+
+    const figures = [
+        { id: 'abraham', book: '創世記', currentCount: 0, requiredCount: 5, unlocked: false },
+        { id: 'adam', book: '利未記', currentCount: 6, requiredCount: 8, unlocked: false },
+        { id: 'eve', book: '民數記', currentCount: 0, requiredCount: 6, unlocked: false },
+        { id: 'noah', book: '約書亞記', currentCount: 0, requiredCount: 9, unlocked: false },
+        { id: 'sarah', book: '路得記', currentCount: 3, requiredCount: 4, unlocked: false },
+        { id: 'isaac', book: '撒母耳記上', currentCount: 5, requiredCount: 6, unlocked: false }
+    ];
+    const freshFigures = figures.map(figure => ({ ...figure, currentCount: 0, unlocked: false }));
+    assert.deepEqual(
+        sandbox.testGetStartupFigurePreloadOrder(freshFigures).slice(0, 5),
+        ['abraham', 'adam', 'eve', 'noah', 'sarah'],
+        'a new reader should preload figures in Bible-book order'
+    );
+
+    figures[3].unlocked = true;
+    assert.deepEqual(
+        sandbox.testGetStartupFigurePreloadOrder(figures).slice(0, 5),
+        ['noah', 'sarah', 'isaac', 'adam', 'abraham'],
+        'unlocked figures and books nearest to their threshold should move forward'
+    );
 });
 
 test('optional offline cache waits for idle and cancels when a preference changes', () => {

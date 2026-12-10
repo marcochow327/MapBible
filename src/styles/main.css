@@ -7219,7 +7219,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     cursor: pointer;
     perspective: 1400px;
     filter: drop-shadow(0 1.1rem 2rem rgba(0, 0, 0, 0.55));
-    animation: figure-unlock-card-pop 0.5s cubic-bezier(0.22, 0.68, 0, 1) 1s both;
+    animation: figure-unlock-card-pop 1s cubic-bezier(0.22, 0.68, 0, 1) 1s both;
 }
 
 .figure-unlock-card:focus-visible {
@@ -7536,7 +7536,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 }
 
 @keyframes figure-unlock-card-pop {
-    from { opacity: 0; transform: translateY(85vh) scale(0.9) rotateZ(-3deg); }
+    from { opacity: 1; transform: translateY(110vh) scale(1) rotateZ(0); }
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -8407,7 +8407,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     background: #fbfaf6;
     box-shadow: 0 1.5rem 3.25rem rgba(0, 0, 0, 0.48), 0 0.35rem 0.9rem rgba(236, 196, 123, 0.18);
     color: #263a38;
-    transform: perspective(1200px) rotateX(1deg) rotateY(-0.75deg);
+    transform: perspective(1200px) rotateX(1deg) rotateY(-0.75deg) scale(0.9);
     transform-style: preserve-3d;
 }
 
@@ -8722,6 +8722,14 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     .share-modal__card {
         width: min(107.5vw, 27.5rem, 40dvh);
         max-height: 71dvh;
+    }
+}
+
+@media (min-width: 768px) {
+    .share-modal__card {
+        width: min(88vw, 27.5rem, 36dvh);
+        max-height: 64dvh;
+        transform: perspective(1200px) rotateX(1deg) rotateY(-0.75deg) scale(1.2);
     }
 }
 

@@ -30,6 +30,7 @@ declare global {
   interface Window {
     bibleFamilyTree?: Array<{ personID: string }>;
     changeMode?: (mode: string) => void;
+    mapBibleProgress?: { getBiblicalFigures: () => Array<{ id: string }> };
   }
 }
 
@@ -194,6 +195,35 @@ async function routeReferenceFeeds(page: Page, isOnline: () => boolean) {
   });
 }
 
+test('preloads five priority figure models before startup and the rest in the background', async ({ page }) => {
+  test.setTimeout(90_000);
+  await routeReferenceFeeds(page, () => false);
+  const loadedFigureModels = new Set<string>();
+  page.on('response', response => {
+    const url = new URL(response.url());
+    if (url.pathname.includes('/asset/zion3d/characters/') && url.pathname.endsWith('.glb') && response.ok()) {
+      loadedFigureModels.add(url.pathname);
+    }
+  });
+
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 60_000 });
+  const priorityIds = ['abraham', 'adam', 'eve', 'noah', 'sarah'];
+  expect(priorityIds.every(id =>
+    [...loadedFigureModels].some(path => path.endsWith(`/characters/${id}.glb`))
+  )).toBe(true);
+
+  const figurePaths = await page.evaluate(() =>
+    window.mapBibleProgress?.getBiblicalFigures()
+      .map(({ id }) => `/asset/zion3d/characters/${id}.glb`) ?? []
+  );
+  expect(figurePaths).toHaveLength(40);
+  await expect.poll(
+    () => figurePaths.filter(path => loadedFigureModels.has(path)).length,
+    { timeout: 30_000 }
+  ).toBe(40);
+});
+
 test.describe('first visit reading progress', () => {
   test.use({ firstVisit: true, firstVisitProgress: true });
 
@@ -201,7 +231,19 @@ test.describe('first visit reading progress', () => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 450, height: 739 });
     await routeReferenceFeeds(page, () => false);
+    const loadedFigureModels = new Set<string>();
+    page.on('response', response => {
+      const url = new URL(response.url());
+      if (url.pathname.includes('/asset/zion3d/characters/') && url.pathname.endsWith('.glb') && response.ok()) {
+        loadedFigureModels.add(url.pathname);
+      }
+    });
     await page.goto('/');
+    await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 60_000 });
+    const startupPriorityIds = ['abraham', 'adam', 'eve', 'noah', 'sarah'];
+    expect(startupPriorityIds.every(id =>
+      [...loadedFigureModels].some(path => path.endsWith(`/characters/${id}.glb`))
+    )).toBe(true);
     const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
     const sync = page.getByRole('dialog', { name: '登入以同步讀經進度' });
     const tour = page.locator('#mapTour');
@@ -318,6 +360,7 @@ test.describe('first visit reading progress', () => {
         const shareStatus = reveal.locator('.figure-unlock-share-status');
         const character = reveal.locator('.figure-unlock-glb-canvas');
         await expect(character).toHaveClass(/is-ready/, { timeout: 15_000 });
+        await expect(character).toHaveAttribute('data-textures-ready', '1');
         await expect(character).toHaveAttribute('data-props-ready', '1');
         await expect.poll(() => character.evaluate((canvas: HTMLCanvasElement) => {
           const context = canvas.getContext('2d');
@@ -370,11 +413,16 @@ test.describe('first visit reading progress', () => {
           const icon = element.querySelector<HTMLElement>('.share-modal__action-icon')!.getBoundingClientRect();
           const action = element.querySelector<HTMLButtonElement>('.share-modal__action')!;
           const actionStyle = getComputedStyle(action);
+          const cardTransform = new DOMMatrix(
+            getComputedStyle(element.querySelector<HTMLElement>('.share-modal__card')!).transform
+          );
+          const cardScale = Math.hypot(cardTransform.m11, cardTransform.m12, cardTransform.m13);
           const poster = element.querySelector<HTMLImageElement>('.share-modal__poster')!;
           return {
             viewportHeight: window.innerHeight,
             cardWithinViewport: card.left >= 0 && card.right <= window.innerWidth &&
               card.top >= 0 && card.bottom <= window.innerHeight,
+            cardScale,
             iconWidth: icon.width,
             iconHeight: icon.height,
             actionBarScrolls: actionBar.scrollWidth > actionBar.clientWidth,
@@ -388,6 +436,21 @@ test.describe('first visit reading progress', () => {
           };
         });
         expect(modalLayout.cardWithinViewport).toBe(true);
+        expect(modalLayout.cardScale).toBeCloseTo(0.9, 2);
+        await page.setViewportSize({ width: 1280, height: 900 });
+        const desktopCard = shareModal.locator('.share-modal__card');
+        const desktopModalLayout = await desktopCard.evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          const transform = new DOMMatrix(getComputedStyle(element).transform);
+          return {
+            scale: Math.hypot(transform.m11, transform.m12, transform.m13),
+            withinViewport: rect.left >= 0 && rect.right <= window.innerWidth &&
+              rect.top >= 0 && rect.bottom <= window.innerHeight,
+          };
+        });
+        expect(desktopModalLayout.scale).toBeCloseTo(1.2, 2);
+        expect(desktopModalLayout.withinViewport).toBe(true);
+        await page.setViewportSize({ width: 450, height: 739 });
         expect(modalLayout.iconWidth).toBe(20);
         expect(modalLayout.iconHeight).toBe(20);
         expect(modalLayout.actionBarScrolls).toBe(false);
@@ -496,6 +559,15 @@ test.describe('first visit reading progress', () => {
       await expect(sync).toBeHidden();
       await expect(tour).toBeHidden();
     }
+
+    const figurePaths = await page.evaluate(() =>
+      window.mapBibleProgress?.getBiblicalFigures()
+        .map(({ id }) => `/asset/zion3d/characters/${id}.glb`) ?? []
+    );
+    await expect.poll(
+      () => figurePaths.filter(path => loadedFigureModels.has(path)).length,
+      { timeout: 30_000 }
+    ).toBe(figurePaths.length);
 
     await expect(sync).toBeVisible();
     await expect(tour).toBeHidden();

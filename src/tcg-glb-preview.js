@@ -88,6 +88,39 @@ function loadCharacterTemplate(figureId) {
     return promise;
 }
 
+export async function preloadTcgGlbCharacterAssets(figureIds, onProgress = () => {}, concurrency = 4) {
+    if (!Array.isArray(figureIds) || figureIds.length === 0 ||
+        figureIds.some(figureId => typeof figureId !== 'string' || !figureId)) {
+        throw new Error('A non-empty list of character IDs is required for preload.');
+    }
+    if (!Number.isInteger(concurrency) || concurrency < 1) {
+        throw new Error('Character preload concurrency must be a positive integer.');
+    }
+
+    const uniqueFigureIds = [...new Set(figureIds)];
+    const failures = [];
+    let nextIndex = 0;
+    let completed = 0;
+    const loadNext = async () => {
+        while (nextIndex < uniqueFigureIds.length) {
+            const figureId = uniqueFigureIds[nextIndex];
+            nextIndex += 1;
+            const gltf = await loadCharacterTemplate(figureId);
+            if (!gltf || !gltf.parser?.json?.images?.length) {
+                failures.push(figureId);
+            }
+            completed += 1;
+            onProgress(completed, uniqueFigureIds.length);
+        }
+    };
+
+    const workerCount = Math.min(concurrency, uniqueFigureIds.length);
+    await Promise.all(Array.from({ length: workerCount }, loadNext));
+    if (failures.length > 0) {
+        throw new Error(`Character GLB or embedded texture preload failed: ${failures.join(', ')}`);
+    }
+}
+
 function loadPropTemplate(propId) {
     if (propTemplateCache.has(propId)) return Promise.resolve(propTemplateCache.get(propId));
     if (propLoadingPromises.has(propId)) return propLoadingPromises.get(propId);
@@ -279,6 +312,7 @@ function createPreviewSlot(canvas, idx, animationMode = 'ambient', onReady = nul
         propsLoading: false,
         propsLoaded: false,
         instance: null,
+        textureCount: 0,
         loading: false,
         visible: false,
         phase: idx * 0.85,
@@ -349,14 +383,16 @@ function loadPreviewSlot(slot) {
                 }
                 return;
             }
+            slot.textureCount = gltf.parser?.json?.images?.length || 0;
+            if (slot.textureCount === 0) {
+                throw new Error(`Character model "${slot.figureId}" contains no embedded textures.`);
+            }
             slot.instance = prepareCharacterInstance(gltf);
             if (cardPropsEnabled) await loadPreviewProps(slot);
             if (!slot.canvas.isConnected) {
                 activeSlots.delete(slot.canvas);
                 return;
             }
-            slot.canvas.classList.add('is-ready');
-            slot.onReady?.();
             if (!rafId) rafId = requestAnimationFrame(tick);
         })
         .catch((error) => {
@@ -409,6 +445,11 @@ function tick(nowMs) {
         if (ctx) {
             ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
             ctx.drawImage(sharedRenderer.domElement, 0, 0, CANVAS_W, CANVAS_H);
+        }
+        if (!slot.canvas.classList.contains('is-ready')) {
+            slot.canvas.dataset.texturesReady = String(slot.textureCount);
+            slot.canvas.classList.add('is-ready');
+            slot.onReady?.();
         }
     }
 
