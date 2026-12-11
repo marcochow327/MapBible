@@ -398,6 +398,8 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(preCachedMapDeclaration, 'PRE_CACHED_MAP_DATA should be declared');
     const preCachedFigureDeclaration = worker.match(/const PRE_CACHED_FIGURE_ASSETS = \[([\s\S]*?)\];/);
     assert.ok(preCachedFigureDeclaration, 'PRE_CACHED_FIGURE_ASSETS should be declared');
+    const preCachedZion3DDeclaration = worker.match(/const PRE_CACHED_ZION3D_ASSETS = \[([\s\S]*?)\];/);
+    assert.ok(preCachedZion3DDeclaration, 'PRE_CACHED_ZION3D_ASSETS should be declared');
     const optionalOfflineDeclaration = worker.match(/const PRE_CACHED_OFFLINE_ASSETS = \[([\s\S]*?)\];/);
     assert.ok(optionalOfflineDeclaration, 'PRE_CACHED_OFFLINE_ASSETS should be declared');
 
@@ -411,6 +413,10 @@ test('the production service worker keeps offline downloads optional and precach
     );
     const preCachedFigureAssets = Array.from(
         preCachedFigureDeclaration[1].matchAll(/["']([^"']+)["']/g),
+        match => match[1]
+    );
+    const preCachedZion3DAssets = Array.from(
+        preCachedZion3DDeclaration[1].matchAll(/["']([^"']+)["']/g),
         match => match[1]
     );
     const optionalOfflineAssets = Array.from(
@@ -464,6 +470,8 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(optionalOfflineAssets.includes('/json/kjv.json'));
     assert.ok(!optionalOfflineAssets.includes('/json/wlc.json'));
     assert.ok(!optionalOfflineAssets.includes('/json/ognt.json'));
+    assert.ok(preCachedZion3DAssets.includes('/asset/zion3d/nature/cow.glb'));
+    assert.ok(preCachedZion3DAssets.includes('/asset/zion3d/nature/sheep.glb'));
     assert.ok(!optionalOfflineAssets.some(asset => asset.startsWith('/asset/zion3d/props/')),
         'prop GLBs must stream on demand rather than flood PRE_CACHED_OFFLINE_ASSETS');
     assert.ok(worker.includes('const OFFLINE_CACHE_BASE_BUDGET = 35 * 1024 * 1024;'));
@@ -485,7 +493,10 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(worker.includes('.then(removeOfflineAccessAssets)'));
     assert.ok(worker.includes('/asset/zion3d/characters/'));
     assert.ok(worker.includes('/asset/zion3d/props/'));
+    assert.ok(worker.includes('/asset/zion3d/nature/'));
     assert.ok(worker.includes('const isZion3DModel = isLocalResource'));
+    const main = readProjectFile('src/main.js');
+    assert.match(main, /if \(event\.data\.status === 'ready'\)\s*\{\s*window\.mapBibleZion3D\?\.sync\?\.\(\);\s*\}/);
     assert.ok(worker.includes('SATELLITE_TILE_URL_PREFIX'));
     assert.ok(worker.includes('SATELLITE_TILE_PATH_PREFIX'));
 });

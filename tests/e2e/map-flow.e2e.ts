@@ -2591,8 +2591,16 @@ test('opens Hebrew and Greek Strong entries from downloaded original texts', asy
   await page.locator('#col-ognt .verse-line-1 .bible-original-word').first().click();
   await expect(page.locator('#bibleStrongLexiconDialog')).toContainText('Strong G976');
   await expect(page.locator('#bibleStrongLexiconDialog')).toContainText('詞義：書卷');
-  await expect(page.locator('#bibleStrongLexiconDialog .bible-strong-verse-word').first()).toContainText('Βίβλος');
-  expect(await page.locator('#bibleStrongLexiconDialog .bible-strong-verse-word').count()).toBeGreaterThan(1);
+  const greekVerseWords = page.locator('#bibleStrongLexiconDialog .bible-strong-verse-word');
+  await expect(greekVerseWords.first()).toContainText('Βίβλος');
+  await expect(greekVerseWords.nth(1)).toContainText('γενέσεως');
+  expect(await greekVerseWords.count()).toBeGreaterThan(1);
+  const greekWordPositions = await greekVerseWords.evaluateAll(words =>
+    words.slice(0, 2).map(word => word.getBoundingClientRect().left)
+  );
+  expect(greekWordPositions[0]).toBeLessThan(greekWordPositions[1]);
+  await expect(page.locator('#bibleStrongLexiconDialog .bible-strong-verse-grid'))
+    .toHaveCSS('direction', 'ltr');
 });
 
 test('copies one or all open translations from a long-pressed verse', async ({ page }) => {

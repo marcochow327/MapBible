@@ -1766,7 +1766,7 @@ function openBibleStrongDictionary(originalWord, version, verseIndex, clickedWor
     heading.textContent = '全節 Strong 詞義';
     const wordGrid = document.createElement('div');
     wordGrid.className = 'bible-strong-verse-grid';
-    wordGrid.dir = 'rtl';
+    wordGrid.dir = version === 'wlc' ? 'rtl' : 'ltr';
     wordGrid.setAttribute('aria-label', '本節逐詞 Strong 詞義');
 
     const sourceWords = originalVerse.match(/\S+/gu) || [];

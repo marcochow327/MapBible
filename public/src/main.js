@@ -625,6 +625,9 @@ function initializeOfflineAccessControl() {
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', event => {
             if (event.data?.type !== 'OFFLINE_ACCESS_STATUS') return;
+            if (event.data.status === 'ready') {
+                window.mapBibleZion3D?.sync?.();
+            }
             const status = document.getElementById('offlineAccessStatus');
             if (!status) return;
             const completed = Number(event.data.completed);

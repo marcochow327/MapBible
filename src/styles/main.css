@@ -5277,8 +5277,15 @@ ol.bible-chat-list {
     max-height: none;
     overflow-y: auto;
     padding: 0.15rem 0.15rem 0.35rem;
-    direction: rtl;
     overscroll-behavior: contain;
+}
+
+.bible-strong-verse-grid[dir="rtl"] {
+    direction: rtl;
+}
+
+.bible-strong-verse-grid[dir="ltr"] {
+    direction: ltr;
 }
 
 .bible-strong-verse-word {

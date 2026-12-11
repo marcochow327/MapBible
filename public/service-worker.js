@@ -93,7 +93,9 @@ const PRE_CACHED_ZION3D_ASSETS = [
   '/asset/zion3d/textures/terrain_diff.jpg',
   '/asset/zion3d/textures/terrain_nor.jpg',
   '/asset/zion3d/textures/terrain_rough.jpg',
+  '/asset/zion3d/nature/cow.glb',
   '/asset/zion3d/nature/donkey.glb',
+  '/asset/zion3d/nature/sheep.glb',
   '/asset/zion3d/nature/olive_tree.glb',
   '/asset/zion3d/nature/olive_tree_2.glb',
   '/asset/zion3d/nature/cypress_tree.glb',
@@ -612,7 +614,8 @@ self.addEventListener('fetch', (event) => {
     && url.pathname.endsWith('.json');
   const isZion3DModel = isLocalResource
     && (url.pathname.startsWith('/asset/zion3d/characters/')
-      || url.pathname.startsWith('/asset/zion3d/props/'))
+      || url.pathname.startsWith('/asset/zion3d/props/')
+      || url.pathname.startsWith('/asset/zion3d/nature/'))
     && url.pathname.endsWith('.glb');
   const isOfflineAccessAsset = isLocalResource
     && (OFFLINE_ACCESS_ASSETS.includes(url.pathname) || isTranslation || isZion3DModel);
