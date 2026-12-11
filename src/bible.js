@@ -4,6 +4,8 @@ const repoName = 'MapBible';
 const branch = 'main';
 let isFirstTimeBible = true; // 新增這行
 const bibleCache = Object.create(null);
+const bibleStrongDataCache = Object.create(null);
+const bibleStrongDataPromises = Object.create(null);
 let bibleHighlightMode = null; // 'people' | 'locations' | null
 
 // 核心配置：改為 'local' 以避免 GitHub 404 エラー
@@ -13,13 +15,34 @@ const CONFIG = {
     localBase: './json/' // 或者是 'bible/'，視乎你的資料夾命名
 };
 
-// 定義四個版本對應的檔案名稱
+const BIBLE_VERSION_CACHE_NAME = 'mapbible-bible-versions-v1';
 const fileMap = {
     'bbe': 'bbe.json',
     'cuv': 'cuv.json',
     'kjv': 'kjv.json',
-    'ncv': 'ncv.json'
+    'ncv': 'ncv.json',
+    'wlc': 'wlc.json',
+    'ognt': 'ognt.json'
 };
+const BIBLE_STRONG_MAP_FILES = {
+    wlc: 'wlc-strongs-map.json',
+    ognt: 'ognt-strongs-map.json'
+};
+const BIBLE_STRONG_LEXICON_FILE = 'strongs-lexicon.json';
+const BIBLE_STRONG_TRANSLATION_FILE = 'translation.json';
+const BIBLE_VERSION_OPTIONS = [
+    { id: 'cuv', label: '和合本', testament: 'both', script: 'chinese' },
+    { id: 'kjv', label: 'KJV', testament: 'both', script: 'latin' },
+    { id: 'ncv', label: '新譯本', testament: 'both', script: 'chinese' },
+    { id: 'bbe', label: 'BBE', testament: 'both', script: 'latin' },
+    { id: 'wlc', label: 'WLC 希伯來文', testament: 'OT', script: 'hebrew' },
+    { id: 'ognt', label: 'OpenGNT 希臘文', testament: 'NT', script: 'greek' }
+];
+const MAX_BIBLE_VERSION_TABS = 4;
+const MAX_MOBILE_BIBLE_VERSION_TABS = 2;
+const MOBILE_BIBLE_VERSION_QUERY = '(max-width: 767px)';
+const bibleVersionTabs = ['cuv', 'kjv'];
+let draggedBibleVersionTab = null;
 
 /**
  * 統一的路徑獲取函數
@@ -28,6 +51,11 @@ const fileMap = {
  */
 function getJsonUrl(version) {
     const fileName = fileMap[version];
+    if (!fileName) throw new Error(`Unknown Bible version: ${version}`);
+    return getJsonAssetUrl(fileName);
+}
+
+function getJsonAssetUrl(fileName) {
     // 優先檢查 CONFIG 裡的模式
     if (CONFIG.biblemode === 'local') {
         return `${CONFIG.localBase}${fileName}`;
@@ -42,7 +70,7 @@ let bibleState = {
 	CNname: "創世記",
     currentChapter: 1,
     currentVerse: 1,
-    activeVersions: ['cuv']
+    activeVersions: ['cuv', 'kjv']
 };
 let activeBibleTestament = 'OT';
 let bibleViewMode = 'scripture';
@@ -261,6 +289,17 @@ async function loadBibleVersionData(version) {
     const fileName = fileMap[version];
     if (!fileName) throw new Error(`Unknown Bible version: ${version}`);
 
+    const cachedResponse = await getCachedBibleVersionResponse(version);
+    if (cachedResponse) {
+        const cachedData = await cachedResponse.json();
+        if (!isValidBibleVersionData(cachedData)) {
+            throw new Error(`Invalid cached Bible data for ${version}`);
+        }
+        bibleCache[version] = cachedData;
+        refreshOfflineVersionIndicators();
+        return cachedData;
+    }
+
     const urls = CONFIG.biblemode === 'local'
         ? [getJsonUrl(version)]
         : [getJsonUrl(version), `${CONFIG.localBase}${fileName}`];
@@ -282,7 +321,7 @@ async function loadBibleVersionData(version) {
             }
             if (!response.ok) throw new Error(`Failed to load ${version} from ${url}`);
             const data = await response.json();
-            if (!Array.isArray(data)) throw new Error(`Invalid Bible data for ${version}`);
+            if (!isValidBibleVersionData(data)) throw new Error(`Invalid Bible data for ${version}`);
             bibleCache[version] = data;
             refreshOfflineVersionIndicators();
             return data;
@@ -294,43 +333,452 @@ async function loadBibleVersionData(version) {
     throw lastError;
 }
 
-async function refreshOfflineVersionIndicators() {
-    const indicators = document.querySelectorAll('[data-offline-status]');
-    if (!indicators.length) return;
+function isValidBibleVersionData(data) {
+    return Array.isArray(data) && data.every(book =>
+        typeof book?.id === 'string' &&
+        Array.isArray(book.chapters) &&
+        book.chapters.every(chapter =>
+            Array.isArray(chapter) && chapter.every(verse => typeof verse === 'string')
+        )
+    );
+}
 
-    if (!('caches' in window)) {
-        indicators.forEach(indicator => {
-            indicator.textContent = '不可用';
-            indicator.dataset.offlineAvailable = 'false';
-            indicator.classList.add('text-stone-500');
-        });
-        return;
+async function getCachedBibleVersionResponse(version) {
+    if (!('caches' in window)) return null;
+    const url = new URL(getJsonUrl(version), document.baseURI);
+    return window.caches.match(url.href, { ignoreVary: true });
+}
+
+function getBibleVersionAssetNames(version) {
+    const assets = [fileMap[version]];
+    const strongMapFile = BIBLE_STRONG_MAP_FILES[version];
+    if (strongMapFile) assets.push(strongMapFile, BIBLE_STRONG_LEXICON_FILE, BIBLE_STRONG_TRANSLATION_FILE);
+    return assets;
+}
+
+async function getCachedBibleAssetResponse(fileName) {
+    if (!('caches' in window)) return null;
+    const url = new URL(getJsonAssetUrl(fileName), document.baseURI);
+    return window.caches.match(url.href, { ignoreVary: true });
+}
+
+async function loadBibleJsonAsset(fileName) {
+    const cachedResponse = await getCachedBibleAssetResponse(fileName);
+    if (cachedResponse) return cachedResponse.json();
+
+    const urls = CONFIG.biblemode === 'local'
+        ? [getJsonAssetUrl(fileName)]
+        : [`${CONFIG.githubBase}${fileName}`, `${CONFIG.localBase}${fileName}`];
+    let lastError;
+
+    for (const url of urls) {
+        try {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`Failed to load ${fileName} from ${url}`);
+            return await response.json();
+        } catch (error) {
+            lastError = error;
+        }
     }
 
+    throw lastError;
+}
+
+function isValidBibleStrongWordMap(data) {
+    return data?.formatVersion === 1 &&
+        data.books &&
+        typeof data.books === 'object' &&
+        !Array.isArray(data.books);
+}
+
+function isValidBibleStrongLexicon(data) {
+    return data?.formatVersion === 1 &&
+        data.entries &&
+        typeof data.entries === 'object' &&
+        !Array.isArray(data.entries);
+}
+
+function isValidBibleStrongTranslationData(data) {
+    if (window.BibleStrongTranslation?.isValid) {
+        return window.BibleStrongTranslation.isValid(data);
+    }
+    throw new Error('Strong translation runtime is not loaded');
+}
+
+async function loadBibleStrongData(version) {
+    if (bibleStrongDataCache[version]) return bibleStrongDataCache[version];
+    if (!BIBLE_STRONG_MAP_FILES[version]) {
+        throw new Error(`No Strong word map is available for ${version}`);
+    }
+    if (!bibleStrongDataPromises[version]) {
+        bibleStrongDataPromises[version] = Promise.all([
+            loadBibleJsonAsset(BIBLE_STRONG_MAP_FILES[version]),
+            loadBibleJsonAsset(BIBLE_STRONG_LEXICON_FILE),
+            loadBibleJsonAsset(BIBLE_STRONG_TRANSLATION_FILE)
+        ]).then(([wordMap, lexicon, translations]) => {
+            if (!isValidBibleStrongWordMap(wordMap)) {
+                throw new Error(`Invalid Strong word map for ${version}`);
+            }
+            if (!isValidBibleStrongLexicon(lexicon)) {
+                throw new Error('Invalid Strong lexicon data');
+            }
+            if (!isValidBibleStrongTranslationData(translations)) {
+                throw new Error('Invalid Strong translation data');
+            }
+            const data = { wordMap, lexicon, translations };
+            bibleStrongDataCache[version] = data;
+            return data;
+        }).catch(error => {
+            delete bibleStrongDataPromises[version];
+            throw error;
+        });
+    }
+    return bibleStrongDataPromises[version];
+}
+
+async function downloadBibleVersion(version) {
+    const fileName = fileMap[version];
+    if (!fileName) throw new Error(`Unknown Bible version: ${version}`);
+    if (!('caches' in window)) {
+        throw new Error('此瀏覽器不支援譯本離線儲存。');
+    }
+
+    const assets = await Promise.all(getBibleVersionAssetNames(version).map(async assetName => {
+        const url = new URL(getJsonAssetUrl(assetName), document.baseURI);
+        const response = await fetch(url.href, { cache: 'reload' });
+        if (!response.ok) {
+            throw new Error(`Failed to download ${assetName} (${response.status})`);
+        }
+        const data = await response.clone().json();
+        if (assetName === fileName && !isValidBibleVersionData(data)) {
+            throw new Error(`Invalid Bible data for ${version}`);
+        }
+        if (assetName === BIBLE_STRONG_MAP_FILES[version] && !isValidBibleStrongWordMap(data)) {
+            throw new Error(`Invalid Strong word map for ${version}`);
+        }
+        if (assetName === BIBLE_STRONG_LEXICON_FILE && !isValidBibleStrongLexicon(data)) {
+            throw new Error('Invalid Strong lexicon data');
+        }
+        if (assetName === BIBLE_STRONG_TRANSLATION_FILE && !isValidBibleStrongTranslationData(data)) {
+            throw new Error('Invalid Strong translation data');
+        }
+        return { assetName, url, response, data };
+    }));
+    const cache = await window.caches.open(BIBLE_VERSION_CACHE_NAME);
+    await Promise.all(assets.map(({ url, response }) => cache.put(url.href, response.clone())));
+    bibleCache[version] = assets.find(asset => asset.assetName === fileName).data;
+    if (BIBLE_STRONG_MAP_FILES[version]) {
+        bibleStrongDataCache[version] = {
+            wordMap: assets.find(asset => asset.assetName === BIBLE_STRONG_MAP_FILES[version]).data,
+            lexicon: assets.find(asset => asset.assetName === BIBLE_STRONG_LEXICON_FILE).data,
+            translations: assets.find(asset => asset.assetName === BIBLE_STRONG_TRANSLATION_FILE).data
+        };
+        bibleStrongDataPromises[version] = Promise.resolve(bibleStrongDataCache[version]);
+    }
+    await refreshOfflineVersionIndicators();
+    return bibleCache[version];
+}
+
+async function refreshOfflineVersionIndicators() {
     try {
-        await Promise.all(Array.from(indicators, async indicator => {
-            const version = indicator.dataset.offlineStatus;
-            const fileName = fileMap[version];
-            if (!fileName) {
-                throw new Error(`Unknown Bible version status: ${version}`);
+        const buttons = Array.from(document.querySelectorAll('[data-download-bible-version]'));
+        await Promise.all(buttons.map(async button => {
+            const version = button.dataset.downloadBibleVersion;
+            if (!('caches' in window)) {
+                button.textContent = '不支援下載';
+                button.disabled = true;
+                button.dataset.offlineAvailable = 'false';
+                return;
             }
 
-            const url = new URL(`${CONFIG.localBase}${fileName}`, document.baseURI);
-            const cached = await caches.match(url.href, { ignoreVary: true });
-            indicator.textContent = cached ? '離線可用' : '未快取';
-            indicator.dataset.offlineAvailable = String(Boolean(cached));
-            indicator.classList.toggle('text-emerald-700', Boolean(cached));
-            indicator.classList.toggle('text-stone-500', !cached);
+            const assetResponses = await Promise.all(
+                getBibleVersionAssetNames(version).map(getCachedBibleAssetResponse)
+            );
+            const cached = assetResponses.every(Boolean);
+            button.textContent = cached ? '已下載' : '下載';
+            button.disabled = cached;
+            button.dataset.offlineAvailable = String(cached);
+            button.title = cached
+                ? `${BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.label || version} 已保存供離線閱讀`
+                : `下載並保存${BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.label || version}`;
+            button.setAttribute('aria-label', `${cached ? '已下載' : '下載'}${BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.label || version}`);
         }));
     } catch (error) {
         console.error('無法檢查譯本離線狀態', error);
-        indicators.forEach(indicator => {
-            indicator.textContent = '狀態未知';
-            delete indicator.dataset.offlineAvailable;
-            indicator.classList.remove('text-emerald-700');
-            indicator.classList.add('text-stone-500');
-        });
     }
+}
+
+async function downloadSelectedBibleVersion(version, button) {
+    if (!version || !button) return;
+    button.disabled = true;
+    button.textContent = '下載中…';
+    button.removeAttribute('title');
+    try {
+        await downloadBibleVersion(version);
+        await loadBibleContent();
+    } catch (error) {
+        console.error(`無法下載聖經譯本 ${version}`, error);
+        button.textContent = '重試下載';
+        button.title = String(error?.message || error);
+        button.setAttribute('aria-label', `重試下載${BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.label || version}`);
+        button.disabled = false;
+    }
+}
+
+function getBibleVersionOptionsForTestament() {
+    return BIBLE_VERSION_OPTIONS.filter(option =>
+        option.testament === 'both' || option.testament === activeBibleTestament
+    );
+}
+
+function isMobileBibleVersionLayout() {
+    return window.matchMedia(MOBILE_BIBLE_VERSION_QUERY).matches;
+}
+
+function ensureMobileBibleVersionSlots() {
+    const availableVersions = getBibleVersionOptionsForTestament();
+    const availableIds = new Set(availableVersions.map(option => option.id));
+    const preferredIds = ['cuv', 'kjv', ...availableVersions.map(option => option.id)];
+
+    for (let slot = 0; slot < MAX_MOBILE_BIBLE_VERSION_TABS; slot++) {
+        const currentVersion = bibleVersionTabs[slot];
+        const otherVersion = bibleVersionTabs[slot === 0 ? 1 : 0];
+        if (availableIds.has(currentVersion) && currentVersion !== otherVersion) continue;
+
+        const replacement = preferredIds.find(version =>
+            availableIds.has(version) &&
+            !bibleVersionTabs.some((openVersion, index) => index !== slot && openVersion === version)
+        );
+        if (!replacement) throw new Error('Unable to find a distinct Bible version for mobile');
+        if (slot < bibleVersionTabs.length) {
+            bibleVersionTabs[slot] = replacement;
+        } else {
+            bibleVersionTabs.push(replacement);
+        }
+    }
+}
+
+function renderMobileBibleVersionSelectors(selectors) {
+    const versionOptions = getBibleVersionOptionsForTestament();
+    selectors.forEach((selector, slot) => {
+        selector.replaceChildren();
+        versionOptions.forEach(info => {
+            const option = document.createElement('option');
+            option.value = info.id;
+            option.textContent = info.label;
+            option.disabled = bibleVersionTabs.some((version, index) =>
+                index !== slot && index < MAX_MOBILE_BIBLE_VERSION_TABS && version === info.id
+            );
+            selector.appendChild(option);
+        });
+        selector.value = bibleVersionTabs[slot];
+    });
+}
+
+function selectMobileBibleVersion(slot, version) {
+    const info = BIBLE_VERSION_OPTIONS.find(option => option.id === version);
+    if (!info) throw new Error(`Unknown Bible version: ${version}`);
+    if (info.testament !== 'both' && info.testament !== activeBibleTestament) {
+        throw new Error(`${info.label} is unavailable for ${activeBibleTestament}`);
+    }
+    if (bibleVersionTabs[1 - slot] === version) {
+        throw new Error(`${info.label} is already selected in the other mobile selector`);
+    }
+
+    const existingIndex = bibleVersionTabs.indexOf(version);
+    if (existingIndex >= MAX_MOBILE_BIBLE_VERSION_TABS) {
+        bibleVersionTabs[existingIndex] = bibleVersionTabs[slot];
+    }
+    bibleVersionTabs[slot] = version;
+    renderBibleVersionTabs();
+    loadBibleContent();
+}
+
+function getDisplayedBibleVersionTabs() {
+    return isMobileBibleVersionLayout()
+        ? bibleVersionTabs.slice(0, MAX_MOBILE_BIBLE_VERSION_TABS)
+        : [...bibleVersionTabs];
+}
+
+function reorderBibleVersionTabs(sourceVersion, targetVersion) {
+    if (sourceVersion === targetVersion || isMobileBibleVersionLayout()) return;
+
+    const sourceIndex = bibleVersionTabs.indexOf(sourceVersion);
+    const targetIndex = bibleVersionTabs.indexOf(targetVersion);
+    if (sourceIndex < 0 || targetIndex < 0) return;
+
+    bibleVersionTabs.splice(sourceIndex, 1);
+    bibleVersionTabs.splice(targetIndex > sourceIndex ? targetIndex - 1 : targetIndex, 0, sourceVersion);
+    renderBibleVersionTabs();
+    loadBibleContent();
+}
+
+function clearBibleVersionTabDragState() {
+    draggedBibleVersionTab = null;
+    document.querySelectorAll('.bible-version-tab.is-dragging, .bible-version-tab.is-drop-target')
+        .forEach(tab => tab.classList.remove('is-dragging', 'is-drop-target'));
+}
+
+function renderBibleVersionTabs() {
+    const tabs = document.getElementById('bibleVersionTabs');
+    const mobileSelectors = [
+        document.getElementById('bibleVersionMobilePrimary'),
+        document.getElementById('bibleVersionMobileCompare')
+    ];
+    const addButton = document.getElementById('addBibleVersionTab');
+    const addMenu = document.getElementById('bibleVersionAddMenu');
+    if (!tabs || mobileSelectors.some(selector => !selector) || !addButton || !addMenu) return;
+
+    const isMobile = isMobileBibleVersionLayout();
+    if (isMobile) ensureMobileBibleVersionSlots();
+    renderMobileBibleVersionSelectors(mobileSelectors);
+    addButton.setAttribute('aria-label', isMobile ? '下載譯本' : '新增或下載譯本');
+    addMenu.setAttribute('aria-label', isMobile ? '下載譯本' : '新增或下載譯本');
+
+    tabs.replaceChildren();
+    bibleVersionTabs.forEach(version => {
+        const info = BIBLE_VERSION_OPTIONS.find(option => option.id === version);
+        if (!info) throw new Error(`Unknown Bible version tab: ${version}`);
+
+        const tab = document.createElement('div');
+        tab.className = 'bible-version-tab';
+        tab.dataset.version = version;
+        tab.draggable = !isMobile;
+        tab.title = isMobile ? '' : '拖曳以重新排列譯本';
+        tab.addEventListener('dragstart', event => {
+            if (isMobile || event.target.closest('.bible-version-tab-close')) {
+                event.preventDefault();
+                return;
+            }
+            draggedBibleVersionTab = version;
+            tab.classList.add('is-dragging');
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', version);
+            }
+        });
+        tab.addEventListener('dragover', event => {
+            if (isMobile || !draggedBibleVersionTab || draggedBibleVersionTab === version) return;
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            tab.classList.add('is-drop-target');
+        });
+        tab.addEventListener('dragleave', () => tab.classList.remove('is-drop-target'));
+        tab.addEventListener('drop', event => {
+            if (isMobile) return;
+            event.preventDefault();
+            const sourceVersion = draggedBibleVersionTab || event.dataTransfer?.getData('text/plain');
+            clearBibleVersionTabDragState();
+            if (sourceVersion) reorderBibleVersionTabs(sourceVersion, version);
+        });
+        tab.addEventListener('dragend', clearBibleVersionTabDragState);
+
+        const focusButton = document.createElement('button');
+        focusButton.type = 'button';
+        focusButton.className = 'bible-version-tab-label';
+        focusButton.textContent = info.label;
+        focusButton.setAttribute('aria-label', `前往${info.label}`);
+        focusButton.addEventListener('click', () => {
+            document.getElementById(`col-${version}`)?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'nearest',
+                inline: 'nearest'
+            });
+        });
+
+        const closeButton = document.createElement('button');
+        closeButton.type = 'button';
+        closeButton.className = 'bible-version-tab-close';
+        closeButton.textContent = '×';
+        closeButton.setAttribute('aria-label', `關閉${info.label}分頁`);
+        closeButton.addEventListener('click', () => removeBibleVersionTab(version));
+
+        tab.append(focusButton, closeButton);
+        tabs.appendChild(tab);
+    });
+
+    const versionOptions = getBibleVersionOptionsForTestament();
+    addButton.hidden = versionOptions.length === 0;
+    addMenu.replaceChildren();
+    addMenu.hidden = true;
+    addMenu.classList.toggle('is-mobile', isMobile);
+    addButton.setAttribute('aria-expanded', 'false');
+    versionOptions.forEach(info => {
+        const row = document.createElement('div');
+        row.className = 'bible-version-menu-item';
+
+        const isOpen = bibleVersionTabs.includes(info.id);
+        const versionName = document.createElement('span');
+        versionName.className = 'bible-version-name';
+        versionName.textContent = info.label;
+
+        const addOption = document.createElement('button');
+        addOption.type = 'button';
+        addOption.className = 'bible-version-add-option';
+        addOption.textContent = info.label;
+        addOption.hidden = isMobile;
+        addOption.disabled = isOpen || bibleVersionTabs.length >= MAX_BIBLE_VERSION_TABS;
+        addOption.title = isOpen
+            ? `${info.label}已開啟`
+            : addOption.disabled
+                ? `最多同時開啟 ${MAX_BIBLE_VERSION_TABS} 個譯本`
+                : `新增${info.label}分頁`;
+        addOption.addEventListener('click', () => addBibleVersionTab(info.id));
+
+        const downloadButton = document.createElement('button');
+        downloadButton.type = 'button';
+        downloadButton.className = 'bible-version-download';
+        downloadButton.dataset.downloadBibleVersion = info.id;
+        downloadButton.setAttribute('aria-label', `下載${info.label}`);
+        downloadButton.textContent = '下載';
+
+        row.append(versionName, addOption, downloadButton);
+        addMenu.appendChild(row);
+    });
+    refreshOfflineVersionIndicators();
+}
+
+function toggleBibleVersionAddMenu() {
+    const menu = document.getElementById('bibleVersionAddMenu');
+    const button = document.getElementById('addBibleVersionTab');
+    if (!menu || !button || button.hidden) return;
+    menu.hidden = !menu.hidden;
+    button.setAttribute('aria-expanded', String(!menu.hidden));
+}
+
+function closeBibleVersionAddMenu() {
+    const menu = document.getElementById('bibleVersionAddMenu');
+    const button = document.getElementById('addBibleVersionTab');
+    if (!menu || !button) return;
+    menu.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+}
+
+function addBibleVersionTab(version) {
+    const info = BIBLE_VERSION_OPTIONS.find(option => option.id === version);
+    if (!info) throw new Error(`Unknown Bible version: ${version}`);
+    if (info.testament !== 'both' && info.testament !== activeBibleTestament) {
+        throw new Error(`${info.label} is unavailable for ${activeBibleTestament}`);
+    }
+    if (bibleVersionTabs.includes(version)) {
+        throw new Error(`${info.label} is already open`);
+    }
+    if (bibleVersionTabs.length >= MAX_BIBLE_VERSION_TABS) {
+        throw new Error(`A maximum of ${MAX_BIBLE_VERSION_TABS} Bible versions can be open`);
+    }
+
+    bibleVersionTabs.push(version);
+    renderBibleVersionTabs();
+    loadBibleContent();
+}
+
+function removeBibleVersionTab(version) {
+    const index = bibleVersionTabs.indexOf(version);
+    if (index < 0) throw new Error(`Bible version tab is not open: ${version}`);
+    bibleVersionTabs.splice(index, 1);
+    bibleState.activeVersions = [...bibleVersionTabs];
+    renderBibleVersionTabs();
+    loadBibleContent();
 }
 
 // 初始化：綁定按鈕事件
@@ -340,16 +788,44 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnBook) btnBook.onclick = () => toggleDropdown(1);
     if (btnChapter) btnChapter.onclick = () => toggleDropdown(2);
+    const strongLexiconDialog = document.getElementById('bibleStrongLexiconDialog');
+    strongLexiconDialog?.addEventListener('click', event => {
+        if (event.target === strongLexiconDialog) strongLexiconDialog.close();
+    });
     document.getElementById('btnSelectOldTestament')?.addEventListener('click', () => selectBibleTestament('OT'));
     document.getElementById('btnSelectNewTestament')?.addEventListener('click', () => selectBibleTestament('NT'));
     document.getElementById('btnBibleScriptureMode')?.addEventListener('click', () => setBibleViewMode('scripture'));
     document.getElementById('btnBibleInformationMode')?.addEventListener('click', () => setBibleViewMode('information'));
     document.getElementById('btnBibleBookInformationTab')?.addEventListener('click', () => setBibleInformationTab('book'));
     document.getElementById('btnBibleChapterInformationTab')?.addEventListener('click', () => setBibleInformationTab('chapter'));
+    document.getElementById('bibleVersionMobilePrimary')?.addEventListener('change', event => {
+        selectMobileBibleVersion(0, event.target.value);
+    });
+    document.getElementById('bibleVersionMobileCompare')?.addEventListener('change', event => {
+        selectMobileBibleVersion(1, event.target.value);
+    });
+    document.getElementById('addBibleVersionTab')?.addEventListener('click', toggleBibleVersionAddMenu);
+    document.getElementById('bibleVersionAddMenu')?.addEventListener('click', event => {
+        const button = event.target.closest('[data-download-bible-version]');
+        if (button) {
+            closeBibleVersionAddMenu();
+            downloadSelectedBibleVersion(button.dataset.downloadBibleVersion, button);
+        }
+    });
+    document.addEventListener('pointerdown', event => {
+        const menu = document.getElementById('bibleVersionAddMenu');
+        const button = document.getElementById('addBibleVersionTab');
+        if (!menu || menu.hidden || menu.contains(event.target) || button?.contains(event.target)) return;
+        closeBibleVersionAddMenu();
+    });
     updateBibleTestamentButtons();
     updateBibleViewModeButtons();
     updateBibleInformationTabButtons();
     refreshOfflineVersionIndicators();
+    window.matchMedia(MOBILE_BIBLE_VERSION_QUERY).addEventListener('change', () => {
+        renderBibleVersionTabs();
+        if (bibleViewMode === 'scripture') loadBibleContent();
+    });
 });
 
 window.addEventListener('online', refreshOfflineVersionIndicators);
@@ -389,23 +865,20 @@ function toggleDropdown(level) {
 
 function renderBookList() {
     const container = document.getElementById('menuBookSelection');
-    
-    let html = `
-        <h3 class="text-lg font-bold mb-6 text-stone-700 border-b border-stone-300 pb-3">選擇經卷</h3>
-    `;
 
-    BIBLE_BOOK_GROUPS.forEach(group => {
-        const books = group.books.filter(shortName =>
+    const groups = BIBLE_BOOK_GROUPS.map(group => ({
+        ...group,
+        books: group.books.filter(shortName =>
             getBookTestament(getFullBookName(shortName)) === activeBibleTestament
-        );
-        if (books.length === 0) return;
+        )
+    })).filter(group => group.books.length > 0);
 
+    const renderGroup = group => {
         // 從 group.color 中取出主色，自動生成淺色版本給按鈕
         const mainColorClass = group.color;                    // 分類標題顏色
         const lightColorClass = group.color.replace('100', '50').replace('800', '700'); // 按鈕淺色
-
-        html += `
-            <div class="mb-7">
+        return `
+            <section class="bible-book-category mb-7" data-book-group="${group.title}">
                 <!-- 分類標題 -->
                 <div class="flex items-center gap-3 mb-4">
                     <div class="h-px flex-1 bg-gradient-to-r from-transparent via-stone-300 to-transparent"></div>
@@ -416,20 +889,28 @@ function renderBookList() {
                 </div>
                 
                 <!-- 經卷按鈕 -->
-                <div class="grid grid-cols-6 sm:grid-cols-6 md:grid-cols-8 gap-2.5">
-                    ${books.map(shortName => {
+                <div class="bible-book-grid grid grid-cols-6 gap-2.5">
+                    ${group.books.map(shortName => {
                         const fullName = getFullBookName(shortName);
                         return `
                             <button onclick="selectBook('${fullName}')" 
                                     class="h-11 border border-stone-200 rounded-2xl flex items-center justify-center bg-white hover:bg-amber-50 active:bg-amber-100 transition-all ${lightColorClass}">
-                                ${shortName}
+                                <span class="bible-book-name-full">${fullName}</span>
+                                <span class="bible-book-name-short">${shortName}</span>
                             </button>
                         `;
                     }).join('')}
                 </div>
-            </div>
+            </section>
         `;
-    });
+    };
+
+    container.classList.add('has-testament-book-columns');
+    const html = `
+        <div class="bible-book-category-grid">
+            <div class="bible-book-category-column">${groups.slice(0, -2).map(renderGroup).join('')}</div>
+            <div class="bible-book-category-column">${groups.slice(-2).map(renderGroup).join('')}</div>
+        </div>`;
 
     container.innerHTML = html;
 }
@@ -450,6 +931,7 @@ function updateBibleTestamentButtons() {
         button.setAttribute('aria-pressed', String(selected));
         button.classList.toggle('active', selected);
     });
+    renderBibleVersionTabs();
 }
 
 function selectBibleTestament(testament) {
@@ -457,11 +939,17 @@ function selectBibleTestament(testament) {
         throw new Error(`Unknown Bible testament: ${testament}`);
     }
 
+    const overlay = document.getElementById('bibleDropdownOverlay');
+    const bookPickerOpen = bibleState.level === 1 && overlay && !overlay.classList.contains('hidden');
+    if (testament === activeBibleTestament && bookPickerOpen) {
+        toggleDropdown(1);
+        return;
+    }
+
     activeBibleTestament = testament;
     updateBibleTestamentButtons();
 
-    const overlay = document.getElementById('bibleDropdownOverlay');
-    if (bibleState.level === 1 && overlay && !overlay.classList.contains('hidden')) {
+    if (bookPickerOpen) {
         renderBookList();
     } else {
         toggleDropdown(1);
@@ -506,11 +994,19 @@ function setBibleInformationTab(tab) {
     }
 }
 
+function closeBibleSearchResults() {
+    const panel = document.getElementById('bibleSearchFullResults');
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    panel.replaceChildren();
+}
+
 function setBibleViewMode(viewMode, { reloadScripture = true } = {}) {
     if (viewMode !== 'scripture' && viewMode !== 'information') {
         throw new Error(`Unknown Bible view mode: ${viewMode}`);
     }
 
+    closeBibleSearchResults();
     const previousMode = bibleViewMode;
     bibleViewMode = viewMode;
     document.body.classList.toggle('bible-information-active', viewMode === 'information');
@@ -1008,6 +1504,7 @@ function selectVerse(verse) {
  * @param {number|null} targetVerse - 若有傳入值則跳轉該節，若為 null 則沿用快取或初始值
  */
 async function loadBibleContent(targetVerse = null) {
+    closeBibleSearchResults();
     // --- 核心記憶邏輯 ---
     if (targetVerse !== null) {
         // 1. 如果有明確傳入目標（例如點擊搜尋結果或地圖），更新目前的紀錄
@@ -1027,52 +1524,92 @@ async function loadBibleContent(targetVerse = null) {
     if (!area) return;
     closeVerseCopyMenu();
 
-    // ... (讀取譯本設定與建立骨架，與原本代碼相同) ...
-    const checkboxes = document.querySelectorAll('#bibleVersionHeader input:checked');
-    bibleState.activeVersions = Array.from(checkboxes).map(i => i.value) || ['cuv'];
-
-    const versionNames = { 'cuv': '和合本', 'ncv': '新譯本', 'kjv': 'KJV', 'bbe': 'BBE' };
+    bibleState.activeVersions = getDisplayedBibleVersionTabs();
+    if (!bibleState.activeVersions.length) {
+        area.innerHTML = '<div class="bible-empty-tabs">請選擇要閱讀的譯本。</div>';
+        return;
+    }
 
     area.innerHTML = bibleState.activeVersions.map((v, index) => {
-        const displayName = versionNames[v.toLowerCase()] || v.toUpperCase();
+        const version = BIBLE_VERSION_OPTIONS.find(option => option.id === v);
+        const displayName = version?.label || v.toUpperCase();
         const completionMessages = getBibleChapterCompletionMessages(v);
-        const progressCheck = index === 0 ? `
+        const progressVersionIndex = isMobileBibleVersionLayout()
+            ? 0
+            : bibleState.activeVersions.length - 1;
+        const progressCheck = index === progressVersionIndex ? `
                     <label class="bible-progress-check" for="bibleChapterReadCheckbox">
                         <input id="bibleChapterReadCheckbox" type="checkbox" onchange="setBibleChapterRead(this.checked)">
                         <span>${completionMessages.markRead}</span>
                     </label>` : '';
         return `
-            <div class="bible-column">
+            <div class="bible-column" data-script="${version?.script || 'latin'}">
                 <div class="bible-header bible-header-with-progress font-bold sticky top-0 z-20">
-                    <span>${displayName}</span>${progressCheck}
+                    <div class="bible-column-title"><span>${displayName}</span></div>
+                    ${progressCheck}
                 </div>
-                <div id="col-${v}" class="p-5 space-y-5 flex-1 overflow-y-auto">讀取中...</div>
+                <div id="col-${v}" class="p-5 space-y-5 flex-1 overflow-y-auto" dir="${version?.script === 'hebrew' ? 'rtl' : 'ltr'}">讀取中...</div>
                 <div id="bibleChapterPull-${v}" class="bible-chapter-pull-indicator" aria-hidden="true">
                     <span class="bible-chapter-pull-label">${completionMessages.initial}</span>
                 </div>
             </div>`;
     }).join('');
+    refreshOfflineVersionIndicators();
     if (typeof window.updateBibleChapterProgress === 'function') window.updateBibleChapterProgress();
 
     try {
         const bookId = bibleState.currentBook;
         const chapterIdx = Math.max(0, (bibleState.currentChapter || 1) - 1);
 
-        // ... (Fetch JSON 資料，與原本代碼相同) ...
         const responses = await Promise.all(
-            bibleState.activeVersions.map(v => loadBibleVersionData(v))
+            bibleState.activeVersions.map(async version => {
+                const versionInfo = BIBLE_VERSION_OPTIONS.find(option => option.id === version);
+                if (versionInfo?.testament !== 'both' && versionInfo?.testament !== activeBibleTestament) {
+                    return { version, data: null, unavailable: true };
+                }
+                if (version !== 'cuv' && version !== 'kjv') {
+                    const cached = await getCachedBibleVersionResponse(version);
+                    if (!cached) return { version, data: null, unavailable: false };
+                }
+                return { version, data: await loadBibleVersionData(version), unavailable: false };
+            })
         );
 
         let renderedChapter = false;
-        responses.forEach((data, index) => {
-            const vTag = bibleState.activeVersions[index];
-            const col = document.getElementById(`col-${vTag}`);
-            if (!col) return;
+        for (const { version, data, unavailable } of responses) {
+            const col = document.getElementById(`col-${version}`);
+            if (!col) continue;
+            if (!data) {
+                const label = BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.label || version;
+                col.textContent = unavailable
+                    ? `${label}只適用${BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.testament === 'OT' ? '舊約' : '新約'}。`
+                    : `${label}尚未下載。請按「下載」保存此譯本。`;
+                col.classList.add('bible-version-not-downloaded');
+                continue;
+            }
+
+            let strongData = null;
+            let strongDataError = null;
+            if (BIBLE_STRONG_MAP_FILES[version]) {
+                try {
+                    strongData = await loadBibleStrongData(version);
+                } catch (error) {
+                    strongDataError = error;
+                    console.error(`無法載入 ${version} Strong 詞典資料`, error);
+                }
+            }
 
             let bookData = data.find(item => item.id.toLowerCase() === bookId.toLowerCase());
             if (bookData && bookData.chapters[chapterIdx]) {
                 const verses = bookData.chapters[chapterIdx];
                 const fragment = document.createDocumentFragment();
+                if (strongDataError) {
+                    const notice = document.createElement('p');
+                    notice.className = 'bible-strong-data-error';
+                    notice.setAttribute('role', 'status');
+                    notice.textContent = '原文字典資料未能載入；經文仍可閱讀，請重新載入或下載此譯本重試。';
+                    fragment.appendChild(notice);
+                }
                 verses.forEach((text, verseIndex) => {
                     const row = document.createElement('div');
                     row.className = `verse-row verse-line-${verseIndex + 1} p-1`;
@@ -1084,7 +1621,24 @@ async function loadBibleContent(targetVerse = null) {
 
                     const verseText = document.createElement('span');
                     verseText.className = 'verse-text text-stone-800';
-                    verseText.textContent = text;
+                    if (text) {
+                        const displayText = version === 'wlc' ? text.replace(/\?/gu, '־') : text;
+                        const wordIds = strongData?.wordMap.books[bookId]?.[chapterIdx]?.[verseIndex];
+                        if (wordIds) {
+                            appendBibleOriginalWords(
+                                verseText,
+                                displayText,
+                                wordIds,
+                                version,
+                                verseIndex
+                            );
+                        } else {
+                            verseText.textContent = displayText;
+                        }
+                    } else {
+                        verseText.textContent = '〔此底本未收錄此節〕';
+                        row.classList.add('bible-verse-unattested');
+                    }
                     setupVerseTextSelection(verseText);
 
                     row.append(number, verseText);
@@ -1104,7 +1658,7 @@ async function loadBibleContent(targetVerse = null) {
                 setupChapterCompletionPull(col);
                 renderedChapter = true;
             }
-        });
+        }
 
         // UI 同步
         const linksReady = processBibleLinks().catch(error => {
@@ -1128,6 +1682,146 @@ async function loadBibleContent(targetVerse = null) {
     } catch (err) {
         area.innerHTML = `<div class="p-10 text-red-600">載入失敗</div>`;
     }
+}
+
+function appendBibleOriginalWords(container, verseText, wordIds, version, verseIndex) {
+    const fragment = document.createDocumentFragment();
+    const normalizedVerseText = version === 'wlc'
+        ? String(verseText).replace(/\?/gu, '־')
+        : String(verseText);
+    const textSegments = normalizedVerseText.match(/\s+|[^\s]+/gu) || [];
+    let wordIndex = 0;
+    let displayWordIndex = 0;
+
+    textSegments.forEach(segment => {
+        if (/^\s+$/u.test(segment)) {
+            fragment.appendChild(document.createTextNode(segment));
+            return;
+        }
+
+        const sourceStrongIds = Array.isArray(wordIds[wordIndex]) ? wordIds[wordIndex] : [];
+        const maqafParts = version === 'wlc' ? segment.split('־') : [segment];
+        const hasAlignedMaqafParts = maqafParts.length > 1 &&
+            sourceStrongIds.length === maqafParts.length;
+        const visibleWords = hasAlignedMaqafParts ? maqafParts : [segment];
+        visibleWords.forEach((word, partIndex) => {
+            const strongIds = hasAlignedMaqafParts
+                ? [sourceStrongIds[partIndex]]
+                : sourceStrongIds;
+            if (!strongIds.length) {
+                fragment.appendChild(document.createTextNode(word));
+            } else {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'bible-original-word';
+                button.dataset.strongIds = strongIds.join(',');
+                button.textContent = word;
+                button.setAttribute('aria-label', `${word}，Strong ${strongIds.join(', ')}`);
+                const currentWordIndex = displayWordIndex;
+                button.addEventListener('click', event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openBibleStrongDictionary(word, version, verseIndex, currentWordIndex);
+                });
+                fragment.appendChild(button);
+            }
+            displayWordIndex++;
+            if (hasAlignedMaqafParts && partIndex < visibleWords.length - 1) {
+                fragment.appendChild(document.createTextNode('־'));
+            }
+        });
+        wordIndex++;
+    });
+
+    container.replaceChildren(fragment);
+}
+
+function openBibleStrongDictionary(originalWord, version, verseIndex, clickedWordIndex) {
+    const dialog = document.getElementById('bibleStrongLexiconDialog');
+    const reference = document.getElementById('bibleStrongLexiconReference');
+    const entriesContainer = document.getElementById('bibleStrongLexiconEntries');
+    if (!dialog || !reference || !entriesContainer) {
+        throw new Error('Strong lexicon dialog elements are missing');
+    }
+
+    const versionLabel = BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.label || version;
+    const bookId = bibleState.currentBook;
+    const chapterIndex = bibleState.currentChapter - 1;
+    const verseReference = `${bibleState.CNname} ${bibleState.currentChapter}:${verseIndex + 1}`;
+    const originalVerse = document.querySelector(
+        `#col-${version} .verse-line-${verseIndex + 1} .verse-text`
+    )?.textContent?.trim() || originalWord;
+    reference.textContent = `${verseReference} · ${versionLabel}`;
+    entriesContainer.replaceChildren();
+
+    const lexicon = bibleStrongDataCache[version]?.lexicon?.entries || {};
+    const wordIds = bibleStrongDataCache[version]?.wordMap?.books?.[bookId]?.[chapterIndex]?.[verseIndex] || [];
+    const section = document.createElement('section');
+    section.className = 'bible-strong-verse';
+    const originalVerseText = document.createElement('p');
+    originalVerseText.className = 'bible-strong-verse-original';
+    originalVerseText.dir = version === 'wlc' ? 'rtl' : 'ltr';
+    originalVerseText.textContent = originalVerse;
+    const heading = document.createElement('h3');
+    heading.textContent = '全節 Strong 詞義';
+    const wordGrid = document.createElement('div');
+    wordGrid.className = 'bible-strong-verse-grid';
+    wordGrid.dir = 'rtl';
+    wordGrid.setAttribute('aria-label', '本節逐詞 Strong 詞義');
+
+    const sourceWords = originalVerse.match(/\S+/gu) || [];
+    let sourceWordIndex = 0;
+    let displayWordIndex = 0;
+    sourceWords.forEach(segment => {
+        const sourceIds = Array.isArray(wordIds[sourceWordIndex]) ? wordIds[sourceWordIndex] : [];
+        const maqafParts = version === 'wlc' ? segment.split(/[־?]/u) : [segment];
+        const hasAlignedMaqafParts = maqafParts.length > 1 && sourceIds.length === maqafParts.length;
+        const displayWords = hasAlignedMaqafParts ? maqafParts : [segment];
+        displayWords.forEach((displayWord, partIndex) => {
+            const ids = hasAlignedMaqafParts ? [sourceIds[partIndex]] : sourceIds;
+            const article = document.createElement('article');
+            article.className = 'bible-strong-verse-word';
+            article.dir = version === 'wlc' ? 'rtl' : 'ltr';
+            if (displayWordIndex === clickedWordIndex) article.classList.add('is-selected');
+
+            const word = document.createElement('h4');
+            word.className = 'bible-strong-verse-word-text';
+            word.textContent = displayWord;
+            article.appendChild(word);
+
+            if (ids.length) {
+                ids.forEach(id => {
+                    const entry = lexicon[id];
+                    if (!entry) return;
+                    const strongId = document.createElement('p');
+                    strongId.className = 'bible-strong-lexicon-id';
+                    strongId.textContent = `Strong ${entry.strongId}`;
+                    const gloss = document.createElement('p');
+                    gloss.className = 'bible-strong-verse-word-gloss';
+                    gloss.textContent = `詞義：${window.BibleStrongTranslation.getGloss(
+                        bibleStrongDataCache[version]?.translations,
+                        id,
+                        entry.gloss
+                    )}`;
+                    article.append(strongId, gloss);
+                });
+            }
+            if (!ids.length || article.children.length === 1) {
+                const missingGloss = document.createElement('p');
+                missingGloss.className = 'bible-strong-verse-word-missing';
+                missingGloss.textContent = '沒有 Strong 詞條';
+                article.appendChild(missingGloss);
+            }
+            wordGrid.appendChild(article);
+            displayWordIndex++;
+        });
+        sourceWordIndex++;
+    });
+
+    section.append(originalVerseText, heading, wordGrid);
+    entriesContainer.appendChild(section);
+
+    if (!dialog.open) dialog.showModal();
 }
 
 function hasSelectedVerseText(row) {
@@ -1267,6 +1961,7 @@ function setupChapterCompletionPull(scrollContainer) {
     let startY = 0;
     let canPull = false;
     let pullDistance = 0;
+    let endHintActive = false;
     let mousePointerId = null;
     let wheelReleaseTimer = null;
     const completionThreshold = 58;
@@ -1277,9 +1972,9 @@ function setupChapterCompletionPull(scrollContainer) {
 
     const resetPull = () => {
         pullDistance = 0;
-        indicator.style.height = '0px';
+        indicator.style.height = endHintActive ? '' : '0px';
         indicator.classList.remove('is-pulling', 'is-ready', 'is-celebrating');
-        if (label) label.textContent = messages.initial;
+        if (label) label.textContent = endHintActive ? messages.scrolling : messages.initial;
     };
 
     const atChapterEnd = () =>
@@ -1291,7 +1986,21 @@ function setupChapterCompletionPull(scrollContainer) {
     };
 
     const updateEndHint = () => {
-        indicator.classList.toggle('is-at-end', atChapterEnd() && canCompleteChapter());
+        const canComplete = canCompleteChapter();
+        const distanceFromEnd = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight;
+        if (!canComplete) {
+            endHintActive = false;
+        } else if (distanceFromEnd <= 3) {
+            endHintActive = true;
+        } else if (distanceFromEnd > 48) {
+            endHintActive = false;
+        }
+
+        const showEndHint = endHintActive && canComplete;
+        indicator.classList.toggle('is-at-end', showEndHint);
+        if (label && !indicator.classList.contains('is-pulling') && !indicator.classList.contains('is-celebrating')) {
+            label.textContent = showEndHint ? messages.scrolling : messages.initial;
+        }
     };
 
     const updatePullDistance = distance => {
@@ -1616,7 +2325,7 @@ function buildVerseCopyText(row, copyAll) {
 
     return verseRows.map(verseRow => {
         const column = verseRow.closest('.bible-column');
-        const version = column?.querySelector('.bible-header')?.textContent.trim()
+        const version = column?.querySelector('.bible-column-title > span')?.textContent.trim()
             || column?.id.replace(/^col-/, '').toUpperCase()
             || '譯本';
         const text = verseRow.querySelector('.verse-text')?.textContent.trim();
@@ -1693,29 +2402,12 @@ function syncHighlight(vNum) {
 }
 
 function scrollToVerse(vNum) {
-    const target = document.querySelector(`.verse-line-${vNum}`);
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-}
-
-function updateBibleVersions() {
-    const checkboxes = document.querySelectorAll('#bibleVersionHeader input[type="checkbox"]');
-    
-    // 先統計目前真正被勾選的數量
-    let checkedCount = Array.from(checkboxes).filter(cb => cb.checked).length;
-
-    // 手機版限制：最多只能同時顯示 2 個譯本
-    if (window.innerWidth <= 767 && checkedCount > 2) {
-        // 找出所有已勾選的 checkbox（按照 DOM 順序）
-        const checkedBoxes = Array.from(checkboxes).filter(cb => cb.checked);
-        
-        // 取消「最早」的那一個，保留最新的兩個
-        if (checkedBoxes.length > 2) {
-            checkedBoxes[0].checked = false;   // 取消最早勾選的
-        }
-    }
-
-    // 重新載入經文
-    loadBibleContent();
+    const containers = document.querySelectorAll('.bible-column [id^="col-"]');
+    containers.forEach(container => {
+        prepareVerseScrollPadding(container);
+        centerVerseInContainer(container, vNum, 'smooth');
+    });
+    lastSyncedVerse = vNum;
 }
 
 function closeBibleMode() {
@@ -1723,22 +2415,27 @@ function closeBibleMode() {
     if (container) container.classList.remove('active');
 }
 
-// ====================== 大力滑動也穩定的同步捲動 ======================
-let syncTimer = null;
+// ====================== 同步譯本捲動 ======================
+let syncAnimationFrame = 0;
+let pendingSyncContainer = null;
 let lastSyncedVerse = null;
 
 function enableSyncScroll() {
     const containers = document.querySelectorAll('.bible-column [id^="col-"]');
-    
+
     containers.forEach(container => {
         container.onscroll = null;
-        
+        prepareVerseScrollPadding(container);
         container.addEventListener('scroll', () => {
-            if (syncTimer) clearTimeout(syncTimer);
-            
-            syncTimer = setTimeout(() => {
-                syncToDominantColumn(container);
-            }, 80);   // 80ms 延遲，讓快速滑動時只取最後位置
+            pendingSyncContainer = container;
+            if (syncAnimationFrame) return;
+            syncAnimationFrame = requestAnimationFrame(() => {
+                syncAnimationFrame = 0;
+                const activeContainer = pendingSyncContainer;
+                pendingSyncContainer = null;
+                if (!activeContainer) return;
+                syncToDominantColumn(activeContainer);
+            });
         }, { passive: true });
     });
 }
@@ -1782,18 +2479,51 @@ function getCurrentVisibleVerse(container) {
 }
 
 function jumpToVerse(container, verseNum) {
-    const target = container.querySelector(`.verse-line-${verseNum}`);
+    centerVerseInContainer(container, verseNum);
+}
+
+function prepareVerseScrollPadding(container) {
+    const verses = container.querySelectorAll('.verse-row');
+    if (verses.length === 0 || container.clientHeight === 0) return;
+
+    const styles = getComputedStyle(container);
+    const currentBottomPadding = Number.parseFloat(styles.paddingBottom) || 0;
+    const lastHeight = verses[verses.length - 1].getBoundingClientRect().height;
+    const bottomPadding = Math.max(currentBottomPadding, (container.clientHeight - lastHeight) / 2);
+    container.style.removeProperty('padding-top');
+    container.style.setProperty('padding-bottom', `${bottomPadding}px`, 'important');
+}
+
+function centerVerseInContainer(container, verseNum, behavior = 'instant') {
+    const anchorAtChapterStart = verseNum <= 4;
+    const target = container.querySelector(anchorAtChapterStart ? '.verse-line-1' : `.verse-line-${verseNum}`);
     if (!target) return;
 
-    // 使用 'auto' + 直接設定 scrollTop，避免 smooth 造成的過渡震動
     requestAnimationFrame(() => {
+        prepareVerseScrollPadding(container);
         const containerRect = container.getBoundingClientRect();
         const targetRect = target.getBoundingClientRect();
-        
-        const offset = (targetRect.top - containerRect.top) 
-                     - (containerRect.height - targetRect.height) / 2;
+        const viewportTop = containerRect.top + container.clientTop;
+        const targetTop = anchorAtChapterStart
+            ? Number.parseFloat(getComputedStyle(container).paddingTop) || 0
+            : (container.clientHeight - targetRect.height) / 2;
+        const offset = (targetRect.top - viewportTop) - targetTop;
+        const scrollTop = anchorAtChapterStart
+            ? 0
+            : Math.max(
+                0,
+                Math.min(container.scrollHeight - container.clientHeight, container.scrollTop + offset)
+            );
 
-        container.scrollTop = Math.max(0, container.scrollTop + offset);
+        if (behavior === 'smooth') {
+            container.scrollTo({ top: scrollTop, behavior });
+            return;
+        }
+
+        const previousScrollBehavior = container.style.scrollBehavior;
+        container.style.scrollBehavior = 'auto';
+        container.scrollTop = scrollTop;
+        container.style.scrollBehavior = previousScrollBehavior;
     });
 }
 
@@ -2109,7 +2839,7 @@ function warnAboutUnalignedBibleChapter(bookId, chapter) {
     const chapterKey = `${bookId}:${chapter}`;
     if (unalignedBibleChapterWarnings.has(chapterKey)) return;
 
-    console.warn(`Skipping ambiguous name matches because CUV/KJV verse counts differ in ${bookId} ${chapter}`);
+    console.warn(`Skipping ambiguous name matches because displayed and CUV/KJV verse counts differ in ${bookId} ${chapter}`);
     unalignedBibleChapterWarnings.add(chapterKey);
 }
 
@@ -2117,6 +2847,13 @@ function isAliasConfirmed(alias, anchorText, verseCountsAligned) {
     if (!alias.requiresCrossVersionConfirmation) return true;
     if (!verseCountsAligned || typeof anchorText !== 'string') return false;
     return alias.counterpartAliases.some(counterpart => nameAliasMatches(anchorText, counterpart));
+}
+
+function isAliasConfirmedAcrossTranslations(alias, cuvText, kjvText, verseCountsAligned) {
+    if (!alias.requiresCrossVersionConfirmation) return true;
+    if (!verseCountsAligned || typeof cuvText !== 'string' || typeof kjvText !== 'string') return false;
+    return alias.singleHanAliases.some(counterpart => nameAliasMatches(cuvText, counterpart)) &&
+        alias.counterpartAliases.some(counterpart => nameAliasMatches(kjvText, counterpart));
 }
 
 function selectPersonEntryForVerse(personAlias, currentReference, testament, isEntryConfirmed) {
@@ -2178,14 +2915,13 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 regex: createNameAliasRegex(name, true),
                 exclusions: personExclusions
             }));
-        const chineseCounterpartAliases = Array.from(names)
-            .filter(name => !/^[A-Za-z]/.test(name) && !personExclusions.has(name.toLowerCase()))
+        const singleHanAliases = Array.from(names)
+            .filter(name => isSingleHanCharacter(name) && !personExclusions.has(name.toLowerCase()))
             .map(name => ({
                 name,
                 regex: createNameAliasRegex(name, false),
                 exclusions: personExclusions
             }));
-
         names.forEach(name => {
             if (!name) return;
             if (personExclusions.has(name.toLowerCase())) return;
@@ -2201,7 +2937,7 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                     isEnglish,
                     regex: new RegExp(pattern, 'gui'),
                     entries: [],
-                    requiresCrossVersionConfirmation: true
+                    requiresCrossVersionConfirmation: isSingleHanCharacter(name)
                 });
             }
 
@@ -2214,16 +2950,32 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                     isDefault: group.entries.length === 0,
                     exclusions: personExclusions,
                     counterpartAliases,
-                    chineseCounterpartAliases
+                    singleHanAliases,
+                    requiresCrossVersionConfirmation: isSingleHanCharacter(name) ||
+                        (isEnglish && singleHanAliases.length > 0)
                 });
+                if (group.entries[group.entries.length - 1].requiresCrossVersionConfirmation) {
+                    group.requiresCrossVersionConfirmation = true;
+                }
             }
         });
     });
 
     const locationSearchList = [];
     locations.forEach(location => {
+        const verseReferences = splitNameAliases(location.verse_confirm);
+        const confirmedVerses = new Set(verseReferences.map(reference => {
+            const match = reference.match(/^(.+?)\s*([1-9]\d*)\s*[:：]\s*([1-9]\d*)$/);
+            if (!match || !BIBLE_ID_MAP[match[1].trim()]) {
+                console.warn(`Invalid verse_confirm for ${location.name}: ${reference}`);
+                return null;
+            }
+            return `${match[1].trim()}${match[2]}:${match[3]}`;
+        }).filter(Boolean));
+        const verseRestricted = Boolean(location.verse_confirm?.trim());
         const names = new Set([
             location.name,
+            verseRestricted ? location.name?.replace(/\s*[（(][^）)]+[）)]$/, '') : null,
             location.en,
             ...splitNameAliases(location.name_also)
         ].map(name => typeof name === 'string' ? name.trim() : '').filter(Boolean));
@@ -2233,6 +2985,7 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 name,
                 regex: createNameAliasRegex(name, true)
             }));
+        const singleHanAliases = Array.from(names).filter(isSingleHanCharacter);
 
         names.forEach(name => {
             if (!name) return;
@@ -2247,8 +3000,11 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 isEnglish,
                 regex: new RegExp(pattern, 'gui'),
                 mainName: location.name,
-                requiresCrossVersionConfirmation: isSingleHanCharacter(name),
-                counterpartAliases
+                confirmedVerses: verseRestricted ? confirmedVerses : null,
+                requiresCrossVersionConfirmation: isSingleHanCharacter(name) ||
+                    (isEnglish && singleHanAliases.length > 0),
+                counterpartAliases,
+                singleHanAliases
             });
         });
     });
@@ -2349,7 +3105,6 @@ async function findFirstPersonBibleReference(person) {
     const indexBooks = books => new Map(
         books.map(book => [String(book.id).toLowerCase(), book])
     );
-    const cuvBooksById = indexBooks(cuvBooks);
 
     const findInTranslation = (books, anchorBooksById) => {
         for (const book of books) {
@@ -2374,9 +3129,7 @@ async function findFirstPersonBibleReference(person) {
                         if (alias.requiresCrossVersionConfirmation && !isAliasConfirmed(
                             {
                                 requiresCrossVersionConfirmation: true,
-                                counterpartAliases: alias.isEnglish
-                                    ? (entry.chineseCounterpartAliases || [])
-                                    : entry.counterpartAliases
+                                counterpartAliases: entry.counterpartAliases
                             },
                             anchorVerses?.[verseIndex],
                             verseCountsAligned
@@ -2397,7 +3150,7 @@ async function findFirstPersonBibleReference(person) {
     if (cuvReference) return cuvReference;
 
     kjvBooks = kjvBooks || await loadBibleVersionData('kjv');
-    return findInTranslation(kjvBooks, cuvBooksById);
+    return findInTranslation(kjvBooks);
 }
 
 /**
@@ -2432,76 +3185,68 @@ async function processBibleLinks() {
         const textSpan = row.querySelector('.text-stone-800');
         const verseMatch = row.className.match(/verse-line-(\d+)/);
         if (!textSpan || !verseMatch) return null;
+        if (textSpan.querySelector('.bible-original-word')) return null;
 
         const versionContainer = row.parentElement;
-        const containerId = versionContainer?.id || '';
-        const version = containerId.startsWith('col-')
-            ? containerId.slice(4).toLowerCase()
-            : String(bibleState.activeVersions?.[0] || 'cuv').toLowerCase();
-
         return {
             row,
             textSpan,
             verseIndex: Number.parseInt(verseMatch[1], 10) - 1,
             verseText: textSpan.textContent,
-            version,
             currentVerseCount: versionContainer?.querySelectorAll('.verse-row').length || 0
         };
     }).filter(Boolean);
 
-    const isEnglishVersion = (v) => v === 'kjv' || v === 'bbe';
-    const anchorVersionsNeeded = new Set();
-    rowInfos.forEach(rowInfo => {
-        const hasAmbiguousPeople = finalPeopleList.some(alias =>
-            alias.requiresCrossVersionConfirmation && nameAliasMatches(rowInfo.verseText, alias)
-        );
-        const hasAmbiguousLocations = locationSearchList.some(alias =>
-            alias.requiresCrossVersionConfirmation && nameAliasMatches(rowInfo.verseText, alias)
-        );
-        const hasAmbiguousAlias = hasAmbiguousPeople || hasAmbiguousLocations;
-        if (hasAmbiguousAlias) {
-            anchorVersionsNeeded.add(isEnglishVersion(rowInfo.version) ? 'cuv' : 'kjv');
-        }
+    const needsCrossVersionAnchor = rowInfos.some(({ verseText, verseIndex }) => {
+        const reference = `${currentBookName}${currentChapter}:${verseIndex + 1}`;
+        return finalPeopleList.some(alias => alias.requiresCrossVersionConfirmation && nameAliasMatches(verseText, alias)) ||
+            locationSearchList.some(alias => alias.requiresCrossVersionConfirmation &&
+                (!alias.confirmedVerses || alias.confirmedVerses.has(reference)) && nameAliasMatches(verseText, alias));
     });
-
-    const anchorChapters = new Map();
-    for (const version of anchorVersionsNeeded) {
+    let cuvAnchorVerses;
+    let anchorVerses;
+    if (needsCrossVersionAnchor) {
         try {
-            const data = await loadAnchorBibleData(version);
-            const bookData = data.find(book => String(book.id).toLowerCase() === String(currentBookId).toLowerCase());
-            const verses = bookData?.chapters?.[chapterIndex];
-            if (Array.isArray(verses)) {
-                anchorChapters.set(version, verses);
+            const [cuvData, kjvData] = await Promise.all([
+                loadAnchorBibleData('cuv'),
+                loadAnchorBibleData('kjv')
+            ]);
+            const bookId = String(currentBookId).toLowerCase();
+            const cuvChapter = cuvData.find(book => String(book.id).toLowerCase() === bookId)
+                ?.chapters?.[chapterIndex];
+            const kjvChapter = kjvData.find(book => String(book.id).toLowerCase() === bookId)
+                ?.chapters?.[chapterIndex];
+            if (Array.isArray(cuvChapter) && Array.isArray(kjvChapter)) {
+                cuvAnchorVerses = cuvChapter;
+                anchorVerses = kjvChapter;
             } else {
-                console.warn(`No ${version.toUpperCase()} anchor chapter for ${currentBookId} ${currentChapter}; ambiguous name matches will be skipped`);
+                console.warn(`No CUV/KJV anchor chapter for ${currentBookId} ${currentChapter}; ambiguous name matches will be skipped`);
             }
         } catch (error) {
-            console.warn(`Unable to load ${version.toUpperCase()} anchor data; ambiguous name matches will be skipped`, error);
+            console.warn('Unable to load CUV/KJV anchor data; ambiguous name matches will be skipped', error);
         }
     }
 
     if (processingRevision !== bibleLinkProcessingRevision) return;
-    const isAliasConfirmedForRow = (alias, counterpartAliases, rowInfo) => {
+    const isAliasConfirmedForRow = (alias, rowInfo) => {
         if (!alias.requiresCrossVersionConfirmation) return true;
 
-        const anchorVersion = isEnglishVersion(rowInfo.version) ? 'cuv' : 'kjv';
-        const anchorVerses = anchorChapters.get(anchorVersion);
-        const verseCountsAligned = areVerseCountsAligned(rowInfo.currentVerseCount, anchorVerses);
-        const confirmed = isAliasConfirmed(
-            { requiresCrossVersionConfirmation: true, counterpartAliases },
+        const verseCountsAligned =
+            areVerseCountsAligned(rowInfo.currentVerseCount, cuvAnchorVerses) &&
+            areVerseCountsAligned(rowInfo.currentVerseCount, anchorVerses);
+        const confirmed = isAliasConfirmedAcrossTranslations(
+            alias,
+            cuvAnchorVerses?.[rowInfo.verseIndex],
             anchorVerses?.[rowInfo.verseIndex],
             verseCountsAligned
         );
 
-        if (!confirmed && anchorVerses && !verseCountsAligned) {
+        if (!confirmed && anchorVerses && cuvAnchorVerses && !verseCountsAligned) {
             warnAboutUnalignedBibleChapter(currentBookId, currentChapter);
         }
 
         return confirmed;
     };
-    const getCounterpartAliasesForRow = (entry, rowInfo) => isEnglishVersion(rowInfo.version)
-        ? (entry.chineseCounterpartAliases || [])
-        : (entry.counterpartAliases || []);
 
     // --- 3. 執行匹配 ---
     rowInfos.forEach(rowInfo => {
@@ -2522,12 +3267,11 @@ async function processBibleLinks() {
                         p,
                         cleanRef,
                         currentTestament,
-                        entry => isAliasConfirmedForRow(p, getCounterpartAliasesForRow(entry, rowInfo), rowInfo)
+                        entry => isAliasConfirmedForRow(entry, rowInfo)
                     );
                     if (!selectedEntry) continue;
                     if (isMatchExcluded(verseText, m.index, m.index + m[0].length, selectedEntry?.exclusions)) continue;
-                    const rowCounterparts = getCounterpartAliasesForRow(selectedEntry, rowInfo);
-                    if (!isAliasConfirmedForRow(p, rowCounterparts, rowInfo)) continue;
+                    if (!isAliasConfirmedForRow(selectedEntry, rowInfo)) continue;
 
                     allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: selectedEntry.personID, type: 'person' });
                 }
@@ -2537,14 +3281,15 @@ async function processBibleLinks() {
         // B. 匹配地點
         if (bibleHighlightModes.has('locations')) {
             locationSearchList.forEach(loc => {
+                if (loc.confirmedVerses && !loc.confirmedVerses.has(cleanRef)) return;
                 const regex = loc.regex;
                 regex.lastIndex = 0;
                 let m;
 
                 while ((m = regex.exec(verseText)) !== null) {
-                    if (!isAliasConfirmedForRow(loc, loc.counterpartAliases, rowInfo)) continue;
+                    if (!isAliasConfirmedForRow(loc, rowInfo)) continue;
 
-                    allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: loc.mainName, type: 'location' });
+                    allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: loc.mainName, type: 'location', verseConfirmed: Boolean(loc.confirmedVerses) });
                 }
             });
         }
@@ -2560,6 +3305,11 @@ async function processBibleLinks() {
         const deduplicatedMatches = [];
         for (const key in exactGroups) {
             const group = exactGroups[key];
+            const confirmedLocation = group.find(m => m.verseConfirmed);
+            if (confirmedLocation) {
+                deduplicatedMatches.push(confirmedLocation);
+                continue;
+            }
             const personMatch = group.find(m => m.type === 'person');
             const locationMatch = group.find(m => m.type === 'location');
 
@@ -2963,7 +3713,7 @@ function linkBibleEntitiesInElement(containerEl, beforeLinkAction) {
         });
 
         locationsList.forEach(l => {
-            if (!l.name || l.name.length < 2) return;
+            if (l.confirmedVerses || !l.name || l.name.length < 2) return;
             const regex = new RegExp(l.isEnglish ? `\\b${escapeRegex(l.name)}\\b` : Array.from(l.name, escapeRegex).join('\\s*'), 'giu');
             let m;
             while ((m = regex.exec(text)) !== null) {
@@ -3303,9 +4053,10 @@ document.addEventListener('keydown', (e) => {
     
     // 檢查聖經模式是否顯示
     if (!container || window.getComputedStyle(container).display === 'none') return;
+    if (container.querySelector('#bibleSearchFullResults:not([hidden])')) return;
 
     // 避免在輸入框打字時觸發（如搜尋框）
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
 
     // 取得閱讀區域（這通常是你有捲軸的那個 div）
     // 根據你的代碼，譯本欄位通常在 .bible-column 內的 div

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
     advanceEnemyPhase, attack, attackRange, beginEnemyPhase, budget, canUse, createBattle,
     dangerRange, endPlayerTurn, findPaths, hasAvailableAction, move, movementRange,
-    resolveEnemyPhase, respond, useRoleSkill, useSkill, wait
+    movementSupplyCost, resolveEnemyPhase, respond, SUPPLY_MAX, useRoleSkill, useSkill, wait
 } from '../src/exodus/battle.ts';
 import {
     CORRIDOR_WIDTH, EAST_SHORE_TILES, FAR_SHORE, HEIGHT, MAX_TURNS, SHORE, SINAI, START, WIDTH,
@@ -70,6 +70,54 @@ test('weighted movement cannot traverse occupied, impassable or out-of-bounds ti
     assert.equal(findPaths(battle, chariot, 6).get(key({ x: 17, y: 12 }))?.cost, 6);
     assert.equal(movementCost(chariot, 'road'), 1);
     assert.equal(movementCost(foot, 'sand'), 2);
+});
+
+test('rough terrain spends supplies, while a dry route slows movement and causes starvation defeat before turn 40', () => {
+    const rough = ready();
+    const moses = rough.units[0];
+    rough.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 47, y: 26 + index }));
+    Object.assign(moses, { x: 10, y: 5 });
+    const paths = movementRange(rough, moses);
+    const sandTile = { x: 11, y: 5 };
+    assert.equal(terrainAt(sandTile), 'sand');
+    assert.equal(movementSupplyCost(rough, moses, paths, key(sandTile)), 1);
+    const suppliesBefore = rough.supplies;
+    assert.equal(move(rough, moses.id, sandTile), true);
+    assert.equal(rough.supplies, suppliesBefore - 1);
+
+    const dry = ready();
+    dry.turn = 11;
+    dry.supplies = 0;
+    dry.enemies = [];
+    const civilian = dry.units.find(unit => unit.role === 'civilian');
+    const fullSupplyBudget = budget({ ...dry, supplies: SUPPLY_MAX }, civilian);
+    end(dry);
+    assert.equal(civilian.morale, 85);
+    assert.equal(budget(dry, civilian), fullSupplyBudget - 1);
+    while (!dry.outcome && dry.turn < MAX_TURNS) end(dry);
+    assert.equal(dry.outcome, 'lost');
+    assert.match(dry.status, /糧水耗盡/);
+    assert.ok(dry.turn < MAX_TURNS, 'a team left without resupply should fail before the turn cap');
+});
+
+test('Mara and an occupied oasis restore supplies before starvation penalties apply', () => {
+    const mara = ready();
+    const moses = mara.units[0];
+    mara.supplies = 1;
+    mara.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 47, y: 26 + index }));
+    Object.assign(moses, { x: 28, y: 15 });
+    assert.equal(move(mara, moses.id, { x: 29, y: 15 }), true);
+    assert.equal(mara.supplies, SUPPLY_MAX);
+    assert.equal(mara.event, 'marah');
+
+    const oasis = ready();
+    oasis.turn = 11;
+    oasis.supplies = 2;
+    oasis.enemies = [];
+    Object.assign(oasis.units[0], { x: 33, y: 19, morale: 100 });
+    end(oasis);
+    assert.equal(oasis.supplies, 6);
+    assert.equal(oasis.units[0].morale, 100);
 });
 
 test('civilians attack in a cross, special characters attack diagonally, and every ally can wait', () => {

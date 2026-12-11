@@ -9,7 +9,11 @@ import { affinity, classes, isEnemy, makeAllies, makeUnit, movementCost, restore
 export type Skill = 'split' | 'fire' | 'close' | 'encourage';
 export type Battle = ReturnType<typeof createBattle>;
 export type Paths = Map<number, { cost: number; previous: number }>;
-const SUPPLY_MAX = 12;
+export const SUPPLY_MAX = 12;
+const SUPPLY_PER_TURN = 2;
+const OASIS_RESUPPLY = 6;
+const STARVATION_MORALE_LOSS = 15;
+const STARVATION_DAMAGE = 8;
 const COHORT_SIZE = 3;
 const ENEMY_COUNT = 12;
 const CONTACT_DAMAGE: Record<'egyptian-foot' | 'chariot', number> = { 'egyptian-foot': 12, chariot: 18 };
@@ -41,7 +45,8 @@ export function budget(state: Battle, unit: Unit) {
     return Math.max(1, classes[unit.role].movement
         + (state.manna && !isEnemy(unit) ? 1 : 0)
         + (state.hastened && !isEnemy(unit) ? 1 : 0)
-        - (unit.morale < 40 ? 1 : 0));
+        - (unit.morale < 40 ? 1 : 0)
+        - (state.supplies === 0 && !isEnemy(unit) ? 1 : 0));
 }
 
 export function findPaths(state: Battle, unit: Unit, limit: number): Paths {
@@ -74,6 +79,18 @@ function route(paths: Paths, target: number) {
         previous = paths.get(target)?.previous;
     }
     return points.reverse();
+}
+
+export function movementSupplyCost(state: Battle, unit: Unit, paths: Paths, target: number) {
+    let remaining = target;
+    let supplyCost = 0;
+    let previous = paths.get(remaining)?.previous;
+    while (previous !== undefined && previous !== remaining) {
+        supplyCost += Math.max(0, movementCost(unit, terrainAt(point(remaining), state.split)) - 1);
+        remaining = previous;
+        previous = paths.get(remaining)?.previous;
+    }
+    return supplyCost;
 }
 
 export function movementRange(state: Battle, unit?: Unit): Paths {
@@ -179,7 +196,11 @@ export function move(state: Battle, id: string, destination: Point) {
         state.status = '無法移動：請選擇藍色範圍內的空格。';
         return false;
     }
-    state.motion = { id, path: route(paths, key(destination)) };
+    const destinationKey = key(destination);
+    const movementPath = route(paths, destinationKey);
+    const terrainSupply = movementSupplyCost(state, unit, paths, destinationKey);
+    state.supplies = Math.max(0, state.supplies - terrainSupply);
+    state.motion = { id, path: movementPath };
     state.autoWaitPending = id;
     unit.x = destination.x;
     unit.y = destination.y;
@@ -391,7 +412,13 @@ function finishEnemyPhase(state: Battle) {
     state.phase = 'player';
     state.skillUsed = false;
     state.status = '我軍階段：繼續護送百姓。';
-    if (state.turn % 3 === 0) state.supplies = Math.max(0, state.supplies - 1);
+    state.supplies = Math.max(0, state.supplies - SUPPLY_PER_TURN);
+    const oasisResupply = state.units.some(unit =>
+        unit.hp > 0 && terrainAt(unit, state.split) === 'oasis'
+    );
+    if (oasisResupply) {
+        state.supplies = Math.min(SUPPLY_MAX, state.supplies + OASIS_RESUPPLY);
+    }
     for (const unit of allUnits(state)) {
         unit.moved = false;
         unit.waited = false;
@@ -399,8 +426,18 @@ function finishEnemyPhase(state: Battle) {
         unit.actionUsed = false;
         const terrain = terrainAt(unit, state.split);
         if (terrain === 'town' || terrain === 'oasis') restore(unit, 12, 20);
-        else if (!state.supplies && !isEnemy(unit)) unit.morale = Math.max(0, unit.morale - 5);
+        if (!state.supplies && !isEnemy(unit)) {
+            unit.morale = Math.max(0, unit.morale - STARVATION_MORALE_LOSS);
+            if (unit.morale === 0) {
+                unit.hp = Math.max(0, unit.hp - STARVATION_DAMAGE);
+                if (unit.hp === 0) {
+                    state.outcome = 'lost';
+                    state.status = `${unit.name}因糧水耗盡而倒下，護送任務失敗。`;
+                }
+            }
+        }
     }
+    if (!state.supplies && !state.outcome) state.status = '糧水耗盡！士氣下降、移動力降低；請前往瑪拉或綠洲補給。';
     if (state.turn === 3 && !state.seen.has('fatigue')) trigger(state, 'fatigue');
 }
 

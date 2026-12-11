@@ -289,17 +289,23 @@
 		<div id="menuVerseSelection" class="dropdown-panel hidden"></div>
     </div>
 
+    <section id="bibleSearchFullResults" aria-label="經文搜尋結果" hidden></section>
     <main class="flex-1 flex flex-col overflow-hidden">
         <div id="bibleInformationTabs" role="tablist" aria-label="資料範圍">
             <button id="btnBibleBookInformationTab" type="button" role="tab" aria-selected="true" class="bible-information-tab">全書</button>
             <button id="btnBibleChapterInformationTab" type="button" role="tab" aria-selected="false" class="bible-information-tab">本章</button>
         </div>
 
-        <header id="bibleVersionHeader" class="p-4 bg-white/50 border-b border-stone-300 flex gap-4 overflow-x-auto">
-            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked value="cuv" onchange="updateBibleVersions()"> 和合本 <span data-offline-status="cuv" class="text-[9px] text-stone-500">檢查中</span></label>
-            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="ncv" onchange="updateBibleVersions()"> 新譯本 <span data-offline-status="ncv" class="text-[9px] text-stone-500">檢查中</span></label>
-            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="kjv" onchange="updateBibleVersions()"> KJV <span data-offline-status="kjv" class="text-[9px] text-stone-500">檢查中</span></label>
-            <label class="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" value="bbe" onchange="updateBibleVersions()"> BBE <span data-offline-status="bbe" class="text-[9px] text-stone-500">檢查中</span></label>
+        <header id="bibleVersionHeader" class="bible-version-header">
+            <div id="bibleVersionTabs" class="bible-version-tabs" role="group" aria-label="已開啟譯本"></div>
+            <div class="bible-version-mobile-selectors" role="group" aria-label="手機版譯本選擇">
+                <select id="bibleVersionMobilePrimary" aria-label="主要譯本"></select>
+                <select id="bibleVersionMobileCompare" aria-label="對照譯本"></select>
+            </div>
+            <div class="bible-version-add">
+                <button id="addBibleVersionTab" type="button" aria-label="新增或下載譯本" aria-expanded="false" aria-controls="bibleVersionAddMenu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g><circle cx="12" cy="12" r="10.25"></circle><circle cx="12" cy="12" r="8.7"></circle></g><g transform="translate(2.4 2.4) scale(0.8)"><path d="M10 5.5h4v6h3l-5 5.5-5-5.5h3z"></path><path d="M6.5 16v2.5h11V16"></path></g></svg></button>
+                <div id="bibleVersionAddMenu" class="bible-version-add-menu" role="menu" aria-label="新增或下載譯本" hidden></div>
+            </div>
         </header>
 
         <section id="bibleInformationArea" class="hidden flex-1 overflow-y-auto custom-scroll" aria-live="polite"></section>
@@ -321,6 +327,21 @@
         </button>
     </main>
 </div>
+
+<dialog id="bibleStrongLexiconDialog" class="bible-strong-lexicon-dialog" aria-labelledby="bibleStrongLexiconTitle">
+    <div class="bible-strong-lexicon-panel">
+        <header class="bible-strong-lexicon-header">
+            <div>
+                <h2 id="bibleStrongLexiconTitle">原文字典</h2>
+                <p id="bibleStrongLexiconReference"></p>
+            </div>
+            <form method="dialog">
+                <button type="submit" class="bible-strong-lexicon-close" aria-label="關閉詞典">×</button>
+            </form>
+        </header>
+        <div id="bibleStrongLexiconEntries" class="bible-strong-lexicon-entries"></div>
+    </div>
+</dialog>
 
 <button id="mapEnterZion3DBtn" class="map-enter-zion-btn" type="button" hidden><span aria-hidden="true">🏰</span><span data-i18n="menu.zion">聖城 3D</span></button>
 <section id="readingProgressContainer" class="zion-fullscreen-shell" aria-label="聖城 3D">
@@ -966,6 +987,7 @@
 
 	<script type="module" src="/src/vendor.js"></script>
     <script type="module" src="/src/utils.js"></script>
+    <script src="/src/translation.js"></script>
     <script src="/src/bible.js"></script>
     <script src="/src/Geo.js"></script>
     <script src="/src/journey.js"></script>

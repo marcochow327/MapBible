@@ -30,13 +30,15 @@ export const GITHUB = {
 
 // Bible version configuration
 export const BIBLE_VERSIONS = {
-  defaultVersion: 'cuv' as 'cuv' | 'ncv' | 'kjv' | 'bbe',
-  versions: ['cuv', 'ncv', 'kjv', 'bbe'],
+  defaultVersion: 'cuv' as 'cuv' | 'ncv' | 'kjv' | 'bbe' | 'wlc' | 'ognt',
+  versions: ['cuv', 'ncv', 'kjv', 'bbe', 'wlc', 'ognt'],
   displayNames: {
     cuv: '和合本',
     ncv: '新譯本',
     kjv: 'KJV',
     bbe: 'BBE',
+    wlc: 'WLC 希伯來文',
+    ognt: 'OpenGNT 希臘文',
   },
 };
 

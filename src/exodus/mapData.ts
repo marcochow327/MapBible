@@ -77,12 +77,7 @@ const base = Array.from({ length: WIDTH * HEIGHT }, (_, index): Terrain => {
     if (same(p, START)) return 'town';
     if (same(p, MARAH) || (x === 33 && y === 19)) return 'oasis';
     if (paths.has(index) || atShore(p) || atFarShore(p) || atSinai(p)) return 'road';
-    const nile = 5 - Math.floor(Math.max(0, y - 9) / 5);
-    const westBranch = 2 + Math.floor(Math.max(0, y - 3) / 2);
-    const eastBranch = 5 + Math.floor(Math.max(0, 7 - y) * .8);
-    if (x === nile || (y < 7 && (x === westBranch || x === eastBranch ||
-        (y === 6 && x >= westBranch && x <= 6)))) return 'river';
-    if (x < 11 - Math.max(0, y - 7) || Math.abs(x - nile) <= 1) return 'grass';
+    if (x < 11 - Math.max(0, y - 7)) return 'grass';
     const ridge = 40 + Math.sin(y * .8) * 2;
     if (y >= 17 && y <= 29 && x > 36 && Math.abs(x - ridge) <= 2.5) return 'mountain';
     return x > 28 && (x + y + Math.floor(Math.sin(y * .5) * 5)) % 11 < 6 ? 'rock' : 'sand';

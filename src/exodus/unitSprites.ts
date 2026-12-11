@@ -5,7 +5,41 @@ import { classes, type Role } from './units.ts';
 export const facingBetween = (from: Point, to: Point): SpriteDirection =>
   from.x !== to.x ? (from.x < to.x ? 'right' : 'left') : from.y < to.y ? 'down' : 'up';
 
-function drawPixelSprite(role: Role, direction: SpriteDirection) {
+export const pixelSprites = new WeakSet<HTMLCanvasElement>();
+export const isPixelSprite = (canvas: HTMLCanvasElement) => pixelSprites.has(canvas);
+
+const grayscaleCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+
+export function grayscaleOf(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const cached = grayscaleCache.get(canvas);
+  if (cached) return cached;
+  const out = document.createElement('canvas');
+  out.width = canvas.width;
+  out.height = canvas.height;
+  const ctx = out.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.drawImage(canvas, 0, 0);
+  try {
+    const img = ctx.getImageData(0, 0, out.width, out.height);
+    const { data } = img;
+    for (let i = 0; i < data.length; i += 4) {
+      const lum = Math.round(data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11);
+      data[i] = lum;
+      data[i + 1] = lum;
+      data[i + 2] = lum;
+    }
+    ctx.putImageData(img, 0, 0);
+  } catch {
+    return canvas;
+  }
+  if (isPixelSprite(canvas)) pixelSprites.add(out);
+  grayscaleCache.set(canvas, out);
+  return out;
+}
+
+type PixelView = 'front' | 'back' | 'side';
+
+function drawPixelSprite(role: Role, view: PixelView): HTMLCanvasElement {
   const source = document.createElement('canvas');
   source.width = source.height = 48;
   const ctx = source.getContext('2d');
@@ -34,6 +68,36 @@ function drawPixelSprite(role: Role, direction: SpriteDirection) {
     pixel('#47352b', 18, 8, 12, 3);
     pixel(shade, 18, 19, 12, 9);
     pixel(accent, 20, 10, 8, 3);
+  } else if (view === 'side') {
+    pixel(shade, 21, 34, 6, 7);
+    pixel('#332c28', 20, 39, 8, 3);
+    pixel(cloth, 16, 20, 15, 16);
+    pixel(shade, 28, 23, 5, 12);
+    pixel('#9d704e', 19, 10, 10, 12);
+    pixel('#49372e', 18, 8, 12, 5);
+    pixel(accent, 19, 7, 10, 3);
+
+    if (role === 'moses') {
+      pixel('#b8b19c', 23, 20, 7, 6);
+      pixel('#9b7545', 33, 13, 3, 29);
+      pixel('#d1b675', 31, 12, 7, 3);
+    } else if (role === 'aaron') {
+      pixel('#dec589', 18, 6, 12, 4);
+      pixel('#c5a45e', 16, 18, 15, 4);
+      pixel('#9b7545', 33, 17, 3, 25);
+    } else if (role === 'miriam') {
+      pixel('#583843', 16, 7, 15, 5);
+      pixel('#583843', 15, 11, 5, 16);
+      pixel('#d9b786', 20, 22, 10, 12);
+    } else if (role === 'egyptian-foot') {
+      pixel('#d2b369', 17, 5, 14, 5);
+      pixel('#9c744b', 15, 24, 6, 9);
+      pixel('#b79761', 33, 13, 3, 29);
+      pixel('#e1c98d', 31, 12, 7, 3);
+    } else {
+      pixel('#b99b70', 18, 7, 12, 4);
+      pixel('#82684d', 15, 17, 5, 12);
+    }
   } else {
     pixel(shade, 18, 34, 5, 7);
     pixel(shade, 26, 34, 5, 7);
@@ -42,13 +106,15 @@ function drawPixelSprite(role: Role, direction: SpriteDirection) {
     pixel(cloth, 14, 20, 20, 16);
     pixel(shade, 11, 23, 5, 12);
     pixel(shade, 32, 23, 5, 12);
-    pixel('#9d704e', 18, 10, 12, 12);
+    pixel(view === 'back' ? '#49372e' : '#9d704e', 18, 10, 12, 12);
     pixel('#49372e', 17, 8, 14, 5);
     pixel(accent, 18, 7, 12, 3);
 
     if (role === 'moses') {
-      pixel('#b8b19c', 18, 20, 12, 7);
-      pixel('#d8c9a7', 21, 21, 6, 8);
+      if (view === 'front') {
+        pixel('#b8b19c', 18, 20, 12, 7);
+        pixel('#d8c9a7', 21, 21, 6, 8);
+      }
       pixel('#9b7545', 37, 13, 3, 29);
       pixel('#d1b675', 35, 12, 7, 3);
     } else if (role === 'aaron') {
@@ -59,7 +125,7 @@ function drawPixelSprite(role: Role, direction: SpriteDirection) {
       pixel('#583843', 15, 7, 18, 5);
       pixel('#583843', 14, 11, 4, 16);
       pixel('#583843', 30, 11, 4, 16);
-      pixel('#d9b786', 17, 22, 14, 12);
+      if (view === 'front') pixel('#d9b786', 17, 22, 14, 12);
     } else if (role === 'egyptian-foot') {
       pixel('#d2b369', 16, 5, 16, 5);
       pixel('#9c744b', 12, 24, 5, 9);
@@ -71,25 +137,31 @@ function drawPixelSprite(role: Role, direction: SpriteDirection) {
     }
   }
 
-  const rotation = { down: 0, right: Math.PI / 2, up: Math.PI, left: -Math.PI / 2 }[direction];
-  if (!rotation) return source;
-  const rotated = document.createElement('canvas');
-  rotated.width = rotated.height = 48;
-  const rotatedContext = rotated.getContext('2d');
-  if (!rotatedContext) throw new Error('無法建立方向精靈圖。');
-  rotatedContext.imageSmoothingEnabled = false;
-  rotatedContext.translate(24, 24);
-  rotatedContext.rotate(rotation);
-  rotatedContext.drawImage(source, -24, -24);
-  return rotated;
+  pixelSprites.add(source);
+  return source;
+}
+
+function mirrorCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+  const mirrored = document.createElement('canvas');
+  mirrored.width = source.width;
+  mirrored.height = source.height;
+  const ctx = mirrored.getContext('2d');
+  if (!ctx) return source;
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(source.width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(source, 0, 0);
+  pixelSprites.add(mirrored);
+  return mirrored;
 }
 
 function drawRoleSprites(role: Role): SpriteFrames {
+  const right = drawPixelSprite(role, 'side');
   return {
-    down: drawPixelSprite(role, 'down'),
-    left: drawPixelSprite(role, 'left'),
-    right: drawPixelSprite(role, 'right'),
-    up: drawPixelSprite(role, 'up'),
+    down: drawPixelSprite(role, 'front'),
+    up: drawPixelSprite(role, 'back'),
+    right,
+    left: mirrorCanvas(right),
   };
 }
 
@@ -104,12 +176,16 @@ export function createFallbackSprites(): Record<Role, SpriteFrames> {
   };
 }
 
+// 日後若補齊 public/models/egyptian_soldier.glb 與 egyptian_chariot.glb，可改為 true 啟用
+const OPTIONAL_ENEMY_GLBS = false;
+
 let startup: Promise<Partial<Record<Role, SpriteFrames>>> | undefined;
 
 export function loadBattleSprites() {
   return (startup ??= (async () => {
     const {
       bakeModelToSprites,
+      bakePrimitiveToSprites,
       makeAaronPrimitive,
       makeCivilianPrimitive,
       makeChariotPrimitive,
@@ -119,13 +195,21 @@ export function loadBattleSprites() {
     } = await import('../utils/GlbSpriteBaker.ts');
     const root = import.meta.env.BASE_URL;
     const roles: Role[] = ['moses', 'aaron', 'miriam', 'civilian', 'egyptian-foot', 'chariot'];
+    const propBaseUrl = `${root}asset/zion3d/props/`;
     const results = await Promise.allSettled([
-      bakeModelToSprites(`${root}asset/zion3d/characters/moses.glb`),
-      bakeModelToSprites(`${root}models/aaron.glb`, makeAaronPrimitive),
-      bakeModelToSprites(`${root}models/miriam.glb`, makeMiriamPrimitive),
-      bakeModelToSprites(`${root}models/israelite.glb`, makeCivilianPrimitive),
-      bakeModelToSprites(`${root}models/egyptian_soldier.glb`, makeEgyptianFootPrimitive),
-      bakeModelToSprites(`${root}models/egyptian_chariot.glb`, makeChariotPrimitive),
+      bakeModelToSprites(`${root}asset/zion3d/characters/moses.glb`, undefined, ['staff', 'tablets'], propBaseUrl),
+      bakeModelToSprites(`${root}asset/zion3d/characters/aaron.glb`, makeAaronPrimitive, ['censer'], propBaseUrl),
+      bakeModelToSprites(`${root}asset/zion3d/characters/miriam.glb`, makeMiriamPrimitive, ['tambourine'], propBaseUrl),
+      bakeModelToSprites(
+        [`${root}asset/zion3d/characters/villager_man.glb`, `${root}asset/zion3d/characters/villager_woman.glb`],
+        makeCivilianPrimitive
+      ),
+      OPTIONAL_ENEMY_GLBS
+        ? bakeModelToSprites(`${root}models/egyptian_soldier.glb`, makeEgyptianFootPrimitive)
+        : bakePrimitiveToSprites('primitive:egyptian-foot', makeEgyptianFootPrimitive),
+      OPTIONAL_ENEMY_GLBS
+        ? bakeModelToSprites(`${root}models/egyptian_chariot.glb`, makeChariotPrimitive)
+        : bakePrimitiveToSprites('primitive:chariot', makeChariotPrimitive),
     ]);
     releaseSpriteBakerRenderer();
     const sprites: Partial<Record<Role, SpriteFrames>> = {};

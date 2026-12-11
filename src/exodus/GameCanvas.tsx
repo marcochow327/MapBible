@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { allUnits, fireAt, type Battle, type Paths } from './battle.ts';
+import { allUnits, fireAt, movementSupplyCost, type Battle, type Paths } from './battle.ts';
 import {
     CORRIDOR_WIDTH, FAR_SHORE, HEIGHT, SHORE, TILE, WEST_SHORE_TILES, WIDTH,
     atSinai, inCorridor, inside, key, landmarks, terrainAt, terrainInfo, waterWall
@@ -8,7 +8,7 @@ import type { Point } from './mapData.ts';
 import { classes, isEnemy, type Role } from './units.ts';
 import { mapURL, paintFire, paintSeabed, paintWall } from './hdMap.ts';
 import { exportTerrain, isPaintTerrain, painterTypes, type PaintTerrain } from './terrainPainter.ts';
-import { createFallbackSprites, facingBetween, loadBattleSprites } from './unitSprites.ts';
+import { createFallbackSprites, facingBetween, grayscaleOf, isPixelSprite, loadBattleSprites } from './unitSprites.ts';
 import type { SpriteDirection, SpriteFrames } from '../utils/GlbSpriteBaker.ts';
 
 const WORLD_W = WIDTH * TILE;
@@ -81,7 +81,11 @@ export function GameCanvas(props: Props) {
         let focusedId = '';
         let last: Props | undefined;
         let lastFrame = -1;
+        let lastIdleTick = -1;
         let lastTurn = 0;
+        let supplyCache: { paths?: Paths; selected?: string; split?: boolean; supplies?: number; map: Map<number, number> } = {
+            map: new Map()
+        };
         let revealAt = 0;
         let moveAt = 0;
         let motion: Battle['motion'] = null;
@@ -110,7 +114,10 @@ export function GameCanvas(props: Props) {
             dpr = window.devicePixelRatio || 1;
             canvas.width = Math.round(width * dpr);
             canvas.height = Math.round(height * dpr);
-            if (first) showOpening(SHORE);
+            if (first) {
+                zoom = width < 640 ? 1.3 : 1;
+                showOpening(SHORE);
+            }
             target = bounded(target);
             camera = first ? { ...target } : bounded(camera);
             dirty = true;
@@ -142,6 +149,7 @@ export function GameCanvas(props: Props) {
 
         const paint = (data: Props, time: number) => {
             const { state } = data;
+            const selectedUnit = state.units.find(unit => unit.id === state.selected);
             const reduced = motionPreference.matches;
             const reveal = !state.split ? 0 : reduced || !revealAt ? 1 :
                 Math.min(1, (time - revealAt) / (data.fast ? 260 : 800));
@@ -153,7 +161,31 @@ export function GameCanvas(props: Props) {
             ctx.fillRect(0, 0, width, height);
             ctx.scale(zoom, zoom);
             ctx.translate(-left, -top);
-            if (mapReady) ctx.drawImage(atlas, 0, 0, WORLD_W, WORLD_H);
+            if (mapReady) {
+                const k = atlas.naturalWidth / WORLD_W;
+                const vw = Math.min(WORLD_W - left, width / zoom + TILE);
+                const vh = Math.min(WORLD_H - top, height / zoom + TILE);
+                if (vw > 0 && vh > 0) {
+                    ctx.drawImage(atlas, left * k, top * k, vw * k, vh * k, left, top, vw, vh);
+                }
+            }
+            if (supplyCache.paths !== data.paths || supplyCache.selected !== state.selected ||
+                supplyCache.split !== state.split || supplyCache.supplies !== state.supplies) {
+                const nextMap = new Map<number, number>();
+                if (selectedUnit) {
+                    for (const index of data.paths.keys()) {
+                        const cost = movementSupplyCost(state, selectedUnit, data.paths, index);
+                        if (cost > 0) nextMap.set(index, cost);
+                    }
+                }
+                supplyCache = {
+                    paths: data.paths,
+                    selected: state.selected,
+                    split: state.split,
+                    supplies: state.supplies,
+                    map: nextMap
+                };
+            }
             const units = allUnits(state);
             const occupied = new Set(state.units.map(key));
             const fxTime = reduced ? 0 : time;
@@ -181,10 +213,37 @@ export function GameCanvas(props: Props) {
                         ctx.strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
                     }
                     if (data.paths.has(index) && !occupied.has(index)) {
-                        ctx.fillStyle = '#438bd466';
+                        const supplyCost = supplyCache.map.get(index) ?? 0;
+                        const unaffordable = supplyCost > state.supplies;
+                        ctx.fillStyle = unaffordable
+                            ? '#bb454d88'
+                            : supplyCost > 0 ? '#d59c3066' : '#438bd466';
                         ctx.fillRect(px, py, TILE, TILE);
-                        ctx.strokeStyle = '#a0d6efb0';
+                        ctx.strokeStyle = unaffordable
+                            ? '#ffc0b8'
+                            : supplyCost > 0 ? '#ffe19a' : '#a0d6efb0';
                         ctx.strokeRect(px + 2.5, py + 2.5, TILE - 5, TILE - 5);
+                        if (supplyCost > 0) {
+                            ctx.font = 'bold 9px sans-serif';
+                            ctx.textAlign = 'right';
+                            ctx.fillStyle = unaffordable ? '#fff1ed' : '#fff4d4';
+                            ctx.fillText(`−${supplyCost}`, px + TILE - 3, py + 10);
+                        }
+                    }
+                    if (terrainAt(p, state.split) === 'oasis') {
+                        ctx.save();
+                        ctx.translate(px + TILE - 8, py + 8);
+                        ctx.fillStyle = '#55e3d0';
+                        ctx.strokeStyle = '#173c3b';
+                        ctx.lineWidth = 1.5;
+                        ctx.beginPath();
+                        ctx.moveTo(0, -6);
+                        ctx.bezierCurveTo(2, -2, 5, 1, 5, 3);
+                        ctx.arc(0, 3, 5, 0, Math.PI);
+                        ctx.bezierCurveTo(-5, 1, -2, -2, 0, -6);
+                        ctx.fill();
+                        ctx.stroke();
+                        ctx.restore();
                     }
                     if (data.attacks.has(index)) {
                         ctx.fillStyle = '#db9d3e66';
@@ -263,45 +322,63 @@ export function GameCanvas(props: Props) {
                 }
                 return { unit, p };
             }).sort((a, b) => a.p.y - b.p.y);
-            for (const { unit, p } of actors) {
-                const x = Math.round(p.x * TILE);
-                const y = Math.round(p.y * TILE);
-                ctx.fillStyle = isEnemy(unit) ? '#983f32a8' : '#35577aad';
-                ctx.fillRect(x + 3, y + 4, TILE - 6, TILE - 6);
-                if (unit.id === state.selected || unit.id === state.opponent) {
-                    ctx.strokeStyle = '#ffdb7e';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(x + 2, y + 2, TILE - 4, TILE - 4);
-                    ctx.lineWidth = 1;
-                }
-                ctx.globalAlpha = unit.waited ? .48 : unit.moved ? .72 : 1;
-                const sprite = sprites[unit.role][facings.get(unit.id) ?? 'down'];
-                const phase = [...unit.id].reduce((sum, character) => sum + character.charCodeAt(0), 0);
-                const walking = motion?.id === unit.id;
-                const bob = reduced ? 0 : Math.sin(time / (walking ? 75 : 320) + phase) * (walking ? 1.6 : 1);
-                const sway = reduced || !walking ? 0 : Math.cos(time / 75 + phase) * 1.2;
-                const smoothing = ctx.imageSmoothingEnabled;
-                ctx.filter = unit.waited ? 'grayscale(1)' : 'none';
-                ctx.imageSmoothingEnabled = false;
-                ctx.drawImage(sprite, x - 8 + sway, y - 8 - bob, 48, 48);
-                ctx.imageSmoothingEnabled = smoothing;
-                ctx.filter = 'none';
-                ctx.globalAlpha = 1;
-                ctx.fillStyle = '#211c18';
-                ctx.fillRect(x + 5, y + 27, 22, 4);
-                ctx.fillStyle = isEnemy(unit) ? '#e17864' : '#acd583';
-                ctx.fillRect(x + 6, y + 28, Math.round(20 * unit.hp / classes[unit.role].hp), 2);
-            }
-            ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+            ctx.font = 'bold 12px "Microsoft JhengHei", sans-serif';
             ctx.textAlign = 'center';
             for (const place of landmarks) {
+                const overlapped = actors.some(({ p }) => Math.round(p.x) === place.x && (Math.round(p.y) === place.y || Math.round(p.y) === place.y - 1));
+                ctx.globalAlpha = overlapped ? .45 : 1;
                 const x = place.x * TILE + TILE / 2;
                 const y = place.y * TILE - 2;
                 const w = ctx.measureText(place.name).width + 12;
                 ctx.fillStyle = '#25231be8';
-                ctx.fillRect(Math.round(x - w / 2), y - 14, w, 19);
+                ctx.fillRect(Math.round(x - w / 2), y - 14, w, 18);
                 ctx.fillStyle = '#f3dfb1';
                 ctx.fillText(place.name, x, y);
+            }
+            ctx.globalAlpha = 1;
+            for (const { unit, p } of actors) {
+                const x = Math.round(p.x * TILE);
+                const y = Math.round(p.y * TILE);
+                ctx.beginPath();
+                ctx.ellipse(x + 16, y + 27, 12, 4.5, 0, 0, Math.PI * 2);
+                ctx.fillStyle = isEnemy(unit) ? '#98403266' : '#35577a66';
+                ctx.fill();
+                ctx.lineWidth = 1.5;
+                ctx.strokeStyle = isEnemy(unit) ? '#ff9a84' : '#9fd0ff';
+                ctx.stroke();
+                if (unit.id === state.selected || unit.id === state.opponent) {
+                    ctx.beginPath();
+                    ctx.ellipse(x + 16, y + 27, 14, 5.5, 0, 0, Math.PI * 2);
+                    ctx.strokeStyle = '#ffdb7e';
+                    ctx.lineWidth = 2.5;
+                    ctx.stroke();
+                }
+                ctx.lineWidth = 1;
+                ctx.globalAlpha = unit.waited ? .62 : unit.moved ? .72 : 1;
+                const baseSprite = sprites[unit.role][facings.get(unit.id) ?? 'down'];
+                const sprite = unit.waited ? grayscaleOf(baseSprite) : baseSprite;
+                const phase = [...unit.id].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+                const walking = motion?.id === unit.id;
+                const stride = walking ? Math.sin(time / 70 + phase) : 0;
+                const bob = reduced ? 0 : walking ? Math.abs(stride) * 2.4 : Math.sin(time / 420 + phase) * 0.6;
+                const sway = reduced || !walking ? 0 : stride * 1.1;
+                const tilt = reduced || !walking ? 0 : stride * 0.075;
+                const breathe = reduced || walking ? 1 : 1 + Math.sin(time / 420 + phase) * 0.018;
+                const smoothing = ctx.imageSmoothingEnabled;
+                ctx.imageSmoothingEnabled = !isPixelSprite(sprite);
+                ctx.save();
+                ctx.translate(x + 16 + sway, y + 28 - bob);
+                if (tilt) ctx.rotate(tilt);
+                if (breathe !== 1) ctx.scale(1, breathe);
+                ctx.drawImage(sprite, -24, -36, 48, 48);
+                ctx.restore();
+                ctx.imageSmoothingEnabled = smoothing;
+                ctx.globalAlpha = 1;
+                const ratio = Math.max(0, unit.hp / classes[unit.role].hp);
+                ctx.fillStyle = '#211c18';
+                ctx.fillRect(x + 4, y + 28, 24, 5);
+                ctx.fillStyle = isEnemy(unit) ? '#e17864' : ratio > .5 ? '#acd583' : ratio > .25 ? '#e8c45a' : '#e2674f';
+                ctx.fillRect(x + 5, y + 29, Math.round(22 * ratio), 3);
             }
             if (focusMarker) {
                 ctx.strokeStyle = '#fff5cb';
@@ -363,6 +440,7 @@ export function GameCanvas(props: Props) {
                 target = bounded(restoreTarget);
             }
             const frame = motionPreference.matches ? 0 : Math.floor(time / 32);
+            const idleTick = motionPreference.matches ? 0 : Math.floor(time / 50);
             const moving = Math.abs(target.x - camera.x) > .1 || Math.abs(target.y - camera.y) > .1;
             if (moving) {
                 const ease = motionPreference.matches ? 1 : .24;
@@ -375,7 +453,10 @@ export function GameCanvas(props: Props) {
                 motion = null;
             }
             if (width && height && (dirty || last !== data || lastPainter !== painter.current || moving || motion ||
-                (!motionPreference.matches && allUnits(data.state).length > 0) || (data.state.split && frame !== lastFrame))) paint(data, time);
+                (!motionPreference.matches && idleTick !== lastIdleTick) || (data.state.split && frame !== lastFrame))) {
+                paint(data, time);
+                lastIdleTick = idleTick;
+            }
             lastPainter = painter.current;
             last = data;
             lastFrame = frame;
@@ -396,7 +477,7 @@ export function GameCanvas(props: Props) {
             dirty = true;
         }
         const changeZoom = (factor: number, x: number, y: number) => {
-            const next = Math.min(2, Math.max(.8, zoom * factor));
+            const next = Math.min(2.5, Math.max(.8, zoom * factor));
             if (next === zoom) return;
             const world = { x: camera.x + x / zoom, y: camera.y + y / zoom };
             zoom = next;
@@ -483,10 +564,15 @@ export function GameCanvas(props: Props) {
             } else return;
             const data = latest.current;
             const unit = allUnits(data.state).find(candidate => key(candidate) === key(cursor));
+            const selectedUnit = data.state.units.find(candidate => candidate.id === data.state.selected);
+            const supplyCost = selectedUnit && data.paths.has(key(cursor)) && !unit
+                ? movementSupplyCost(data.state, selectedUnit, data.paths, key(cursor))
+                : 0;
             if (cursorStatus.current) cursorStatus.current.textContent = [
                 `第 ${cursor.y + 1} 列、第 ${cursor.x + 1} 欄`,
                 terrainInfo[terrainAt(cursor, data.state.split)].name, unit?.name,
-                data.paths.has(key(cursor)) && !unit ? '可移動' : ''
+                data.paths.has(key(cursor)) && !unit ? '可移動' : '',
+                supplyCost > 0 ? `耗糧水 ${supplyCost}` : ''
             ].filter(Boolean).join('，');
             focusMarker = true;
             dirty = true;

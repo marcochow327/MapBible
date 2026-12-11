@@ -28,7 +28,7 @@ let bundledLocationsReady = false;
 let liveLocationsReady = false;
 const STARTUP_TIMEOUT_DELAY_MS = 15000;
 const STARTUP_PROGRESS_STORAGE_KEY = 'mapbible-startup-step-timings-v1';
-const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'figureAssets', 'ready'];
+const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
 const STARTUP_PROGRESS_FALLBACK_ESTIMATE_MS = 1000;
 const ZION_3D_PRELOAD_DELAY_MS = 4000;
 const ZION_3D_PRELOAD_IDLE_TIMEOUT_MS = 8000;
@@ -49,6 +49,8 @@ let startupProgressStepEstimates = null;
 let startupProgressStepTimings = {};
 let startupProgressTimer = null;
 let startupProgressDisplayedPercent = 0;
+let startupFigurePreloadPromise = null;
+let startupFigurePreloadScheduled = false;
 let regionalBasemapLoad = null;
 let regionalDetailsLoad = null;
 let offlineBasemapLoad = null;
@@ -686,15 +688,30 @@ async function syncLocationData(url) {
 }
 
 function mapLocationRows(rows) {
-    return rows.map(row => ({
-        id: parseInt(row.id),
-        name: row.name,
-        name_also: row.name_also || '',
-        en: row.en,
-        pos: [parseFloat(row.lat), parseFloat(row.lng)],
-        history: row.history,
-        verse: { ref: row.verse_ref, text: row.verse_text }
-    }));
+    return rows.map(row => {
+        const latitudeText = String(row.lat ?? '').trim();
+        const longitudeText = String(row.lng ?? '').trim();
+        const latitude = Number(latitudeText);
+        const longitude = Number(longitudeText);
+        if (!latitudeText || !longitudeText ||
+            !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+            !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+            throw new Error(
+                `Invalid coordinates for location ${row.id} (${row.name}): lat=${latitudeText || '(blank)'}, lng=${longitudeText || '(blank)'}`
+            );
+        }
+
+        return {
+            id: parseInt(row.id),
+            name: row.name,
+            name_also: row.name_also || '',
+            verse_confirm: row.verse_confirm || '',
+            en: row.en,
+            pos: [latitude, longitude],
+            history: row.history,
+            verse: { ref: row.verse_ref, text: row.verse_text }
+        };
+    });
 }
 
 async function loadLocalLocationSnapshot() {
@@ -1554,6 +1571,7 @@ function updateSearchPlaceholder() {
 }
 
 function clearSearchBar() {
+    closeBibleSearchResults();
     const input = document.getElementById('searchInput');
     const resultBox = document.getElementById('searchResult');
     
@@ -1584,9 +1602,13 @@ function initSearchLogic() {
 
     const RECENT_KEY = mode === 'family' ? 'recentSearches_family' : 'recentSearches_map';
     let selectedIndex = -1;
+    let bibleSearchTerm = '';
+    let bibleSearchScope = '';
 
     // ====================== 顯示建議（無輸入時） ======================
     function showSuggestions() {
+        selectedIndex = -1;
+        resultBox.classList.remove('is-bible-search');
         resultBox.innerHTML = '';
         let html = '';
 
@@ -1719,6 +1741,7 @@ function initSearchLogic() {
     function handleSearch(val) {
         if (!val) return;
         const term = val.trim().toLowerCase();
+        if (mode !== 'bible') resultBox.classList.remove('is-bible-search');
         if (mode === 'family') {
             handleFamilySearch(term);
         } else if (mode === 'default' || mode === 'journey' || mode === 'geo') {
@@ -1833,27 +1856,108 @@ function initSearchLogic() {
     }
 
     function handleBibleSearch(term) {
-        console.log('📖 聖經模式搜尋');
-        const results = searchBibleText(term);
+        resultBox.classList.add('is-bible-search');
+        if (bibleSearchTerm !== term) bibleSearchScope = '';
+        bibleSearchTerm = term;
+        const books = searchBibleText(term);
+        selectedIndex = -1;
 
-        if (results.length === 0) {
+        if (books.length === 0) {
             resultBox.innerHTML = `<div class="p-8 text-center text-stone-500">找不到相關經文</div>`;
         } else {
-            resultBox.innerHTML = results.slice(0, 30).map(r => `
-                <div class="result-item bible-verse"
-                     data-book="${window.escapeHTML(r.book)}"
-                     data-chapter="${r.chapter}"
-                     data-verse="${r.verse}"
-                     data-version="${window.escapeHTML(r.version)}">
-                    <div class="font-bold text-amber-900">${window.escapeHTML(r.book)} ${r.chapter}:${r.verse}</div>
-                    <div class="text-sm text-stone-700 line-clamp-3">${window.escapeHTML(r.text)}</div>
-                    <div class="text-[10px] text-amber-600 mt-1">${window.escapeHTML(r.version.toUpperCase())}</div>
+            const scopes = [
+                { id: '', name: '全部書卷', books },
+                { id: 'OT', name: '舊約', books: books.filter(book => getBookTestament(book.name) === 'OT') },
+                { id: 'NT', name: '新約', books: books.filter(book => getBookTestament(book.name) === 'NT') },
+                ...books.map(book => ({ id: book.id, name: book.name, books: [book] }))
+            ];
+            resultBox.innerHTML = `
+                <div class="px-4 py-2 text-sm bg-stone-100">
+                    <label for="bibleSearchBook">按書卷篩選</label>
+                    <select id="bibleSearchBook" class="block w-full mt-1">
+                        ${scopes.map(scope => {
+                            const count = scope.books.reduce((total, book) => total + book.count, 0);
+                            return `<option value="${window.escapeHTML(scope.id)}">${window.escapeHTML(scope.name)}（${count} 節）</option>`;
+                        }).join('')}
+                    </select>
                 </div>
-            `).join('');
+                <div class="bible-search-results"></div>`;
+            const bookSelect = resultBox.querySelector('#bibleSearchBook');
+            const resultsList = resultBox.querySelector('.bible-search-results');
+            bookSelect.value = scopes.some(scope => scope.id === bibleSearchScope) ? bibleSearchScope : '';
+
+            const renderResults = () => {
+                selectedIndex = -1;
+                bibleSearchScope = bookSelect.value;
+                const scope = scopes.find(scope => scope.id === bibleSearchScope);
+                const results = scope.books.flatMap(book => book.results);
+                resultsList.innerHTML = results.length
+                    ? results.slice(0, 10).map(result => renderBibleSearchHit(result)).join('')
+                    : '<div class="p-8 text-center text-stone-500">找不到相關經文</div>';
+                if (results.length > 10) {
+                    const showAll = document.createElement('button');
+                    showAll.type = 'button';
+                    showAll.className = 'bible-search-show-all w-full text-center font-bold';
+                    showAll.textContent = `顯示全部（${results.length} 節）`;
+                    showAll.addEventListener('click', () => showFullBibleSearch(results, term, scope.name));
+                    resultBox.appendChild(showAll);
+                }
+            };
+            bookSelect.addEventListener('change', renderResults);
+            renderResults();
         }
 
         resultBox.style.display = 'block';
         attachBibleClickHandler();
+    }
+
+    function renderBibleSearchHit(result, full = false) {
+        const text = result.text;
+        const hasMixedVersions = result.version.includes(' + ');
+        const preview = full || hasMixedVersions || text.length <= 90 ? text : `${text.substring(0, 90)}...`;
+        return `
+            <button type="button" class="result-item bible-verse block w-full text-left ${full ? 'bible-search-full-hit border-b border-stone-200' : ''}"
+                    data-book="${window.escapeHTML(result.book)}"
+                    data-chapter="${result.chapter}"
+                    data-verse="${result.verse}"
+                    data-version="${window.escapeHTML(result.version)}">
+                <span class="block font-bold text-amber-900">${window.escapeHTML(result.book)} ${result.chapter}:${result.verse}</span>
+                <span class="block text-sm text-stone-700 ${full ? '' : hasMixedVersions ? 'line-clamp-5 whitespace-pre-line' : 'line-clamp-3'}">${window.escapeHTML(preview)}</span>
+                <span class="block text-[10px] text-amber-600 mt-1">${window.escapeHTML(result.version.toUpperCase())}</span>
+            </button>`;
+    }
+
+    function showFullBibleSearch(results, term, scopeName) {
+        const panel = document.getElementById('bibleSearchFullResults');
+        resultBox.style.display = 'none';
+        panel.innerHTML = `
+            <header class="flex items-center justify-between gap-4 p-4 bg-stone-100">
+                <h2 tabindex="-1" class="font-bold text-amber-900">經文搜尋結果：${window.escapeHTML(term)} · ${window.escapeHTML(scopeName)}（${results.length} 節）</h2>
+                <button type="button" class="bible-nav-btn whitespace-nowrap">返回經文</button>
+            </header>
+            <div class="bible-search-full-list"></div>`;
+        panel.hidden = false;
+        panel.scrollTop = 0;
+        panel.querySelector('h2').focus();
+        panel.querySelector('header button').addEventListener('click', () => {
+            closeBibleSearchResults();
+            input.focus();
+        });
+        const list = panel.querySelector('.bible-search-full-list');
+        list.addEventListener('click', event => {
+            const item = event.target.closest('.bible-verse');
+            if (item) openBibleSearchHit(item);
+        });
+
+        let next = 0;
+        const appendBatch = () => {
+            if (!list.isConnected) return;
+            const end = Math.min(next + 200, results.length);
+            list.insertAdjacentHTML('beforeend', results.slice(next, end).map(result => renderBibleSearchHit(result, true)).join(''));
+            next = end;
+            if (next < results.length) requestAnimationFrame(appendBatch);
+        };
+        appendBatch();
     }
 
     // ====================== 點擊事件處理器 ======================
@@ -1911,32 +2015,22 @@ function initSearchLogic() {
     }
 
     function attachBibleClickHandler() {
-        const handleBibleClick = (e) => {
-            const item = e.target.closest('.result-item');
-            if (!item) return;
-
-            const book = item.dataset.book;
-            const chapter = parseInt(item.dataset.chapter);
-            const verse = parseInt(item.dataset.verse);   // 這裡改回 verse 也可以
-            const version = item.dataset.version || 'cuv';
-
-            if (!book || isNaN(chapter) || isNaN(verse)) {
-                console.warn('⚠️ 經文資料不完整', { book, chapter, verse });
-                return;
-            }
-            if (typeof selectVerse === 'function') {
-                bibleState.CNname = book;
-				bibleState.currentBook = getBookId(book);
-				bibleState.currentChapter = chapter;
-                selectVerse(verse);
-            } else {
-                console.warn('⚠️ selectVerse 函數未定義');
-            }
-
-            resultBox.style.display = 'none';
+        resultBox.onclick = event => {
+            const item = event.target.closest('.bible-verse');
+            if (item) openBibleSearchHit(item);
         };
+    }
 
-        resultBox.onclick = handleBibleClick;
+    function openBibleSearchHit(item) {
+        const book = item.dataset.book;
+        const chapter = Number(item.dataset.chapter);
+        const verse = Number(item.dataset.verse);
+        if (!book || !Number.isInteger(chapter) || !Number.isInteger(verse)) {
+            console.warn('⚠️ 經文資料不完整', { book, chapter, verse });
+            return;
+        }
+        resultBox.style.display = 'none';
+        window.jumpToBible(book, chapter, verse);
     }
 
     function attachBioClickHandler() {
@@ -1955,76 +2049,116 @@ function initSearchLogic() {
     }
 
     // ====================== 聖經搜尋函數 ======================
-    // ====================== 聖經搜尋函數 ======================
     function searchBibleText(keyword) {
-        const term = keyword.toLowerCase().trim();
-        if (!term) return [];
-
-        const results = [];
-        const seenVerses = new Set(); // 用來記錄已經加入的經文，避免重複
-        const allVersions = ['cuv', 'ncv', 'kjv', 'bbe']; // 建議把最常用的 cuv 放第一
-        const MAX_RESULTS = 15; // 設定最大結果數
-
-        // 改用 for...of 迴圈，這樣可以在找到足夠數量時直接 break 或 return
-        for (const version of allVersions) {
-            if (!bibleCache[version]) {
-                console.warn(`⚠️ ${version} 尚未載入快取`);
-                continue;
-            }
-            
-            for (const bookData of bibleCache[version]) {
-                const bookName = bookData.book ||
-                    Object.keys(BIBLE_ID_MAP).find(k => BIBLE_ID_MAP[k] === bookData.id) ||
-                    bookData.id;
-
+        const terms = keyword.split(/\s+/);
+        const books = new Map();
+        const bookOrder = Object.entries(BIBLE_ID_MAP);
+        const bookNames = new Map(bookOrder.map(([name, id], index) => [id.toLowerCase(), { name, index }]));
+        const versions = ['cuv', 'ncv', 'kjv', 'bbe'];
+        const verses = new Map();
+        for (const version of versions) {
+            for (const bookData of bibleCache[version] || []) {
+                const id = bookData.id.toLowerCase();
                 for (let cIdx = 0; cIdx < bookData.chapters.length; cIdx++) {
                     const chapterVerses = bookData.chapters[cIdx];
-                    
                     for (let vIdx = 0; vIdx < chapterVerses.length; vIdx++) {
-                        const text = chapterVerses[vIdx];
-                        
-                        // 生成唯一鍵值，例如 "創世記-0-0"，用來檢查是否重複
-                        const verseKey = `${bookName}-${cIdx}-${vIdx}`;
-                        
-                        // 如果這節經文已經被別的譯本找到過，就跳過
-                        if (seenVerses.has(verseKey)) continue;
-
-                        if (text.toLowerCase().includes(term)) {
-                            seenVerses.add(verseKey);
-                            results.push({
-                                book: bookName,
-                                chapter: cIdx + 1,
-                                verse: vIdx + 1,
-                                text: text.substring(0, 90) + (text.length > 90 ? '...' : ''),
-                                version: version
-                            });
-
-                            // 🚀 效能核心：一旦收集滿 15 個結果，立刻終止所有迴圈，不再往下搜！
-                            if (results.length >= MAX_RESULTS) {
-                                return results;
-                            }
-                        }
+                    const key = `${id}:${cIdx}:${vIdx}`;
+                    const translations = verses.get(key) || new Map();
+                    const text = chapterVerses[vIdx];
+                    translations.set(version, { text, searchableText: text.toLowerCase(), book: bookData.book });
+                    verses.set(key, translations);
                     }
                 }
             }
         }
-        return results;
+
+        for (const [key, translations] of verses) {
+            const [id, chapterIndex, verseIndex] = key.split(':');
+            const matchingVersion = versions.find(version => {
+                const translation = translations.get(version);
+                return translation && terms.every(term => translation.searchableText.includes(term));
+            });
+            let resultText;
+            let resultVersion;
+            if (matchingVersion) {
+                resultText = translations.get(matchingVersion).text;
+                resultVersion = matchingVersion;
+            } else if (terms.length > 1) {
+                const contributingVersions = versions.filter(version => {
+                    const translation = translations.get(version);
+                    return translation && terms.some(term => translation.searchableText.includes(term));
+                });
+                const allTermsMatch = terms.every(term => versions.some(version =>
+                    translations.get(version)?.searchableText.includes(term)
+                ));
+                if (!allTermsMatch || contributingVersions.length < 2) continue;
+                resultText = contributingVersions.map(version =>
+                    `${version.toUpperCase()}: ${translations.get(version).text}`
+                ).join('\n');
+                resultVersion = contributingVersions.join(' + ');
+            } else {
+                continue;
+            }
+
+            const canonical = bookNames.get(id);
+            let book = books.get(id);
+            if (!book) {
+                book = {
+                    id,
+                    name: canonical?.name || translations.values().next().value?.book || id,
+                    index: canonical?.index ?? Infinity,
+                    results: []
+                };
+                books.set(id, book);
+            }
+            book.results.push({
+                book: book.name,
+                chapter: Number(chapterIndex) + 1,
+                verse: Number(verseIndex) + 1,
+                text: resultText,
+                version: resultVersion
+            });
+        }
+
+        return Array.from(books.values(), book => ({
+            id: book.id,
+            name: book.name,
+            index: book.index,
+            count: book.results.length,
+            results: book.results.sort((a, b) => a.chapter - b.chapter || a.verse - b.verse)
+        })).sort((a, b) => a.index - b.index);
     }
 
     // ====================== 事件綁定 ======================
     input.onfocus = () => {
-        if (input.value.trim() === '') showSuggestions();
+        if (mode !== 'bible' && input.value.trim() === '') showSuggestions();
     };
 
-    input.onfocus = () => {
-        if (input.value.trim() === '') showSuggestions();
-    };
+    function refreshBibleSearch() {
+        clearTimeout(searchTimeout);
+        searchTimeout = null;
+        const term = input.value.trim();
+        if (term) handleSearch(term);
+        else showSuggestions();
+    }
+
+    input.addEventListener('click', () => {
+        if (mode !== 'bible') return;
+        if (resultBox.style.display === 'block') {
+            clearTimeout(searchTimeout);
+            searchTimeout = null;
+            resultBox.style.display = 'none';
+        } else {
+            refreshBibleSearch();
+        }
+    }, listenerOptions);
 
     // 將原本的 input 監聽器替換成這個有防抖(Debounce)功能的版本
     input.addEventListener('input', () => {
         const val = input.value.trim();
         
         if (!val) {
+            bibleSearchTerm = bibleSearchScope = '';
             showSuggestions();
             clearBtn.classList.add('hidden');
             if (searchTimeout) clearTimeout(searchTimeout);
@@ -2038,11 +2172,24 @@ function initSearchLogic() {
         
         // 設定 300 毫秒的延遲，如果使用者還在連續打字，計時器會一直被重置
         searchTimeout = setTimeout(() => {
+            searchTimeout = null;
             handleSearch(val);
         }, 300);
     }, listenerOptions);
 
     input.addEventListener('keydown', (e) => {
+        if (mode === 'bible' && resultBox.style.display !== 'block' && e.key === 'ArrowDown') {
+            e.preventDefault();
+            refreshBibleSearch();
+            return;
+        }
+        if (mode === 'bible' && e.key === 'Escape') {
+            clearTimeout(searchTimeout);
+            searchTimeout = null;
+            resultBox.style.display = 'none';
+            selectedIndex = -1;
+            return;
+        }
         const items = resultBox.querySelectorAll('.result-item');
         if (items.length === 0) return;
 
@@ -2066,10 +2213,14 @@ function initSearchLogic() {
                 selectedItem = items[selectedIndex];
             } else {
                 // 沒有選擇 → 自動選「分數最高」的結果
-                selectedItem = findBestMatch(items);
+                selectedItem = mode === 'bible' ? items[0] : findBestMatch(items);
             }
 
             if (!selectedItem) return;
+            if (mode === 'bible') {
+                if (resultBox.style.display === 'block') selectedItem.click();
+                return;
+            }
 
             // 取得要使用的值
             const term = selectedItem.dataset.name || 
@@ -2096,6 +2247,7 @@ function initSearchLogic() {
         Array.from(items).forEach((item, i) => {
             item.classList.toggle('highlighted', i === selectedIndex);
         });
+        if (mode === 'bible') items[selectedIndex]?.scrollIntoView({ block: 'nearest' });
     }
 	
 	function findBestMatch(items) {
@@ -2152,6 +2304,9 @@ function initSearchLogic() {
 
     clearBtn.onclick = () => {
         input.value = '';
+        bibleSearchTerm = bibleSearchScope = '';
+        clearTimeout(searchTimeout);
+        searchTimeout = null;
         resultBox.style.display = 'none';
         clearBtn.classList.add('hidden');
         input.focus();
@@ -2160,6 +2315,10 @@ function initSearchLogic() {
     // 點擊外面關閉建議
     document.addEventListener('click', (e) => {
         if (!input.contains(e.target) && !resultBox.contains(e.target)) {
+            if (mode === 'bible') {
+                clearTimeout(searchTimeout);
+                searchTimeout = null;
+            }
             resultBox.style.display = 'none';
         }
     }, listenerOptions);
@@ -2760,7 +2919,6 @@ function loadStartupProgressStepEstimates() {
 
 function updateStartupProgressFromTiming() {
     if (!startupProgressStepEstimates) return;
-    if (startupProgressCurrentStepId === 'figureAssets') return;
 
     const basemapStepIndex = STARTUP_PROGRESS_STEP_IDS.indexOf('basemap');
     let basemapElapsedMs = 0;
@@ -2841,6 +2999,34 @@ function clearStartupTimeout() {
     startupTimeoutTimer = null;
 }
 
+function preloadStartupFigureModels(onProgress) {
+    if (startupFigurePreloadPromise) return startupFigurePreloadPromise;
+    const progress = window.mapBibleProgress;
+    if (typeof progress?.preloadFigureModels !== 'function') {
+        return Promise.reject(new Error('角色模型預載功能尚未就緒'));
+    }
+
+    startupFigurePreloadPromise = progress.preloadFigureModels(onProgress).catch(error => {
+        startupFigurePreloadPromise = null;
+        throw error;
+    });
+    return startupFigurePreloadPromise;
+}
+
+function scheduleStartupFigurePreload() {
+    if (startupFigurePreloadScheduled || startupFigurePreloadPromise ||
+        typeof window.requestIdleCallback !== 'function') return;
+    startupFigurePreloadScheduled = true;
+    window.requestIdleCallback(() => {
+        startupFigurePreloadScheduled = false;
+        void preloadStartupFigureModels()
+            .then(() => window.mapBibleProgress?.preloadRemainingFigureModels?.())
+            .catch(error => {
+                console.error('Background character model preload failed; models will load on demand.', error);
+            });
+    }, { timeout: 8000 });
+}
+
 function scheduleZion3DPreload() {
     if (zion3DPreloadScheduled || mode !== 'default') return;
     zion3DPreloadScheduled = true;
@@ -2890,7 +3076,15 @@ function hideStartupLoader() {
     const loader = document.getElementById('startupLoader');
     completeStartupProgressStep('ready');
     if (loader) loader.classList.add('hidden');
-    window.mapBibleProgress?.preloadRemainingFigureModels?.();
+    if (startupFigurePreloadPromise) {
+        void startupFigurePreloadPromise
+            .then(() => window.mapBibleProgress?.preloadRemainingFigureModels?.())
+            .catch(error => {
+                console.error('Background character model preload failed; models will load on demand.', error);
+            });
+    } else {
+        scheduleStartupFigurePreload();
+    }
     if (!performance.getEntriesByName('mapbible:app-ready').length) {
         performance.mark('mapbible:app-ready');
         offerPageTour(mode);
@@ -2940,6 +3134,25 @@ function handleStartupTimeout() {
 
 startupTimeoutTimer = window.setTimeout(handleStartupTimeout, STARTUP_TIMEOUT_DELAY_MS);
 
+function waitForMapBibleProgressReady() {
+    if (window.mapBibleProgress) return Promise.resolve(window.mapBibleProgress);
+
+    return new Promise((resolve, reject) => {
+        const handleReady = () => {
+            if (!window.mapBibleProgress) {
+                reject(new Error('Reading progress readiness event fired without its API'));
+                return;
+            }
+            resolve(window.mapBibleProgress);
+        };
+        window.addEventListener('mapbible:reading-progress-ready', handleReady, { once: true });
+        if (window.mapBibleProgress) {
+            window.removeEventListener('mapbible:reading-progress-ready', handleReady);
+            handleReady();
+        }
+    });
+}
+
 // ====================== 載入初始化（支援本機測試 Online CSV） ======================
 async function initializeMapBibleApp() {
     if (isInitialized) return;
@@ -2954,6 +3167,7 @@ async function initializeMapBibleApp() {
         if (typeof window.L?.markerClusterGroup !== 'function') {
             throw new Error('Leaflet.markercluster is not available');
         }
+        await waitForMapBibleProgressReady();
         completeStartupProgressStep('vendor');
 
         const initialLandingMode = window.mapBibleSettings?.getInitialLandingMode?.() || 'default';
@@ -3001,25 +3215,20 @@ async function initializeMapBibleApp() {
             changeMode(initialLandingMode);
         }
         completeStartupProgressStep('landing');
-        beginStartupProgressStep('figureAssets');
         const startupMsg = document.getElementById('startupMessage');
-        if (startupMsg) startupMsg.textContent = '正在載入角色模型與貼圖，請稍候…';
-        try {
-            if (typeof window.mapBibleProgress?.preloadFigureModels !== 'function') {
-                throw new Error('角色模型預載功能尚未就緒');
-            }
-            await window.mapBibleProgress.preloadFigureModels((loaded, total) => {
-                if (startupMsg) startupMsg.textContent = `正在載入角色模型與貼圖（${loaded}/${total}）…`;
-                updateStartupProgress(Math.max(startupProgressDisplayedPercent, 27 + loaded / total * 72));
-            });
-        } catch (figurePreloadError) {
-            console.error('角色模型或貼圖預載失敗：', figurePreloadError);
-            showStartupError('角色模型或貼圖載入失敗，請檢查網路連線後按重新載入。');
-            return;
-        }
-        completeStartupProgressStep('figureAssets');
         beginStartupProgressStep('ready');
         if (initialLandingMode === 'progress') {
+            if (startupMsg) startupMsg.textContent = '正在載入角色模型與貼圖，請稍候…';
+            try {
+                await preloadStartupFigureModels((loaded, total) => {
+                    if (startupMsg) startupMsg.textContent = `正在載入角色模型與貼圖（${loaded}/${total}）…`;
+                    updateStartupProgress(Math.max(startupProgressDisplayedPercent, 27 + loaded / total * 72));
+                });
+            } catch (figurePreloadError) {
+                console.error('角色模型或貼圖預載失敗：', figurePreloadError);
+                showStartupError('角色模型或貼圖載入失敗，請檢查網路連線後按重新載入。');
+                return;
+            }
             if (startupMsg) startupMsg.textContent = '3D 聖城載入中，請稍候…';
             try {
                 if (typeof window.loadZion3DScene !== 'function') {
@@ -3071,9 +3280,9 @@ async function initializeMapBibleApp() {
                     id: 'Locations',
                     promise: syncLocationData(location_CSV_URL).then(latestData => {
                         if (latestData?.length > 0) {
-                            liveLocationsReady = true;
                             bibleLocations = latestData;
-                            if (typeof renderData === 'function') renderData();
+                            renderData();
+                            liveLocationsReady = true;
                             return latestData.length;
                         }
                         throw new Error("地點資料為空");

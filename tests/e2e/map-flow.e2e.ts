@@ -23,6 +23,7 @@ test.beforeEach(async ({ page, firstVisit, firstVisitProgress }) => {
 declare const bibleLocations: unknown[] | undefined;
 declare const journeyDataMap: Record<string, unknown> | undefined;
 declare const bibleFamilyTree: unknown[] | undefined;
+declare const bibleCache: Record<string, Array<{ id: string; chapters: string[][] }>>;
 declare const map: import('leaflet').Map;
 declare function appendFormattedAiChatMessage(text: string): void;
 
@@ -87,6 +88,227 @@ async function waitForReferenceData(page: Page) {
   });
 }
 
+test('Bible search refreshes and lists books and verses in Bible order', async ({ page }) => {
+  await routeReferenceFeeds(page, () => true);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.evaluate(() => {
+    const app = window as Window & { jumpToBible: (book: string, chapter: number, verse: number) => void };
+    app.jumpToBible('創世記', 1, 1);
+  });
+  await expect(page.locator('#col-cuv .verse-line-1')).toBeVisible();
+  const search = page.locator('#searchInput');
+  const dropdown = page.locator('#searchResult');
+  await search.click();
+  await expect(dropdown).toContainText('推薦經文');
+  await search.fill('耶和華');
+
+  const searchResultsList = dropdown.locator('.bible-search-results');
+  const dropdownHeight = await dropdown.evaluate(element => element.getBoundingClientRect().height);
+  expect(dropdownHeight).toBeGreaterThan(300);
+  const searchResultsDimensions = await searchResultsList.evaluate(element => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+  }));
+  expect(searchResultsDimensions.scrollHeight).toBeGreaterThan(searchResultsDimensions.clientHeight);
+
+  const cuv = JSON.parse(readFileSync(new URL('../../json/cuv.json', import.meta.url), 'utf8')) as
+    Array<{ id: string; chapters: string[][] }>;
+  const ranked = cuv.map(book => ({
+    id: book.id.toLowerCase(), count: book.chapters.flat().filter(text => text.includes('耶和華')).length,
+  })).filter(book => book.count > 0);
+  const bookSelect = dropdown.getByRole('combobox', { name: '按書卷篩選' });
+  const options = bookSelect.getByRole('option');
+  await expect(options.nth(3)).toHaveAttribute('value', ranked[0].id);
+  await expect(options.nth(3)).toContainText(`（${ranked[0].count} 節）`);
+  const results = dropdown.locator('.bible-verse');
+  for (const [scope, label, testamentBooks] of [
+    ['OT', '舊約', cuv.slice(0, 39)],
+    ['NT', '新約', cuv.slice(39)],
+  ] as const) {
+    const ids = new Set(testamentBooks.map(book => book.id.toLowerCase()));
+    const matchingBooks = ranked.filter(book => ids.has(book.id));
+    const count = matchingBooks.reduce((total, book) => total + book.count, 0);
+    await expect(bookSelect.locator(`option[value="${scope}"]`)).toHaveText(`${label}（${count} 節）`);
+    await bookSelect.selectOption(scope);
+    const names = await Promise.all(matchingBooks.map(async book =>
+      (await bookSelect.locator(`option[value="${book.id}"]`).textContent())?.split('（')[0]?.trim()));
+    const displayedBooks = await results.evaluateAll(rows => rows.map(row => row.getAttribute('data-book')));
+    expect(displayedBooks).toHaveLength(Math.min(10, count));
+    expect(displayedBooks.every(name => name !== null && names.includes(name))).toBe(true);
+  }
+  const second = ranked[1];
+  await bookSelect.selectOption(second.id);
+  const bookName = (await options.nth(4).textContent())?.split('（')[0]?.trim();
+  expect(bookName).toBeTruthy();
+  await expect(results).toHaveCount(10);
+  expect(await results.evaluateAll(rows => rows.map(row => row.getAttribute('data-book'))))
+    .toEqual(Array(10).fill(bookName));
+
+  await search.click();
+  await expect(dropdown).toBeHidden();
+  await search.click();
+  await expect(bookSelect).toHaveValue(second.id);
+  await search.press('Enter');
+  await expect(dropdown).toBeHidden();
+  await expect(page.getByRole('button', { name: `${bookName} ▼`, exact: true })).toBeVisible();
+
+  await search.fill('摩西   法老');
+  const exodus = cuv.find(book => book.id.toLowerCase() === 'ex')!;
+  const matchingExodusVerses = exodus.chapters.flat()
+    .filter(text => text.includes('摩西') && text.includes('法老')).length;
+  expect(matchingExodusVerses).toBeGreaterThan(0);
+  await expect(options.nth(3)).toHaveText(`出埃及記（${matchingExodusVerses} 節）`);
+  const verses = await results.evaluateAll(rows => rows.map(row => ({
+    chapter: Number(row.getAttribute('data-chapter')), verse: Number(row.getAttribute('data-verse')),
+  })));
+  expect(verses).toHaveLength(10);
+  for (const { chapter, verse } of verses) {
+    expect(exodus.chapters[chapter - 1][verse - 1]).toContain('摩西');
+    expect(exodus.chapters[chapter - 1][verse - 1]).toContain('法老');
+  }
+
+  await bookSelect.selectOption('ex');
+  const showAll = dropdown.getByRole('button', { name: `顯示全部（${matchingExodusVerses} 節）` });
+  await expect(results.last().locator('xpath=following-sibling::*[1]')).toHaveCount(0);
+  await expect(showAll).toBeVisible();
+  await expect(showAll).toHaveCSS('flex-shrink', '0');
+  await showAll.click();
+  await expect(dropdown).toBeHidden();
+  const fullResults = page.getByRole('region', { name: '經文搜尋結果' });
+  await expect(fullResults).toBeVisible();
+  await expect(page.locator('#bibleReadingArea')).toBeHidden();
+  await page.keyboard.press('ArrowRight');
+  await expect(fullResults).toBeVisible();
+  const fullHits = fullResults.locator('.bible-verse');
+  await expect(fullHits).toHaveCount(matchingExodusVerses);
+  await expect(fullResults.locator('.bible-verse[data-book="出埃及記"]')).toHaveCount(matchingExodusVerses);
+  const last = fullHits.last();
+  const chapter = await last.getAttribute('data-chapter');
+  const verse = await last.getAttribute('data-verse');
+  await last.click();
+  await expect(fullResults).toBeHidden();
+  await expect(page.getByRole('button', { name: `第 ${chapter} 章 ▼`, exact: true })).toBeVisible();
+  await expect(page.locator(`#col-cuv .verse-line-${verse}`)).toBeVisible();
+
+  await page.evaluate(() => {
+    bibleCache.cuv = [{ id: 'gn', chapters: [['', '', 'orderfixture'], ['orderfixture']] }];
+    bibleCache.ncv = [
+      { id: 'ex', chapters: [['orderfixture']] },
+      { id: 'gn', chapters: [['orderfixture', '', 'orderfixture']] },
+    ];
+  });
+  await search.fill('orderfixture');
+  await expect(results.locator('.font-bold')).toHaveText([
+    '創世記 1:1', '創世記 1:3', '創世記 2:1', '出埃及記 1:1',
+  ]);
+  await expect(options.nth(3)).toHaveText('創世記（3 節）');
+
+  await page.evaluate(() => {
+    bibleCache.cuv = [{ id: 'gn', chapters: [['天', '其他']] }];
+    bibleCache.kjv = [{ id: 'gn', chapters: [['In the beginning', 'beginning']] }];
+    bibleCache.ncv = [{ id: 'gn', chapters: [['智慧', '其他']] }];
+    bibleCache.bbe = [{ id: 'gn', chapters: [['stone', 'other']] }];
+  });
+  await search.fill('天 beginning');
+  await expect(results).toHaveCount(1);
+  await expect(results.first()).toHaveAttribute('data-version', 'cuv + kjv');
+  await expect(results.first()).toContainText('CUV: 天');
+  await expect(results.first()).toContainText('KJV: In the beginning');
+  await expect(results.first()).toContainText('CUV + KJV');
+  await search.fill('智慧 stone');
+  await expect(results).toHaveCount(1);
+  await expect(results.first()).toHaveAttribute('data-version', 'ncv + bbe');
+  await expect(results.first()).toContainText('NCV: 智慧');
+  await expect(results.first()).toContainText('BBE: stone');
+  await expect(results.first()).toContainText('NCV + BBE');
+});
+
+test('desktop map search shares the taller dropdown height', async ({ page }) => {
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.evaluate(() => window.changeMode?.('default'));
+
+  const search = page.locator('#searchInput');
+  const dropdown = page.locator('#searchResult');
+  await search.fill('Jerusalem');
+  await expect(dropdown).toContainText('耶路撒冷');
+  const maxHeight = await dropdown.evaluate(element => getComputedStyle(element).maxHeight);
+  const viewportHeight = await page.evaluate(() => window.innerHeight);
+  expect(Number.parseFloat(maxHeight)).toBeCloseTo(Math.min(viewportHeight * 0.7, 640), 0);
+});
+
+test('invalid live location coordinates keep the complete bundled map data', async ({ page }) => {
+  await routeReferenceFeeds(page, () => true);
+  const bundledLocationCount = Papa.parse<Record<string, string>>(referenceCsv.locations, {
+    header: true,
+    skipEmptyLines: 'greedy',
+  }).data.length;
+  await page.route(url => url.searchParams.get('gid') === '1825372662', route =>
+    route.fulfill({
+      contentType: 'text/csv',
+      headers: { 'access-control-allow-origin': '*' },
+      body: 'id,name,lat,lng\n459,波斯拉（摩押）,,',
+    }));
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => (window as Window & { bibleLocations: unknown[] }).bibleLocations.length))
+    .toBe(bundledLocationCount);
+  await expect(page.locator('.leaflet-marker-icon, .marker-cluster').first()).toBeVisible();
+});
+
+test('desktop journey menu keeps its size and scrolls the journey list', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.locator('#menuBtn').click();
+
+  const dropdown = page.locator('#menuDropdown');
+  const mainMenuHeight = await dropdown.evaluate(element => element.getBoundingClientRect().height);
+  await page.locator('#journeymode').click();
+  const list = page.locator('#journeySubList');
+  await expect(list.locator('[data-journey-id]').first()).toBeVisible();
+  const dimensions = await page.evaluate(() => {
+    const dropdownElement = document.querySelector('#menuDropdown')!;
+    const listElement = document.querySelector('#journeySubList')!;
+    return {
+      dropdownHeight: dropdownElement.getBoundingClientRect().height,
+      clientHeight: listElement.clientHeight,
+      scrollHeight: listElement.scrollHeight,
+      overflowY: getComputedStyle(listElement).overflowY,
+    };
+  });
+  expect(dimensions.dropdownHeight).toBe(mainMenuHeight);
+  expect(dimensions.overflowY).toBe('auto');
+  expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.clientHeight);
+});
+
+test('location verse confirmation links Accad only in its listed verse', async ({ page }) => {
+  const parsed = Papa.parse<Record<string, string>>(referenceCsv.locations, { header: true, skipEmptyLines: true });
+  const accad = parsed.data.find(row => row.en === 'Accad');
+  if (!accad) throw new Error('Locations snapshot is missing Accad');
+  accad.verse_confirm = '創世記 10：10';
+  const csv = Papa.unparse(parsed.data);
+  await routeReferenceFeeds(page, () => true);
+  await page.route(url => url.pathname === '/data/locations.csv' || url.searchParams.get('gid') === '1825372662',
+    route => route.fulfill({ contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: csv }));
+  await page.goto('/');
+  await waitForReferenceData(page);
+
+  const jump = (book: string, chapter: number, verse: number) => page.evaluate(({ book, chapter, verse }) => {
+    const app = window as Window & { jumpToBible: (book: string, chapter: number, verse: number) => void };
+    app.jumpToBible(book, chapter, verse);
+  }, { book, chapter, verse });
+
+  await jump('創世記', 10, 10);
+  await expect(page.locator('.verse-line-10 .location-link[data-value="亞甲 (示拿)"]')).toHaveText('亞甲');
+  await jump('撒母耳記上', 15, 8);
+  await expect(page.locator('.verse-line-8 .bible-hyperlink[data-location="亞甲"][data-person="Agag001"]')).toHaveText('亞甲');
+  await expect(page.locator('.verse-row [data-value="亞甲 (示拿)"]')).toHaveCount(0);
+});
+
 test('chat closes before following a scripture hyperlink', async ({ page }) => {
   await routeReferenceFeeds(page, () => true);
   await page.goto('/');
@@ -113,6 +335,144 @@ test('chat closes before following a scripture hyperlink', async ({ page }) => {
   await expect(panel).toHaveAttribute('data-hidden-when-loading', 'true');
   await expect(panel).toHaveAttribute('data-jump', '創世記:1:1');
   await expect(panel).toBeHidden();
+});
+
+test('keeps the first Bible verses at the top of each translation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.evaluate(() => {
+    const app = window as Window & { jumpToBible: (book: string, chapter: number, verse: number) => void };
+    app.jumpToBible('創世記', 1, 1);
+  });
+  await expect(page.locator('#col-cuv .verse-line-1')).toBeVisible();
+  await expect(page.locator('#col-kjv .verse-line-1')).toBeVisible();
+  await page.waitForTimeout(600);
+
+  const firstVersePositions = await page.locator('.bible-column [id^="col-"]').evaluateAll(containers =>
+    containers.map(container => {
+      const verse = container.querySelector('.verse-line-1');
+      if (!verse) throw new Error('Expected the first verse to be rendered.');
+      const containerBounds = container.getBoundingClientRect();
+      const verseBounds = verse.getBoundingClientRect();
+      const contentTop = containerBounds.top + container.clientTop + parseFloat(getComputedStyle(container).paddingTop);
+      return { scrollTop: container.scrollTop, topOffset: verseBounds.top - contentTop };
+    })
+  );
+  expect(firstVersePositions).toHaveLength(2);
+  for (const position of firstVersePositions) {
+    expect(position.scrollTop).toBeLessThan(1);
+    expect(Math.abs(position.topOffset)).toBeLessThan(4);
+  }
+});
+
+test('shows the chapter completion prompt when the mobile reader reaches the end', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.evaluate(() => {
+    const app = window as Window & { jumpToBible: (book: string, chapter: number, verse: number) => void };
+    app.jumpToBible('創世記', 1, 1);
+  });
+  const reader = page.locator('#col-cuv');
+  await expect(reader.locator('.verse-line-31')).toBeVisible();
+  await page.waitForTimeout(600);
+  const prompt = page.locator('#bibleChapterPull-cuv');
+  await expect(prompt).toBeHidden();
+
+  await reader.evaluate(container => {
+    container.scrollTop = container.scrollHeight;
+    container.dispatchEvent(new Event('scroll'));
+  });
+  await expect(prompt).toHaveClass(/is-at-end/);
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toContainText('繼續向下捲動完成本章');
+
+  await reader.evaluate(container => {
+    const makeTouch = (clientY: number) => new Touch({
+      identifier: 1,
+      target: container,
+      clientX: 120,
+      clientY,
+    });
+    const start = makeTouch(220);
+    const end = makeTouch(180);
+    container.dispatchEvent(new TouchEvent('touchstart', {
+      bubbles: true,
+      touches: [start],
+      changedTouches: [start],
+    }));
+    container.dispatchEvent(new TouchEvent('touchmove', {
+      bubbles: true,
+      cancelable: true,
+      touches: [end],
+      changedTouches: [end],
+    }));
+    container.dispatchEvent(new TouchEvent('touchend', {
+      bubbles: true,
+      touches: [],
+      changedTouches: [end],
+    }));
+  });
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toContainText('繼續向下捲動完成本章');
+
+  await reader.evaluate(container => {
+    container.scrollTop -= 24;
+    container.dispatchEvent(new Event('scroll'));
+  });
+  await expect(prompt).toBeVisible();
+  await reader.evaluate(container => {
+    container.scrollTop = container.scrollHeight - container.clientHeight - 64;
+    container.dispatchEvent(new Event('scroll'));
+  });
+  await expect(prompt).toBeHidden();
+});
+
+test('scrolling one Bible version centers the same verse in the other version immediately', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.evaluate(() => {
+    const app = window as Window & { jumpToBible: (book: string, chapter: number, verse: number) => void };
+    app.jumpToBible('創世記', 1, 1);
+  });
+  await expect(page.locator('#col-cuv .verse-line-20')).toBeVisible();
+  await expect(page.locator('#col-kjv .verse-line-20')).toBeVisible();
+  await page.waitForTimeout(600);
+
+  const targetVerse = await page.locator('#col-cuv').evaluate(container => {
+    const verse = container.querySelector('.verse-line-20');
+    if (!verse) throw new Error('Expected the source verse to be rendered.');
+    container.style.scrollBehavior = 'auto';
+    const bounds = verse.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    const center = containerBounds.top + container.clientTop + container.clientHeight / 2;
+    container.scrollTop += bounds.top + bounds.height / 2 - center + 400;
+    container.dispatchEvent(new Event('scroll'));
+    const visibleCenter = containerBounds.top + container.clientTop + container.clientHeight / 2;
+    const rows = [...container.querySelectorAll('.verse-row')];
+    return Number(rows.reduce((closest, row) => {
+      const rect = row.getBoundingClientRect();
+      const distance = Math.abs(rect.top + rect.height / 2 - visibleCenter);
+      return distance < closest.distance
+        ? { verse: Number(row.className.match(/verse-line-(\d+)/)?.[1]), distance }
+        : closest;
+    }, { verse: 1, distance: Number.POSITIVE_INFINITY }).verse);
+  });
+  expect(targetVerse).toBeGreaterThan(1);
+
+  await expect.poll(() => page.locator(`#col-kjv .verse-line-${targetVerse}`).evaluate(row => {
+    const container = row.closest('[id^="col-"]');
+    if (!container) return Number.POSITIVE_INFINITY;
+    const rowBounds = row.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    const center = containerBounds.top + container.clientTop + container.clientHeight / 2;
+    return Math.abs(rowBounds.top + rowBounds.height / 2 - center);
+  }), { timeout: 1_000 }).toBeLessThan(4);
 });
 
 test('chat can be closed while loading CSV or waiting for an answer', async ({ page }) => {
@@ -195,7 +555,7 @@ async function routeReferenceFeeds(page: Page, isOnline: () => boolean) {
   });
 }
 
-test('preloads five priority figure models before startup and the rest in the background', async ({ page }) => {
+test('preloads priority figures after startup when idle callbacks are supported', async ({ page }) => {
   test.setTimeout(90_000);
   await routeReferenceFeeds(page, () => false);
   const loadedFigureModels = new Set<string>();
@@ -208,10 +568,33 @@ test('preloads five priority figure models before startup and the rest in the ba
 
   await page.goto('/');
   await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 60_000 });
-  const priorityIds = ['abraham', 'adam', 'eve', 'noah', 'sarah'];
-  expect(priorityIds.every(id =>
-    [...loadedFigureModels].some(path => path.endsWith(`/characters/${id}.glb`))
-  )).toBe(true);
+  const idlePreloadSupported = await page.evaluate(() =>
+    typeof window.requestIdleCallback === 'function'
+  );
+  if (!idlePreloadSupported) {
+    const figureRequests = await page.evaluate(() =>
+      performance.getEntriesByType('resource').filter(entry =>
+        entry.name.includes('/asset/zion3d/characters/') && entry.name.endsWith('.glb')
+      )
+    );
+    expect(figureRequests).toHaveLength(0);
+    return;
+  }
+  const appReadyTime = await page.evaluate(() =>
+    performance.getEntriesByName('mapbible:app-ready')[0]?.startTime ?? -1
+  );
+  expect(appReadyTime).toBeGreaterThanOrEqual(0);
+  await expect.poll(() => page.evaluate(() =>
+    performance.getEntriesByType('resource').some(entry =>
+      entry.name.includes('/asset/zion3d/characters/') && entry.name.endsWith('.glb')
+    )
+  ), { timeout: 15_000 }).toBe(true);
+  const figureRequestStartTimes = await page.evaluate(() =>
+    performance.getEntriesByType('resource')
+      .filter(entry => entry.name.includes('/asset/zion3d/characters/') && entry.name.endsWith('.glb'))
+      .map(entry => entry.startTime)
+  );
+  expect(figureRequestStartTimes.every(startTime => startTime >= appReadyTime)).toBe(true);
 
   const figurePaths = await page.evaluate(() =>
     window.mapBibleProgress?.getBiblicalFigures()
@@ -222,6 +605,10 @@ test('preloads five priority figure models before startup and the rest in the ba
     () => figurePaths.filter(path => loadedFigureModels.has(path)).length,
     { timeout: 30_000 }
   ).toBe(40);
+  const priorityIds = ['abraham', 'adam', 'eve', 'noah', 'sarah'];
+  expect(priorityIds.every(id =>
+    [...loadedFigureModels].some(path => path.endsWith(`/characters/${id}.glb`))
+  )).toBe(true);
 });
 
 test.describe('first visit reading progress', () => {
@@ -240,10 +627,6 @@ test.describe('first visit reading progress', () => {
     });
     await page.goto('/');
     await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 60_000 });
-    const startupPriorityIds = ['abraham', 'adam', 'eve', 'noah', 'sarah'];
-    expect(startupPriorityIds.every(id =>
-      [...loadedFigureModels].some(path => path.endsWith(`/characters/${id}.glb`))
-    )).toBe(true);
     const checklist = page.getByRole('dialog', { name: '設定讀經進度' });
     const sync = page.getByRole('dialog', { name: '登入以同步讀經進度' });
     const tour = page.locator('#mapTour');
@@ -1052,6 +1435,12 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await expect.poll(() => board.evaluate((canvas: HTMLCanvasElement) =>
     canvas.getContext('2d')?.getImageData(16, 16, 1, 1).data[3]
   )).toBe(255);
+  const supplies = page.getByRole('meter', { name: '糧水補給' });
+  await expect(supplies).toHaveAttribute('aria-valuenow', '12');
+  await expect(supplies).toBeVisible();
+  await expect(page.getByRole('region', { name: '戰役進度' })).toContainText('抵達西奈山');
+  await expect(page.getByText('隊伍抵達')).toBeVisible();
+  await expect(page.getByRole('region', { name: '摩西行動' }).locator('.exodus-inspector-vitals')).toBeVisible();
   const boardHeight = (await board.boundingBox())?.height ?? 0;
   expect(boardHeight).toBeGreaterThan(650);
   await board.press('+');
@@ -1072,6 +1461,19 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await page.getByRole('button', { name: '設定', exact: true }).click();
   await page.getByRole('button', { name: '結束回合' }).click();
   await expect(page.getByText('回合 2/40')).toBeVisible();
+  await expect(supplies).toHaveAttribute('aria-valuenow', '10');
+  await page.screenshot({ path: 'test-results/exodus-supply-mobile.png' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(supplies).toBeVisible();
+  const desktopSupplyBounds = await supplies.boundingBox();
+  const desktopBoardBounds = await board.boundingBox();
+  const desktopObjectiveBounds = await page.getByRole('region', { name: '戰役進度' }).boundingBox();
+  const desktopLegendBounds = await page.locator('.exodus-map-key').boundingBox();
+  expect(desktopSupplyBounds && desktopBoardBounds).toBeTruthy();
+  expect(desktopObjectiveBounds && desktopLegendBounds).toBeTruthy();
+  expect(desktopLegendBounds!.y).toBeGreaterThanOrEqual(desktopObjectiveBounds!.y + desktopObjectiveBounds!.height);
+  expect(desktopSupplyBounds!.x).toBeGreaterThan(desktopBoardBounds!.x + desktopBoardBounds!.width / 2);
+  await page.screenshot({ path: 'test-results/exodus-supply-desktop.png' });
   await page.getByRole('button', { name: '返回主地圖', exact: true }).click();
   await expect(page.locator('#zionPanelMinigames')).toBeHidden();
   await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
@@ -1153,6 +1555,39 @@ test('reads cached CUV Bible text after an offline reload', async ({ page }) => 
   await expect(page.locator('#offlineAccessStatus')).toContainText('可離線使用');
 });
 
+test('reorders desktop Bible translations by dragging their tabs', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.locator('#menuBtn').click();
+  await page.locator('#biblemode').click();
+
+  const tabs = page.locator('#bibleVersionTabs .bible-version-tab');
+  await expect(tabs).toHaveCount(2);
+  await expect(page.locator('#bibleReadingArea .bible-column')).toHaveCount(2);
+  await tabs.filter({ has: page.getByRole('button', { name: '前往KJV' }) })
+    .dragTo(tabs.filter({ has: page.getByRole('button', { name: '前往和合本' }) }));
+
+  await expect.poll(() => page.locator('#bibleVersionTabs .bible-version-tab')
+    .evaluateAll(items => items.map(item => item.getAttribute('data-version'))))
+    .toEqual(['kjv', 'cuv']);
+  await expect.poll(() => page.locator('#bibleReadingArea .bible-column')
+    .evaluateAll(columns => columns.map(column => column.querySelector('[id^="col-"]')?.id)))
+    .toEqual(['col-kjv', 'col-cuv']);
+  const firstColumn = page.locator('#bibleReadingArea .bible-column').first();
+  const lastColumn = page.locator('#bibleReadingArea .bible-column').last();
+  await expect(firstColumn.locator('.bible-progress-check')).toHaveCount(0);
+  await expect(lastColumn.locator('.bible-progress-check')).toBeVisible();
+  const desktopProgressPosition = await lastColumn.locator('.bible-header-with-progress')
+    .evaluate(header => {
+      const bounds = header.getBoundingClientRect();
+      const checkbox = header.querySelector('.bible-progress-check')!.getBoundingClientRect();
+      return bounds.right - checkbox.right;
+    });
+  expect(desktopProgressPosition).toBeLessThanOrEqual(26);
+});
+
 test('mobile biography search matches Bible reader width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await routeReferenceFeeds(page, () => true);
@@ -1160,6 +1595,58 @@ test('mobile biography search matches Bible reader width', async ({ page }) => {
   await waitForReferenceData(page);
 
   await page.evaluate(() => window.changeMode?.('bible'));
+  const columnTitlePadding = await page.locator('.bible-column-title').first().evaluate(element =>
+    Number.parseFloat(getComputedStyle(element).paddingLeft)
+  );
+  expect(columnTitlePadding).toBeGreaterThanOrEqual(12);
+  const bibleHeaderLayout = await page.locator('.bible-header-with-progress').first().evaluate(header => {
+    const headerBounds = header.getBoundingClientRect();
+    const titleTextBounds = header.querySelector('.bible-column-title > span')!.getBoundingClientRect();
+    const progressBounds = header.querySelector('.bible-progress-check')!.getBoundingClientRect();
+    return {
+      titleTextOffset: titleTextBounds.left - headerBounds.left,
+      progressRightOffset: headerBounds.right - progressBounds.right,
+      progressCenterOffset: (progressBounds.top + progressBounds.height / 2)
+        - (headerBounds.top + headerBounds.height / 2),
+    };
+  });
+  expect(bibleHeaderLayout.titleTextOffset).toBeGreaterThanOrEqual(12);
+  expect(bibleHeaderLayout.progressRightOffset).toBeLessThanOrEqual(8);
+  expect(bibleHeaderLayout.progressCenterOffset).toBeGreaterThanOrEqual(-4);
+  expect(bibleHeaderLayout.progressCenterOffset).toBeLessThanOrEqual(-1);
+  const addVersionButton = page.locator('#addBibleVersionTab');
+  const addButtonIcon = addVersionButton.locator('svg');
+  await expect(addButtonIcon).toBeVisible();
+  const outerIconScale = await addButtonIcon.locator('g').nth(0).getAttribute('transform');
+  expect(outerIconScale).toBeNull();
+  await expect(addButtonIcon.locator('g').nth(1)).toHaveAttribute('transform', 'translate(2.4 2.4) scale(0.8)');
+  const addButtonIconWidth = await addButtonIcon.evaluate(element =>
+    element.getBoundingClientRect().width
+  );
+  expect(addButtonIconWidth).toBeGreaterThan(33);
+  const addButtonStyle = await addVersionButton.evaluate(element => {
+    const style = getComputedStyle(element);
+    return {
+      borderWidth: style.borderWidth,
+      translateY: new DOMMatrixReadOnly(style.transform).m42,
+    };
+  });
+  expect(addButtonStyle.borderWidth).toBe('0px');
+  expect(addButtonStyle.translateY).toBe(2);
+  await addVersionButton.click();
+  const downloadButton = page.locator('#bibleVersionAddMenu [data-download-bible-version="ncv"]');
+  await expect(downloadButton.locator('xpath=..').locator('.bible-version-name')).toHaveText('新譯本');
+  await expect(downloadButton).toHaveText('下載');
+  const downloadButtonHeight = await downloadButton.evaluate(element =>
+    element.getBoundingClientRect().height
+  );
+  expect(downloadButtonHeight).toBeLessThanOrEqual(28);
+  const downloadButtonRadius = await downloadButton.evaluate(element =>
+    getComputedStyle(element).borderRadius
+  );
+  expect(downloadButtonRadius).toMatch(/px$/);
+  expect(Number.parseFloat(downloadButtonRadius)).toBeGreaterThan(0);
+  await page.locator('#addBibleVersionTab').click();
   const bibleSearchWidth = await page.locator('#searchInputShell').evaluate(element =>
     element.getBoundingClientRect().width
   );
@@ -1237,7 +1724,8 @@ test('switches Bible views and follows information references', async ({ page })
   await expect(linkModeGroup).toBeVisible();
 
   await page.locator('#btnSelectNewTestament').click();
-  await page.locator('#menuBookSelection').getByRole('button', { name: '約', exact: true }).click();
+  await expect(page.locator('#menuBookSelection').getByRole('button', { name: '約翰福音', exact: true })).toBeVisible();
+  await page.locator('#menuBookSelection').getByRole('button', { name: '約翰福音', exact: true }).click();
   await page.locator('#menuChapterSelection button').nth(2).click();
 
   await page.locator('#btnBibleInformationMode').click();
@@ -1298,6 +1786,76 @@ test('switches Bible views and follows information references', async ({ page })
   });
   expect(desktopPosition.top).toBe(0);
   expect(desktopPosition.right).toBe(1008);
+});
+
+test('book selector shows full names on desktop and compact names on mobile', async ({ page }) => {
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await page.evaluate(() => {
+    const app = window as Window & { jumpToBible: (book: string, chapter: number, verse: number) => void };
+    app.jumpToBible('創世記', 1, 1);
+  });
+  const selector = page.locator('#btnSelectBook');
+  await selector.click();
+  const books = page.locator('#menuBookSelection');
+  await expect(books.getByRole('heading', { name: '選擇經卷' })).toHaveCount(0);
+  const samuel = books.locator('button').filter({ hasText: '撒母耳記上' }).first();
+  await expect(samuel).toBeVisible();
+  await expect(samuel.locator('.bible-book-name-full')).toBeVisible();
+  await expect(samuel.locator('.bible-book-name-short')).toBeHidden();
+  await expect(books.locator('.bible-book-category-grid')).toHaveCSS('grid-template-columns', /.+\s.+/);
+  for (const [column, groups] of [
+    [0, ['摩西五經', '歷史書', '智慧文學與詩歌']],
+    [1, ['大先知書', '小先知書']],
+  ] as const) {
+    await expect(books.locator('.bible-book-category-column').nth(column).locator('.bible-book-category'))
+      .toHaveCount(groups.length);
+    const actualGroups = await books.locator('.bible-book-category-column').nth(column)
+      .locator('.bible-book-category').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-book-group')));
+    expect(actualGroups).toEqual(groups);
+  }
+  expect(await books.locator('[data-book-group="歷史書"] .bible-book-grid').evaluate(
+    grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+  )).toBe(6);
+
+  await page.locator('#btnSelectNewTestament').click();
+  for (const [column, groups] of [
+    [0, ['福音書', '歷史與使徒行傳', '保羅書信']],
+    [1, ['一般書信', '啟示錄']],
+  ] as const) {
+    await expect(books.locator('.bible-book-category-column').nth(column).locator('.bible-book-category'))
+      .toHaveCount(groups.length);
+    const actualGroups = await books.locator('.bible-book-category-column').nth(column)
+      .locator('.bible-book-category').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-book-group')));
+    expect(actualGroups).toEqual(groups);
+  }
+  expect(await books.locator('[data-book-group="保羅書信"] .bible-book-grid').evaluate(
+    grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+  )).toBe(6);
+
+  const overlay = page.locator('#bibleDropdownOverlay');
+  await page.locator('#btnSelectNewTestament').click();
+  await expect(overlay).toHaveClass(/hidden/);
+  await selector.click();
+  await expect(overlay).not.toHaveClass(/hidden/);
+  await page.locator('#btnSelectOldTestament').click();
+  await expect(books.locator('[data-book-group="摩西五經"]')).toBeVisible();
+  await page.locator('#btnSelectOldTestament').click();
+  await expect(overlay).toHaveClass(/hidden/);
+  await selector.click();
+  await page.locator('#btnSelectNewTestament').click();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const bookPickerOverflow = () => books.evaluate(element => element.scrollHeight - element.clientHeight);
+  expect(await bookPickerOverflow()).toBeLessThanOrEqual(1);
+  await expect(books.getByRole('heading', { name: '選擇經卷' })).toHaveCount(0);
+  const john = books.locator('button').filter({ hasText: '約翰福音' }).first();
+  await expect(john.locator('.bible-book-name-full')).toBeHidden();
+  await expect(john.locator('.bible-book-name-short')).toBeVisible();
+  await page.locator('#btnSelectOldTestament').click();
+  expect(await bookPickerOverflow()).toBeLessThanOrEqual(1);
+  await page.locator('#btnSelectNewTestament').click();
+  expect(await bookPickerOverflow()).toBeLessThanOrEqual(1);
 });
 
 test('sends feedback with an optional photo and retains it after a failed upload', async ({ page }) => {
@@ -1949,6 +2507,94 @@ test('aligns the mobile map-layer button with the chatbot launcher', async ({ pa
   expect(Math.abs(alignment.mapBottom - alignment.chatBottom)).toBeLessThanOrEqual(1);
 });
 
+test('opens Hebrew and Greek Strong entries from downloaded original texts', async ({ page }) => {
+  test.setTimeout(60_000);
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await page.locator('#menuBtn').click();
+  await page.locator('#biblemode').click();
+
+  await expect(page.locator('#bibleVersionTabs .bible-version-tab')).toHaveCount(2);
+  await expect(page.locator('#bibleVersionTabs')).toContainText('和合本');
+  await expect(page.locator('#bibleVersionTabs')).toContainText('KJV');
+  await page.locator('#addBibleVersionTab').click();
+  await page.locator('#bibleVersionAddMenu').getByRole('button', { name: 'WLC 希伯來文', exact: true }).click();
+  await expect(page.locator('#col-wlc')).toContainText('尚未下載');
+  await page.locator('#addBibleVersionTab').click();
+  const hebrewDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="wlc"]');
+  await hebrewDownload.click();
+  await page.locator('#addBibleVersionTab').click();
+  await expect(hebrewDownload).toHaveText('已下載');
+  await page.locator('#addBibleVersionTab').click();
+  await expect(page.locator('#col-wlc .verse-line-1 .verse-text')).toContainText('בְּרֵאשִׁ֖ית');
+  await expect(page.locator('#col-wlc')).toHaveAttribute('dir', 'rtl');
+  const hebrewWord = page.locator('#col-wlc .verse-line-1 .bible-original-word').first();
+  await expect(hebrewWord).toHaveAttribute('aria-label', /H7225G/);
+  await hebrewWord.click();
+  await expect(page.locator('#bibleStrongLexiconDialog')).toBeVisible();
+  await expect(page.locator('#bibleStrongLexiconDialog')).toContainText('Strong H7225G');
+  await expect(page.locator('#bibleStrongLexiconDialog')).toContainText('詞義：起初；開端');
+  await expect(page.locator('#bibleStrongLexiconDialog')).not.toContainText('轉寫');
+  await expect(page.locator('#bibleStrongLexiconDialog')).not.toContainText('和合本');
+  await expect(page.locator('#bibleStrongLexiconDialog')).not.toContainText('新譯本');
+  const hebrewVerseWords = page.locator('#bibleStrongLexiconDialog .bible-strong-verse-word');
+  await expect(hebrewVerseWords).toHaveCount(7);
+  await expect(hebrewVerseWords.nth(0)).toContainText('בְּרֵאשִׁ֖ית');
+  await expect(hebrewVerseWords.nth(0)).toContainText('Strong H7225G');
+  await expect(hebrewVerseWords.nth(0)).toContainText('詞義：起初；開端');
+  await expect(hebrewVerseWords.nth(1)).toContainText('Strong H1254A');
+  await expect(hebrewVerseWords.nth(1)).toContainText('詞義：創造');
+  await expect(hebrewVerseWords.nth(0)).toHaveClass(/is-selected/);
+  await expect(page.locator('#bibleStrongLexiconDialog .bible-strong-verse-original'))
+    .toContainText('בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ');
+  await expect(page.locator('#bibleStrongLexiconDialog .bible-strong-verse-grid'))
+    .toHaveCSS('direction', 'rtl');
+  const strongDialog = page.locator('#bibleStrongLexiconDialog');
+  await expect(strongDialog).toHaveCSS('overflow-y', 'hidden');
+  await expect(page.locator('#bibleStrongLexiconDialog .bible-strong-verse-grid'))
+    .toHaveCSS('overflow-y', 'auto');
+  const dialogBox = await strongDialog.boundingBox();
+  if (!dialogBox) throw new Error('Strong dictionary dialog has no visible bounding box');
+  await page.mouse.click(Math.max(0, dialogBox.x - 12), dialogBox.y + 30);
+  await expect(strongDialog).not.toBeVisible();
+
+  await page.evaluate(() => window.openBibleWithVerse('創世記1:7'));
+  await expect(page.locator('#col-wlc .verse-line-7 .verse-text')).toContainText('אֶת־הָרָקִיעַ');
+  const maqafConnectedWords = page.locator('#col-wlc .verse-line-7 .bible-original-word');
+  await expect(maqafConnectedWords.nth(2)).toHaveText('אֶת');
+  await expect(maqafConnectedWords.nth(3)).toContainText('הָרָקִיעַ');
+  await maqafConnectedWords.nth(2).click();
+  const genesisSevenStrongWords = page.locator('#bibleStrongLexiconDialog .bible-strong-verse-word');
+  await expect(genesisSevenStrongWords.nth(2)).toContainText('Strong H853');
+  await expect(genesisSevenStrongWords.nth(3)).toContainText('Strong H7549');
+  await page.locator('#bibleStrongLexiconDialog').getByRole('button', { name: '關閉詞典' }).click();
+
+  await page.locator('#btnSelectBook').click();
+  await page.locator('#btnSelectNewTestament').click();
+  await page.locator('#menuBookSelection').getByRole('button', { name: '馬太福音', exact: true }).click();
+  await page.locator('#menuChapterSelection button').first().click();
+  await page.locator('#menuVerseSelection button').first().click();
+  await page.locator('#addBibleVersionTab').click();
+  await page.locator('#bibleVersionAddMenu').getByRole('button', { name: 'OpenGNT 希臘文', exact: true }).click();
+  await expect(page.locator('#bibleVersionTabs .bible-version-tab')).toHaveCount(4);
+  await expect(page.locator('#addBibleVersionTab')).toBeVisible();
+  await page.locator('#addBibleVersionTab').click();
+  await expect(page.locator('#bibleVersionAddMenu').getByRole('button', { name: '新譯本', exact: true })).toBeDisabled();
+  await expect(page.locator('#col-ognt')).toContainText('尚未下載');
+  const greekDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="ognt"]');
+  await greekDownload.click();
+  await page.locator('#addBibleVersionTab').click();
+  await expect(greekDownload).toHaveText('已下載');
+  await page.locator('#addBibleVersionTab').click();
+  await expect(page.locator('#col-ognt .verse-line-1 .verse-text')).toContainText('Βίβλος');
+  await expect(page.locator('#col-ognt')).toHaveAttribute('dir', 'ltr');
+  await page.locator('#col-ognt .verse-line-1 .bible-original-word').first().click();
+  await expect(page.locator('#bibleStrongLexiconDialog')).toContainText('Strong G976');
+  await expect(page.locator('#bibleStrongLexiconDialog')).toContainText('詞義：書卷');
+  await expect(page.locator('#bibleStrongLexiconDialog .bible-strong-verse-word').first()).toContainText('Βίβλος');
+  expect(await page.locator('#bibleStrongLexiconDialog .bible-strong-verse-word').count()).toBeGreaterThan(1);
+});
+
 test('copies one or all open translations from a long-pressed verse', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
@@ -1964,7 +2610,20 @@ test('copies one or all open translations from a long-pressed verse', async ({ p
   await page.locator('#menuBtn').click();
   await page.locator('#biblemode').click();
   await expect(page.locator('#col-cuv .verse-line-1')).toBeVisible();
-  await page.locator('#bibleVersionHeader input[value="ncv"]').check();
+  await expect(page.locator('#bibleVersionMobilePrimary')).toBeVisible();
+  await expect(page.locator('#bibleVersionMobileCompare')).toBeVisible();
+  await expect(page.locator('#bibleReadingArea .bible-column')).toHaveCount(2);
+  await expect(page.locator('#bibleVersionMobilePrimary')).toHaveValue('cuv');
+  await expect(page.locator('#bibleVersionMobileCompare')).toHaveValue('kjv');
+  await page.locator('#bibleVersionMobileCompare').selectOption('ncv');
+  await expect(page.locator('#bibleReadingArea .bible-column')).toHaveCount(2);
+  await expect(page.locator('#col-ncv')).toContainText('尚未下載');
+  await page.locator('#addBibleVersionTab').click();
+  const ncvDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="ncv"]');
+  await ncvDownload.click();
+  await page.locator('#addBibleVersionTab').click();
+  await expect(ncvDownload).toHaveText('已下載');
+  await page.locator('#addBibleVersionTab').click();
   await expect(page.locator('#col-ncv .verse-line-1')).toBeVisible();
 
   const cuvVerse = await page.locator('#col-cuv .verse-line-1 .verse-text').textContent();

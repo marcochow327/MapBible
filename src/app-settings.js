@@ -5,7 +5,7 @@ const DEFAULT_SETTINGS = {
     language: 'zh-TW',
     sfxEnabled: true,
     sfxVolume: 0.5,
-    bgmEnabled: true,
+    bgmEnabled: false,
     bgmVolume: 0.5,
     graphicsQuality: 'auto',
     graphicsFps: 30

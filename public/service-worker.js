@@ -5,6 +5,7 @@ const DATA_CACHE = `${CACHE_PREFIX}data-${BUILD_ID}`;
 const REFERENCE_CACHE = `${CACHE_PREFIX}data-v1`;
 const OFFLINE_CACHE = `${CACHE_PREFIX}offline-v1`;
 const OFFLINE_SETTINGS_CACHE = `${CACHE_PREFIX}settings-v1`;
+const BIBLE_VERSIONS_CACHE = `${CACHE_PREFIX}bible-versions-v1`;
 const OFFLINE_SETTINGS_URL = '/__mapbible_offline_access__';
 const OFFLINE_BUILD_MARKER_URL = '/__mapbible_offline_build__';
 const SATELLITE_TILE_ORIGIN = 'https://gibs.earthdata.nasa.gov';
@@ -99,11 +100,12 @@ const PRE_CACHED_ZION3D_ASSETS = [
   '/asset/zion3d/nature/palm_tree.glb',
 ];
 const PRE_CACHED_OFFLINE_ASSETS = [
-  ...PRE_CACHED_FIGURE_ASSETS,
   '/json/cuv.json',
   '/json/kjv.json',
-  '/assets/maps/exodus_hd_map.jpg',
   ...PRE_CACHED_MAP_DATA,
+  '/assets/maps/exodus_hd_map.jpg',
+  ...PRE_CACHED_FIGURE_ASSETS,
+  ...PRE_CACHED_REFERENCE_DATA.filter(a => !CORE_INSTALL_DATA.includes(a)),
   ...PRE_CACHED_ZION3D_ASSETS,
 ];
 const OFFLINE_ACCESS_ASSETS = [
@@ -243,7 +245,6 @@ async function cacheOfflineAccessAssets(requestId, signal, source) {
   const satelliteTileSet = new Set(satelliteTiles);
   const allOfflineAssets = [
     ...PRE_CACHED_OFFLINE_ASSETS,
-    ...PRE_CACHED_REFERENCE_DATA.filter(a => !CORE_INSTALL_DATA.includes(a)),
     ...satelliteTiles
   ];
   const buildMatches = marker && (await marker.text()) === BUILD_ID;
@@ -506,7 +507,14 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const cacheNames = await caches.keys();
-    const activeCaches = new Set([APP_CACHE, DATA_CACHE, REFERENCE_CACHE, OFFLINE_CACHE, OFFLINE_SETTINGS_CACHE]);
+    const activeCaches = new Set([
+      APP_CACHE,
+      DATA_CACHE,
+      REFERENCE_CACHE,
+      OFFLINE_CACHE,
+      OFFLINE_SETTINGS_CACHE,
+      BIBLE_VERSIONS_CACHE,
+    ]);
     const staleCaches = cacheNames.filter((name) =>
       (name.startsWith(CACHE_PREFIX) && !activeCaches.has(name))
       || LEGACY_CACHES.includes(name)

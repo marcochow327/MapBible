@@ -23,12 +23,14 @@ function Inspector({ unit, state, enemy = false }: { unit?: Unit; state: Battle;
     const terrain = terrainAt(unit, state.split);
     return <section className={`exodus-inspector${enemy ? ' is-enemy' : ''}`} aria-label={enemy ? '敵軍部隊資料' : '友軍部隊資料'}>
         <Portrait role={unit.role} />
-        <div>
+        <div className="exodus-inspector-copy">
             <strong>{unit.name}</strong>
             <small>{descriptor.title} · 移動力 {budget(state, unit)}{unit.moved && ' · 已移動'}{unit.waited && ' · 已待命'}</small>
-            <small>{terrainInfo[terrain].name} · 地形相性 {affinity(unit, terrain)}%</small>
-            <label>體力 <meter min={0} max={descriptor.hp} value={unit.hp} /> {unit.hp}/{descriptor.hp}</label>
-            <label>士氣 <meter min={0} max={100} value={unit.morale} /> {unit.morale}/100</label>
+            <small>{terrainInfo[terrain].name} · 相性 {affinity(unit, terrain)}%</small>
+            <div className="exodus-inspector-vitals">
+                <label>體力 <meter min={0} max={descriptor.hp} value={unit.hp} /> <span>{unit.hp}/{descriptor.hp}</span></label>
+                <label>士氣 <meter min={0} max={100} value={unit.morale} /> <span>{unit.morale}/100</span></label>
+            </div>
         </div>
     </section>;
 }
@@ -51,17 +53,66 @@ export function HUD(props: HUDProps) {
     const morale = Math.round(state.units.reduce((sum, unit) => sum + unit.morale, 0) / state.units.length);
     const selected = props.selected;
     const progress = getZionMissionObjectiveProgress(state);
+    const supplyState = state.supplies === 0 ? 'empty' : state.supplies <= 3 ? 'low' : 'ready';
+    const phaseLabel = state.outcome
+        ? (state.outcome === 'won' ? '任務完成' : '任務失敗')
+        : state.phase === 'player' ? '我軍行動' : '敵軍行動';
     const togglePanel = (next: 'units' | 'objectives' | 'settings') =>
         setPanel(current => current === next ? null : next);
     return <div className="exodus-tactics">
         <div className="exodus-field">
             {props.children}
             <header className="exodus-turn-card" aria-live="polite">
-                <strong id="zionBattleTurn">回合 {state.turn}/{MAX_TURNS}</strong>
-                <span>{state.outcome ? (state.outcome === 'won' ? '戰役勝利' : '戰役失敗') : state.phase === 'player' ? '我軍階段' : '敵軍階段'}</span>
-                <span>士氣 {morale} / 100 · 糧水 {state.supplies}</span>
+                <div className="exodus-turn-heading">
+                    <span className="exodus-turn-crest" aria-hidden="true">✦</span>
+                    <span className="exodus-turn-title">
+                        <small>曠野行軍</small>
+                        <strong id="zionBattleTurn">回合 {state.turn}/{MAX_TURNS}</strong>
+                    </span>
+                    <span className={`exodus-phase is-${state.outcome ?? state.phase}`}>{phaseLabel}</span>
+                </div>
+                <span className="exodus-turn-track" aria-hidden="true">
+                    <span style={{ width: `${state.turn / MAX_TURNS * 100}%` }} />
+                </span>
+                <div className="exodus-battle-meters">
+                    <div className="exodus-morale-meter" aria-label={`全軍平均士氣 ${morale}/100`}>
+                        <span><span aria-hidden="true">✧</span> 士氣</span>
+                        <strong>{morale}<small>/100</small></strong>
+                        <meter min={0} max={100} value={morale} aria-label="全軍平均士氣" />
+                    </div>
+                    <span className={`exodus-supplies is-${supplyState}`} role="meter" aria-label="糧水補給"
+                    aria-valuemin={0} aria-valuemax={12} aria-valuenow={state.supplies}>
+                        <span><span aria-hidden="true">💧</span> 糧水</span>
+                        <strong>{state.supplies}<small>/12</small></strong>
+                        <span className="exodus-supplies-track" aria-hidden="true">
+                            <span style={{ width: `${state.supplies / 12 * 100}%` }} />
+                        </span>
+                    </span>
+                </div>
             </header>
-            <p className="exodus-map-key"><span>北 ↑</span> · 藍：移動 · 金：攻擊 · 紅：敵軍威脅</p>
+            <section className="exodus-objective-card" aria-label="戰役進度">
+                <div className="exodus-objective-heading">
+                    <span aria-hidden="true">⚑</span>
+                    <div><small>護送任務</small><strong>抵達西奈山</strong></div>
+                </div>
+                <div className="exodus-objective-progress">
+                    <div><span>隊伍抵達</span><strong>{progress.arrivedUnits}<small>/{state.units.length}</small></strong></div>
+                    <span className="exodus-objective-track" aria-hidden="true">
+                        <span style={{ width: `${progress.arrivedUnits / state.units.length * 100}%` }} />
+                    </span>
+                </div>
+                <span className={`exodus-crossing-status${progress.seaSplit ? ' is-open' : ''}`}>
+                    <span aria-hidden="true">{progress.seaSplit ? '✓' : '◇'}</span>
+                    {progress.seaSplit ? '海路已開' : '等待分開紅海'}
+                </span>
+            </section>
+            <p className="exodus-map-key" aria-label="戰場圖例">
+                <span className="exodus-key-north">北 ↑</span>
+                <span className="exodus-key-move">移動</span>
+                <span className="exodus-key-supply">耗糧水</span>
+                <span className="exodus-key-attack">攻擊</span>
+                <span className="exodus-key-danger">敵軍威脅</span>
+            </p>
             <nav className="exodus-campaign-dock" aria-label="戰役選單">
                 <button type="button" aria-expanded={panel === 'units'} onClick={() => togglePanel('units')}>
                     <span aria-hidden="true">⚔️</span><span>人物</span>

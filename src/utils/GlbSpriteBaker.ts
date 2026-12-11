@@ -1,11 +1,13 @@
 import {
     Box3, BoxGeometry, Color, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Material,
-    Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Scene, SkinnedMesh, SphereGeometry,
-    Texture, Vector3, WebGLRenderer
+    Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Quaternion, Scene, SkinnedMesh,
+    SphereGeometry, Texture, Vector3, WebGLRenderer
 } from 'three';
 import { createMeshoptGLTFLoader } from '../meshopt-gltf-loader.js';
+import { HAND_PROP_SPECS, PROP_REFERENCE_CHARACTER_HEIGHT } from '../props.js';
 
-const SIZE = 128;
+const SIZE = 192;
+const S = SIZE / 128;
 const directions = { down: 0, right: Math.PI / 2, up: Math.PI, left: -Math.PI / 2 };
 export type SpriteDirection = keyof typeof directions;
 export type SpriteFrames = Record<SpriteDirection, HTMLCanvasElement>;
@@ -26,8 +28,8 @@ function bakeFrame(source: HTMLCanvasElement, mask: ReturnType<typeof surface>) 
     shadow.addColorStop(0, '#19171690');
     shadow.addColorStop(1, '#19171600');
     ctx.save();
-    ctx.translate(64, 98);
-    ctx.scale(28, 9);
+    ctx.translate(64 * S, 98 * S);
+    ctx.scale(28 * S, 9 * S);
     ctx.fillStyle = shadow;
     ctx.fillRect(-1, -1, 2, 2);
     ctx.restore();
@@ -40,7 +42,7 @@ function bakeFrame(source: HTMLCanvasElement, mask: ReturnType<typeof surface>) 
     mask.ctx.fillRect(0, 0, SIZE, SIZE);
     for (let i = 0; i < 8; i++) {
         const angle = i * Math.PI / 4;
-        ctx.drawImage(mask.canvas, Math.cos(angle) * 1.75, Math.sin(angle) * 1.75);
+        ctx.drawImage(mask.canvas, Math.cos(angle) * 1.75 * S, Math.sin(angle) * 1.75 * S);
     }
     ctx.drawImage(source, 0, 0);
     return canvas;
@@ -103,15 +105,140 @@ function renderModel(model: Object3D): SpriteFrames {
     return { down: frame('down'), right: frame('right'), up: frame('up'), left: frame('left') };
 }
 
-export function bakeModelToSprites(url: string, fallback: () => Object3D = defaultPrimitive): Promise<SpriteFrames> {
-    const existing = cache.get(url);
+function applyIPose(model: Object3D) {
+    const bones: Record<string, Object3D> = {};
+    model.traverse(node => {
+        if (node.name) bones[node.name] = node;
+    });
+    model.updateMatrixWorld(true);
+    const v1 = new Vector3();
+    const v2 = new Vector3();
+    const parentWorldQ = new Quaternion();
+    const qDelta = new Quaternion();
+
+    for (const side of ['L', 'R'] as const) {
+        const upper = bones[`UpperArm.${side}`];
+        const lower = bones[`LowerArm.${side}`];
+        const hand = bones[`Hand.${side}`];
+        if (upper && lower && upper.parent) {
+            upper.getWorldPosition(v1);
+            lower.getWorldPosition(v2);
+            const dir = v2.sub(v1).normalize();
+            const targetDir = new Vector3(side === 'L' ? 0.14 : -0.14, -1, 0.06).normalize();
+            if (dir.lengthSq() > 0.001) {
+                qDelta.setFromUnitVectors(dir, targetDir);
+                upper.parent.getWorldQuaternion(parentWorldQ);
+                const localDelta = parentWorldQ.clone().invert().multiply(qDelta).multiply(parentWorldQ);
+                upper.quaternion.premultiply(localDelta);
+                upper.updateMatrixWorld(true);
+            }
+        }
+        if (lower && hand && lower.parent) {
+            lower.getWorldPosition(v1);
+            hand.getWorldPosition(v2);
+            const dir = v2.sub(v1).normalize();
+            const targetDir = new Vector3(side === 'L' ? 0.08 : -0.08, -0.96, 0.25).normalize();
+            if (dir.lengthSq() > 0.001) {
+                qDelta.setFromUnitVectors(dir, targetDir);
+                lower.parent.getWorldQuaternion(parentWorldQ);
+                const localDelta = parentWorldQ.clone().invert().multiply(qDelta).multiply(parentWorldQ);
+                lower.quaternion.premultiply(localDelta);
+                lower.updateMatrixWorld(true);
+            }
+        }
+    }
+}
+
+async function attachProps(model: Object3D, props: string[], propBaseUrl: string) {
+    if (!props.length) return;
+    const bones: Record<string, Object3D> = {};
+    model.traverse(node => {
+        if (node.name) bones[node.name] = node;
+    });
+    const bounds = new Box3().setFromObject(model);
+    const charHeight = bounds.getSize(new Vector3()).y || 1;
+    const loader = createMeshoptGLTFLoader();
+    const hands: ('R' | 'L')[] = ['R', 'L'];
+
+    await Promise.all(props.slice(0, 2).map(async (propName, idx) => {
+        if (!propName) return;
+        const hand = bones[`Hand.${hands[idx]}`];
+        if (!hand) return;
+        try {
+            const propScene = (await loader.loadAsync(`${propBaseUrl}${propName}.glb`)).scene;
+            const propBounds = new Box3().setFromObject(propScene);
+            const propSize = propBounds.getSize(new Vector3());
+            const maxDim = Math.max(propSize.x, propSize.y, propSize.z) || 1;
+            const spec = (HAND_PROP_SPECS as Record<string, { size?: number; pitch?: number; yaw?: number; roll?: number }>)[propName];
+            const targetSize = ((spec?.size ?? 1.0) / PROP_REFERENCE_CHARACTER_HEIGHT) * charHeight;
+            const scale = targetSize / maxDim;
+            const propCenter = propBounds.getCenter(new Vector3());
+            const wrapper = new Group();
+            propScene.position.set(-propCenter.x, -propCenter.y, -propCenter.z);
+            wrapper.add(propScene);
+            wrapper.scale.setScalar(scale);
+            // Convert world-space upright orientation into the hand bone's local space
+            hand.updateMatrixWorld(true);
+            const handWorldQ = hand.getWorldQuaternion(new Quaternion());
+            wrapper.quaternion.copy(handWorldQ).invert();
+            if (spec?.pitch) wrapper.rotateX(spec.pitch);
+            if (spec?.yaw) wrapper.rotateY(spec.yaw);
+            if (spec?.roll) wrapper.rotateZ(spec.roll);
+            hand.add(wrapper);
+        } catch (error) {
+            console.warn(`無法載入戰役道具 ${propName}.glb`, error);
+        }
+    }));
+}
+
+function normalizeFormationMember(member: Object3D) {
+    applyIPose(member);
+    const bounds = new Box3().setFromObject(member);
+    const size = bounds.getSize(new Vector3());
+    if (!Number.isFinite(size.y) || size.y <= 0) throw new Error('模型沒有有效的立體範圍。');
+    const center = bounds.getCenter(new Vector3());
+    const wrapper = new Group();
+    const translated = new Group();
+    translated.position.set(-center.x, -bounds.min.y, -center.z);
+    translated.add(member);
+    wrapper.add(translated);
+    wrapper.scale.setScalar(1.35 / size.y);
+    return wrapper;
+}
+
+export function bakeModelToSprites(
+    source: string | string[],
+    fallback: () => Object3D = defaultPrimitive,
+    props?: string[],
+    propBaseUrl = ''
+): Promise<SpriteFrames> {
+    const cacheKey = (Array.isArray(source) ? source.join('|') : source) + (props?.length ? `#${props.join(',')}` : '');
+    const existing = cache.get(cacheKey);
     if (existing) return existing;
     const pending = (async () => {
         let model: Object3D;
         try {
-            model = (await createMeshoptGLTFLoader().loadAsync(url)).scene;
+            if (Array.isArray(source)) {
+                const loader = createMeshoptGLTFLoader();
+                const scenes = await Promise.all(source.map(url => loader.loadAsync(url).then(gltf => gltf.scene)));
+                const group = new Group();
+                const offsets: [number, number, number][] = [[.25, 0, .24], [-.31, 0, -.19]];
+                scenes.forEach((scene, index) => {
+                    const member = normalizeFormationMember(scene);
+                    const [x, y, z] = offsets[index] ?? [0, 0, 0];
+                    member.position.set(x, y, z);
+                    group.add(member);
+                });
+                model = group;
+            } else {
+                model = (await createMeshoptGLTFLoader().loadAsync(source)).scene;
+                applyIPose(model);
+                if (props?.length && propBaseUrl) {
+                    await attachProps(model, props, propBaseUrl);
+                }
+            }
         } catch (error) {
-            console.warn(`無法載入戰役模型 ${url}，改用簡化模型。`, error);
+            console.warn(`無法載入戰役模型 ${cacheKey}，改用簡化模型。`, error);
             model = fallback();
         }
         try {
@@ -120,8 +247,24 @@ export function bakeModelToSprites(url: string, fallback: () => Object3D = defau
             disposeModel(model);
         }
     })();
-    cache.set(url, pending);
-    void pending.catch(() => cache.delete(url));
+    cache.set(cacheKey, pending);
+    void pending.catch(() => cache.delete(cacheKey));
+    return pending;
+}
+
+export function bakePrimitiveToSprites(cacheKey: string, factory: () => Object3D): Promise<SpriteFrames> {
+    const existing = cache.get(cacheKey);
+    if (existing) return existing;
+    const pending = (async () => {
+        const model = factory();
+        try {
+            return renderModel(model);
+        } finally {
+            disposeModel(model);
+        }
+    })();
+    cache.set(cacheKey, pending);
+    void pending.catch(() => cache.delete(cacheKey));
     return pending;
 }
 
@@ -137,13 +280,30 @@ function piece(geometry: Mesh['geometry'], color: number, x: number, y: number, 
     return node;
 }
 
-function makeFigure(color: number) {
+function makeFigure(color: number, skin = 0xb88761) {
     const group = new Group();
+    // Legs & sandals
+    for (const x of [-.11, .11]) {
+        group.add(
+            piece(new CylinderGeometry(.085, .075, .42, 8), skin, x, .22, 0),
+            piece(new BoxGeometry(.13, .06, .2), 0x4b382c, x, .03, .03)
+        );
+    }
+    // Torso & belt
     group.add(
-        piece(new CylinderGeometry(.22, .36, .98, 7), color, 0, .62, 0),
-        piece(new SphereGeometry(.21, 8, 6), 0xb88761, 0, 1.21, .03),
-        piece(new CylinderGeometry(.18, .25, .13, 8), 0xd5bd90, 0, 1.35, .03),
-        piece(new BoxGeometry(.48, .085, .27), 0xa18a6b, 0, .74, .05)
+        piece(new CylinderGeometry(.21, .28, .68, 10), color, 0, .74, 0),
+        piece(new CylinderGeometry(.23, .23, .09, 10), 0xa18a6b, 0, .66, .01),
+        // I-pose arms at sides
+        piece(new CylinderGeometry(.065, .055, .48, 8), skin, -.28, .76, .02),
+        piece(new CylinderGeometry(.065, .055, .48, 8), skin, .28, .76, .02),
+        // Head & standardized face (eyes, brow, nose)
+        piece(new SphereGeometry(.21, 12, 10), skin, 0, 1.24, .02),
+        piece(new BoxGeometry(.05, .035, .03), 0x2a201b, -.075, 1.26, .21),
+        piece(new BoxGeometry(.05, .035, .03), 0x2a201b, .075, 1.26, .21),
+        piece(new BoxGeometry(.18, .025, .03), 0x3b2c23, 0, 1.30, .21),
+        piece(new BoxGeometry(.045, .07, .05), 0xa67450, 0, 1.22, .22),
+        // Hair/headband base
+        piece(new CylinderGeometry(.19, .23, .12, 10), 0xd5bd90, 0, 1.38, .01)
     );
     return group;
 }
@@ -160,41 +320,67 @@ export function makeCivilianPrimitive() {
 
 export function makeAaronPrimitive() {
     const figure = makeFigure(0x706448);
-    figure.add(piece(new CylinderGeometry(.035, .035, 1.35, 6), 0x9b7545, .42, .68, .1));
+    figure.add(piece(new CylinderGeometry(.035, .035, 1.35, 6), 0x9b7545, .36, .68, .06));
     return figure;
 }
 
 export function makeMiriamPrimitive() {
     const figure = makeFigure(0x87515b);
-    figure.add(piece(new SphereGeometry(.3, 8, 6), 0x49343a, 0, 1.22, -.08));
+    figure.add(piece(new SphereGeometry(.28, 10, 8), 0x49343a, 0, 1.24, -.07));
     return figure;
 }
 
 export function makeEgyptianFootPrimitive() {
-    const figure = makeFigure(0x963f34);
-    figure.add(piece(new BoxGeometry(.34, .48, .12), 0x8c704a, -.3, .7, .12),
-        piece(new CylinderGeometry(.035, .035, 1.5, 6), 0xb79761, .38, .82, 0));
+    const figure = makeFigure(0x963f34, 0xb07c54);
+    figure.add(
+        // Gold collar & nemes headdress
+        piece(new CylinderGeometry(.23, .26, .08, 10), 0xd6b05c, 0, 1.04, .01),
+        piece(new CylinderGeometry(.16, .25, .24, 10), 0x2f3b52, 0, 1.40, -.02),
+        piece(new BoxGeometry(.36, .05, .24), 0xd6b05c, 0, 1.34, .02),
+        // Shield on left arm & spear in right hand
+        piece(new BoxGeometry(.32, .52, .08), 0x8c704a, -.36, .74, .12),
+        piece(new BoxGeometry(.22, .38, .09), 0xd6b05c, -.36, .74, .13),
+        piece(new CylinderGeometry(.032, .032, 1.56, 8), 0xb79761, .36, .84, .06),
+        piece(new CylinderGeometry(.01, .06, .18, 6), 0xd9dde2, .36, 1.66, .06)
+    );
     return figure;
 }
 
 export function makeChariotPrimitive() {
     const group = new Group();
-    const rider = makeFigure(0xa64b3a);
-    rider.position.set(0, .36, -.38);
-    group.add(rider, piece(new BoxGeometry(.9, .32, .66), 0x9a5d3d, 0, .4, -.43));
-    for (const x of [-.48, .48]) {
-        const wheel = piece(new CylinderGeometry(.31, .31, .12, 10), 0x40302a, x, .31, -.42);
+    const rider = makeFigure(0xa64b3a, 0xb07c54);
+    rider.add(
+        piece(new CylinderGeometry(.23, .26, .08, 10), 0xd6b05c, 0, 1.04, .01),
+        piece(new CylinderGeometry(.16, .24, .22, 10), 0x2f3b52, 0, 1.40, -.02),
+        piece(new CylinderGeometry(.03, .03, 1.45, 8), 0xb79761, .34, .82, .06)
+    );
+    rider.position.set(0, .34, -.38);
+    group.add(
+        rider,
+        piece(new BoxGeometry(.92, .36, .66), 0x9a5d3d, 0, .42, -.43),
+        piece(new BoxGeometry(.96, .07, .70), 0xd6b05c, 0, .61, -.43),
+        // Chariot pole
+        piece(new BoxGeometry(.08, .08, 1.15), 0x7b4c30, 0, .34, .15)
+    );
+    for (const x of [-.50, .50]) {
+        const wheel = piece(new CylinderGeometry(.32, .32, .11, 14), 0x40302a, x, .32, -.42);
         wheel.rotation.z = Math.PI / 2;
-        const hub = piece(new CylinderGeometry(.10, .10, .14, 8), 0xc2a875, x, .31, -.42);
+        const hub = piece(new CylinderGeometry(.11, .11, .14, 10), 0xc2a875, x, .32, -.42);
         hub.rotation.z = Math.PI / 2;
         group.add(wheel, hub);
     }
-    const horse = piece(new SphereGeometry(.4, 9, 7), 0x79533d, 0, .65, .55);
-    horse.scale.set(.69, .80, 1.55);
-    group.add(horse, piece(new BoxGeometry(.22, .50, .23), 0x79533d, 0, .92, .82),
-        piece(new BoxGeometry(.24, .23, .4), 0x896047, 0, 1.18, .98));
+    const horse = piece(new SphereGeometry(.38, 12, 10), 0x79533d, 0, .66, .55);
+    horse.scale.set(.68, .78, 1.52);
+    group.add(
+        horse,
+        piece(new BoxGeometry(.22, .48, .24), 0x79533d, 0, .94, .84),
+        piece(new BoxGeometry(.22, .22, .38), 0x896047, 0, 1.18, 1.00),
+        // Mane & tail
+        piece(new BoxGeometry(.08, .38, .12), 0x2d211b, 0, 1.02, .74),
+        piece(new CylinderGeometry(.05, .02, .42, 6), 0x2d211b, 0, .58, .02)
+    );
     for (const x of [-.15, .15]) for (const z of [.35, .77]) {
-        group.add(piece(new BoxGeometry(.105, .55, .115), 0x684733, x, .3, z));
+        group.add(piece(new CylinderGeometry(.055, .045, .56, 8), 0x684733, x, .28, z));
     }
     return group;
 }

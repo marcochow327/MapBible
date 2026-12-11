@@ -1,0 +1,2 @@
+{"version":10,"type":"context-options","origin":"library","browserName":"chromium","playwrightVersion":"1.65.1","options":{"baseURL":"http://127.0.0.1:4173","viewport":{"width":1280,"height":720},"isMobile":false},"platform":"win32","wallTime":1797007147726,"monotonicTime":7503.761,"sdkLanguage":"javascript","testIdAttributeName":"data-testid","title":"map-flow.e2e.ts:1791 › book selector shows full names on desktop and compact names on mobile"}
+{"type":"before","callId":"qjgx@48","startTime":7521.977,"class":"BrowserContext","method":"newPage","params":{}}

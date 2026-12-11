@@ -112,7 +112,7 @@ function createAppSettingsSandbox(savedSettings = null, navigatorOverrides = {})
 test('default interaction and background music volumes are both 50 percent', () => {
     const { settings } = createAppSettingsSandbox();
     assert.equal(settings.getSettings().sfxVolume, 0.5);
-    assert.equal(settings.getSettings().bgmEnabled, true);
+    assert.equal(settings.getSettings().bgmEnabled, false);
     assert.equal(settings.getSettings().bgmVolume, 0.5);
 });
 
@@ -454,11 +454,16 @@ test('the production service worker keeps offline downloads optional and precach
         .map(file => `/asset/zion3d/characters/${file}`);
     assert.deepEqual(preCachedFigureAssets.slice(1), characterModels);
     assert.equal(preCachedFigureAssets[0], '/asset/zion3d/cards/bible-adventure-card-back.jpg');
-    assert.ok(optionalOfflineDeclaration[1].indexOf('...PRE_CACHED_FIGURE_ASSETS')
-        < optionalOfflineDeclaration[1].indexOf("'/json/cuv.json'"),
-    'figure reveal assets should be at the front of the offline download queue');
+    assert.ok(optionalOfflineDeclaration[1].indexOf("'/json/cuv.json'")
+        < optionalOfflineDeclaration[1].indexOf('...PRE_CACHED_FIGURE_ASSETS'),
+    'Bible translations should be queued before character models');
+    assert.ok(optionalOfflineDeclaration[1].indexOf('...PRE_CACHED_MAP_DATA')
+        < optionalOfflineDeclaration[1].indexOf('...PRE_CACHED_FIGURE_ASSETS'),
+    'offline map data should be queued before character models');
     assert.ok(optionalOfflineAssets.includes('/json/cuv.json'));
     assert.ok(optionalOfflineAssets.includes('/json/kjv.json'));
+    assert.ok(!optionalOfflineAssets.includes('/json/wlc.json'));
+    assert.ok(!optionalOfflineAssets.includes('/json/ognt.json'));
     assert.ok(!optionalOfflineAssets.some(asset => asset.startsWith('/asset/zion3d/props/')),
         'prop GLBs must stream on demand rather than flood PRE_CACHED_OFFLINE_ASSETS');
     assert.ok(worker.includes('const OFFLINE_CACHE_BASE_BUDGET = 35 * 1024 * 1024;'));
@@ -474,6 +479,8 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(worker.includes("const BUILD_ID = '__BUILD_ID__';"));
     assert.ok(worker.includes("const APP_CACHE = `${CACHE_PREFIX}app-${BUILD_ID}`;"));
     assert.ok(worker.includes("const DATA_CACHE = `${CACHE_PREFIX}data-${BUILD_ID}`;"));
+    assert.ok(worker.includes("const BIBLE_VERSIONS_CACHE = `${CACHE_PREFIX}bible-versions-v1`;"));
+    assert.match(worker, /activeCaches = new Set\([\s\S]*?BIBLE_VERSIONS_CACHE/);
     assert.ok(worker.includes("event.data?.type !== 'SET_OFFLINE_ACCESS'"));
     assert.ok(worker.includes('.then(removeOfflineAccessAssets)'));
     assert.ok(worker.includes('/asset/zion3d/characters/'));
@@ -1532,7 +1539,7 @@ test('all packaged Bible translations parse and contain 66 books', () => {
 });
 
 test('Bible book picker filters all 66 books by testament', () => {
-    const bookSelection = { innerHTML: '' };
+    const bookSelection = { innerHTML: '', classList: { add() {} } };
     const sandbox = {
         bookSelection,
         document: {
@@ -1565,7 +1572,9 @@ test('Bible book picker filters all 66 books by testament', () => {
     assert.equal(Array.from(newTestament.matchAll(/onclick="selectBook\('/g)).length, 27);
     assert.match(oldTestament, /創世記/);
     assert.doesNotMatch(oldTestament, /馬太福音/);
+    assert.doesNotMatch(oldTestament, /選擇經卷/);
     assert.match(newTestament, /馬太福音/);
+    assert.doesNotMatch(newTestament, /選擇經卷/);
     assert.doesNotMatch(newTestament, /創世記/);
 });
 
@@ -3762,6 +3771,7 @@ test('bundled location snapshot maps entries before live synchronization', async
         lat: '31.7',
         lng: '35.2',
         history: 'History',
+        verse_confirm: '創世記10:10',
         verse_ref: 'Genesis 1:1',
         verse_text: 'Text'
     }];
@@ -3784,7 +3794,9 @@ test('bundled location snapshot maps entries before live synchronization', async
     };
 
     vm.runInNewContext(
-        `${main.slice(helperStart, helperEnd)}\nglobalThis.testLoadLocalLocationSnapshot = loadLocalLocationSnapshot;`,
+        `${main.slice(helperStart, helperEnd)}
+        globalThis.testLoadLocalLocationSnapshot = loadLocalLocationSnapshot;
+        globalThis.testMapLocationRows = mapLocationRows;`,
         sandbox
     );
 
@@ -3795,6 +3807,11 @@ test('bundled location snapshot maps entries before live synchronization', async
     assert.equal(locations[0].id, 7);
     assert.deepEqual(Array.from(locations[0].pos), [31.7, 35.2]);
     assert.equal(locations[0].verse.ref, 'Genesis 1:1');
+    assert.equal(locations[0].verse_confirm, '創世記10:10');
+    assert.throws(
+        () => sandbox.testMapLocationRows([{ ...rows[0], lat: '', lng: '' }]),
+        /Invalid coordinates for location 7 \(Bundled Place\)/
+    );
 });
 
 test('the Vite app bundles reading progress from canonical source modules', () => {
@@ -3810,7 +3827,7 @@ test('the Vite app bundles reading progress from canonical source modules', () =
 });
 
 test('production runtime and Bible files stay synchronized from canonical sources', () => {
-    for (const file of ['bible.js', 'Geo.js', 'journey.js', 'family.js', 'Bio.js', 'main.js', 'bible-chatbot.js']) {
+    for (const file of ['translation.js', 'bible.js', 'Geo.js', 'journey.js', 'family.js', 'Bio.js', 'main.js', 'bible-chatbot.js']) {
         assert.equal(
             readProjectFile(`public/src/${file}`),
             readProjectFile(`src/${file}`),
@@ -3818,12 +3835,92 @@ test('production runtime and Bible files stay synchronized from canonical source
         );
     }
 
-    for (const file of ['bbe.json', 'cuv.json', 'kjv.json', 'ncv.json']) {
+    for (const file of [
+        'bbe.json', 'cuv.json', 'kjv.json', 'ncv.json', 'wlc.json', 'ognt.json',
+        'wlc-strongs-map.json', 'ognt-strongs-map.json', 'strongs-lexicon.json', 'translation.json'
+    ]) {
         assert.equal(
             readProjectFile(`public/json/${file}`),
             readProjectFile(`json/${file}`),
             `public/json/${file} should be generated from json/${file}`
         );
+    }
+});
+
+test('Strong translation catalog covers every source gloss and flags unfinished translations', () => {
+    const lexicon = JSON.parse(readProjectFile('json/strongs-lexicon.json'));
+    const translations = JSON.parse(readProjectFile('json/translation.json'));
+
+    assert.equal(translations.formatVersion, 1);
+    assert.equal(translations.language, 'zh-Hant');
+    assert.deepEqual(Object.keys(translations.entries).sort(), Object.keys(lexicon.entries).sort());
+    for (const [strongId, sourceEntry] of Object.entries(lexicon.entries)) {
+        const translation = translations.entries[strongId];
+        assert.equal(translation.gloss, sourceEntry.gloss, `source gloss mismatch for ${strongId}`);
+        assert.ok(
+            translation.status === 'translated' || translation.status === 'needs-translation',
+            `unknown translation status for ${strongId}`
+        );
+        assert.equal(
+            translation.status === 'translated',
+            Boolean(translation.zhHant),
+            `translation status does not match Chinese text for ${strongId}`
+        );
+    }
+
+    assert.equal(translations.entries.H7225G.zhHant, '起初；開端');
+    assert.equal(translations.entries.G976.zhHant, '書卷');
+});
+
+test('downloadable original-language Bible datasets contain aligned source text', () => {
+    const wlc = JSON.parse(readProjectFile('json/wlc.json'));
+    const ognt = JSON.parse(readProjectFile('json/ognt.json'));
+    const genesis = wlc.find(book => book.id === 'gn');
+    const matthew = ognt.find(book => book.id === 'mt');
+
+    assert.equal(wlc.length, 39);
+    assert.equal(ognt.length, 27);
+    assert.match(genesis.chapters[0][0], /[\u0590-\u05FF]/);
+    assert.match(genesis.chapters[0][6], /אֶת־הָרָקִיעַ/u);
+    assert.doesNotMatch(genesis.chapters[0][6], /\?/u);
+    assert.match(matthew.chapters[0][0], /[\u0370-\u03FF]/);
+    assert.ok(ognt.some(book => book.chapters.some(chapter => chapter.some(verse => verse === ''))),
+        'OpenGNT verse slots absent from the source should remain explicit empty strings');
+});
+
+test('original-language word maps only expose aligned Strong entries with a matching lexicon', () => {
+    const wlc = JSON.parse(readProjectFile('json/wlc.json'));
+    const ognt = JSON.parse(readProjectFile('json/ognt.json'));
+    const wlcMap = JSON.parse(readProjectFile('json/wlc-strongs-map.json'));
+    const ogntMap = JSON.parse(readProjectFile('json/ognt-strongs-map.json'));
+    const lexicon = JSON.parse(readProjectFile('json/strongs-lexicon.json'));
+    const hebrewVerse = wlc.find(book => book.id === 'gn').chapters[0][0];
+    const greekVerse = ognt.find(book => book.id === 'mt').chapters[0][0];
+    const hebrewWords = wlcMap.books.gn[0][0];
+    const greekWords = ogntMap.books.mt[0][0];
+
+    assert.equal(wlcMap.formatVersion, 1);
+    assert.equal(ogntMap.formatVersion, 1);
+    assert.equal(lexicon.formatVersion, 1);
+    assert.equal(hebrewWords.length, hebrewVerse.split(/\s+/u).length);
+    assert.equal(greekWords.length, greekVerse.split(/\s+/u).length);
+    assert.deepEqual(hebrewWords[0], ['H7225G']);
+    assert.equal(lexicon.entries.H7225G.gloss, 'first: beginning');
+    assert.deepEqual(greekWords[0], ['G976']);
+    assert.equal(lexicon.entries.G976.gloss, 'book');
+
+    for (const wordMap of [wlcMap, ogntMap]) {
+        for (const chapters of Object.values(wordMap.books)) {
+            for (const verses of chapters) {
+                for (const word of verses.flat()) {
+                    if (word) {
+                        for (const strongId of word) {
+                            assert.ok(lexicon.entries[strongId], `missing Strong lexicon entry: ${strongId}`);
+                        }
+                    }
+                }
+            }
+        }
     }
 });
 
@@ -4024,32 +4121,6 @@ test('Bible matcher index compiles literal aliases and caches by source arrays',
     assert.notEqual(sandbox.testGetBibleLinkSearchIndex(), firstIndex);
 });
 
-test('counterpart aliases are resolved using the current Bible row version', () => {
-    const source = readProjectFile('src/bible.js');
-    const helperStart = source.indexOf('const getCounterpartAliasesForRow =');
-    const helperEnd = source.indexOf('rowInfos.forEach(rowInfo => {', helperStart);
-    assert.ok(helperStart >= 0 && helperEnd > helperStart, 'row counterpart helper should be present');
-
-    const sandbox = {
-        isEnglishVersion: version => version === 'kjv' || version === 'bbe'
-    };
-    vm.createContext(sandbox);
-    vm.runInContext(
-        `${source.slice(helperStart, helperEnd)}
-        globalThis.testGetCounterpartAliasesForRow = getCounterpartAliasesForRow;`,
-        sandbox
-    );
-
-    const entry = {
-        counterpartAliases: ['Dan'],
-        chineseCounterpartAliases: ['但']
-    };
-    assert.deepEqual(Array.from(sandbox.testGetCounterpartAliasesForRow(entry, { version: 'kjv' })), ['但']);
-    assert.deepEqual(Array.from(sandbox.testGetCounterpartAliasesForRow(entry, { version: 'cuv' })), ['Dan']);
-    assert.match(source, /getCounterpartAliasesForRow\(entry,\s*rowInfo\)/);
-    assert.match(source, /getCounterpartAliasesForRow\(selectedEntry,\s*rowInfo\)/);
-});
-
 test('single-character Han aliases require matching anchor aliases and aligned verses', () => {
     const sandbox = {
         console,
@@ -4064,6 +4135,7 @@ test('single-character Han aliases require matching anchor aliases and aligned v
         `${readProjectFile('src/bible.js')}
         globalThis.testBuildBibleLinkSearchIndex = buildBibleLinkSearchIndex;
         globalThis.testIsAliasConfirmed = isAliasConfirmed;
+        globalThis.testIsAliasConfirmedAcrossTranslations = isAliasConfirmedAcrossTranslations;
         globalThis.testAreVerseCountsAligned = areVerseCountsAligned;`,
         sandbox
     );
@@ -4088,6 +4160,13 @@ test('single-character Han aliases require matching anchor aliases and aligned v
         children: [],
         olderSiblings: [],
         youngerSiblings: []
+    }, {
+        personID: 'Gideon001',
+        name: '基甸',
+        en: 'Gideon',
+        children: [],
+        olderSiblings: [],
+        youngerSiblings: []
     }], [
         { name: '但', en: 'Dan', name_also: '但支派, Tribe of Dan', exclusions: '但', verse_confirm: '創世記1:1' },
         { name: '耶路撒冷', en: 'Jerusalem', name_also: 'Old City, Yerushalayim' }
@@ -4098,6 +4177,16 @@ test('single-character Han aliases require matching anchor aliases and aligned v
     const jerusalemAlias = index.locations.find(alias => alias.name === '耶路撒冷');
     const cuvBooks = JSON.parse(readProjectFile('json/cuv.json'));
     const kjvBooks = JSON.parse(readProjectFile('json/kjv.json'));
+    const cuvJudges8 = cuvBooks.find(book => book.id === 'jud').chapters[7];
+    const kjvJudges8 = kjvBooks.find(book => book.id === 'jud').chapters[7];
+    const gideonHan = index.people.find(alias => alias.name === '基甸');
+    const gideonEnglish = index.people.find(alias => alias.name === 'Gideon');
+    for (const verseIndex of [1, 2]) {
+        assert.match(cuvJudges8[verseIndex], /基\s*甸/);
+        assert.doesNotMatch(kjvJudges8[verseIndex], /\bGideon\b/i);
+        assert.equal(sandbox.testIsAliasConfirmed(gideonHan, kjvJudges8[verseIndex], true), true);
+    }
+    assert.equal(sandbox.testIsAliasConfirmed(gideonEnglish, undefined, false), true);
     const cuvGenesis = cuvBooks.find(book => book.id === 'gn');
     const kjvGenesis = kjvBooks.find(book => book.id === 'gn');
     const kjvGenesis28Chapter = kjvGenesis.chapters[27];
@@ -4143,7 +4232,61 @@ test('single-character Han aliases require matching anchor aliases and aligned v
     assert.equal(sandbox.testAreVerseCountsAligned(42, Array(43)), false);
 });
 
-test('duplicate person aliases resolve to the unique aligned English counterpart', () => {
+test('English aliases for single-Han people require matching CUV and KJV verses', () => {
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testBuildBibleLinkSearchIndex = buildBibleLinkSearchIndex;
+        globalThis.testIsAliasConfirmedAcrossTranslations = isAliasConfirmedAcrossTranslations;
+        globalThis.testAreVerseCountsAligned = areVerseCountsAligned;`,
+        sandbox
+    );
+
+    const onAlias = sandbox.testBuildBibleLinkSearchIndex([{
+        personID: 'On001',
+        name: '安',
+        en: 'On',
+        exclusions: '安息,安慰',
+        verse_ref: '民數記16:1',
+        OT_NT: 'OT',
+        children: [],
+        olderSiblings: [],
+        youngerSiblings: []
+    }], []).people.find(alias => alias.name === 'On');
+    const cuvBooks = JSON.parse(readProjectFile('json/cuv.json'));
+    const kjvBooks = JSON.parse(readProjectFile('json/kjv.json'));
+    const cuvGenesis = cuvBooks.find(book => book.id === 'gn').chapters[0];
+    const kjvGenesis = kjvBooks.find(book => book.id === 'gn').chapters[0];
+    const cuvNumbers = cuvBooks.find(book => book.id === 'nm').chapters[15];
+    const kjvNumbers = kjvBooks.find(book => book.id === 'nm').chapters[15];
+    const confirmVerse = (cuvVerses, kjvVerses, verseIndex) =>
+        sandbox.testIsAliasConfirmedAcrossTranslations(
+            onAlias.entries[0],
+            cuvVerses[verseIndex],
+            kjvVerses[verseIndex],
+            sandbox.testAreVerseCountsAligned(cuvVerses.length, kjvVerses)
+        );
+
+    assert.equal(onAlias.requiresCrossVersionConfirmation, true);
+    assert.equal(onAlias.regex.test('the face of the deep; and the Spirit moved on the waters'), true);
+    assert.equal(confirmVerse(cuvGenesis, kjvGenesis, 1), false);
+    assert.match(cuvNumbers[0], /安/);
+    assert.match(kjvNumbers[0], /\bOn\b/);
+    assert.equal(confirmVerse(cuvNumbers, kjvNumbers, 0), true);
+    assert.doesNotMatch(cuvNumbers[1], /安/);
+    assert.doesNotMatch(kjvNumbers[1], /\bOn\b/);
+    assert.equal(confirmVerse(cuvNumbers, kjvNumbers, 1), false);
+});
+
+test('duplicate single-Han person aliases resolve to the unique aligned English counterpart', () => {
     const sandbox = {
         console,
         setTimeout,
@@ -4166,9 +4309,9 @@ test('duplicate person aliases resolve to the unique aligned English counterpart
         { personID: 'Shaul001', name: '掃羅', en: 'Shaul', verse_ref: '創世記36:37', OT_NT: 'OT' },
         { personID: 'Shaul002', name: '掃羅', en: 'Shaul', verse_ref: '創世記46:10', OT_NT: 'OT' },
         { personID: 'Saul001', name: '掃羅', en: 'Saul', verse_ref: '撒母耳記上9:2', OT_NT: 'OT' }
-    ].map(person => ({ ...person, children: [], olderSiblings: [], youngerSiblings: [] }));
+    ].map(person => ({ ...person, Name_also: '掃', children: [], olderSiblings: [], youngerSiblings: [] }));
     const personAlias = sandbox.testBuildBibleLinkSearchIndex(familyTree, []).people
-        .find(alias => alias.name === '掃羅');
+        .find(alias => alias.name === '掃');
     const cuvBooks = JSON.parse(readProjectFile('json/cuv.json'));
     const kjvBooks = JSON.parse(readProjectFile('json/kjv.json'));
     const cuvChapter = cuvBooks.find(book => book.id === '1sm').chapters[21];
@@ -5418,7 +5561,7 @@ test('startup loader shows accessible percentage progress', () => {
         vm.createContext(sandbox);
         vm.runInContext(
             `const STARTUP_PROGRESS_STORAGE_KEY = 'mapbible-startup-step-timings-v1';
-            const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'figureAssets', 'ready'];
+            const STARTUP_PROGRESS_STEP_IDS = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
             const STARTUP_PROGRESS_FALLBACK_ESTIMATE_MS = 1000;
             let startupProgressStepsCompleted = 0;
             let startupProgressCurrentStepId = null;
@@ -5444,9 +5587,9 @@ test('startup loader shows accessible percentage progress', () => {
         };
     }
 
-    const steps = ['vendor', 'appMap', 'basemap', 'landing', 'figureAssets', 'ready'];
-    const durations = [500, 1500, 2000, 250, 750, 750];
-    const expectedPercents = [0, 0, 26, 27, 28, 100];
+    const steps = ['vendor', 'appMap', 'basemap', 'landing', 'ready'];
+    const durations = [500, 1500, 2000, 250, 750];
+    const expectedPercents = [0, 0, 26, 27, 100];
     const firstLoad = createProgressHarness();
     let elapsedMs = 0;
     steps.forEach((stepId, index) => {
@@ -5551,6 +5694,46 @@ test('startup loader waits for slow loads and only reloads when requested', () =
     assert.equal(reloadCount, 0, 'the timeout handler should never reload by itself');
     retryButton.onclick();
     assert.equal(reloadCount, 1, 'the user can still manually retry');
+});
+
+test('startup waits for the reading-progress module readiness event', async () => {
+    const main = readProjectFile('src/main.js');
+    const progress = readProjectFile('src/reading-progress.js');
+    const functionStart = main.indexOf('function waitForMapBibleProgressReady()');
+    const functionEnd = main.indexOf('\n// ======================', functionStart);
+    assert.ok(functionStart >= 0 && functionEnd > functionStart, 'the startup readiness wait should exist');
+
+    const listeners = new Map();
+    const window = {
+        mapBibleProgress: null,
+        addEventListener(type, callback) {
+            listeners.set(type, callback);
+        },
+        removeEventListener(type, callback) {
+            if (listeners.get(type) === callback) listeners.delete(type);
+        }
+    };
+    const sandbox = { window, Promise, Error };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${main.slice(functionStart, functionEnd)}
+        globalThis.testWaitForMapBibleProgressReady = waitForMapBibleProgressReady;`,
+        sandbox
+    );
+
+    const readiness = sandbox.testWaitForMapBibleProgressReady();
+    await Promise.resolve();
+    assert.equal(listeners.has('mapbible:reading-progress-ready'), true);
+    const progressApi = {};
+    window.mapBibleProgress = progressApi;
+    listeners.get('mapbible:reading-progress-ready')();
+    assert.equal(await readiness, progressApi);
+
+    const apiAssignment = progress.indexOf('window.mapBibleProgress = {');
+    const readyEvent = progress.indexOf("window.dispatchEvent(new Event('mapbible:reading-progress-ready'))");
+    const apiEnd = progress.indexOf('\n};', apiAssignment);
+    assert.ok(apiAssignment >= 0 && apiEnd < readyEvent, 'the module should signal readiness after exposing its API');
+    assert.match(main, /await waitForMapBibleProgressReady\(\);/);
 });
 
 test('startup character preload prioritizes unlocked and in-progress figures', () => {
@@ -6040,6 +6223,18 @@ test('main startup begins after Leaflet is ready and does not wait for the full 
     assert.ok(main.includes('await window.MAPBIBLE_VENDOR_READY'));
     assert.ok(main.includes("typeof window.L?.markerClusterGroup !== 'function'"));
     assert.ok(main.includes('async function loadLocalLocationSnapshot()'));
+    assert.ok(main.includes('function scheduleStartupFigurePreload()'));
+    assert.match(
+        main.slice(main.indexOf('function hideStartupLoader()'), main.indexOf('\nfunction showStartupError')),
+        /scheduleStartupFigurePreload\(\);/
+    );
+    const initializeStart = main.indexOf('async function initializeMapBibleApp()');
+    const startupModes = main.slice(initializeStart, main.indexOf('if (initialLandingMode === \'progress\')', initializeStart));
+    assert.doesNotMatch(startupModes, /await preloadStartupFigureModels/);
+    const progressStartupStart = main.indexOf('if (initialLandingMode === \'progress\')', initializeStart);
+    const progressSceneStart = main.indexOf('if (typeof window.loadZion3DScene', progressStartupStart);
+    assert.match(main.slice(progressStartupStart, progressSceneStart),
+        /await preloadStartupFigureModels/);
     assert.doesNotMatch(main, /await window\.OFFLINE_BASEMAP_READY/);
     assert.ok(html.includes('id="startupLoader"'));
     assert.match(main, /function showStartupError\(/);

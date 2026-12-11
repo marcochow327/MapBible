@@ -23,3 +23,5 @@ dist/
 .agents/
 brag-output/
 brag-output-*/
+
+scratch/

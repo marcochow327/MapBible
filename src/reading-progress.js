@@ -3856,6 +3856,8 @@ window.mapBibleProgress = {
     }
 };
 
+window.dispatchEvent(new Event('mapbible:reading-progress-ready'));
+
 window.updateBibleChapterProgress = updateBibleChapterProgress;
 window.setBibleChapterRead = setBibleChapterRead;
 window.setBibleReadingProgress = setBibleReadingProgress;
