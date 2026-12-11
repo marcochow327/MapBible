@@ -62,7 +62,7 @@ const referenceCsv = {
     john.BookSummary = 'Original test summary.';
     john.Background = 'Test background.';
     john.KeyThemes = 'Test themes.';
-    john.Outline = '1:1–2:3 Test outline；2:4–3:5 second section.';
+    john.Outline = '1:1–2:3 Test outline；2:4–4:26 second section.';
     john.Source = 'CCBibleStudy: https://www.ccbiblestudy.org/index-T.htm';
     john['Chapter 3'] = '創世記1:1-3';
     return Papa.unparse(parsed.data);
@@ -97,6 +97,22 @@ test('Bible search refreshes and lists books and verses in Bible order', async (
     app.jumpToBible('創世記', 1, 1);
   });
   await expect(page.locator('#col-cuv .verse-line-1')).toBeVisible();
+  const oldTestament = page.locator('#btnSelectOldTestament');
+  const newTestament = page.locator('#btnSelectNewTestament');
+  await expect(oldTestament).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => {
+    const app = window as Window & { jumpToBible: (book: string, chapter: number, verse: number) => void };
+    app.jumpToBible('約翰福音', 3, 16);
+  });
+  await expect(newTestament).toHaveAttribute('aria-pressed', 'true');
+  await expect(oldTestament).toHaveAttribute('aria-pressed', 'false');
+  await page.evaluate(() => {
+    const app = window as Window & { jumpToBible: (book: string, chapter: number, verse: number) => void };
+    app.jumpToBible('出埃及記', 3, 14);
+  });
+  await expect(oldTestament).toHaveAttribute('aria-pressed', 'true');
+  await expect(newTestament).toHaveAttribute('aria-pressed', 'false');
+
   const search = page.locator('#searchInput');
   const dropdown = page.locator('#searchResult');
   await search.click();
@@ -168,6 +184,14 @@ test('Bible search refreshes and lists books and verses in Bible order', async (
     expect(exodus.chapters[chapter - 1][verse - 1]).toContain('法老');
   }
 
+  await search.fill('約翰福音 3:16');
+  await expect(results).toHaveCount(1);
+  await expect(results.first().locator('.font-bold')).toHaveText('約翰福音 3:16');
+  await search.fill('不存在的經文關鍵字');
+  await expect(dropdown).toContainText('找不到相關經文');
+  await expect(results).toHaveCount(0);
+
+  await search.fill('摩西   法老');
   await bookSelect.selectOption('ex');
   const showAll = dropdown.getByRole('button', { name: `顯示全部（${matchingExodusVerses} 節）` });
   await expect(results.last().locator('xpath=following-sibling::*[1]')).toHaveCount(0);
@@ -237,6 +261,43 @@ test('desktop map search shares the taller dropdown height', async ({ page }) =>
   const maxHeight = await dropdown.evaluate(element => getComputedStyle(element).maxHeight);
   const viewportHeight = await page.evaluate(() => window.innerHeight);
   expect(Number.parseFloat(maxHeight)).toBeCloseTo(Math.min(viewportHeight * 0.7, 640), 0);
+});
+
+test('journey playback keeps its controls visible and advances the waypoint counter', async ({ page }) => {
+  test.setTimeout(60_000);
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.locator('#menuBtn').click();
+  await page.locator('#journeymode').click();
+  await page.locator('#journeySubList [data-journey-id="adam"]').click();
+
+  const nav = page.getByRole('navigation', { name: '旅程步進控制' });
+  const counter = page.locator('#journeyProgress');
+  await expect(nav).toBeVisible();
+  await expect(counter).toHaveText('1 / 6');
+  await page.getByRole('button', { name: '下一個旅程地點' }).click();
+  await expect(counter).toHaveText('2 / 6');
+
+  await page.getByRole('button', { name: '播放步行人物' }).click();
+  const pause = page.getByRole('button', { name: '暫停步行人物' });
+  await expect(pause).toHaveAttribute('aria-pressed', 'true');
+  await expect(nav).toBeVisible();
+  await expect(counter).toHaveText('3 / 6', { timeout: 12_000 });
+  await expect(page.locator('#sidebar')).toHaveClass(/open/);
+
+  await pause.click();
+  const play = page.getByRole('button', { name: '播放步行人物' });
+  await expect(play).toHaveAttribute('aria-pressed', 'false');
+  await expect(counter).toHaveText('3 / 6');
+  const pausedAt = await counter.textContent();
+  await page.waitForTimeout(500);
+  await expect(counter).toHaveText(pausedAt!);
+
+  await play.click();
+  await expect(page.getByRole('button', { name: '暫停步行人物' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(counter).toHaveText('4 / 6', { timeout: 12_000 });
+  await expect(nav).toBeVisible();
 });
 
 test('invalid live location coordinates keep the complete bundled map data', async ({ page }) => {
@@ -1413,6 +1474,23 @@ test.describe('mobile Zion settings dock', () => {
   });
 });
 
+test('opens a Bible verse from the Story Mode dialogue citation', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.route('https://gibs.earthdata.nasa.gov/**', route => route.abort());
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  await page.getByRole('button', { name: '故事模式', exact: true }).click();
+  const atlas = page.waitForResponse('**/assets/maps/exodus_hd_map.jpg');
+  await page.getByRole('button', { name: '進入戰役' }).click();
+  expect((await atlas).ok()).toBe(true);
+  await expect(page.getByRole('dialog', { name: '離開蘭塞' })).toBeVisible();
+  await page.getByRole('link', { name: '出埃及記 12:37' }).click();
+  await expect(page.locator('#bibleReaderContainer')).toBeVisible();
+});
+
 test('opens the tactical campaign from the mobile story dock and moves Moses on the canvas', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1700,7 +1778,7 @@ test('switches Bible views and follows information references', async ({ page })
   await expect(linkModeGroup).toBeHidden();
   await expect(page.locator('#btnBibleBookInformationTab')).toHaveAttribute('aria-selected', 'true');
   await expect(informationPanel.locator('.bible-information-section')).toHaveCount(3);
-  await expect(informationPanel).toContainText('本卷以創造與人類起源開篇');
+  await expect(informationPanel).toContainText('創世記描寫世界與人類的起源');
   await expect(informationPanel.locator('.bible-information-section').nth(1)).toContainText('成書時期');
   await expect(informationPanel.locator('.bible-information-section').nth(2)).toContainText('資料來源');
   await expect(informationPanel.locator('.bible-information-section').nth(2).locator('.bible-information-source-link a')).toHaveAttribute(
@@ -1724,8 +1802,9 @@ test('switches Bible views and follows information references', async ({ page })
   await expect(linkModeGroup).toBeVisible();
 
   await page.locator('#btnSelectNewTestament').click();
-  await expect(page.locator('#menuBookSelection').getByRole('button', { name: '約翰福音', exact: true })).toBeVisible();
-  await page.locator('#menuBookSelection').getByRole('button', { name: '約翰福音', exact: true }).click();
+  const johnBookButton = page.locator('#menuBookSelection').getByRole('button', { name: '約', exact: true });
+  await expect(johnBookButton).toBeVisible();
+  await johnBookButton.click();
   await page.locator('#menuChapterSelection button').nth(2).click();
 
   await page.locator('#btnBibleInformationMode').click();
@@ -1743,7 +1822,7 @@ test('switches Bible views and follows information references', async ({ page })
     'Original test summary.',
   );
   await expect(firstBookSection.locator('.bible-information-text').nth(3)).toHaveText(
-    '1:1–2:3 Test outline；\n2:4–3:5 second section.',
+    '1:1–2:3 Test outline；\n2:4–4:26 second section.',
   );
   await expect(informationPanel.locator('.bible-information-section').nth(2).locator('.bible-information-field a')).toHaveAttribute(
     'href',
@@ -1751,10 +1830,17 @@ test('switches Bible views and follows information references', async ({ page })
   );
   const outlineReferences = firstBookSection.locator('.bible-information-text').nth(3)
     .locator('.bible-information-reference');
-  await expect(outlineReferences).toHaveText(['1:1', '2:4']);
-  await outlineReferences.nth(1).click();
+  await expect(outlineReferences).toHaveText(['1:1', '2:3', '2:4', '4:26']);
+  await outlineReferences.nth(3).click();
+  await expect(page.locator('#btnSelectChapter')).toContainText('第 4 章');
+  await expect(page.locator('#col-cuv .verse-line-26')).toBeVisible();
+  await page.locator('#btnBibleInformationMode').click();
+  await page.locator('#btnBibleBookInformationTab').click();
+  await firstBookSection.locator('.bible-information-text').nth(3)
+    .locator('.bible-information-reference').nth(1).click();
   await expect(page.locator('#btnBibleScriptureMode')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#btnSelectChapter')).toContainText('第 2 章');
+  await expect(page.locator('#col-cuv .verse-line-3')).toBeVisible();
   await page.locator('#btnSelectChapter').click();
   await page.locator('#menuChapterSelection button').nth(2).click();
   await page.locator('#btnBibleInformationMode').click();
@@ -2307,6 +2393,52 @@ test('renders unlocked figure GLBs and centered locks on locked cards', async ({
       Math.abs((lock.top + lock.bottom) / 2 - (frame.top + frame.bottom) / 2) < 1;
   });
   expect(lockIsCentered).toBe(true);
+});
+
+test('locked figure reading task opens its first unread chapter', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 15_000 });
+  await page.evaluate(() => {
+    const snapshot = window.mapBibleProgress.getSnapshot();
+    snapshot.completed = ['民數記:1', '民數記:3'];
+    window.mapBibleProgress.applyCloudSnapshot(snapshot);
+  });
+
+  await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  await page.locator('.zion-side-dock [data-zion-panel="figures"]').click();
+  const panel = page.locator('#zionPanelFigures');
+  const eveCard = panel.locator('.progress-figure-card[aria-label="夏娃 角色卡，點擊翻面"]');
+  const readingMissionButton = eveCard.getByRole('button', { name: /閱讀《民數記》6 章/ });
+  await expect(readingMissionButton).toBeVisible();
+  await expect(readingMissionButton).toHaveAttribute('type', 'button');
+
+  await readingMissionButton.click();
+  await expect(page.locator('#btnSelectBook')).toContainText('民數記');
+  await expect(page.locator('#btnSelectChapter')).toContainText('第 2 章');
+});
+
+test('Exodus campaign bundle loads only after its launch button is clicked', async ({ page }) => {
+  await routeReferenceFeeds(page, () => false);
+  const campaignRequests: string[] = [];
+  page.on('request', request => {
+    if (/turnbased-game|Campaign-[\w-]+\.js/.test(request.url())) {
+      campaignRequests.push(request.url());
+    }
+  });
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden({ timeout: 15_000 });
+  expect(campaignRequests).toEqual([]);
+
+  await page.evaluate(() => {
+    document.getElementById('zionCampaignLaunch')?.click();
+  });
+  await expect.poll(() => page.locator('#zionExodusCampaign').evaluate(element =>
+    (element as HTMLElement).hidden
+  )).toBe(false);
+  expect(campaignRequests.length).toBeGreaterThan(0);
 });
 
 test('renders Samuel with his left-hand censer attached', async ({ page }) => {

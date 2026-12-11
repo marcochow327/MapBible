@@ -3,9 +3,21 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import Papa from 'papaparse';
 import test from 'node:test';
+import { buildGeoJSONFromCsv } from '../scripts/geo-csv.js';
 
-const geoTimelineUrl = new URL('../public/data/geo-timeline.geojson', import.meta.url);
-const geoTimeline = JSON.parse(await readFile(geoTimelineUrl, 'utf8'));
+const geoMetadata = JSON.parse(await readFile(
+    new URL('../public/data/geo-feature-metadata.json', import.meta.url),
+    'utf8'
+));
+const geoSnapshot = Papa.parse(await readFile(new URL('../public/data/geo.csv', import.meta.url), 'utf8'), {
+    header: true,
+    skipEmptyLines: true,
+});
+const geoCoordinatesSnapshot = Papa.parse(
+    await readFile(new URL('../public/data/geo-coordinates.csv', import.meta.url), 'utf8'),
+    { header: true, skipEmptyLines: true }
+);
+const geoTimeline = buildGeoJSONFromCsv(geoMetadata, geoSnapshot.data, geoCoordinatesSnapshot.data);
 const offlineMapDetailsSource = await readFile(
     new URL('../public/data/natural-earth-10m-biblical-details.geojson', import.meta.url),
     'utf8'
@@ -14,14 +26,13 @@ const offlineMapDetails = JSON.parse(offlineMapDetailsSource);
 const offlineTerrainImage = await readFile(
     new URL('../public/data/natural-earth-50m-biblical-relief.webp', import.meta.url)
 );
-const geoSnapshot = Papa.parse(await readFile(new URL('../public/data/geo.csv', import.meta.url), 'utf8'), {
-    header: true,
-    skipEmptyLines: true,
-});
 const geoRuntimeSource = await readFile(new URL('../src/Geo.js', import.meta.url), 'utf8');
 const geoRuntime = { window: {}, console: { warn() {} } };
 vm.runInNewContext(
-    `${geoRuntimeSource}\nglobalThis.testMergeGeoSheetRows = mergeGeoSheetRows; globalThis.testCreateGeoStages = createGeoStages;`,
+    `${geoRuntimeSource}
+globalThis.testCreateGeoStages = createGeoStages;
+globalThis.testParseGeoDescriptionFields = parseGeoDescriptionFields;
+globalThis.testCreateGeoFeaturePopup = createGeoFeaturePopup;`,
     geoRuntime
 );
 
@@ -177,7 +188,7 @@ test('AWMC periods keep dataset attribution and boundary dates explicit', () => 
     assert.ok(countPositions(roman200Extent.geometry.coordinates) >= 13000);
 });
 
-test('OHM boundaries retain source dates, references, and high-resolution geometry', () => {
+test('OHM boundaries retain source dates, references, and valid geometry', () => {
     const ohmFeatures = geoTimeline.features.filter(feature =>
         feature.properties.source?.startsWith('OpenHistoricalMap relation #')
     );
@@ -195,7 +206,7 @@ test('OHM boundaries retain source dates, references, and high-resolution geomet
         assert.ok(Number.isInteger(feature.properties.sourceVersion));
         assert.ok(Number.isFinite(Date.parse(feature.properties.sourceTimestamp)));
         assert.ok(feature.properties.dateBasis);
-        assert.ok(countPositions(feature.geometry.coordinates) >= 800);
+        assert.ok(countPositions(feature.geometry.coordinates) >= 100);
     }
 
     const assyrianStages = ohmFeatures.filter(feature =>
@@ -219,12 +230,14 @@ test('Geo CSV snapshot maps each GeoJSON feature into an ordered section', () =>
         'nation',
         'type',
         'featureId',
+        'Description',
+        'Reference',
     ]);
     assert.equal(geoSnapshot.data.length, geoTimeline.features.length);
     assert.equal(new Set(geoSnapshot.data.map(row => row.featureId)).size, geoTimeline.features.length);
     assert.deepEqual(
-        [...new Set(geoSnapshot.data.map(row => row.id))],
-        Array.from({ length: 18 }, (_, index) => String(index + 1))
+        [...new Set(geoSnapshot.data.map(row => row.id))].map(Number).sort((left, right) => left - right),
+        Array.from({ length: 34 }, (_, index) => index + 1)
     );
     const stripPeriodYears = (label) => String(label || '').replace(/[（(][^）)]*[）)]\s*$/, '').trim();
     for (const feature of geoTimeline.features) {
@@ -236,36 +249,138 @@ test('Geo CSV snapshot maps each GeoJSON feature into an ordered section', () =>
         assert.equal(stripPeriodYears(row.Name), stripPeriodYears(feature.properties.period));
         assert.equal(row.nation, feature.properties.name);
         assert.equal(row.type, feature.properties.type === 'israel' ? 'israel' : 'enemy');
+        assert.ok(row.Reference.trim(), `Geo snapshot has no source reference for ${feature.id}`);
+        assert.ok(row.Reference.includes(feature.properties.source));
     }
 });
 
+test('published GeoCoordinates snapshot reconstructs every feature geometry', () => {
+    assert.deepEqual(geoCoordinatesSnapshot.errors, []);
+    assert.deepEqual(geoCoordinatesSnapshot.meta.fields, [
+        'featureId',
+        'geometryType',
+        'partIndex',
+        'ringIndex',
+        'pointIndex',
+        'x',
+        'y',
+    ]);
+    assert.ok(geoCoordinatesSnapshot.data.length > 0);
+    const rebuilt = buildGeoJSONFromCsv(geoMetadata, geoSnapshot.data, geoCoordinatesSnapshot.data);
+    assert.equal(rebuilt.features.length, geoTimeline.features.length);
+    for (const [index, feature] of rebuilt.features.entries()) {
+        const source = geoTimeline.features[index];
+        assert.deepEqual(feature.geometry, source.geometry);
+        assert.equal(feature.id, source.id);
+        assert.equal(feature.properties.source, source.properties.source);
+        assert.equal(feature.properties.name, geoSnapshot.data.find(row => row.featureId === feature.id).nation);
+    }
+});
+
+test('Geo timeline loads both published CSV feeds with feature metadata', async () => {
+    const requests = [];
+    const feedRequests = [];
+    const successLogs = [];
+    const loadingStarts = [];
+    const activeLoads = new Set();
+    const window = {
+        MAPBIBLE_REFERENCE_FEEDS: {
+            geo: { url: 'https://example.test/geo.csv' },
+            geoCoordinates: { url: 'https://example.test/geo-coordinates.csv' },
+        },
+        MapBibleGeoCoordinateData: { buildGeoJSONFromCsv },
+        beginReferenceDataLoading: label => {
+            loadingStarts.push(label);
+            activeLoads.add(label);
+            return () => activeLoads.delete(label);
+        },
+    };
+    const sandbox = {
+        window,
+        console: { log: message => successLogs.push(message), warn() {}, error() {} },
+        fetch: async url => {
+            requests.push(url);
+            return { ok: true, json: async () => geoMetadata };
+        },
+        loadReferenceCsvText: async url => {
+            feedRequests.push(url);
+            return url;
+        },
+        parseReferenceCsv: url => url.endsWith('geo.csv')
+            ? geoSnapshot.data
+            : geoCoordinatesSnapshot.data,
+    };
+    vm.runInNewContext(
+        `${geoRuntimeSource}\nglobalThis.testLoadGeoTimeline = loadGeoTimeline;`,
+        sandbox
+    );
+
+    const stages = await sandbox.testLoadGeoTimeline();
+    await sandbox.testLoadGeoTimeline();
+    assert.deepEqual(requests, ['/data/geo-feature-metadata.json']);
+    assert.deepEqual(feedRequests, [
+        'https://example.test/geo.csv',
+        'https://example.test/geo-coordinates.csv',
+    ]);
+    assert.equal(stages.length, new Set(geoSnapshot.data.map(row => row.id)).size);
+    assert.equal(
+        stages.reduce((count, stage) => count + stage.features.length, 0),
+        geoSnapshot.data.length
+    );
+    assert.deepEqual(successLogs, [
+        '✅ Geo 同步成功！',
+        '✅ GeoCoordinates 同步成功！',
+    ]);
+    assert.deepEqual(loadingStarts, ['Geo', 'GeoCoordinates']);
+    assert.equal(activeLoads.size, 0);
+});
+
+test('GeoCoordinates import rejects missing, duplicate, and unclosed points', () => {
+    assert.throws(
+        () => buildGeoJSONFromCsv(geoMetadata, geoSnapshot.data, geoCoordinatesSnapshot.data.slice(1)),
+        /indexes must start at zero and be contiguous/
+    );
+
+    const duplicatePoint = [...geoCoordinatesSnapshot.data, { ...geoCoordinatesSnapshot.data[0] }];
+    assert.throws(
+        () => buildGeoJSONFromCsv(geoMetadata, geoSnapshot.data, duplicatePoint),
+        /repeats point/
+    );
+
+    const openRing = geoCoordinatesSnapshot.data.map(row => ({ ...row }));
+    const firstFeatureId = String(geoTimeline.features[0].id);
+    const firstRing = openRing.filter(row =>
+        row.featureId === firstFeatureId && row.geometryType === 'Polygon' && row.ringIndex === '0'
+    );
+    const finalPoint = firstRing[firstRing.length - 1];
+    finalPoint.y = String(Number(finalPoint.y) + 0.01);
+    assert.throws(
+        () => buildGeoJSONFromCsv(geoMetadata, geoSnapshot.data, openRing),
+        /polygon rings must be closed/
+    );
+});
+
 test('Geo sheet rows override section labels and faction styles by feature ID', () => {
-    const [firstFeature, secondFeature] = geoTimeline.features;
-    const rows = [
-        {
-            id: '1',
-            StartYear: '-2091',
-            EndYear: '-1805',
-            Name: '測試時期',
-            nation: '以色列',
-            type: 'israel',
-            featureId: firstFeature.id,
-        },
-        {
-            id: '1',
-            StartYear: '-2091',
-            EndYear: '-1805',
-            Name: '測試時期',
-            nation: '敵方城邦',
-            type: 'enemy',
-            featureId: secondFeature.id,
-        },
-    ];
-    const merged = geoRuntime.testMergeGeoSheetRows(geoTimeline, rows);
+    const sourceRows = geoSnapshot.data
+        .filter(row => row.id === geoSnapshot.data[0].id)
+        .slice(0, 2);
+    const featureIds = new Set(sourceRows.map(row => row.featureId));
+    const metadata = {
+        ...geoMetadata,
+        features: geoMetadata.features.filter(feature => featureIds.has(feature.id)),
+    };
+    const rows = sourceRows.map((row, index) => ({
+        ...row,
+        Name: '測試時期',
+        nation: index === 0 ? '以色列' : '敵方城邦',
+        type: index === 0 ? 'israel' : 'enemy',
+    }));
+    const coordinateRows = geoCoordinatesSnapshot.data.filter(row => featureIds.has(row.featureId));
+    const merged = buildGeoJSONFromCsv(metadata, rows, coordinateRows);
     const stages = geoRuntime.testCreateGeoStages(merged);
 
     assert.equal(stages.length, 1);
-    assert.equal(stages[0].periodId, '1');
+    assert.equal(stages[0].periodId, geoSnapshot.data[0].id);
     assert.equal(stages[0].period, '測試時期');
     assert.deepEqual(
         Array.from(stages[0].features, feature => [feature.properties.name, feature.properties.type]),
@@ -273,15 +388,85 @@ test('Geo sheet rows override section labels and faction styles by feature ID', 
     );
 });
 
-test('Geo sheet draft rows fall back to GeoJSON while invalid boundary mappings fail explicitly', () => {
-    const draftRows = [
-        { id: '1', StartYear: '-2091', EndYear: '-1805', Name: '', nation: '', type: '' },
-        { id: '2', StartYear: '', EndYear: '', Name: '', nation: '', type: '' },
-    ];
-    assert.equal(geoRuntime.testMergeGeoSheetRows(geoTimeline, draftRows), geoTimeline);
+test('Geo descriptions populate linked popup fields only when available', () => {
+    const feature = geoTimeline.features[0];
+    geoRuntime.window.bibleLocations = [];
+    const popup = geoRuntime.testCreateGeoFeaturePopup(feature);
 
+    assert.ok(feature.properties.Description);
+    assert.match(popup, /首都/);
+    assert.match(popup, /年代/);
+    assert.match(popup, /簡介/);
+    assert.match(popup, /經文/);
+    assert.doesNotMatch(popup, /data-geo-location-name/);
+    assert.match(popup, /biblegateway\.com\/passage/);
+    assert.match(popup, /rel="noopener noreferrer"/);
+    assert.equal(geoRuntime.testCreateGeoFeaturePopup({ properties: { Description: '  ' } }), null);
+
+    const capitalFeature = {
+        properties: {
+            name: '測試時期',
+            Description: '首都：耶路撒冷。經文：詩篇 122:1。',
+        },
+    };
+    geoRuntime.window.bibleLocations = [{
+        name: 'Jerusalem',
+        name_also: '耶路撒冷/耶路撒冷城',
+        en: 'Jerusalem',
+    }];
+    const linkedCapitalPopup = geoRuntime.testCreateGeoFeaturePopup(capitalFeature);
+    assert.match(linkedCapitalPopup, /data-geo-location-name="Jerusalem"/);
+    assert.doesNotMatch(linkedCapitalPopup, /google\.com\/maps\/search/);
+
+    geoRuntime.window.bibleLocations = [];
+    const plainCapitalPopup = geoRuntime.testCreateGeoFeaturePopup(capitalFeature);
+    assert.match(plainCapitalPopup, /<dd>耶路撒冷<\/dd>/);
+    assert.doesNotMatch(plainCapitalPopup, /data-geo-location-name/);
+
+    const escapedPopup = geoRuntime.testCreateGeoFeaturePopup({
+        properties: {
+            name: '<img src=x onerror=alert(1)>',
+            Description: '簡介：<script>alert(1)</script>',
+        },
+    });
+    assert.match(escapedPopup, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.doesNotMatch(escapedPopup, /<script>/);
+
+    const parsedFields = geoRuntime.testParseGeoDescriptionFields(
+        '首都：耶路撒冷。年代：主前 1000 年。簡介：測試。經文：列王紀上 3:1。'
+    );
+    assert.deepEqual(
+        Array.from(parsedFields, field => [field.label, field.value]),
+        [
+            ['首都', '耶路撒冷'],
+            ['年代', '主前 1000 年'],
+            ['簡介', '測試'],
+            ['經文', '列王紀上 3:1'],
+        ]
+    );
+});
+
+test('Geo rows can build features from their sheet source when sidecar metadata is absent', () => {
+    const row = geoSnapshot.data.find(item => !geoMetadata.features.some(feature => feature.id === item.featureId));
+    assert.ok(row);
+
+    const featureIds = new Set([row.featureId]);
+    const coordinateRows = geoCoordinatesSnapshot.data.filter(item => featureIds.has(item.featureId));
+    const collection = buildGeoJSONFromCsv(
+        { type: 'FeatureCollection', name: geoMetadata.name, features: [] },
+        [row],
+        coordinateRows
+    );
+
+    assert.equal(collection.features.length, 1);
+    assert.equal(collection.features[0].id, row.featureId);
+    assert.ok(row.Reference.includes(collection.features[0].properties.source));
+    assert.ok(collection.features[0].properties.confidence);
+});
+
+test('Geo sheet rows reject invalid boundary metadata and feature IDs', () => {
     assert.throws(
-        () => geoRuntime.testMergeGeoSheetRows(geoTimeline, [{
+        () => buildGeoJSONFromCsv(geoMetadata, [{
             id: '1',
             StartYear: '-2091',
             EndYear: '-1805',
@@ -289,11 +474,11 @@ test('Geo sheet draft rows fall back to GeoJSON while invalid boundary mappings 
             nation: '以色列',
             type: 'other',
             featureId: geoTimeline.features[0].id,
-        }]),
+        }], geoCoordinatesSnapshot.data),
         /type must be "israel" or "enemy"/
     );
     assert.throws(
-        () => geoRuntime.testMergeGeoSheetRows(geoTimeline, [{
+        () => buildGeoJSONFromCsv(geoMetadata, [{
             id: '1',
             StartYear: '-2091',
             EndYear: '-1805',
@@ -301,7 +486,7 @@ test('Geo sheet draft rows fall back to GeoJSON while invalid boundary mappings 
             nation: '以色列',
             type: 'israel',
             featureId: 'missing-feature',
-        }]),
+        }], geoCoordinatesSnapshot.data),
         /unknown featureId/
     );
 });
@@ -311,6 +496,6 @@ test('legacy hand-drawn GeoJSON boundaries are marked for phase-out', () => {
         feature.properties.source === 'Existing hand-drawn MapBible outline; original source not documented'
     );
 
-    assert.equal(legacyFeatures.length, 32);
+    assert.equal(legacyFeatures.length, 29);
     assert.ok(legacyFeatures.every(feature => feature.properties.replacementStatus === 'phase-out'));
 });

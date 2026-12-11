@@ -444,6 +444,7 @@ test('the production service worker keeps offline downloads optional and precach
         '/data/journeys.csv',
         '/data/family.csv',
         '/data/geo.csv',
+        '/data/geo-coordinates.csv',
         '/data/bible.csv',
         '/data/faq.csv'
     ]);
@@ -452,7 +453,7 @@ test('the production service worker keeps offline downloads optional and precach
         '/data/natural-earth-10m-biblical-region.geojson',
         '/data/natural-earth-10m-biblical-details.geojson',
         '/data/natural-earth-50m-biblical-relief.webp',
-        '/data/geo-timeline.geojson'
+        '/data/geo-feature-metadata.json'
     ]);
     const characterModels = fs.readdirSync(path.join(projectRoot, 'public/asset/zion3d/characters'))
         .filter(file => file.endsWith('.glb'))
@@ -1314,7 +1315,7 @@ test('cow, sheep and donkey GLBs lift and swing all four hooves without moving t
             else delete globalThis[key];
         });
     }
-    const { Group, Vector3 } = await import('three');
+    const { Box3, Group, Vector3 } = await import('three');
     const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
     const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
     const {
@@ -1328,6 +1329,12 @@ test('cow, sheep and donkey GLBs lift and swing all four hooves without moving t
         const bytes = fs.readFileSync(path.join(projectRoot, 'public', 'asset', 'zion3d', 'nature', `${kind}.glb`));
         const { scene } = await loader.parseAsync(Uint8Array.from(bytes).buffer, '');
         const model = createGroundAnimalModel(scene, kind);
+        model.updateMatrixWorld(true);
+        const bounds = new Box3().setFromObject(model, true);
+        const actualHeight = bounds.max.y - bounds.min.y;
+        assert.ok(Math.abs(actualHeight - model.userData.groundWalk.height) < 0.02,
+            `${kind} should be normalized to its configured height`);
+        assert.ok(Math.abs(bounds.min.y) < 0.02, `${kind} should rest on the ground`);
         const mesh = model.children.find(child => child.isSkinnedMesh);
         const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
         const hoofVertices = Array.from({ length: 4 }, (_, leg) =>
@@ -1629,6 +1636,106 @@ test('Bible information snapshot contains 66 book mappings and the full informat
     }
     assert.equal(genesis?.['Chapter 51'], '');
     assert.equal(genesis?.['Chapter 150'], '');
+});
+
+test('Bible reference feed logs success once after validating its rows', async () => {
+    const source = readProjectFile('src/bible.js');
+    const loader = source.match(/async function loadBibleInformationRows\(\) \{[\s\S]*?\n\}/);
+    assert.ok(loader);
+    const successLogs = [];
+    const sandbox = {
+        BIBLE_ID_MAP: { 創世記: 'gen' },
+        bibleInformationRows: null,
+        bibleInformationLoadPromise: null,
+        loadReferenceCsvText: async () => 'bible csv',
+        console: { log: message => successLogs.push(message) },
+        window: {
+            MAPBIBLE_REFERENCE_FEEDS: { bible: { url: 'https://example.test/bible.csv' } },
+            parseChatCsv: async () => ({
+                errors: [],
+                meta: { fields: ['books', 'CNname'] },
+                data: [{ books: '創', CNname: '創世記' }]
+            })
+        }
+    };
+    vm.runInNewContext(`${loader[0]}\nglobalThis.testLoadBibleRows = loadBibleInformationRows;`, sandbox);
+
+    await sandbox.testLoadBibleRows();
+    await sandbox.testLoadBibleRows();
+    assert.deepEqual(successLogs, ['✅ Bible 同步成功！']);
+});
+
+test('FAQ feed logs success once after indexing its rows', async () => {
+    const source = readProjectFile('src/bible-chatbot.js');
+    const loader = source.match(/async function loadBibleChatFaq\(\) \{[\s\S]*?\n\}/);
+    assert.ok(loader);
+    const successLogs = [];
+    const sandbox = {
+        bibleChatFaqPromise: null,
+        buildBibleChatFaqIndex: async rows => ({ entries: rows }),
+        loadReferenceCsvText: async () => 'faq csv',
+        console: { log: message => successLogs.push(message) },
+        window: {
+            MAPBIBLE_REFERENCE_FEEDS: {
+                faq: {
+                    url: 'https://example.test/faq.csv',
+                    requiredHeaders: ['question', 'answer']
+                }
+            },
+            parseChatCsv: async () => ({
+                errors: [],
+                meta: { fields: ['question', 'answer'] },
+                data: [{ question: 'Question?', answer: 'Answer.' }]
+            })
+        }
+    };
+    vm.runInNewContext(`${loader[0]}\nglobalThis.testLoadFaq = loadBibleChatFaq;`, sandbox);
+
+    await sandbox.testLoadFaq();
+    await sandbox.testLoadFaq();
+    assert.deepEqual(successLogs, ['✅ FAQ 同步成功！']);
+});
+
+test('opening chatbot preloads the on-demand FAQ and Bible feeds only once', async () => {
+    const source = readProjectFile('src/bible-chatbot.js');
+    const loader = source.match(/function preloadChatReferenceData\(\) \{[\s\S]*?\n\}/);
+    assert.ok(loader);
+    let faqLoads = 0;
+    let bibleLoads = 0;
+    let resolveFaq;
+    let resolveBible;
+    const sandbox = {
+        chatReferenceDataReady: false,
+        chatReferenceDataWarmupPromise: null,
+        loadBibleChatFaq: () => {
+            faqLoads += 1;
+            return new Promise(resolve => { resolveFaq = resolve; });
+        },
+        console: { error: (...args) => assert.fail(`Unexpected prefetch error: ${args.join(' ')}`) },
+        window: {
+            loadBibleInformationRows: () => {
+                bibleLoads += 1;
+                return new Promise(resolve => { resolveBible = resolve; });
+            }
+        }
+    };
+    vm.runInNewContext(
+        `${loader[0]}
+        globalThis.testPreloadChatReferenceData = preloadChatReferenceData;
+        globalThis.testChatReferenceDataReady = () => chatReferenceDataReady;`,
+        sandbox
+    );
+
+    const firstLoad = sandbox.testPreloadChatReferenceData();
+    const duplicateLoad = sandbox.testPreloadChatReferenceData();
+    assert.equal(firstLoad, duplicateLoad);
+    await Promise.resolve();
+    assert.equal(faqLoads, 1);
+    assert.equal(bibleLoads, 1);
+    resolveFaq([]);
+    resolveBible([]);
+    await firstLoad;
+    assert.equal(sandbox.testChatReferenceDataReady(), true);
 });
 
 test('Bible helper retrieves matching local summaries with chapter references', async () => {
@@ -2572,6 +2679,7 @@ test('opening mobile AI chat does not autofocus and trigger the keyboard', () =>
     assert.ok(functionStart >= 0 && functionEnd > functionStart);
 
     let focusCount = 0;
+    let warmupCount = 0;
     const panel = { setAttribute() {} };
     const toggle = { setAttribute() {} };
     const sandbox = {
@@ -2586,7 +2694,8 @@ test('opening mobile AI chat does not autofocus and trigger the keyboard', () =>
                 }[id];
             }
         },
-        positionChatPanel() {}
+        positionChatPanel() {},
+        preloadChatReferenceData() { warmupCount += 1; }
     };
     vm.createContext(sandbox);
     vm.runInContext(
@@ -2597,10 +2706,12 @@ test('opening mobile AI chat does not autofocus and trigger the keyboard', () =>
 
     sandbox.testSetChatPanelOpen(true);
     assert.equal(focusCount, 0);
+    assert.equal(warmupCount, 1);
 
     sandbox.window.matchMedia = () => ({ matches: false });
     sandbox.testSetChatPanelOpen(true);
     assert.equal(focusCount, 1);
+    assert.equal(warmupCount, 2);
 });
 
 test('First unread Bible reference follows canonical book and chapter order', () => {
@@ -3770,6 +3881,72 @@ test('slow reference feeds fall back to their bundled snapshot after five second
     assert.equal(await sandbox.testLoadReferenceCsvText('https://example.test/reference.csv'), snapshot);
 });
 
+test('on-demand reference loading indicator tracks concurrent feeds and clears when complete', () => {
+    const main = readProjectFile('src/main.js');
+    const helperStart = main.indexOf("const REFERENCE_DATA_CACHE = 'mapbible-data-v1';");
+    const helperEnd = main.indexOf('async function syncLocationData', helperStart);
+    const indicator = {
+        hidden: true,
+        attributes: new Map(),
+        setAttribute(name, value) { this.attributes.set(name, value); },
+        removeAttribute(name) { this.attributes.delete(name); }
+    };
+    const label = { textContent: '' };
+    const elapsed = { textContent: '' };
+    let intervalId = 0;
+    const clearedIntervals = [];
+    const sandbox = {
+        window: {
+            setInterval(_callback, delay) {
+                assert.equal(delay, 1000);
+                return ++intervalId;
+            },
+            clearInterval(id) { clearedIntervals.push(id); }
+        },
+        document: {
+            getElementById(id) {
+                return {
+                    referenceDataLoadingIndicator: indicator,
+                    referenceDataLoadingLabel: label,
+                    referenceDataLoadingElapsed: elapsed
+                }[id] || null;
+            }
+        }
+    };
+    vm.runInNewContext(
+        `${main.slice(helperStart, helperEnd)}
+        globalThis.testBeginReferenceDataLoading = beginReferenceDataLoading;`,
+        sandbox
+    );
+
+    const finishGeo = sandbox.testBeginReferenceDataLoading('Geo');
+    const finishCoordinates = sandbox.testBeginReferenceDataLoading('GeoCoordinates');
+    assert.equal(indicator.hidden, false);
+    assert.equal(label.textContent, '正在載入 Geo、GeoCoordinates…');
+    assert.equal(elapsed.textContent, '已等候 0 秒');
+
+    finishGeo();
+    assert.equal(indicator.hidden, false);
+    assert.equal(label.textContent, '正在載入 GeoCoordinates…');
+    finishCoordinates();
+    assert.equal(indicator.hidden, true);
+    assert.equal(indicator.attributes.has('aria-busy'), false);
+    assert.deepEqual(clearedIntervals, [1]);
+});
+
+test('reference data loading indicator is centered in the viewport', () => {
+    const styles = readProjectFile('src/styles/main.css');
+    const start = styles.indexOf('.reference-data-loading-indicator {');
+    const end = styles.indexOf('\n}', start);
+    const rule = styles.slice(start, end);
+
+    assert.match(rule, /position:\s*fixed;/);
+    assert.match(rule, /top:\s*50%;/);
+    assert.match(rule, /left:\s*50%;/);
+    assert.match(rule, /transform:\s*translate\(-50%,\s*-50%\);/);
+    assert.match(rule, /max-width:\s*calc\(100vw - 1rem\);/);
+});
+
 test('bundled location snapshot maps entries before live synchronization', async () => {
     const main = readProjectFile('src/main.js');
     const helperStart = main.indexOf('function mapLocationRows(rows)');
@@ -4130,6 +4307,82 @@ test('Bible matcher index compiles literal aliases and caches by source arrays',
 
     sandbox.bibleLocations = locations.slice();
     assert.notEqual(sandbox.testGetBibleLinkSearchIndex(), firstIndex);
+});
+
+test('Bible matcher enforces Han word boundaries and confirms ambiguous English aliases across translations', () => {
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testBuildBibleLinkSearchIndex = buildBibleLinkSearchIndex;
+        globalThis.testIsAliasConfirmedAcrossTranslations = isAliasConfirmedAcrossTranslations;
+        globalThis.testNameAliasMatches = nameAliasMatches;`,
+        sandbox
+    );
+
+    const makePerson = (personID, name, en) => ({
+        personID,
+        name,
+        en,
+        Name_also: '',
+        exclusions: '',
+        verse_ref: '',
+        OT_NT: 'OT',
+        children: [],
+        olderSiblings: [],
+        youngerSiblings: []
+    });
+    const index = sandbox.testBuildBibleLinkSearchIndex([
+        makePerson('Put001', '普特', 'Put'),
+        makePerson('Dust001', '灰塵', 'Dust'),
+        makePerson('Rapha001', '拉法', 'Rapha')
+    ], []);
+    const personAlias = index.people.find(alias => alias.name === '拉法');
+    const ambiguousEnglishAlias = index.people.find(alias => alias.name === 'Put');
+    const dustAlias = index.people.find(alias => alias.name === 'Dust');
+
+    assert.ok(personAlias);
+    assert.equal(sandbox.testNameAliasMatches('阿拉法', personAlias), false);
+    assert.equal(sandbox.testNameAliasMatches('（拉法）', personAlias), true);
+    assert.equal(ambiguousEnglishAlias.requiresCrossVersionConfirmation, true);
+    assert.equal(sandbox.testIsAliasConfirmedAcrossTranslations(
+        ambiguousEnglishAlias.entries[0],
+        '普特在那裡。',
+        'Put was there.',
+        true
+    ), true);
+    assert.equal(sandbox.testIsAliasConfirmedAcrossTranslations(
+        ambiguousEnglishAlias.entries[0],
+        '塵土在那裡。',
+        'Put was there.',
+        true
+    ), false);
+    assert.equal(sandbox.testIsAliasConfirmedAcrossTranslations(
+        ambiguousEnglishAlias.entries[0],
+        '普特在那裡。',
+        'The dust was there.',
+        true
+    ), false);
+    assert.equal(dustAlias.requiresCrossVersionConfirmation, true);
+    assert.equal(sandbox.testIsAliasConfirmedAcrossTranslations(
+        dustAlias.entries[0],
+        '塵土在那裡。',
+        'The dust was there.',
+        true
+    ), false);
+    assert.equal(sandbox.testIsAliasConfirmedAcrossTranslations(
+        dustAlias.entries[0],
+        '灰塵在那裡。',
+        'The dust was there.',
+        true
+    ), true);
 });
 
 test('single-character Han aliases require matching anchor aliases and aligned verses', () => {
@@ -5475,6 +5728,52 @@ test('Bio scripture index references render as interactive Bible links', () => {
     assert.doesNotMatch(html, /<script/);
 });
 
+test('Bio scripture index does not link bare numbers outside immediate reference lists', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/Bio.js')}
+        globalThis.testRenderBioReferenceIndex = renderBioReferenceIndex;`,
+        sandbox
+    );
+
+    const html = sandbox.testRenderBioReferenceIndex('出7:7；摩西八十歲時（80），徒7:23, 30。');
+    assert.match(html, /data-bio-reference="出埃及記7:7"/);
+    assert.match(html, /data-bio-reference="使徒行傳7:23"/);
+    assert.match(html, /data-bio-reference="使徒行傳7:30"/);
+    assert.doesNotMatch(html, /data-bio-reference="使徒行傳7:80"/);
+    assert.equal((html.match(/class="bio-reference-link"/g) || []).length, 3);
+});
+
+test('Bio scripture chapter ranges link to the first verse of the starting chapter', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/Bio.js')}
+        globalThis.testRenderBioReferenceIndex = renderBioReferenceIndex;`,
+        sandbox
+    );
+
+    const html = sandbox.testRenderBioReferenceIndex('出3-15章；出19-40章');
+    assert.match(html, /data-bio-reference="出埃及記3:1">出3-15章<\/button>/);
+    assert.match(html, /data-bio-reference="出埃及記19:1">出19-40章<\/button>/);
+    assert.equal((html.match(/class="bio-reference-link"/g) || []).length, 2);
+});
+
+test('Bio scripture cross-chapter ranges render as one link to the starting verse', () => {
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/Bio.js')}
+        globalThis.testRenderBioReferenceIndex = renderBioReferenceIndex;`,
+        sandbox
+    );
+
+    const html = sandbox.testRenderBioReferenceIndex('創3:23-4:1');
+    assert.match(html, /data-bio-reference="創世記3:23">創3:23-4:1<\/button>/);
+    assert.equal((html.match(/class="bio-reference-link"/g) || []).length, 1);
+});
+
 test('Bio left and right navigation follows Family sheet order without wrapping', () => {
     const sandbox = { window: {} };
     vm.createContext(sandbox);
@@ -6365,6 +6664,39 @@ test('Story Mode fills the screen while keeping the original sidebar tabs', () =
     assert.match(styles, /\.zion-mission-objectives\s*\{[^}]*pointer-events:\s*none;/s);
     assert.match(styles, /\.zion-mission-objectives-header button\s*\{[^}]*pointer-events:\s*auto;/s);
     assert.match(game, /getZionMissionObjectiveProgress\(state\)/);
+});
+
+test('Zion battle code is loaded only after the user requests the campaign', () => {
+    for (const htmlPath of ['index.html', 'public/index.html']) {
+        const html = readProjectFile(htmlPath);
+        assert.doesNotMatch(html, /<script[^>]+src="\/src\/turnbased-game\.js"/);
+        assert.match(html, /<script type="module" src="\/src\/turnbased-game-loader\.js"><\/script>/);
+        assert.match(html, /id="zionCampaignLoadStatus"[^>]*role="status"/);
+    }
+
+    const lazyLoader = readProjectFile('src/turnbased-game-loader.js');
+    assert.match(lazyLoader, /launchButton\.addEventListener\('click'/);
+    assert.match(lazyLoader, /await import\('\.\/turnbased-game\.js'\)/);
+    assert.match(lazyLoader, /launchZionBattle\(\)/);
+
+    const battle = readProjectFile('src/turnbased-game.js');
+    assert.match(battle, /export function launchZionBattle\(\)/);
+    assert.doesNotMatch(battle, /DOMContentLoaded/);
+
+    const main = readProjectFile('src/main.js');
+    const startup = main.slice(
+        main.indexOf('async function initializeMapBibleApp()'),
+        main.indexOf('\nfunction startMapBibleApp()')
+    );
+    assert.doesNotMatch(startup, /await Promise\.allSettled\(tasks/);
+    assert.doesNotMatch(startup, /setTimeout\(\(\) => \{\s*if \(typeof initSearchLogic/);
+});
+
+test('Story Mode scripture citations link directly to the Bible reader', () => {
+    const hud = readProjectFile('src/exodus/HUD.tsx');
+    assert.match(hud, /const openReference = \(\) => \{\s*if \(scene\?\.reference && readVerse\(scene\.reference\) !== false\) choose\(\);\s*\};/);
+    assert.match(hud, /<a href="#" className="exodus-reference-link" onClick=\{event => \{\s*event\.preventDefault\(\);\s*openReference\(\);\s*\}\}>\{scene\.reference\}<\/a>/);
+    assert.match(hud, /<button type="button" onClick=\{openReference\}>閱讀經文<\/button>/);
 });
 
 test('HUD compass replaces the reset-view button and stays clickable', () => {

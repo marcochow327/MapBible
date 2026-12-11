@@ -129,7 +129,6 @@ async function run() {
   const targets = [
     { file: 'natural-earth-50m-countries.geojson', tolerance: 0.025, decimals: 3 },
     { file: 'natural-earth-10m-biblical-region.geojson', tolerance: 0.006, decimals: 4 },
-    { file: 'geo-timeline.geojson', tolerance: 0, decimals: 4 },
   ];
 
   for (const { file, tolerance, decimals } of targets) {

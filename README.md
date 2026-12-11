@@ -93,7 +93,7 @@ GitHub 原始碼、譯本與參照資料
   - [`docs/1. character.md`](docs/1.%20character.md)：人物傳記、3D 角色與聖城語錄氣泡（[`src/Bio.js`](src/Bio.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/reading-progress.js`](src/reading-progress.js)）
   - [`docs/1. family.md`](docs/1.%20family.md)：耶穌家譜樹（[`src/family.js`](src/family.js)、[`public/data/family.csv`](public/data/family.csv)、[`docs/family-planning.json`](docs/family-planning.json)）
   - [`docs/1. FAQ.md`](docs/1.%20FAQ.md)：FAQ 與本機語意聊天（[`src/bible-chatbot.js`](src/bible-chatbot.js)、[`src/bible-chat-model.js`](src/bible-chat-model.js)、[`src/faq-question-bank-1000.json`](src/faq-question-bank-1000.json)、[`public/data/faq.csv`](public/data/faq.csv)）
-  - [`docs/1. geo.md`](docs/1.%20geo.md)：地理勢力與時期疆界（[`src/Geo.js`](src/Geo.js)、[`public/data/geo.csv`](public/data/geo.csv)、[`public/data/geo-timeline.geojson`](public/data/geo-timeline.geojson)）
+  - [`docs/1. geo.md`](docs/1.%20geo.md)：地理勢力與時期疆界（[`src/Geo.js`](src/Geo.js)、[`public/data/geo.csv`](public/data/geo.csv)、[`public/data/geo-coordinates.csv`](public/data/geo-coordinates.csv)）
   - [`docs/1. journey.md`](docs/1.%20journey.md)：聖經旅程與路線（[`src/journey.js`](src/journey.js)、[`public/data/journeys.csv`](public/data/journeys.csv)）
   - [`docs/1. locations.md`](docs/1.%20locations.md)：地圖地點座標（[`src/main.js`](src/main.js)、[`public/data/locations.csv`](public/data/locations.csv)）
   - [`docs/1. progress.md`](docs/1.%20progress.md)：讀經進度、人物解鎖與小遊戲（[`src/reading-progress.js`](src/reading-progress.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/bible-minigames.js`](src/bible-minigames.js)）
@@ -229,7 +229,7 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
   - [`docs/1. character.md`](docs/1.%20character.md): Character bios, 3D avatars & Zion murmurs ([`src/Bio.js`](src/Bio.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/reading-progress.js`](src/reading-progress.js))
   - [`docs/1. family.md`](docs/1.%20family.md): Genealogy & family tree ([`src/family.js`](src/family.js), [`public/data/family.csv`](public/data/family.csv), [`docs/family-planning.json`](docs/family-planning.json))
   - [`docs/1. FAQ.md`](docs/1.%20FAQ.md): FAQ & local semantic chatbot ([`src/bible-chatbot.js`](src/bible-chatbot.js), [`src/bible-chat-model.js`](src/bible-chat-model.js), [`src/faq-question-bank-1000.json`](src/faq-question-bank-1000.json), [`public/data/faq.csv`](public/data/faq.csv))
-  - [`docs/1. geo.md`](docs/1.%20geo.md): Historical geo boundaries & periods ([`src/Geo.js`](src/Geo.js), [`public/data/geo.csv`](public/data/geo.csv), [`public/data/geo-timeline.geojson`](public/data/geo-timeline.geojson))
+  - [`docs/1. geo.md`](docs/1.%20geo.md): Historical geo boundaries & periods ([`src/Geo.js`](src/Geo.js), [`public/data/geo.csv`](public/data/geo.csv), [`public/data/geo-coordinates.csv`](public/data/geo-coordinates.csv))
   - [`docs/1. journey.md`](docs/1.%20journey.md): Biblical journeys & routes ([`src/journey.js`](src/journey.js), [`public/data/journeys.csv`](public/data/journeys.csv))
   - [`docs/1. locations.md`](docs/1.%20locations.md): Map locations & coordinates ([`src/main.js`](src/main.js), [`public/data/locations.csv`](public/data/locations.csv))
   - [`docs/1. progress.md`](docs/1.%20progress.md): Reading progress, figure unlocks & minigames ([`src/reading-progress.js`](src/reading-progress.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/bible-minigames.js`](src/bible-minigames.js))

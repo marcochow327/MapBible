@@ -22,6 +22,7 @@ const PRE_CACHED_REFERENCE_DATA = [
   '/data/journeys.csv',
   '/data/family.csv',
   '/data/geo.csv',
+  '/data/geo-coordinates.csv',
   '/data/bible.csv',
   '/data/faq.csv',
 ];
@@ -30,7 +31,7 @@ const PRE_CACHED_MAP_DATA = [
   '/data/natural-earth-10m-biblical-region.geojson',
   '/data/natural-earth-10m-biblical-details.geojson',
   '/data/natural-earth-50m-biblical-relief.webp',
-  '/data/geo-timeline.geojson',
+  '/data/geo-feature-metadata.json',
 ];
 const PRE_CACHED_FIGURE_ASSETS = [
   '/asset/zion3d/cards/bible-adventure-card-back.jpg',

@@ -82,35 +82,54 @@ function normalizeBioBookName(bookName) {
 
 function renderBioReferenceIndex(indexText) {
     const text = String(indexText || '');
-    const referencePattern = /([\u3400-\u9FFF]{1,8})\s*(\d+:\d+(?:-\d+)?)|([；;、,，]\s*|\s+)(\d+:\d+(?:-\d+)?)|([；;、,，]\s*)(\d+(?:-\d+)?)(?!\s*:)/gu;
+    const bookNames = [...new Set([
+        ...Object.keys(BIO_BOOK_ABBR_MAP),
+        ...Object.values(BIO_BOOK_ABBR_MAP)
+    ])].sort((a, b) => b.length - a.length);
+    const bookPattern = bookNames.map(escapeBioRegex).join('|');
+    const referencePattern = new RegExp(
+        `(?<!\\p{Script=Han})(${bookPattern})\\s*(\\d+-\\d+章|\\d+:\\d+-\\d+:\\d+|\\d+:\\d+(?:-\\d+)?)|([；;、,，]\\s*|\\s+)(\\d+:\\d+-\\d+:\\d+|\\d+:\\d+(?:-\\d+)?)|([；;、,，]\\s*)(\\d+(?:-\\d+)?)(?!\\s*:)`,
+        'gu'
+    );
     let html = '';
     let lastIndex = 0;
     let lastBookName = '';
     let lastChapter = '';
+    let lastMatchWasReference = false;
     for (const match of text.matchAll(referencePattern)) {
         html += escapeBioHTML(text.slice(lastIndex, match.index));
         if (match[1] && match[2]) {
             lastBookName = normalizeBioBookName(match[1]);
-            lastChapter = match[2].split(':')[0];
-            const firstVerse = match[2].replace(/-\d+$/, '');
+            const chapterRange = match[2].match(/^(\d+)-\d+章$/u);
+            const firstVerse = chapterRange ? `${chapterRange[1]}:1` : match[2].split('-')[0];
+            lastChapter = firstVerse.split(':')[0];
             const reference = `${lastBookName}${firstVerse}`;
             html += `<button type="button" class="bio-reference-link" data-bio-reference="${escapeBioHTML(reference)}">${escapeBioHTML(match[0])}</button>`;
+            lastMatchWasReference = true;
         } else if (match[4] && lastBookName) {
             lastChapter = match[4].split(':')[0];
-            const firstVerse = match[4].replace(/-\d+$/, '');
+            const firstVerse = match[4].split('-')[0];
             const reference = `${lastBookName}${firstVerse}`;
             html += escapeBioHTML(match[3]) + `<button type="button" class="bio-reference-link" data-bio-reference="${escapeBioHTML(reference)}">${escapeBioHTML(match[4])}</button>`;
-        } else if (match[6] && lastBookName && lastChapter) {
+            lastMatchWasReference = true;
+        } else if (match[6] && lastBookName && lastChapter &&
+            lastMatchWasReference && match.index === lastIndex && /^[,，、]\s*$/u.test(match[5])) {
             const firstVerse = match[6].replace(/-\d+$/, '');
             const reference = `${lastBookName}${lastChapter}:${firstVerse}`;
             html += escapeBioHTML(match[5]) + `<button type="button" class="bio-reference-link" data-bio-reference="${escapeBioHTML(reference)}">${escapeBioHTML(match[6])}</button>`;
+            lastMatchWasReference = true;
         } else {
             html += escapeBioHTML(match[0]);
+            lastMatchWasReference = false;
         }
         lastIndex = match.index + match[0].length;
     }
     html += escapeBioHTML(text.slice(lastIndex));
     return html.replace(/(^|\n)([^\n\s\-•*\d][^\n]{1,30}：)[ \t]*(?=\n|$)/g, '$1<strong class="bio-subsection-title" style="color: #5c3d2e; font-weight: 700;">$2</strong>');
+}
+
+function escapeBioRegex(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function renderBioSourceSection(sourceText) {

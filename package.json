@@ -11,6 +11,8 @@
     "dev:5500": "vite --host 127.0.0.1 --port 5500 --strictPort",
     "preview": "vite preview --host 127.0.0.1",
     "sync:data": "node scripts/sync-reference-data.js",
+    "export:geo-coordinates": "node scripts/geo-csv.js export",
+    "import:geo-coordinates": "node scripts/geo-csv.js import",
     "sync:map": "node scripts/sync-offline-map-data.js",
     "sync:map-relief": "python scripts/sync-offline-map-relief.py",
     "sync:bible-word-data": "node scripts/sync-bible-word-data.js",

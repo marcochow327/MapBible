@@ -52,6 +52,17 @@
             <button id="startupRetry" class="hidden rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">重新載入</button>
         </div>
     </div>
+    <div id="referenceDataLoadingIndicator" class="reference-data-loading-indicator" role="status" aria-live="polite" aria-atomic="true" aria-busy="true" hidden>
+        <span class="reference-data-loading-spinner" aria-hidden="true"></span>
+        <span class="reference-data-loading-copy">
+            <strong id="referenceDataLoadingLabel">正在載入資料…</strong>
+            <small>
+                <span id="referenceDataLoadingElapsed" aria-hidden="true">已等候 0 秒</span>
+                <span aria-hidden="true"> · </span>
+                <span>載入時間視網絡而定</span>
+            </small>
+        </span>
+    </div>
     <div id="historyTimeline" class="fixed top-0 left-0 w-full z-[4500] bg-stone-900/95 backdrop-blur-md px-6 py-3 md:py-4 text-white transition-opacity duration-500 opacity-0 pointer-events-none border-b border-white/10">
 		<div class="flex flex-col items-center text-center">
 			<div id="timeline-year" class="flex items-center justify-center gap-3 tracking-wide">
@@ -187,17 +198,20 @@
 				</div>
 			</div>
 		</div>
-		<div id="journeyNav" class="hidden flex justify-between items-center p-6 border-t border-stone-100 bg-stone-50/50 backdrop-blur-sm">
-			<button onclick="prevPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+		<nav id="journeyNav" class="hidden flex justify-between items-center p-6 border-t border-stone-100 bg-stone-50/50 backdrop-blur-sm" aria-label="旅程步進控制">
+			<button id="journeyPrevBtn" type="button" aria-label="上一個旅程地點" onclick="prevPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
 				←
 			</button>
-			<span id="journeyProgress" class="px-6 py-2 bg-amber-100/50 text-amber-900 rounded-full text-xs font-bold tracking-widest shadow-inner">
+			<button id="journeyPlayPauseBtn" type="button" aria-label="播放步行人物" aria-pressed="false" onclick="toggleJourneyPlayback()" class="w-12 h-12 flex items-center justify-center bg-emerald-700 text-white rounded-full shadow-lg border-2 border-emerald-700 hover:bg-emerald-800 transition-all text-lg active:scale-95">
+				▶
+			</button>
+			<span id="journeyProgress" class="px-4 py-2 bg-amber-100/50 text-amber-900 rounded-full text-xs font-bold tracking-widest shadow-inner" aria-live="polite" aria-atomic="true">
 				1 / --
 			</span>
-			<button onclick="nextPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+			<button id="journeyNextBtn" type="button" aria-label="下一個旅程地點" onclick="nextPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
 				→
 			</button>
-		</div>
+		</nav>
 	</div>
 
     <div id="map" class="absolute inset-0 z-0"></div>
@@ -560,6 +574,7 @@
                         <p>帶領摩西與以色列民穿越紅海，沿途重溫出埃及記的地點與經文。</p>
                     </div>
                     <button id="zionCampaignLaunch" type="button" class="progress-minigame-next">進入戰役</button>
+                    <p id="zionCampaignLoadStatus" role="status" aria-live="polite" hidden></p>
                 </div>
             </div>
             <section id="zionExodusCampaign" class="zion-exodus-game" aria-label="過紅海回合制戰役" hidden></section>
@@ -986,9 +1001,11 @@
     </aside>
 
 	<script type="module" src="/src/vendor.js"></script>
+	<script type="module" src="/src/turnbased-game-loader.js"></script>
     <script type="module" src="/src/utils.js"></script>
     <script src="/src/translation.js"></script>
     <script src="/src/bible.js"></script>
+    <script src="/src/geo-coordinate-data.js"></script>
     <script src="/src/Geo.js"></script>
     <script src="/src/journey.js"></script>
     <script src="/src/family.js"></script>
@@ -999,7 +1016,6 @@
     <script type="module" src="/src/reading-progress-entry.js"></script>
     <script type="module" src="/src/zion-3d-loader.js"></script>
     <script type="module" src="/src/bible-minigames.js"></script>
-    <script type="module" src="/src/turnbased-game.js"></script>
     <script type="module" src="/src/firebase-progress-sync.js"></script>
     <script type="module" src="/src/bible-chat-model.js"></script>
     <script type="module" src="/src/bible-chat-persona.js"></script>

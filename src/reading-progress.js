@@ -1180,6 +1180,33 @@ function getFigureBookChapterCount(figure, completedSet) {
     return count;
 }
 
+function getFirstUnreadFigureChapter(figure) {
+    if (typeof window.getBibleBookChapterCounts !== 'function') {
+        throw new Error('Bible book chapter data is unavailable.');
+    }
+
+    const books = window.getBibleBookChapterCounts();
+    if (!Array.isArray(books) || books.length === 0) {
+        throw new Error('Bible book chapter data is invalid.');
+    }
+
+    const completed = new Set(readingProgress.completed);
+    for (const bookName of figure.books) {
+        const book = books.find(candidate => candidate.name === bookName);
+        if (!book || !Number.isSafeInteger(book.chapters) || book.chapters < 1) {
+            throw new Error(`Bible chapter data is invalid for "${bookName}".`);
+        }
+
+        for (let chapter = 1; chapter <= book.chapters; chapter += 1) {
+            if (!completed.has(`${book.name}:${chapter}`)) {
+                return { book: book.name, chapter };
+            }
+        }
+    }
+
+    return null;
+}
+
 function waitForFigureUnlockReveals() {
     if (!figureUnlockRevealActive && figureUnlockRevealQueue.length === 0) {
         return Promise.resolve();
@@ -2380,9 +2407,25 @@ function renderFigures() {
 
         topBar.append(basicBadge, name, hpWrap);
 
-        const banner = document.createElement('div');
+        const banner = document.createElement(figure.unlocked ? 'div' : 'button');
         banner.className = 'tcg-location-banner';
         banner.textContent = figure.unlocked ? `已進駐聖城（${figure.mapPlace}）` : figure.requirementLabel;
+        if (!figure.unlocked) {
+            banner.type = 'button';
+            banner.setAttribute('aria-label', `${figure.requirementLabel}，前往尚未讀過的章節`);
+            banner.title = '前往本任務書卷中尚未讀過的第一章';
+            banner.addEventListener('click', event => {
+                event.stopPropagation();
+                const target = getFirstUnreadFigureChapter(figure);
+                if (!target) {
+                    throw new Error(`No unread chapters remain for ${figure.name}'s reading task.`);
+                }
+                if (typeof window.jumpToBible !== 'function') {
+                    throw new Error('Bible navigation is unavailable.');
+                }
+                window.jumpToBible(target.book, target.chapter, 1);
+            });
+        }
 
         const artFrame = document.createElement('div');
         artFrame.className = 'tcg-art-frame';
@@ -2592,13 +2635,13 @@ function renderFigures() {
             };
             card.addEventListener('click', event => {
                 if (event.target.closest?.(
-                    '.progress-figure-actions button, .tcg-find-btn, .figure-unlock-share-actions button'
+                    '.progress-figure-actions button, .tcg-find-btn, .tcg-location-banner, .figure-unlock-share-actions button'
                 )) return;
                 toggleFlip();
             });
             card.addEventListener('keydown', event => {
                 if (event.target.closest?.(
-                    '.progress-figure-actions button, .tcg-find-btn, .figure-unlock-share-actions button'
+                    '.progress-figure-actions button, .tcg-find-btn, .tcg-location-banner, .figure-unlock-share-actions button'
                 )) return;
                 if (event.key !== 'Enter' && event.key !== ' ') return;
                 event.preventDefault();

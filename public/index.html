@@ -186,17 +186,20 @@
 				</div>
 			</div>
 		</div>
-		<div id="journeyNav" class="hidden flex justify-between items-center p-6 border-t border-stone-100 bg-stone-50/50 backdrop-blur-sm">
-			<button onclick="prevPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+		<nav id="journeyNav" class="hidden flex justify-between items-center p-6 border-t border-stone-100 bg-stone-50/50 backdrop-blur-sm" aria-label="旅程步進控制">
+			<button id="journeyPrevBtn" type="button" aria-label="上一個旅程地點" onclick="prevPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
 				←
 			</button>
-			<span id="journeyProgress" class="px-6 py-2 bg-amber-100/50 text-amber-900 rounded-full text-xs font-bold tracking-widest shadow-inner">
+			<button id="journeyPlayPauseBtn" type="button" aria-label="播放步行人物" aria-pressed="false" onclick="toggleJourneyPlayback()" class="w-12 h-12 flex items-center justify-center bg-emerald-700 text-white rounded-full shadow-lg border-2 border-emerald-700 hover:bg-emerald-800 transition-all text-lg active:scale-95">
+				▶
+			</button>
+			<span id="journeyProgress" class="px-4 py-2 bg-amber-100/50 text-amber-900 rounded-full text-xs font-bold tracking-widest shadow-inner" aria-live="polite" aria-atomic="true">
 				1 / --
 			</span>
-			<button onclick="nextPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
+			<button id="journeyNextBtn" type="button" aria-label="下一個旅程地點" onclick="nextPoint()" class="w-12 h-12 flex items-center justify-center bg-amber-600 text-white rounded-full shadow-lg border-2 border-amber-600 hover:bg-amber-700 transition-all text-xl active:scale-95">
 				→
 			</button>
-		</div>
+		</nav>
 	</div>
 
     <div id="map" class="absolute inset-0 z-0"></div>
@@ -553,6 +556,7 @@
                         <p>帶領摩西與以色列民穿越紅海，沿途重溫出埃及記的地點與經文。</p>
                     </div>
                     <button id="zionCampaignLaunch" type="button" class="progress-minigame-next">進入戰役</button>
+                    <p id="zionCampaignLoadStatus" role="status" aria-live="polite" hidden></p>
                 </div>
             </div>
             <section id="zionExodusCampaign" class="zion-exodus-game" aria-label="過紅海回合制戰役" hidden></section>
@@ -958,6 +962,7 @@
     </aside>
 
 	<script type="module" src="/src/vendor.js"></script>
+    <script type="module" src="/src/turnbased-game-loader.js"></script>
     <script type="module" src="/src/utils.js"></script>
     <script src="/src/translation.js"></script>
     <script src="/src/bible.js"></script>
@@ -971,7 +976,6 @@
     <script type="module" src="/src/reading-progress.js"></script>
     <script type="module" src="/src/zion-3d-scene.js"></script>
     <script type="module" src="/src/bible-minigames.js"></script>
-    <script type="module" src="/src/turnbased-game.js"></script>
     <script type="module" src="/src/firebase-progress-sync.js"></script>
     <script type="module" src="/src/bible-chat-model.js"></script>
     <script type="module" src="/src/bible-chat-persona.js"></script>

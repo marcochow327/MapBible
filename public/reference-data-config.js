@@ -24,7 +24,23 @@ window.MAPBIBLE_REFERENCE_FEEDS = Object.freeze({
     geo: Object.freeze({
         url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1958212770&single=true&output=csv',
         snapshotPath: '/data/geo.csv',
-        requiredHeaders: ['id', 'StartYear', 'EndYear', 'Name', 'nation', 'type']
+        requiredHeaders: [
+            'id',
+            'StartYear',
+            'EndYear',
+            'Name',
+            'nation',
+            'type',
+            'featureId',
+            'Description',
+            'Reference'
+        ]
+    }),
+    geoCoordinates: Object.freeze({
+        url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1377382038&single=true&output=csv',
+        snapshotPath: '/data/geo-coordinates.csv',
+        requiredHeaders: ['featureId', 'geometryType', 'partIndex', 'ringIndex', 'pointIndex', 'x', 'y'],
+        allowEmpty: true
     }),
     bible: Object.freeze({
         url: 'https://docs.google.com/spreadsheets/d/1XyB4R7emKGLbF3Bu6Jp8gBNsn9fA7Lco12cG01RP98w/gviz/tq?tqx=out:csv&gid=1533549894',

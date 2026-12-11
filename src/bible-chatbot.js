@@ -11,6 +11,8 @@ const FAQ_ANSWER_HISTORY_MAX_KEYS = 100;
 let chatToggleDrag = null;
 let suppressNextChatToggleClick = false;
 let activeChatTypewriter = null;
+let chatReferenceDataReady = false;
+let chatReferenceDataWarmupPromise = null;
 const chatVariantHistory = new Map();
 const faqAnswerHistory = new Map();
 
@@ -485,6 +487,7 @@ async function buildBibleChatFaqIndex(rows) {
 
 async function loadBibleChatFaq() {
     if (!bibleChatFaqPromise) {
+        const finishLoading = window.beginReferenceDataLoading?.('FAQ') || (() => {});
         bibleChatFaqPromise = (async () => {
             const feed = window.MAPBIBLE_REFERENCE_FEEDS.faq;
             let csv = await loadReferenceCsvText(feed.url);
@@ -497,13 +500,48 @@ async function loadBibleChatFaq() {
             if (parsed.errors.length || feed.requiredHeaders.some(header => !parsed.meta.fields?.includes(header))) {
                 throw new Error('FAQ CSV has invalid headers or rows.');
             }
-            return buildBibleChatFaqIndex(parsed.data);
+            const index = await buildBibleChatFaqIndex(parsed.data);
+            console.log('✅ FAQ 同步成功！');
+            return index;
         })().catch(error => {
             bibleChatFaqPromise = null;
             throw error;
-        });
+        }).finally(finishLoading);
     }
     return bibleChatFaqPromise;
+}
+
+function preloadChatReferenceData() {
+    if (chatReferenceDataReady) return Promise.resolve();
+    if (chatReferenceDataWarmupPromise) return chatReferenceDataWarmupPromise;
+
+    const feeds = [
+        { name: 'FAQ', load: () => loadBibleChatFaq() },
+        {
+            name: 'Bible',
+            load: () => {
+                if (typeof window.loadBibleInformationRows !== 'function') {
+                    throw new Error('Bible information feed is unavailable.');
+                }
+                return window.loadBibleInformationRows();
+            }
+        }
+    ];
+    chatReferenceDataWarmupPromise = Promise.allSettled(
+        feeds.map(feed => Promise.resolve().then(feed.load))
+    )
+        .then(results => {
+            results.forEach((result, index) => {
+                if (result.status === 'rejected') {
+                    console.error(`Unable to preload ${feeds[index].name} chatbot data.`, result.reason);
+                }
+            });
+            chatReferenceDataReady = results.every(result => result.status === 'fulfilled');
+        })
+        .finally(() => {
+            chatReferenceDataWarmupPromise = null;
+        });
+    return chatReferenceDataWarmupPromise;
 }
 
 async function getFaqIndexFromLoaded(loaded) {
@@ -2176,6 +2214,7 @@ function setChatPanelOpen(isOpen) {
     toggle.setAttribute('aria-expanded', String(isOpen));
     toggle.setAttribute('aria-label', isOpen ? '關閉聖經小幫手' : '開啟聖經小幫手');
     if (isOpen) {
+        void preloadChatReferenceData();
         if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
             window.dispatchEvent(new CustomEvent('mapbible:chat-opened'));
         }

@@ -1,4 +1,4 @@
-// Geo timeline data is kept in public/data/geo-timeline.geojson.
+// Geo geometry is reconstructed from the published CSV and bundled snapshot.
 
 window.geoTimer = null;
 let currentGeoIndex = 0;
@@ -105,125 +105,54 @@ function createGeoStages(collection) {
     return stages;
 }
 
-function mergeGeoSheetRows(collection, rows) {
-    const populatedRows = rows.filter(row =>
-        Object.values(row).some(value => String(value ?? '').trim() !== '')
-    );
-    const sheetMetadataFields = ['Name', 'nation', 'type', 'featureId'];
-
-    if (
-        populatedRows.length === 0 ||
-        populatedRows.every(row =>
-            sheetMetadataFields.every(field => String(row[field] ?? '').trim() === '')
-        )
-    ) {
-        console.warn('Geo sheet has no boundary metadata yet; using the GeoJSON labels and period data.');
-        return collection;
-    }
-
-    const requiredFields = ['id', 'StartYear', 'EndYear', 'Name', 'nation', 'type', 'featureId'];
-    const sourceFeatures = new Map(collection.features.map(feature => [String(feature.id), feature]));
-    const seenFeatureIds = new Set();
-    const stages = new Map();
-    const features = [];
-
-    for (const [index, row] of populatedRows.entries()) {
-        const missingFields = requiredFields.filter(field => String(row[field] ?? '').trim() === '');
-        if (missingFields.length > 0) {
-            throw new Error(`Geo sheet row ${index + 2} is missing: ${missingFields.join(', ')}`);
-        }
-
-        const id = Number(row.id);
-        const startYear = Number(row.StartYear);
-        const endYear = Number(row.EndYear);
-        const name = String(row.Name).trim();
-        const nation = String(row.nation).trim();
-        const type = String(row.type).trim().toLowerCase();
-        const featureId = String(row.featureId).trim();
-
-        if (!Number.isInteger(id) || id < 1) {
-            throw new Error(`Geo sheet row ${index + 2} has an invalid section id.`);
-        }
-        if (
-            !Number.isInteger(startYear) ||
-            !Number.isInteger(endYear) ||
-            startYear === 0 ||
-            endYear === 0 ||
-            endYear < startYear
-        ) {
-            throw new Error(`Geo sheet row ${index + 2} has an invalid year range.`);
-        }
-        if (!['israel', 'enemy'].includes(type)) {
-            throw new Error(`Geo sheet row ${index + 2} type must be "israel" or "enemy".`);
-        }
-
-        const stage = stages.get(id);
-        if (stage && (
-            stage.startYear !== startYear ||
-            stage.endYear !== endYear ||
-            stage.name !== name
-        )) {
-            throw new Error(`Geo sheet section ${id} has inconsistent period metadata.`);
-        }
-        if (!stage) {
-            stages.set(id, { startYear, endYear, name });
-        }
-
-        const sourceFeature = sourceFeatures.get(featureId);
-        if (!sourceFeature) {
-            throw new Error(`Geo sheet row ${index + 2} references unknown featureId "${featureId}".`);
-        }
-        if (seenFeatureIds.has(featureId)) {
-            throw new Error(`Geo sheet featureId "${featureId}" is listed more than once.`);
-        }
-        seenFeatureIds.add(featureId);
-
-        features.push({
-            ...sourceFeature,
-            properties: {
-                ...sourceFeature.properties,
-                periodId: String(id),
-                periodOrder: id - 1,
-                period: name,
-                startYear,
-                endYear,
-                name: nation,
-                type,
-            },
-        });
-    }
-
-    return {
-        ...collection,
-        features,
-    };
-}
-
 function loadGeoTimeline() {
     if (!geoTimelinePromise) {
         const geoFeed = window.MAPBIBLE_REFERENCE_FEEDS?.geo;
-        if (!geoFeed?.url || typeof loadReferenceCsvText !== 'function' || typeof parseReferenceCsv !== 'function') {
+        const coordinateFeed = window.MAPBIBLE_REFERENCE_FEEDS?.geoCoordinates;
+        if (
+            !geoFeed?.url ||
+            !coordinateFeed?.url ||
+            typeof loadReferenceCsvText !== 'function' ||
+            typeof parseReferenceCsv !== 'function' ||
+            typeof window.MapBibleGeoCoordinateData?.buildGeoJSONFromCsv !== 'function'
+        ) {
             throw new Error('Geo sheet reference feed is not configured.');
         }
 
+        const finishGeoLoading = window.beginReferenceDataLoading?.('Geo') || (() => {});
+        const finishCoordinatesLoading = window.beginReferenceDataLoading?.('GeoCoordinates') || (() => {});
         geoTimelinePromise = Promise.all([
-            fetch('/data/geo-timeline.geojson')
+            fetch('/data/geo-feature-metadata.json')
                 .then(response => {
                     if (!response.ok) {
-                        throw new Error(`Geo timeline request failed: HTTP ${response.status}`);
+                        throw new Error(`Geo feature metadata request failed: HTTP ${response.status}`);
                     }
                     return response.json();
                 }),
             loadReferenceCsvText(geoFeed.url).then(csv => parseReferenceCsv(csv)),
+            loadReferenceCsvText(coordinateFeed.url).then(csv => parseReferenceCsv(csv)),
         ])
-            .then(([collection, rows]) => createGeoStages(mergeGeoSheetRows(collection, rows)))
+            .then(([metadata, rows, coordinateRows]) => {
+                const collection = window.MapBibleGeoCoordinateData.buildGeoJSONFromCsv(
+                    metadata,
+                    rows,
+                    coordinateRows
+                );
+                return createGeoStages(collection);
+            })
             .then(stages => {
                 forcesTimeline = stages;
+                console.log('✅ Geo 同步成功！');
+                console.log('✅ GeoCoordinates 同步成功！');
                 return stages;
             })
             .catch(error => {
                 geoTimelinePromise = null;
                 throw error;
+            })
+            .finally(() => {
+                finishGeoLoading();
+                finishCoordinatesLoading();
             });
     }
     return geoTimelinePromise;
@@ -299,6 +228,100 @@ function formatYear(year) {
     return year < 0 ? `BC ${Math.abs(year)}` : `AD ${year}`;
 }
 
+function parseGeoDescriptionFields(description) {
+    const text = String(description ?? '').trim();
+    if (!text) return [];
+
+    const matches = [...text.matchAll(/(首都|年代|簡介|简介|經文|经文)\s*[:：]\s*/g)];
+    if (matches.length === 0) return [{ label: '簡介', value: text }];
+
+    return matches.map((match, index) => {
+        const start = match.index + match[0].length;
+        const end = matches[index + 1]?.index ?? text.length;
+        const label = match[1] === '简介' ? '簡介' : match[1] === '经文' ? '經文' : match[1];
+        const value = text.slice(start, end).trim().replace(/[\s，、;；。.!?！？]+$/u, '');
+        return { label, value };
+    }).filter(field => field.value);
+}
+
+function escapeGeoHTML(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+    })[character]);
+}
+
+function linkifyGeoPopupValue(value) {
+    const text = String(value ?? '');
+    const urlPattern = /https?:\/\/[^\s<>"']+/giu;
+    let html = '';
+    let lastIndex = 0;
+
+    for (const match of text.matchAll(urlPattern)) {
+        const rawUrl = match[0];
+        const url = rawUrl.replace(/[),.!?，。；;）】]+$/u, '');
+        if (!url) continue;
+
+        html += escapeGeoHTML(text.slice(lastIndex, match.index));
+        html += `<a class="geo-feature-popup-link" href="${escapeGeoHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeGeoHTML(url)}</a>`;
+        html += escapeGeoHTML(rawUrl.slice(url.length));
+        lastIndex = match.index + rawUrl.length;
+    }
+
+    return html + escapeGeoHTML(text.slice(lastIndex));
+}
+
+function findGeoPopupLocation(name) {
+    const normalizedName = String(name ?? '').trim().toLowerCase();
+    if (!normalizedName) return null;
+
+    const locations = Array.isArray(window.bibleLocations) ? window.bibleLocations : [];
+    return locations.find(location => {
+        const aliases = String(location.name_also ?? '').split(/[,，、\/／\s()（）]+/u);
+        return [location.name, location.en, ...aliases].some(candidate =>
+            String(candidate ?? '').trim().toLowerCase() === normalizedName
+        );
+    }) || null;
+}
+
+function geoPopupFieldValueHTML(field) {
+    if (/https?:\/\//i.test(field.value)) return linkifyGeoPopupValue(field.value);
+
+    let href = '';
+    if (field.label === '首都') {
+        const location = findGeoPopupLocation(field.value);
+        if (!location) return escapeGeoHTML(field.value);
+        return `<a class="geo-feature-popup-link" href="#" data-geo-location-name="${escapeGeoHTML(location.name)}">${escapeGeoHTML(field.value)}</a>`;
+    } else if (field.label === '經文') {
+        href = `https://www.biblegateway.com/passage/?search=${encodeURIComponent(field.value)}&version=CUVMPT`;
+    }
+
+    if (!href) return linkifyGeoPopupValue(field.value);
+    return `<a class="geo-feature-popup-link" href="${escapeGeoHTML(href)}" target="_blank" rel="noopener noreferrer">${escapeGeoHTML(field.value)}</a>`;
+}
+
+function createGeoFeaturePopup(feature) {
+    const fields = parseGeoDescriptionFields(feature?.properties?.Description);
+    if (fields.length === 0) return null;
+
+    const rows = fields.map(field => `
+        <div class="geo-feature-popup-row">
+            <dt>${escapeGeoHTML(field.label)}</dt>
+            <dd>${geoPopupFieldValueHTML(field)}</dd>
+        </div>
+    `).join('');
+
+    return `
+        <section class="geo-feature-popup">
+            <h3>${escapeGeoHTML(feature.properties.name)}</h3>
+            <dl>${rows}</dl>
+        </section>
+    `;
+}
+
 function yearToTimelineValue(year) {
     return year < 0 ? year + 1 : year;
 }
@@ -311,18 +334,32 @@ function getGeoStageLayer(stage) {
         }, {
             style: feature => factionStyles[feature.properties.type] || factionStyles.enemy,
             onEachFeature: (feature, featureLayer) => {
-                const label = String(feature.properties.name).replace(/[&<>"']/g, character => ({
-                    '&': '&amp;',
-                    '<': '&lt;',
-                    '>': '&gt;',
-                    '"': '&quot;',
-                    "'": '&#39;',
-                })[character]);
+                const label = escapeGeoHTML(feature.properties.name);
                 featureLayer.bindTooltip(`<div class="font-bold">${label}</div>`, {
                     permanent: true,
                     direction: 'center',
                     className: 'geo-label',
                 });
+                const popup = createGeoFeaturePopup(feature);
+                if (popup) {
+                    featureLayer.bindPopup(popup, {
+                        className: 'geo-feature-popup-container',
+                        maxWidth: 320,
+                        maxHeight: 280,
+                        autoPanPaddingTopLeft: [80, 100],
+                        autoPanPaddingBottomRight: [40, 145],
+                    });
+                    featureLayer.on('popupopen', event => {
+                        const locationLink = event.popup.getElement()
+                            ?.querySelector('[data-geo-location-name]');
+                        if (!locationLink || typeof window.focusLocationByName !== 'function') return;
+                        locationLink.addEventListener('click', clickEvent => {
+                            clickEvent.preventDefault();
+                            clickEvent.stopPropagation();
+                            window.focusLocationByName(locationLink.dataset.geoLocationName);
+                        }, { once: true });
+                    });
+                }
             },
         });
         geoStageLayers.set(stage.periodId, layer);

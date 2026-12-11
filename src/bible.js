@@ -934,6 +934,15 @@ function updateBibleTestamentButtons() {
     renderBibleVersionTabs();
 }
 
+function syncBibleTestamentForBook(bookName) {
+    const testament = getBookTestament(bookName);
+    if (activeBibleTestament === testament) return;
+    activeBibleTestament = testament;
+    updateBibleTestamentButtons();
+}
+
+window.syncBibleTestamentForBook = syncBibleTestamentForBook;
+
 function selectBibleTestament(testament) {
     if (testament !== 'OT' && testament !== 'NT') {
         throw new Error(`Unknown Bible testament: ${testament}`);
@@ -1053,6 +1062,7 @@ async function loadBibleInformationRows() {
         throw new Error('Bible information feed is not configured.');
     }
 
+    const finishLoading = window.beginReferenceDataLoading?.('Bible') || (() => {});
     bibleInformationLoadPromise = (async () => {
         const csvText = await loadReferenceCsvText(feed.url);
         const parsed = await window.parseChatCsv(csvText, { trimHeaders: true });
@@ -1084,11 +1094,12 @@ async function loadBibleInformationRows() {
         });
 
         bibleInformationRows = rows;
+        console.log('✅ Bible 同步成功！');
         return rows;
     })().catch(error => {
         bibleInformationLoadPromise = null;
         throw error;
-    });
+    }).finally(finishLoading);
 
     return bibleInformationLoadPromise;
 }
@@ -1170,28 +1181,25 @@ function appendCcbibleStudyLink(container, bookName, chapter = null) {
 
 function appendBibleOutlineText(container, value, bookName) {
     const text = String(value || '').replace(/；(?!\r?\n)/g, '；\n');
-    const startingVersePattern = /(^|；)(\s*)(\d{1,3}):(\d{1,3})(?=\s*[-–—]\s*\d{1,3}:\d{1,3})/g;
+    const referencePattern = /(\d{1,3}):(\d{1,3})/g;
     let cursor = 0;
     let match;
 
-    while ((match = startingVersePattern.exec(text)) !== null) {
-        const referenceStart = match.index + match[1].length + match[2].length;
-        const reference = `${match[3]}:${match[4]}`;
-        const chapter = Number(match[3]);
-        const verse = Number(match[4]);
-        const referenceEnd = referenceStart + reference.length;
-        container.appendChild(document.createTextNode(text.slice(cursor, referenceStart)));
+    while ((match = referencePattern.exec(text)) !== null) {
+        container.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+        const chapter = Number(match[1]);
+        const verse = Number(match[2]);
 
         const link = document.createElement('a');
         link.className = 'bible-information-reference';
         link.href = '#';
-        link.textContent = reference;
+        link.textContent = match[0];
         link.addEventListener('click', event => {
             event.preventDefault();
             openBibleInformationReference(bookName, chapter, verse);
         });
         container.appendChild(link);
-        cursor = referenceEnd;
+        cursor = referencePattern.lastIndex;
     }
 
     container.appendChild(document.createTextNode(text.slice(cursor)));
@@ -1344,8 +1352,7 @@ function openBibleInformationReference(bookName, chapter, verse) {
     bibleState.currentChapter = chapter;
     bibleState.currentVerse = verse;
     bibleState.level = 3;
-    activeBibleTestament = getBookTestament(bookName);
-    updateBibleTestamentButtons();
+    syncBibleTestamentForBook(bookName);
 
     document.getElementById('btnSelectBook').innerText = `${bookName} ▼`;
     document.getElementById('btnSelectChapter').innerText = `第 ${chapter} 章 ▼`;
@@ -1380,8 +1387,7 @@ function toggleVerseHighlight(element) {
 function selectBook(bookName) {
     bibleState.CNname = bookName;                    // 更新中文書名
     bibleState.currentBook = getBookId(bookName);    // ← 關鍵：同步內部 ID
-    activeBibleTestament = getBookTestament(bookName);
-    updateBibleTestamentButtons();
+    syncBibleTestamentForBook(bookName);
     if (bibleViewMode === 'information') {
         bibleState.currentChapter = 1;
         bibleState.currentVerse = 1;
@@ -1434,6 +1440,7 @@ function selectChapter(chapter) {
     if (btnBook) {
         bibleState.CNname = btnBook.innerText.replace(' ▼', '').trim();   // 從按鈕取最新書名
     }
+    syncBibleTestamentForBook(bibleState.CNname);
 
     if (bibleViewMode === 'information') {
         bibleState.currentVerse = 1;
@@ -2589,6 +2596,7 @@ function openBibleWithVerse(reference = '') {
         bibleState.CNname = bookName;
         bibleState.currentBook = getBookId(bookName);
         bibleState.currentChapter = chapter;
+        syncBibleTestamentForBook(bookName);
 
         // 先切換模式（這會呼叫 loadBibleContent(1)）
         changeMode('bible');
@@ -2792,6 +2800,7 @@ let bibleLinkSearchIndex = null;
 let bibleLinkProcessingRevision = 0;
 const anchorBibleDataPromises = new Map();
 const unalignedBibleChapterWarnings = new Set();
+const COMMON_ENGLISH_NAME_ALIASES = new Set(['dust', 'put']);
 
 function escapeRegex(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -2810,9 +2819,19 @@ function isSingleHanCharacter(value) {
 
 function createNameAliasRegex(name, isEnglish) {
     const pattern = isEnglish
-        ? `${/^[A-Za-z0-9_]/.test(name) ? '\\b' : ''}${escapeRegex(name)}${/[A-Za-z0-9_]$/.test(name) ? '\\b' : ''}`
+        ? `(?<![\\p{L}\\p{N}_])${escapeRegex(name)}(?![\\p{L}\\p{N}_])`
         : Array.from(name, escapeRegex).join('\\s*');
     return new RegExp(pattern, 'giu');
+}
+
+function isAliasMatchAtWordBoundary(text, start, end, alias) {
+    const name = alias?.name;
+    if (!name || /^[A-Za-z]/.test(name) || Array.from(name).length < 2) return true;
+
+    const precedingCharacter = Array.from(text.slice(0, start)).pop() || '';
+    const followingCharacter = Array.from(text.slice(end))[0] || '';
+    return !(/^\p{Script=Han}$/u.test(precedingCharacter) &&
+        !/^\p{Script=Han}$/u.test(followingCharacter));
 }
 
 function nameAliasMatches(text, alias) {
@@ -2821,7 +2840,8 @@ function nameAliasMatches(text, alias) {
     alias.regex.lastIndex = 0;
     let m;
     while ((m = alias.regex.exec(text)) !== null) {
-        if (!isMatchExcluded(text, m.index, m.index + m[0].length, exclusions)) {
+        if (isAliasMatchAtWordBoundary(text, m.index, m.index + m[0].length, alias) &&
+            !isMatchExcluded(text, m.index, m.index + m[0].length, exclusions)) {
             return true;
         }
         if (m[0].length === 0) alias.regex.lastIndex++;
@@ -2852,7 +2872,8 @@ function isAliasConfirmed(alias, anchorText, verseCountsAligned) {
 function isAliasConfirmedAcrossTranslations(alias, cuvText, kjvText, verseCountsAligned) {
     if (!alias.requiresCrossVersionConfirmation) return true;
     if (!verseCountsAligned || typeof cuvText !== 'string' || typeof kjvText !== 'string') return false;
-    return alias.singleHanAliases.some(counterpart => nameAliasMatches(cuvText, counterpart)) &&
+    const chineseAliases = alias.hanAliases || alias.singleHanAliases;
+    return chineseAliases.some(counterpart => nameAliasMatches(cuvText, counterpart)) &&
         alias.counterpartAliases.some(counterpart => nameAliasMatches(kjvText, counterpart));
 }
 
@@ -2915,6 +2936,13 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 regex: createNameAliasRegex(name, true),
                 exclusions: personExclusions
             }));
+        const hanAliases = Array.from(names)
+            .filter(name => /\p{Script=Han}/u.test(name) && !personExclusions.has(name.toLowerCase()))
+            .map(name => ({
+                name,
+                regex: createNameAliasRegex(name, false),
+                exclusions: personExclusions
+            }));
         const singleHanAliases = Array.from(names)
             .filter(name => isSingleHanCharacter(name) && !personExclusions.has(name.toLowerCase()))
             .map(name => ({
@@ -2929,13 +2957,10 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
             if (isEnglish && name.length < 2) return;
 
             if (!peopleByName.has(name)) {
-                const pattern = isEnglish
-                    ? `${/^[A-Za-z0-9_]/.test(name) ? '\\b' : ''}${escapeRegex(name)}${/[A-Za-z0-9_]$/.test(name) ? '\\b' : ''}`
-                    : Array.from(name, escapeRegex).join('\\s*');
                 peopleByName.set(name, {
                     name,
                     isEnglish,
-                    regex: new RegExp(pattern, 'gui'),
+                    regex: createNameAliasRegex(name, isEnglish),
                     entries: [],
                     requiresCrossVersionConfirmation: isSingleHanCharacter(name)
                 });
@@ -2951,8 +2976,10 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                     exclusions: personExclusions,
                     counterpartAliases,
                     singleHanAliases,
+                    hanAliases,
                     requiresCrossVersionConfirmation: isSingleHanCharacter(name) ||
-                        (isEnglish && singleHanAliases.length > 0)
+                        (isEnglish && (singleHanAliases.length > 0 ||
+                            COMMON_ENGLISH_NAME_ALIASES.has(name.toLowerCase())))
                 });
                 if (group.entries[group.entries.length - 1].requiresCrossVersionConfirmation) {
                     group.requiresCrossVersionConfirmation = true;
@@ -2985,6 +3012,12 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 name,
                 regex: createNameAliasRegex(name, true)
             }));
+        const hanAliases = Array.from(names)
+            .filter(name => /\p{Script=Han}/u.test(name))
+            .map(name => ({
+                name,
+                regex: createNameAliasRegex(name, false)
+            }));
         const singleHanAliases = Array.from(names).filter(isSingleHanCharacter);
 
         names.forEach(name => {
@@ -2992,18 +3025,17 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
             const isEnglish = /^[A-Za-z]/.test(name);
             if (isEnglish && name.length < 3) return;
 
-            const pattern = isEnglish
-                ? `${/^[A-Za-z0-9_]/.test(name) ? '\\b' : ''}${escapeRegex(name)}${/[A-Za-z0-9_]$/.test(name) ? '\\b' : ''}`
-                : Array.from(name, escapeRegex).join('\\s*');
             locationSearchList.push({
                 name,
                 isEnglish,
-                regex: new RegExp(pattern, 'gui'),
+                regex: createNameAliasRegex(name, isEnglish),
                 mainName: location.name,
                 confirmedVerses: verseRestricted ? confirmedVerses : null,
                 requiresCrossVersionConfirmation: isSingleHanCharacter(name) ||
-                    (isEnglish && singleHanAliases.length > 0),
+                    (isEnglish && (singleHanAliases.length > 0 ||
+                        COMMON_ENGLISH_NAME_ALIASES.has(name.toLowerCase()))),
                 counterpartAliases,
+                hanAliases,
                 singleHanAliases
             });
         });
@@ -3270,6 +3302,7 @@ async function processBibleLinks() {
                         entry => isAliasConfirmedForRow(entry, rowInfo)
                     );
                     if (!selectedEntry) continue;
+                    if (!isAliasMatchAtWordBoundary(verseText, m.index, m.index + m[0].length, p)) continue;
                     if (isMatchExcluded(verseText, m.index, m.index + m[0].length, selectedEntry?.exclusions)) continue;
                     if (!isAliasConfirmedForRow(selectedEntry, rowInfo)) continue;
 
@@ -3287,6 +3320,7 @@ async function processBibleLinks() {
                 let m;
 
                 while ((m = regex.exec(verseText)) !== null) {
+                    if (!isAliasMatchAtWordBoundary(verseText, m.index, m.index + m[0].length, loc)) continue;
                     if (!isAliasConfirmedForRow(loc, rowInfo)) continue;
 
                     allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: loc.mainName, type: 'location', verseConfirmed: Boolean(loc.confirmedVerses) });
@@ -3893,6 +3927,7 @@ function changeChapterByOffset(offset) {
 }
 
 function updateUIAndLoad() {
+    syncBibleTestamentForBook(bibleState.CNname);
     window.mapBibleAudio?.playSfx?.('page-turn');
     const btnBook = document.getElementById('btnSelectBook');
     const btnChapter = document.getElementById('btnSelectChapter');
@@ -3947,8 +3982,7 @@ function changeBibleInformationByOffset(offset) {
     bibleState.currentBook = getBookId(nextBookName);
     bibleState.currentChapter = nextChapter;
     bibleState.currentVerse = 1;
-    activeBibleTestament = getBookTestament(nextBookName);
-    updateBibleTestamentButtons();
+    syncBibleTestamentForBook(nextBookName);
 
     const bookButton = document.getElementById('btnSelectBook');
     const chapterButton = document.getElementById('btnSelectChapter');

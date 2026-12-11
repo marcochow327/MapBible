@@ -219,6 +219,9 @@ export function Dialogue({ event, visible, choose, readVerse }: {
         else if ((!event || !visible) && dialog.open) dialog.close();
     }, [event, visible]);
     const scene = event ? events[event] : null;
+    const openReference = () => {
+        if (scene?.reference && readVerse(scene.reference) !== false) choose();
+    };
     return <dialog ref={ref} className="exodus-dialog" aria-labelledby="exodus-dialog-title"
         onCancel={e => { e.preventDefault(); if (event !== 'fatigue') choose(); }}
         onClose={() => { if (visible && !event) document.getElementById('zionBattleGrid')?.focus({ preventScroll: true }); }}>
@@ -229,7 +232,12 @@ export function Dialogue({ event, visible, choose, readVerse }: {
                     <p className="exodus-kicker">{scene.speaker} · {event === 'fatigue' ? '突發事件' : '敘事事件'}</p>
                     <h4 id="exodus-dialog-title">{scene.title}</h4>
                     <p className="exodus-dialog-text">{scene.text}</p>
-                    {scene.reference && <p className="exodus-reference">{scene.reference}</p>}
+                    {scene.reference && <p className="exodus-reference">
+                        <a href="#" className="exodus-reference-link" onClick={event => {
+                            event.preventDefault();
+                            openReference();
+                        }}>{scene.reference}</a>
+                    </p>}
                 </div>
             </div>
             <div className="exodus-dialog-actions flex flex-wrap gap-2">
@@ -237,9 +245,7 @@ export function Dialogue({ event, visible, choose, readVerse }: {
                     <button type="button" onClick={() => choose('rest')}>休息一回合</button>
                     <button type="button" className="exodus-primary" onClick={() => choose('continue')}>鼓勵百姓加快腳步</button>
                 </> : <>
-                    {scene.reference && <button type="button" onClick={() => {
-                        if (readVerse(scene.reference) !== false) choose();
-                    }}>閱讀經文</button>}
+                    {scene.reference && <button type="button" onClick={openReference}>閱讀經文</button>}
                     <button type="button" className="exodus-primary" onClick={() => choose()}>繼續戰役</button>
                 </>}
             </div>

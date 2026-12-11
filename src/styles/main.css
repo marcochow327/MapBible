@@ -648,6 +648,23 @@ body.journey-active #journeyNav {
     z-index: 100;
 }
 
+#journeyNav button:disabled {
+    cursor: not-allowed !important;
+    opacity: .42;
+    box-shadow: none;
+}
+
+#journeyNav.is-playing #journeyPlayPauseBtn {
+    background-color: #9a3412;
+    border-color: #9a3412;
+}
+
+#journeyNav #journeyProgress {
+    min-width: 5rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
 .walking-person {
     pointer-events: none; /* 防止小人擋住地圖圓點點擊 */
 }
@@ -676,6 +693,9 @@ body.geo-active #historyTimeline,
     padding: 12px 20px !important;
     box-sizing: border-box;
     background-color: #1c1917 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transition: none !important;
     border-bottom: 1px solid rgba(255,255,255,0.1);
 }
 
@@ -711,6 +731,64 @@ body.geo-active #historyTimeline,
     font-weight: bold !important;
     text-shadow: 1px 1px 0px white, -1px -1px 0px white, 1px -1px 0px white, -1px 1px 0px white;
     font-size: 14px;
+}
+
+.geo-feature-popup-container .leaflet-popup-content {
+    margin: 12px 15px;
+    width: min(280px, calc(100vw - 76px)) !important;
+    max-width: calc(100vw - 76px);
+}
+
+.geo-feature-popup {
+    box-sizing: border-box;
+    color: #292524;
+    font-size: 13px;
+    line-height: 1.5;
+    width: 100%;
+}
+
+.geo-feature-popup h3 {
+    margin: 0 0 8px;
+    color: #78350f;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.geo-feature-popup dl {
+    margin: 0;
+}
+
+.geo-feature-popup-row {
+    display: block;
+}
+
+.geo-feature-popup-row + .geo-feature-popup-row {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #e7e5e4;
+}
+
+.geo-feature-popup-row dt {
+    display: inline;
+    margin-right: 6px;
+    color: #92400e;
+    font-weight: 700;
+}
+
+.geo-feature-popup-row dd {
+    display: inline;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.geo-feature-popup-link {
+    color: #1d4ed8;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.geo-feature-popup-link:hover {
+    color: #1e40af;
 }
 
 
@@ -3956,6 +4034,62 @@ body:not(.bible-active) .bible-tour-practice {
     background: #e8ecdf;
 }
 
+.reference-data-loading-indicator {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 8000;
+    display: flex;
+    width: max-content;
+    max-width: calc(100vw - 1rem);
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    transform: translate(-50%, -50%);
+    border: 1px solid #dfe5d8;
+    border-radius: 0.9rem;
+    background: rgba(255, 254, 250, 0.97);
+    box-shadow: 0 8px 24px rgba(34, 49, 37, 0.2);
+    color: #405344;
+    pointer-events: none;
+}
+
+.reference-data-loading-indicator[hidden] {
+    display: none;
+}
+
+.reference-data-loading-spinner {
+    width: 1.65rem;
+    height: 1.65rem;
+    flex: 0 0 auto;
+    border: 3px solid #dfe5d8;
+    border-top-color: #b45309;
+    border-radius: 50%;
+    animation: reference-data-loading-spin 0.8s linear infinite;
+}
+
+.reference-data-loading-copy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.12rem;
+}
+
+.reference-data-loading-copy strong {
+    overflow-wrap: anywhere;
+    font-size: 0.84rem;
+    font-weight: 700;
+}
+
+.reference-data-loading-copy small {
+    color: #718071;
+    font-size: 0.72rem;
+}
+
+@keyframes reference-data-loading-spin {
+    to { transform: rotate(360deg); }
+}
+
 .bible-chat-messages {
     display: flex;
     min-height: 0;
@@ -4653,6 +4787,11 @@ ol.bible-chat-list {
         animation-duration: 0.01ms;
         animation-iteration-count: 1;
         transition-duration: 0.01ms;
+    }
+
+    .reference-data-loading-spinner {
+        animation: none;
+        border-right-color: #b45309;
     }
 
     .map-type-control__toggle,
@@ -7373,6 +7512,21 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     border: 1px solid rgba(182, 152, 76, 0.45);
     border-radius: 999px;
     padding: 0.14rem 0.55rem;
+}
+
+button.tcg-location-banner {
+    font-family: inherit;
+    cursor: pointer;
+}
+
+button.tcg-location-banner:hover {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(182, 152, 76, 0.8);
+}
+
+button.tcg-location-banner:focus-visible {
+    outline: 2px solid #9a6b16;
+    outline-offset: 2px;
 }
 
 .tcg-art-frame {

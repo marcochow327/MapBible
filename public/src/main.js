@@ -80,6 +80,58 @@ var Family_CSV_URL = window.MAPBIBLE_REFERENCE_FEEDS.family.url;
 
 const REFERENCE_DATA_CACHE = 'mapbible-data-v1';
 const REFERENCE_FETCH_TIMEOUT_MS = 5000;
+const activeReferenceDataLoads = new Map();
+let referenceDataLoadId = 0;
+let referenceDataLoadingStartedAt = 0;
+let referenceDataLoadingTimer = null;
+
+function renderReferenceDataLoadingIndicator() {
+    const indicator = document.getElementById('referenceDataLoadingIndicator');
+    if (!indicator) return;
+
+    if (activeReferenceDataLoads.size === 0) {
+        indicator.hidden = true;
+        indicator.removeAttribute('aria-busy');
+        return;
+    }
+
+    const labels = [...new Set(activeReferenceDataLoads.values())];
+    const label = document.getElementById('referenceDataLoadingLabel');
+    const elapsed = document.getElementById('referenceDataLoadingElapsed');
+    if (label) label.textContent = `正在載入 ${labels.join('、')}…`;
+    if (elapsed) {
+        const seconds = Math.floor((Date.now() - referenceDataLoadingStartedAt) / 1000);
+        elapsed.textContent = `已等候 ${seconds} 秒`;
+    }
+    indicator.hidden = false;
+    indicator.setAttribute('aria-busy', 'true');
+}
+
+function beginReferenceDataLoading(label) {
+    const id = ++referenceDataLoadId;
+    activeReferenceDataLoads.set(id, String(label));
+    if (activeReferenceDataLoads.size === 1) {
+        referenceDataLoadingStartedAt = Date.now();
+        renderReferenceDataLoadingIndicator();
+        referenceDataLoadingTimer = window.setInterval(renderReferenceDataLoadingIndicator, 1000);
+    } else {
+        renderReferenceDataLoadingIndicator();
+    }
+
+    let active = true;
+    return () => {
+        if (!active) return;
+        active = false;
+        activeReferenceDataLoads.delete(id);
+        if (activeReferenceDataLoads.size === 0 && referenceDataLoadingTimer !== null) {
+            window.clearInterval(referenceDataLoadingTimer);
+            referenceDataLoadingTimer = null;
+        }
+        renderReferenceDataLoadingIndicator();
+    };
+}
+
+window.beginReferenceDataLoading = beginReferenceDataLoading;
 
 async function openReferenceDataCache() {
     if (!('caches' in window)) return null;
@@ -2053,9 +2105,19 @@ function initSearchLogic() {
 
     // ====================== 聖經搜尋函數 ======================
     function searchBibleText(keyword) {
-        const terms = keyword.split(/\s+/);
-        const books = new Map();
+        const referenceMatch = keyword.trim().match(/^(.+?)\s*(\d+)\s*[:：]\s*(\d+)$/);
         const bookOrder = Object.entries(BIBLE_ID_MAP);
+        const reference = referenceMatch
+            ? {
+                id: bookOrder.find(([name]) => name === referenceMatch[1].trim())?.[1].toLowerCase(),
+                chapter: Number(referenceMatch[2]),
+                verse: Number(referenceMatch[3])
+            }
+            : null;
+        if (reference && (!reference.id || reference.chapter < 1 || reference.verse < 1)) return [];
+
+        const terms = reference ? [] : keyword.toLowerCase().split(/\s+/);
+        const books = new Map();
         const bookNames = new Map(bookOrder.map(([name, id], index) => [id.toLowerCase(), { name, index }]));
         const versions = ['cuv', 'ncv', 'kjv', 'bbe'];
         const verses = new Map();
@@ -2077,6 +2139,11 @@ function initSearchLogic() {
 
         for (const [key, translations] of verses) {
             const [id, chapterIndex, verseIndex] = key.split(':');
+            if (reference && (
+                id !== reference.id ||
+                Number(chapterIndex) + 1 !== reference.chapter ||
+                Number(verseIndex) + 1 !== reference.verse
+            )) continue;
             const matchingVersion = versions.find(version => {
                 const translation = translations.get(version);
                 return translation && terms.every(term => translation.searchableText.includes(term));
@@ -3312,16 +3379,13 @@ async function initializeMapBibleApp() {
                 }
             );
 
-            const results = await Promise.allSettled(tasks.map(t => t.promise));
-
-            results.forEach((result, index) => {
-                const taskId = tasks[index].id;
-                if (result.status === 'fulfilled') {
-                    console.log(`✅ ${taskId} 同步成功！`);
-                } else {
-                    console.warn(`❌ ${taskId} 同步失敗，維持使用離線版本。`);
-                    // 此處不需要再呼叫 createLocalFamilyBackup，因為最上方已經跑過一次了
-                }
+            tasks.forEach(({ id, promise }) => {
+                promise.then(
+                    () => console.log(`✅ ${id} 同步成功！`),
+                    error => {
+                        console.warn(`❌ ${id} 同步失敗，維持使用離線版本。`, error);
+                    }
+                );
             });
 
         } else {
@@ -3334,9 +3398,6 @@ async function initializeMapBibleApp() {
         showStartupError();
     }
 
-    setTimeout(() => {
-        if (typeof initSearchLogic === 'function') initSearchLogic();
-    }, 800);
 }
 
 function startMapBibleApp() {
@@ -3373,6 +3434,7 @@ window.jumpToBible = function(book, chapter, verse) {
     bibleState.currentVerse = verseNumber;
     bibleState.level = 3;
     isFirstTimeBible = false;
+    syncBibleTestamentForBook(bookName);
     setBibleViewMode('scripture', { reloadScripture: false });
     changeMode('bible');
 };

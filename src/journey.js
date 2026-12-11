@@ -253,7 +253,9 @@ function drawJourneyMarkers(map, pathData, layers) {
 			L.DomEvent.stopPropagation(e); 
 			
 			// --- 新增：更新全域的當前索引 ---
+			if (typeof window.cancelWalkerAnimation === 'function') window.cancelWalkerAnimation();
 			currentPointIndex = index; 
+			if (window.currentWalker) window.currentWalker.setLatLng(p.pos);
 			// ----------------------------
 
 			if (typeof focusLocation === 'function') {
@@ -272,59 +274,130 @@ function drawJourneyMarkers(map, pathData, layers) {
 
 // 全域變數，用來記錄動畫狀態，方便取消
 let animationId = null;
+let walkerPlayback = null;
+let journeyIsPlaying = false;
+const WALKER_SEGMENT_DURATION_MS = 5600;
+
+function updateJourneyPlaybackUI() {
+    const button = document.getElementById('journeyPlayPauseBtn');
+    const nav = document.getElementById('journeyNav');
+    if (button) {
+        button.textContent = journeyIsPlaying ? 'Ⅱ' : '▶';
+        button.setAttribute('aria-label', journeyIsPlaying ? '暫停步行人物' : '播放步行人物');
+        button.setAttribute('aria-pressed', String(journeyIsPlaying));
+    }
+    if (nav) nav.classList.toggle('is-playing', journeyIsPlaying);
+}
+
+function setJourneyPlaying(playing) {
+    journeyIsPlaying = playing;
+    if (!playing && animationId !== null) {
+        cancelAnimationFrame(animationId);
+        animationId = null;
+    }
+    if (!playing && walkerPlayback) walkerPlayback.lastFrameTime = null;
+    updateJourneyPlaybackUI();
+}
 
 window.cancelWalkerAnimation = function() {
     if (animationId !== null) {
         cancelAnimationFrame(animationId);
         animationId = null;
     }
+    walkerPlayback = null;
+    journeyIsPlaying = false;
+    updateJourneyPlaybackUI();
 };
 
-function moveWalkerConstantSpeed(index, pathData, walker, map) {
-    if (index >= pathData.length - 1) {
-        // 到達終點邏輯
-        return;
-    }
-
-    const startLatLng = L.latLng(pathData[index].pos);
-    const endLatLng = L.latLng(pathData[index + 1].pos);
-    
-    // 1. 處理轉向 (不帶 transition，瞬間完成)
-    const walkerBody = walker.getElement().querySelector('.walker-body');
+function prepareWalkerSegment(playback) {
+    const start = playback.pathData[playback.index].pos;
+    const end = playback.pathData[playback.index + 1].pos;
+    playback.startLatLng = L.latLng(start);
+    playback.endLatLng = L.latLng(end);
+    const walkerBody = playback.walker.getElement()?.querySelector('.walker-body');
     if (walkerBody) {
-        walkerBody.style.transform = (endLatLng.lng > startLatLng.lng) ? 'scaleX(1)' : 'scaleX(-1)';
+        walkerBody.style.transform = playback.endLatLng.lng > playback.startLatLng.lng
+            ? 'scaleX(1)'
+            : 'scaleX(-1)';
+    }
+}
+
+function animateWalkerFrame(timestamp) {
+    const playback = walkerPlayback;
+    if (!journeyIsPlaying || !playback) return;
+
+    if (playback.lastFrameTime === null) {
+        playback.lastFrameTime = timestamp;
+    } else {
+        playback.progress += (timestamp - playback.lastFrameTime) / WALKER_SEGMENT_DURATION_MS;
+        playback.lastFrameTime = timestamp;
     }
 
-    // 2. 計算動畫參數
-    const speed = 0.0005; // 這是地理座標的速度，可根據需求調整
-    let progress = 0;
+    if (playback.progress >= 1) {
+        playback.walker.setLatLng(playback.endLatLng);
+        currentPointIndex = playback.index + 1;
+        const loc = playback.pathData[currentPointIndex];
+        showInfo(loc);
+        updateNavUI();
 
-    function animate() {
-        progress += 0.003; // 每一幀前進的比例 (約 60fps)
-        
-        if (progress >= 1) {
-            // 確保到達精確終點
-            walker.setLatLng(endLatLng);
-            animationId = null;
-            // 遞迴下一點
-            moveWalkerConstantSpeed(index + 1, pathData, walker, map);
+        if (currentPointIndex >= playback.pathData.length - 1) {
+            walkerPlayback = null;
+            setJourneyPlaying(false);
+            updateNavUI();
             return;
         }
 
-        // 3. 使用線性插值計算當前經緯度
-        const currentLat = startLatLng.lat + (endLatLng.lat - startLatLng.lat) * progress;
-        const currentLng = startLatLng.lng + (endLatLng.lng - startLatLng.lng) * progress;
-        
-        // 4. 更新位置：這會讓小人在縮放時自動對齊地圖
-        walker.setLatLng([currentLat, currentLng]);
-
-        animationId = requestAnimationFrame(animate);
+        playback.index = currentPointIndex;
+        playback.progress = 0;
+        playback.lastFrameTime = null;
+        prepareWalkerSegment(playback);
+    } else {
+        const lat = playback.startLatLng.lat +
+            (playback.endLatLng.lat - playback.startLatLng.lat) * playback.progress;
+        const lng = playback.startLatLng.lng +
+            (playback.endLatLng.lng - playback.startLatLng.lng) * playback.progress;
+        playback.walker.setLatLng([lat, lng]);
     }
 
-    // 開始動畫前先取消之前的
-    window.cancelWalkerAnimation();
-    animate();
+    animationId = requestAnimationFrame(animateWalkerFrame);
 }
+
+function moveWalkerConstantSpeed(index, pathData, walker) {
+    window.cancelWalkerAnimation();
+    if (index >= pathData.length - 1) {
+        updateNavUI();
+        return;
+    }
+
+    walkerPlayback = { index, pathData, walker, progress: 0, lastFrameTime: null };
+    prepareWalkerSegment(walkerPlayback);
+    setJourneyPlaying(true);
+    animationId = requestAnimationFrame(animateWalkerFrame);
+}
+
+function toggleJourneyPlayback() {
+    if (journeyIsPlaying) {
+        setJourneyPlaying(false);
+        return;
+    }
+
+    if (!walkerPlayback) {
+        const walker = window.currentWalker;
+        if (!walker || currentPointIndex >= activeJourneyData.length - 1) return;
+        walkerPlayback = {
+            index: currentPointIndex,
+            pathData: activeJourneyData,
+            walker,
+            progress: 0,
+            lastFrameTime: null
+        };
+        prepareWalkerSegment(walkerPlayback);
+    }
+
+    setJourneyPlaying(true);
+    animationId = requestAnimationFrame(animateWalkerFrame);
+}
+window.toggleJourneyPlayback = toggleJourneyPlayback;
 
 function getAngle(start, end) {
     const dy = end[0] - start[0], dx = end[1] - start[1];
@@ -393,8 +466,10 @@ window.startRandomBibleJourney = function() {
 
 function nextPoint() {
     if (currentPointIndex < activeJourneyData.length - 1) {
+        window.cancelWalkerAnimation();
         currentPointIndex++;
         const loc = activeJourneyData[currentPointIndex];
+        if (window.currentWalker) window.currentWalker.setLatLng(loc.pos);
         
         // 1. 更新地圖小人位置與 Popup
         showInfo(loc); 
@@ -411,10 +486,11 @@ function nextPoint() {
 }
 
 function prevPoint() {
-    if (currentPointIndex > 0
-	) {
+    if (currentPointIndex > 0) {
+        window.cancelWalkerAnimation();
         currentPointIndex--;
         const loc = activeJourneyData[currentPointIndex];
+        if (window.currentWalker) window.currentWalker.setLatLng(loc.pos);
         
         showInfo(loc);
         
@@ -440,6 +516,13 @@ function updateNavUI() {
     if (progressEl && total > 0) {
         progressEl.innerText = `${currentPointIndex + 1} / ${total}`;
     }
+    const prev = document.getElementById('journeyPrevBtn');
+    const next = document.getElementById('journeyNextBtn');
+    const play = document.getElementById('journeyPlayPauseBtn');
+    if (prev) prev.disabled = currentPointIndex <= 0;
+    if (next) next.disabled = currentPointIndex >= total - 1;
+    if (play) play.disabled = total < 2 || (currentPointIndex >= total - 1 && !journeyIsPlaying);
+    updateJourneyPlaybackUI();
 }
 
 window.startPersonJourney = function(jID) {

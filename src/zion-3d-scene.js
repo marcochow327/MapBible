@@ -1073,6 +1073,7 @@ export function createGroundAnimalModel(scene, kind, useBakedAnimation = false) 
     facing.rotation.y = THREE.MathUtils.degToRad(yaw);
     facing.add(corrected);
 
+    facing.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(facing, true);
     if (box.isEmpty() || !Number.isFinite(box.max.y - box.min.y)) {
         console.error('[Zion3D] Ground animal has invalid model bounds', { kind });
@@ -1097,7 +1098,16 @@ export function createGroundAnimalModel(scene, kind, useBakedAnimation = false) 
         // The exported meshes are static. Weight the hooves fully and blend into the rigid body at the joints.
         facing.traverse(node => {
             if (!node.isMesh) return;
-            const geometry = node.geometry.clone().applyMatrix4(node.matrixWorld);
+            const geometry = node.geometry.clone();
+            const sourcePositions = node.geometry.getAttribute('position');
+            const positions = new Float32Array(sourcePositions.count * 3);
+            for (let i = 0; i < sourcePositions.count; i++) {
+                positions[i * 3] = sourcePositions.getX(i);
+                positions[i * 3 + 1] = sourcePositions.getY(i);
+                positions[i * 3 + 2] = sourcePositions.getZ(i);
+            }
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.applyMatrix4(node.matrixWorld);
             const points = geometry.attributes.position;
             const indices = new Uint16Array(points.count * 4);
             const weights = new Float32Array(points.count * 4);

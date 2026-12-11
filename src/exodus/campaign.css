@@ -195,6 +195,16 @@
 .exodus-dialog::backdrop { background: #14181775; }
 .exodus-dialog-body { line-height: 1.55; }
 .exodus-reference { margin-top: .38rem; }
+.exodus-reference-link {
+    color: #f8d886;
+    text-decoration: underline;
+    text-underline-offset: .15em;
+}
+.exodus-reference-link:hover { color: #fff0c5; }
+.exodus-reference-link:focus-visible {
+    outline: 2px solid #f8d886;
+    outline-offset: 2px;
+}
 .exodus-dialog-actions { justify-content: end; margin-top: .8rem; }
 
 @media (max-width: 900px) {
