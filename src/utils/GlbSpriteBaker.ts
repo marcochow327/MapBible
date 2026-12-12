@@ -105,11 +105,27 @@ function renderModel(model: Object3D): SpriteFrames {
     return { down: frame('down'), right: frame('right'), up: frame('up'), left: frame('left') };
 }
 
-function applyIPose(model: Object3D) {
+function collectBones(model: Object3D): Record<string, Object3D> {
     const bones: Record<string, Object3D> = {};
     model.traverse(node => {
-        if (node.name) bones[node.name] = node;
+        if (!node.name) return;
+        bones[node.name] = node;
+        const dotted = node.name.replace(
+            /(UpperArm|LowerArm|UpperLeg|LowerLeg|Hand|Foot|Shoulder|Toes)(L|R)$/,
+            '$1.$2'
+        );
+        if (dotted !== node.name && !bones[dotted]) {
+            bones[dotted] = node;
+        }
     });
+    return bones;
+}
+
+function applyIPose(model: Object3D) {
+    const bones = collectBones(model);
+    if (!bones['UpperArm.L'] || !bones['UpperArm.R']) {
+        console.warn(`找不到手臂骨骼以套用 I-pose：${model.name || 'unnamed'}`);
+    }
     model.updateMatrixWorld(true);
     const v1 = new Vector3();
     const v2 = new Vector3();
@@ -151,10 +167,7 @@ function applyIPose(model: Object3D) {
 
 async function attachProps(model: Object3D, props: string[], propBaseUrl: string) {
     if (!props.length) return;
-    const bones: Record<string, Object3D> = {};
-    model.traverse(node => {
-        if (node.name) bones[node.name] = node;
-    });
+    const bones = collectBones(model);
     const bounds = new Box3().setFromObject(model);
     const charHeight = bounds.getSize(new Vector3()).y || 1;
     const loader = createMeshoptGLTFLoader();
@@ -169,21 +182,33 @@ async function attachProps(model: Object3D, props: string[], propBaseUrl: string
             const propBounds = new Box3().setFromObject(propScene);
             const propSize = propBounds.getSize(new Vector3());
             const maxDim = Math.max(propSize.x, propSize.y, propSize.z) || 1;
-            const spec = (HAND_PROP_SPECS as Record<string, { size?: number; pitch?: number; yaw?: number; roll?: number }>)[propName];
+            const spec = (HAND_PROP_SPECS as Record<string, {
+                size?: number; grip?: number[]; staffTilt?: number;
+                pitch?: number; yaw?: number; roll?: number;
+            }>)[propName];
             const targetSize = ((spec?.size ?? 1.0) / PROP_REFERENCE_CHARACTER_HEIGHT) * charHeight;
             const scale = targetSize / maxDim;
             const propCenter = propBounds.getCenter(new Vector3());
+            const grip = spec?.grip ?? [0, 0, 0];
+            const gripPoint = new Vector3(
+                propCenter.x + grip[0] * propSize.x,
+                propCenter.y + grip[1] * propSize.y,
+                propCenter.z + grip[2] * propSize.z
+            );
             const wrapper = new Group();
-            propScene.position.set(-propCenter.x, -propCenter.y, -propCenter.z);
+            propScene.position.set(-gripPoint.x, -gripPoint.y, -gripPoint.z);
             wrapper.add(propScene);
             wrapper.scale.setScalar(scale);
             // Convert world-space upright orientation into the hand bone's local space
             hand.updateMatrixWorld(true);
             const handWorldQ = hand.getWorldQuaternion(new Quaternion());
             wrapper.quaternion.copy(handWorldQ).invert();
-            if (spec?.pitch) wrapper.rotateX(spec.pitch);
-            if (spec?.yaw) wrapper.rotateY(spec.yaw);
-            if (spec?.roll) wrapper.rotateZ(spec.roll);
+            if (propName !== 'staff') {
+                if (spec?.staffTilt) wrapper.rotateX(spec.staffTilt);
+                if (spec?.pitch) wrapper.rotateX(spec.pitch);
+                if (spec?.yaw) wrapper.rotateY(spec.yaw);
+                if (spec?.roll) wrapper.rotateZ(spec.roll);
+            }
             hand.add(wrapper);
         } catch (error) {
             console.warn(`無法載入戰役道具 ${propName}.glb`, error);
@@ -212,7 +237,7 @@ export function bakeModelToSprites(
     props?: string[],
     propBaseUrl = ''
 ): Promise<SpriteFrames> {
-    const cacheKey = (Array.isArray(source) ? source.join('|') : source) + (props?.length ? `#${props.join(',')}` : '');
+    const cacheKey = (Array.isArray(source) ? source.join('|') : source) + (props?.length ? `#${props.join(',')}` : '') + '#v2';
     const existing = cache.get(cacheKey);
     if (existing) return existing;
     const pending = (async () => {

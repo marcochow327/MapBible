@@ -20,7 +20,7 @@ function originalType(index: number): PaintTerrain {
         case 'water': case 'river': return 'deep_water';
         case 'grass': return 'nile_delta';
         case 'road': case 'town': return 'road';
-        case 'mountain': return 'mountain';
+        case 'mountain': case 'outcrop': return 'mountain';
         case 'oasis': return 'oasis';
         default: return 'desert';
     }

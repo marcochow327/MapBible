@@ -27,12 +27,16 @@ const offlineTerrainImage = await readFile(
     new URL('../public/data/natural-earth-50m-biblical-relief.webp', import.meta.url)
 );
 const geoRuntimeSource = await readFile(new URL('../src/Geo.js', import.meta.url), 'utf8');
-const geoRuntime = { window: {}, console: { warn() {} } };
+const geoRuntime = { window: { matchMedia: () => ({ matches: false }) }, console: { warn() {} } };
 vm.runInNewContext(
     `${geoRuntimeSource}
 globalThis.testCreateGeoStages = createGeoStages;
 globalThis.testParseGeoDescriptionFields = parseGeoDescriptionFields;
 globalThis.testCreateGeoFeaturePopup = createGeoFeaturePopup;`,
+    geoRuntime
+);
+vm.runInNewContext(
+    'globalThis.testSetGeoInitialMapView = setGeoInitialMapView;',
     geoRuntime
 );
 
@@ -162,7 +166,49 @@ test('Geo timeline is a valid, consistently grouped GeoJSON FeatureCollection', 
     assert.equal(new Set(periodOrders).size, periodOrders.length);
 });
 
+test('Geo enters at the device-specific Israel reference view without fitting period boundaries', () => {
+    const calls = [];
+    geoRuntime.map = {
+        setView: (...args) => calls.push(['setView', ...args]),
+        flyToBounds: (...args) => calls.push(['flyToBounds', ...args]),
+    };
+
+    geoRuntime.testSetGeoInitialMapView();
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'setView');
+    assert.deepEqual(Array.from(calls[0][1]), [31.5, 35]);
+    assert.equal(calls[0][2], 7);
+    assert.equal(calls[0][3].animate, false);
+
+    geoRuntime.window.matchMedia = query => ({
+        matches: query === '(max-width: 767px)',
+    });
+    geoRuntime.testSetGeoInitialMapView();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(Array.from(calls[1][1]), [32.5, 35]);
+    assert.equal(calls[1][2], 6);
+    assert.equal(calls[1][3].animate, false);
+    assert.doesNotMatch(geoRuntimeSource, /flyToBounds/);
+});
+
 test('AWMC periods keep dataset attribution and boundary dates explicit', () => {
+    const minimumSourceVertices = new Map([
+        ['awmc-persian-extent', 1432],
+        ['awmc-alexander-extent', 2713],
+        ['awmc-hasmonean-extent', 212],
+        ['awmc-roman-60-bce', 2569],
+        ['awmc-herod-extent', 304],
+        ['awmc-roman-117-ce', 13199],
+        ['awmc-roman-200-provinces', 5093],
+        ['awmc-roman-200-extent', 13270],
+        ['ohm-arzawa-conquest', 156],
+        ['period-04-faction-02', 822],
+        ['ohm-neo-assyrian-858-744', 885],
+        ['ohm-neo-assyrian-743-739', 987],
+        ['ohm-egypt-province-6-70', 270],
+        ['ohm-syria-province-6-70', 224],
+    ]);
     const awmcFeatures = geoTimeline.features.filter(feature =>
         feature.properties.source?.startsWith('Ancient World Mapping Center (AWMC), ')
     );
@@ -185,7 +231,14 @@ test('AWMC periods keep dataset attribution and boundary dates explicit', () => 
     );
     const roman200Extent = geoTimeline.features.find(feature => feature.id === 'awmc-roman-200-extent');
     assert.equal(roman200Extent.geometry.type, 'MultiPolygon');
-    assert.ok(countPositions(roman200Extent.geometry.coordinates) >= 13000);
+    for (const [featureId, minimumVertices] of minimumSourceVertices) {
+        const feature = geoTimeline.features.find(item => item.id === featureId);
+        assert.ok(feature, `Expected preserved boundary feature ${featureId}`);
+        assert.ok(
+            countPositions(feature.geometry.coordinates) >= minimumVertices,
+            `${featureId} must retain at least ${minimumVertices} source vertices`
+        );
+    }
 });
 
 test('OHM boundaries retain source dates, references, and valid geometry', () => {

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { events, type EventId } from './events.ts';
 import { MAX_TURNS, terrainAt, terrainInfo } from './mapData.ts';
 import {
-    budget, canUse, canUseRoleSkill, getZionMissionObjectiveProgress, type Battle, type Skill
+    budget, canUse, canUseRoleSkill, EXODUS_STAR_MISSIONS, getExodusStarResults,
+    getZionMissionObjectiveProgress, type Battle, type Skill
 } from './battle.ts';
 import { affinity, classes, type Role, type Unit } from './units.ts';
 import { portrait } from './art.ts';
@@ -53,6 +54,8 @@ export function HUD(props: HUDProps) {
     const morale = Math.round(state.units.reduce((sum, unit) => sum + unit.morale, 0) / state.units.length);
     const selected = props.selected;
     const progress = getZionMissionObjectiveProgress(state);
+    const starResults = getExodusStarResults(state);
+    const earnedStars = starResults.filter(star => star.earned).length;
     const supplyState = state.supplies === 0 ? 'empty' : state.supplies <= 3 ? 'low' : 'ready';
     const phaseLabel = state.outcome
         ? (state.outcome === 'won' ? '任務完成' : '任務失敗')
@@ -112,6 +115,7 @@ export function HUD(props: HUDProps) {
                 <span className="exodus-key-supply">耗糧水</span>
                 <span className="exodus-key-attack">攻擊</span>
                 <span className="exodus-key-danger">敵軍威脅</span>
+                <span className="exodus-key-block">岩丘（不可通行）</span>
             </p>
             <nav className="exodus-campaign-dock" aria-label="戰役選單">
                 <button type="button" aria-expanded={panel === 'units'} onClick={() => togglePanel('units')}>
@@ -158,6 +162,13 @@ export function HUD(props: HUDProps) {
                     <p>已抵達：{progress.arrivedUnits} / {state.units.length}</p>
                     <h4>敗北條件</h4>
                     <p>摩西或任一隊百姓倒下，或超過 40 回合。</p>
+                    <h4>三星任務</h4>
+                    <ol className="exodus-star-objectives">
+                        {EXODUS_STAR_MISSIONS.map((mission, index) => <li key={mission.id}>
+                            <span aria-hidden="true">☆ {index + 1}</span>
+                            <span><strong>{mission.title}</strong><small>{mission.description}</small></span>
+                        </li>)}
+                    </ol>
                     {state.outcome && <strong role="status">{state.outcome === 'won' ? '任務完成' : '任務失敗'}</strong>}
                 </div>}
                 {panel === 'settings' && <div className="exodus-settings">
@@ -201,6 +212,14 @@ export function HUD(props: HUDProps) {
             {state.outcome && <section className="exodus-outcome" role="status">
                 <strong>{state.outcome === 'won' ? '戰役勝利' : '戰役失敗'}</strong>
                 {state.outcome === 'won' && <p>摩西與百姓已抵達西奈山腳。</p>}
+                <h3>{state.outcome === 'won' ? `三星任務 · ${earnedStars}/3` : '三星任務'}</h3>
+                <ol className="exodus-star-results">
+                    {starResults.map((star, index) => <li key={star.id} className={star.earned ? 'is-earned' : ''}>
+                        <span className="exodus-star-mark" aria-hidden="true">{star.earned ? '★' : '☆'}</span>
+                        <span><strong>{star.title}</strong><small>{star.description}</small></span>
+                        <span className="exodus-star-state">{star.earned ? '已獲得' : '未達成'}</span>
+                    </li>)}
+                </ol>
                 <button type="button" onClick={props.restart}>重新開始</button>
             </section>
             }

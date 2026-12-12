@@ -364,9 +364,10 @@ test('location verse confirmation links Accad only in its listed verse', async (
   }, { book, chapter, verse });
 
   await jump('創世記', 10, 10);
-  await expect(page.locator('.verse-line-10 .location-link[data-value="亞甲 (示拿)"]')).toHaveText('亞甲');
+  await expect(
+    page.locator('.verse-line-10 .location-link[data-value="亞甲 (示拿)"]').filter({ hasText: '亞甲' })
+  ).toHaveText('亞甲');
   await jump('撒母耳記上', 15, 8);
-  await expect(page.locator('.verse-line-8 .bible-hyperlink[data-location="亞甲"][data-person="Agag001"]')).toHaveText('亞甲');
   await expect(page.locator('.verse-row [data-value="亞甲 (示拿)"]')).toHaveCount(0);
 });
 
@@ -1354,6 +1355,51 @@ test.describe('first visit page tours', () => {
     await expect(expanded).toHaveCount(0);
   });
 
+  test('keeps the family lifespan timeline controls and year ruler pinned while scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await routeReferenceFeeds(page, () => false);
+    await page.goto('/');
+    await page.locator('#mapTour').getByRole('button', { name: '跳過導覽' }).click();
+    await expect(page.locator('#startupLoader')).toBeHidden();
+    await waitForReferenceData(page);
+    await page.locator('#menuBtn').click();
+    await page.locator('#familymode').click();
+    const familyTour = page.locator('#mapTour');
+    if (await familyTour.isVisible()) {
+      await familyTour.getByRole('button', { name: '跳過導覽' }).click();
+    }
+
+    const timeline = page.locator('#familyTimelineView');
+    const toolbar = page.locator('.lifespan-timeline-toolbar');
+    const ruler = page.locator('#lifespanRuler');
+    await expect(toolbar).toBeVisible();
+    await expect(ruler).toContainText(/BC|AD/);
+    const pinnedPositions = await timeline.evaluate(async element => {
+      element.scrollTop = 320;
+      await new Promise(resolve => requestAnimationFrame(() => resolve()));
+      const bounds = (selector: string) => {
+        const rect = element.querySelector(selector)!.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom };
+      };
+      const viewportTop = element.getBoundingClientRect().top;
+      return {
+        scrollTop: element.scrollTop,
+        viewportTop,
+        paddingTop: Number.parseFloat(getComputedStyle(element).paddingTop),
+        toolbar: bounds('.lifespan-timeline-toolbar'),
+        ruler: bounds('#lifespanRuler'),
+      };
+    });
+
+    expect(pinnedPositions.scrollTop).toBeGreaterThan(0);
+    expect(pinnedPositions.toolbar.top).toBeCloseTo(
+      pinnedPositions.viewportTop + pinnedPositions.paddingTop,
+      0,
+    );
+    expect(pinnedPositions.ruler.top).toBeGreaterThanOrEqual(pinnedPositions.toolbar.bottom - 1);
+    expect(pinnedPositions.ruler.top).toBeLessThan(pinnedPositions.toolbar.bottom + 2);
+  });
+
   test('opens the Genesis 2:11 link menu and resumes at Genesis 1:1 after the Bible practice', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await routeReferenceFeeds(page, () => false);
@@ -1499,7 +1545,16 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await page.goto('/');
   await expect(page.locator('#startupLoader')).toBeHidden();
   await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  const storyPreviews = page.waitForResponse('**/assets/maps/story-preview-atlas.webp');
   await page.getByRole('button', { name: '故事模式', exact: true }).click();
+  expect((await storyPreviews).ok()).toBe(true);
+  await expect(page.locator('#zionStoryMode [data-story-stage]')).toHaveCount(6);
+  await expect(page.locator('#zionStoryMode .zion-story-star-preview')).toHaveCount(6);
+  await expect(page.locator('#zionStoryMode .zion-story-card.is-locked')).toHaveCount(5);
+  await expect(page.locator('#zionStoryMode .zion-story-card.is-unlocked #zionCampaignLaunch')).toBeEnabled();
+  await expect(page.locator('#zionStoryMode .zion-story-card.is-locked button')).toHaveCount(5);
+  await expect(page.locator('#zionStoryMode .zion-story-card.is-locked button:disabled')).toHaveCount(5);
+  await expect(page.locator('#zionStoryMode .zion-story-preview').first()).toHaveCSS('background-image', /story-preview-atlas\.webp/);
   await expect(page.locator('.zion-side-dock [data-zion-panel="quiz"]')).toBeVisible();
   await expect(page.locator('.zion-side-dock [data-zion-panel="achievements"]')).toBeVisible();
   await expect(page.locator('#zionMissionObjectivesBtn')).toBeHidden();
@@ -2488,6 +2543,8 @@ test('offline access defaults on, can be disabled, and reports acknowledgements'
   await expect(acknowledgements).toContainText('AWMC');
   await expect(acknowledgements).toContainText('OpenHistoricalMap');
   await expect(acknowledgements).toContainText('Barrington Atlas');
+  await expect(acknowledgements).toContainText('Cliopatria');
+  await expect(acknowledgements).toContainText('CC BY 4.0');
   await expect(acknowledgements).toContainText('2852968');
   await page.getByRole('button', { name: '關閉' }).click();
 

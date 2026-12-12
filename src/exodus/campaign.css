@@ -350,6 +350,15 @@
 .exodus-settings { padding: .75rem; overflow: auto; }
 .exodus-objectives h4:not(:first-child) { margin-top: .8rem; }
 .exodus-objectives p { margin: .35rem 0; font-size: .78rem; line-height: 1.5; }
+.exodus-star-objectives,
+.exodus-star-results { display: grid; gap: .45rem; margin: .4rem 0 0; padding: 0; list-style: none; }
+.exodus-star-objectives li,
+.exodus-star-results li { display: flex; align-items: flex-start; gap: .4rem; font-size: .7rem; line-height: 1.4; }
+.exodus-star-objectives li > span:first-child { flex: 0 0 2.4rem; color: #d7bd7d; }
+.exodus-star-objectives li > span:last-child,
+.exodus-star-results li > span:nth-child(2) { display: grid; }
+.exodus-star-objectives small,
+.exodus-star-results small { color: #c9c0a9; font-size: .65rem; }
 .exodus-settings { display: grid; align-content: start; gap: .45rem; }
 
 .exodus-command-panel {
@@ -375,13 +384,23 @@
     top: 50%;
     left: 50%;
     z-index: 9;
-    min-width: 14rem;
+    width: min(27rem, calc(100vw - 2rem));
+    max-height: calc(100% - 2rem);
+    overflow: auto;
     padding: 1rem;
     text-align: center;
     transform: translate(-50%, -50%);
 }
 .exodus-outcome strong { display: block; color: #f3d695; font-size: 1.25rem; }
 .exodus-outcome p { margin: .4rem 0; }
+.exodus-outcome h3 { margin: .7rem 0 .4rem; color: #f3d695; font-size: .9rem; }
+.exodus-star-results { text-align: left; }
+.exodus-star-results li { align-items: center; padding: .3rem; border-radius: .25rem; background: #ffffff0a; }
+.exodus-star-results li.is-earned { background: #c69b3a26; }
+.exodus-star-mark { flex: 0 0 1.2rem; color: #9e9888; font-size: 1rem; }
+.exodus-star-results li.is-earned .exodus-star-mark { color: #f3d16f; }
+.exodus-star-state { margin-left: auto; color: #c9c0a9; font-size: .65rem; white-space: nowrap; }
+.exodus-star-results li.is-earned .exodus-star-state { color: #f3d695; }
 .exodus-dialog-text { white-space: pre-line; }
 
 @media (max-width: 760px) {
@@ -691,7 +710,8 @@
     .exodus-key-move::before,
     .exodus-key-supply::before,
     .exodus-key-attack::before,
-    .exodus-key-danger::before {
+    .exodus-key-danger::before,
+    .exodus-key-block::before {
         content: "";
         display: inline-block;
         width: .42rem;
@@ -706,6 +726,7 @@
     .exodus-key-supply::before { background: #d59c30; color: #ffe19a; }
     .exodus-key-attack::before { background: #db9d3e; color: #ffe0a0; }
     .exodus-key-danger::before { background: #a3282a; color: #e17a63; }
+    .exodus-key-block::before { background: #8a6a52; color: #b89270; }
 
     .exodus-command-panel {
         padding: .58rem;

@@ -16,8 +16,16 @@ const STARVATION_MORALE_LOSS = 15;
 const STARVATION_DAMAGE = 8;
 const COHORT_SIZE = 3;
 const ENEMY_COUNT = 12;
+const CIVILIAN_STAR_MIN_HP = 0.7;
+const EXODUS_STAR_TURN_LIMIT = 25;
 const CONTACT_DAMAGE: Record<'egyptian-foot' | 'chariot', number> = { 'egyptian-foot': 12, chariot: 18 };
 export type RoleSkill = 'aaron-prayer' | 'miriam-song';
+export const EXODUS_STAR_MISSIONS = [
+    { id: 'people-health', title: '百姓安然', description: '三隊百姓全部存活，且結束時各隊體力至少 70%。' },
+    { id: 'defeat-egyptians', title: '全殲追兵', description: '讓 12 名埃及士兵全部出現並擊退／淹沒。' },
+    { id: 'turn-limit', title: '迅速抵達', description: `在第 ${EXODUS_STAR_TURN_LIMIT} 回合或之前完成戰役。` }
+] as const;
+export type StarResult = { id: typeof EXODUS_STAR_MISSIONS[number]['id']; title: string; description: string; earned: boolean };
 
 export function createBattle() {
     return {
@@ -39,6 +47,20 @@ export const allUnits = (state: Battle) => [...state.units, ...state.enemies].fi
 export const arrived = (state: Battle) => state.units.filter(unit => unit.hp > 0 && atSinai(unit)).length;
 export function getZionMissionObjectiveProgress(state: Battle) {
     return { seaSplit: state.split || state.seaClosed, arrivedUnits: arrived(state), completed: state.outcome === 'won', failed: state.outcome === 'lost' };
+}
+
+export function getExodusStarResults(state: Battle): StarResult[] {
+    const civilians = state.units.filter(unit => unit.role === 'civilian');
+    const conditions = [
+        civilians.length === 3 && civilians.every(unit => unit.hp > 0 &&
+            unit.hp >= classes.civilian.hp * CIVILIAN_STAR_MIN_HP),
+        state.spawned >= ENEMY_COUNT && state.enemies.length === 0,
+        state.turn <= EXODUS_STAR_TURN_LIMIT
+    ];
+    return EXODUS_STAR_MISSIONS.map((mission, index) => ({
+        ...mission,
+        earned: state.outcome === 'won' && conditions[index]
+    }));
 }
 
 export function budget(state: Battle, unit: Unit) {

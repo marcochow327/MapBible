@@ -2784,8 +2784,13 @@ function flattenTree(nodes) {
             personID: n.personID,
             name: (n.name || '').trim(),
             en: (n.en || '').trim(),
+            desc: (n.desc || n.Desc || '').trim(),
+            isPrimary: Boolean(n.isMain) ||
+                String(n.Main || '').trim().toUpperCase() === 'Y' ||
+                String(n.Main_Matthew || '').trim().toUpperCase() === 'Y',
             Name_also: n.Name_also || '',
             verse_refs: n.verse_ref || n.Verse_ref || '',
+            verse_confirm: n.verse_confirm || n.Verse_confirm || '',
             OT_NT: (n.OT_NT || '').toUpperCase()
         });
 
@@ -2811,6 +2816,21 @@ function splitNameAliases(value) {
         .split(/[,，、;；\r\n]+/)
         .map(alias => alias.trim())
         .filter(Boolean);
+}
+
+function getConfirmedVerseReferences(value, entityName) {
+    const confirmedVerses = new Set();
+    splitNameAliases(value).forEach(reference => {
+        if (reference === '無') return;
+        const match = reference.match(/^(.+?)\s*([1-9]\d*)\s*[:：]\s*([1-9]\d*)$/);
+        const bookName = match?.[1]?.trim();
+        if (!match || !BIBLE_ID_MAP[bookName]) {
+            console.warn(`Invalid verse_confirm for ${entityName}: ${reference}`);
+            return;
+        }
+        confirmedVerses.add(`${bookName}${match[2]}:${match[3]}`);
+    });
+    return confirmedVerses;
 }
 
 function isSingleHanCharacter(value) {
@@ -2878,6 +2898,27 @@ function isAliasConfirmedAcrossTranslations(alias, cuvText, kjvText, verseCounts
 }
 
 function selectPersonEntryForVerse(personAlias, currentReference, testament, isEntryConfirmed) {
+    const verseConfirmedEntries = personAlias.entries.filter(entry =>
+        entry.confirmedVerses.has(currentReference) && isEntryConfirmed(entry)
+    );
+    if (verseConfirmedEntries.length > 1) {
+        return { entry: null, ambiguousEntries: verseConfirmedEntries };
+    }
+    if (verseConfirmedEntries.length === 1) {
+        return { entry: verseConfirmedEntries[0], ambiguousEntries: [] };
+    }
+
+    const primaryEntries = personAlias.entries.filter(entry => entry.isPrimary);
+    const blankPrimaryEntries = primaryEntries.filter(entry => !entry.hasVerseConfirmation);
+    const blankPrimaryEntry = blankPrimaryEntries.find(entry => entry.isDefault) ||
+        blankPrimaryEntries[0] ||
+        (primaryEntries.length ? null : personAlias.entries.find(entry =>
+            entry.isDefault && !entry.hasVerseConfirmation
+        ));
+    if (blankPrimaryEntry && isEntryConfirmed(blankPrimaryEntry)) {
+        return { entry: blankPrimaryEntry, ambiguousEntries: [] };
+    }
+
     const referenceEntries = personAlias.entries.filter(entry =>
         entry.refs.some(ref => ref.replace(/\s+/g, '') === currentReference)
     );
@@ -2887,7 +2928,10 @@ function selectPersonEntryForVerse(personAlias, currentReference, testament, isE
     if (!candidates.length && fallbackEntry) candidates = [fallbackEntry];
 
     const confirmedEntries = candidates.filter(isEntryConfirmed);
-    return confirmedEntries.length === 1 ? confirmedEntries[0] : candidates[0] || null;
+    return {
+        entry: confirmedEntries.length === 1 ? confirmedEntries[0] : candidates[0] || null,
+        ambiguousEntries: []
+    };
 }
 
 function buildBibleLinkSearchIndex(familyTree, locations) {
@@ -2904,9 +2948,13 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 personID: String(row.PersonID || '').trim(),
                 name: String(row.Name || row.en || '').trim(),
                 en: String(row.en || '').trim(),
+                desc: String(row.Desc || row.desc || '').trim(),
+                isPrimary: String(row.Main || '').trim().toUpperCase() === 'Y' ||
+                    String(row.Main_Matthew || '').trim().toUpperCase() === 'Y',
                 Name_also: row.Name_also || '',
                 exclusions: row.exclusions || '',
                 verse_refs: row.verse_ref || row.Verse_ref || '',
+                verse_confirm: row.verse_confirm || row.Verse_confirm || '',
                 OT_NT: String(row.OT_NT || '').toUpperCase()
             }))
         : [];
@@ -2970,7 +3018,18 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
             if (!group.entries.some(entry => entry.personID === person.personID)) {
                 group.entries.push({
                     personID: person.personID,
+                    displayName: person.name,
+                    englishName: person.en,
+                    description: person.desc || person.Desc || '',
+                    isPrimary: Boolean(person.isPrimary) ||
+                        String(person.Main || '').trim().toUpperCase() === 'Y' ||
+                        String(person.Main_Matthew || '').trim().toUpperCase() === 'Y',
                     refs: (person.verse_refs || person.Verse_refs || '').split(/[,,，;；\s]+/).filter(Boolean),
+                    hasVerseConfirmation: Boolean(String(person.verse_confirm || '').trim()),
+                    confirmedVerses: getConfirmedVerseReferences(
+                        person.verse_confirm,
+                        person.name || person.personID
+                    ),
                     otNtType: (person.OT_NT || '').trim().toUpperCase(),
                     isDefault: group.entries.length === 0,
                     exclusions: personExclusions,
@@ -2990,16 +3049,11 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
 
     const locationSearchList = [];
     locations.forEach(location => {
-        const verseReferences = splitNameAliases(location.verse_confirm);
-        const confirmedVerses = new Set(verseReferences.map(reference => {
-            const match = reference.match(/^(.+?)\s*([1-9]\d*)\s*[:：]\s*([1-9]\d*)$/);
-            if (!match || !BIBLE_ID_MAP[match[1].trim()]) {
-                console.warn(`Invalid verse_confirm for ${location.name}: ${reference}`);
-                return null;
-            }
-            return `${match[1].trim()}${match[2]}:${match[3]}`;
-        }).filter(Boolean));
+        const confirmedVerses = getConfirmedVerseReferences(location.verse_confirm, location.name);
         const verseRestricted = Boolean(location.verse_confirm?.trim());
+        const locationExclusions = new Set(
+            splitNameAliases(location.exclusions).map(term => term.toLowerCase())
+        );
         const names = new Set([
             location.name,
             verseRestricted ? location.name?.replace(/\s*[（(][^）)]+[）)]$/, '') : null,
@@ -3010,13 +3064,15 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
             .filter(name => /^[A-Za-z]/.test(name) && name.length >= 3)
             .map(name => ({
                 name,
-                regex: createNameAliasRegex(name, true)
+                regex: createNameAliasRegex(name, true),
+                exclusions: locationExclusions
             }));
         const hanAliases = Array.from(names)
             .filter(name => /\p{Script=Han}/u.test(name))
             .map(name => ({
                 name,
-                regex: createNameAliasRegex(name, false)
+                regex: createNameAliasRegex(name, false),
+                exclusions: locationExclusions
             }));
         const singleHanAliases = Array.from(names).filter(isSingleHanCharacter);
 
@@ -3030,6 +3086,7 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 isEnglish,
                 regex: createNameAliasRegex(name, isEnglish),
                 mainName: location.name,
+                exclusions: locationExclusions,
                 confirmedVerses: verseRestricted ? confirmedVerses : null,
                 requiresCrossVersionConfirmation: isSingleHanCharacter(name) ||
                     (isEnglish && (singleHanAliases.length > 0 ||
@@ -3295,16 +3352,39 @@ async function processBibleLinks() {
                 regex.lastIndex = 0;
                 let m;
                 while ((m = regex.exec(verseText)) !== null) {
-                    const selectedEntry = selectPersonEntryForVerse(
+                    const selection = selectPersonEntryForVerse(
                         p,
                         cleanRef,
                         currentTestament,
                         entry => isAliasConfirmedForRow(entry, rowInfo)
                     );
-                    if (!selectedEntry) continue;
+                    const selectedEntries = selection.ambiguousEntries.length
+                        ? selection.ambiguousEntries
+                        : (selection.entry ? [selection.entry] : []);
                     if (!isAliasMatchAtWordBoundary(verseText, m.index, m.index + m[0].length, p)) continue;
-                    if (isMatchExcluded(verseText, m.index, m.index + m[0].length, selectedEntry?.exclusions)) continue;
-                    if (!isAliasConfirmedForRow(selectedEntry, rowInfo)) continue;
+                    const eligibleEntries = selectedEntries.filter(entry =>
+                        !isMatchExcluded(verseText, m.index, m.index + m[0].length, entry.exclusions) &&
+                        isAliasConfirmedForRow(entry, rowInfo)
+                    );
+                    if (!eligibleEntries.length) continue;
+                    if (eligibleEntries.length > 1) {
+                        allMatches.push({
+                            start: m.index,
+                            end: m.index + m[0].length,
+                            text: m[0],
+                            personCandidates: eligibleEntries.map(entry => ({
+                                personID: entry.personID,
+                                displayName: entry.displayName,
+                                englishName: entry.englishName,
+                                description: entry.description
+                            })),
+                            type: 'ambiguous-person'
+                        });
+                        continue;
+                    }
+
+                    const selectedEntry = eligibleEntries[0];
+                    if (!selectedEntry) continue;
 
                     allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: selectedEntry.personID, type: 'person' });
                 }
@@ -3321,6 +3401,7 @@ async function processBibleLinks() {
 
                 while ((m = regex.exec(verseText)) !== null) {
                     if (!isAliasMatchAtWordBoundary(verseText, m.index, m.index + m[0].length, loc)) continue;
+                    if (isMatchExcluded(verseText, m.index, m.index + m[0].length, loc.exclusions)) continue;
                     if (!isAliasConfirmedForRow(loc, rowInfo)) continue;
 
                     allMatches.push({ start: m.index, end: m.index + m[0].length, text: m[0], value: loc.mainName, type: 'location', verseConfirmed: Boolean(loc.confirmedVerses) });
@@ -3344,7 +3425,7 @@ async function processBibleLinks() {
                 deduplicatedMatches.push(confirmedLocation);
                 continue;
             }
-            const personMatch = group.find(m => m.type === 'person');
+            const personMatch = group.find(m => m.type === 'person' || m.type === 'ambiguous-person');
             const locationMatch = group.find(m => m.type === 'location');
 
             // 如果同一個範圍既有地點又有人物，合併為雙重屬性
@@ -3354,8 +3435,9 @@ async function processBibleLinks() {
                     end: personMatch.end,
                     text: personMatch.text,
                     personValue: personMatch.value,
+                    personCandidates: personMatch.personCandidates,
                     locationValue: locationMatch.value,
-                    type: 'dual'
+                    type: personMatch.type === 'ambiguous-person' ? 'ambiguous-dual' : 'dual'
                 });
             } else {
                 deduplicatedMatches.push(group[0]); // 否則保留原樣
@@ -3380,13 +3462,19 @@ async function processBibleLinks() {
 
             const link = document.createElement('span');
             link.classList.add('bible-hyperlink', 'cursor-pointer');
-            if (match.type === 'dual') {
+            if (match.type === 'dual' || match.type === 'ambiguous-dual') {
                 link.classList.add('dual-link', 'text-amber-700', 'bg-amber-100/70', 'border', 'border-amber-300', 'font-bold', 'px-1', 'rounded', 'mx-0.5');
-                link.dataset.person = match.personValue;
+                if (match.personValue) link.dataset.person = match.personValue;
                 link.dataset.location = match.locationValue;
+                if (match.personCandidates) {
+                    link.dataset.people = JSON.stringify(match.personCandidates);
+                }
             } else if (match.type === 'person') {
                 link.classList.add('people-link');
                 link.dataset.value = match.value;
+            } else if (match.type === 'ambiguous-person') {
+                link.classList.add('people-link');
+                link.dataset.people = JSON.stringify(match.personCandidates);
             } else {
                 link.classList.add('location-link');
                 link.dataset.value = match.value;
@@ -3535,6 +3623,7 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
             <button id="btnDualLocation" data-entity-action="location" class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-b-4 border-emerald-300 transition-colors flex items-center justify-center whitespace-nowrap">
                 📍地點
             </button>
+            <div id="dualPersonChoiceList" class="hidden flex-col gap-1 p-2" style="display:none" aria-label="選擇經文人物"></div>
         `;
         document.body.appendChild(dualPopup);
 
@@ -3576,6 +3665,11 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
                 const btnB = document.getElementById('btnDualBio');
                 const btnT = document.getElementById('btnDualTimeline');
                 const btnL = document.getElementById('btnDualLocation');
+                const choiceList = document.getElementById('dualPersonChoiceList');
+                if (choiceList) {
+                    choiceList.style.display = 'none';
+                    choiceList.replaceChildren();
+                }
 
                 const { hasFamily, hasBio, hasTimeline, hasLocation } = resolveEntityActionAvailability(personId, locationValue);
 
@@ -3602,28 +3696,9 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
                     btn.classList.add('border-r', 'border-stone-200');
                 });
 
-                const rect = anchorRect || targetEl.getBoundingClientRect();
-
                 dualPopup.style.display = 'flex';
                 dualPopup.classList.remove('hidden');
-                const popupWidth = dualPopup.offsetWidth;
-                const popupHeight = dualPopup.offsetHeight;
-
-                let targetLeft = rect.left + (rect.width / 2) - (popupWidth / 2);
-                const screenMargin = 10;
-                if (targetLeft < screenMargin) {
-                    targetLeft = screenMargin;
-                } else if (targetLeft + popupWidth > window.innerWidth - screenMargin) {
-                    targetLeft = window.innerWidth - popupWidth - screenMargin;
-                }
-
-                let targetTop = rect.bottom + 8;
-                if (rect.bottom + popupHeight + 8 > window.innerHeight && rect.top - popupHeight - 8 > screenMargin) {
-                    targetTop = rect.top - popupHeight - 8;
-                }
-
-                dualPopup.style.left = `${targetLeft}px`;
-                dualPopup.style.top = `${targetTop}px`;
+                positionDualPopup(targetEl);
 
                 if (btnP) {
                     btnP.onclick = (event) => {
@@ -3659,8 +3734,71 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
                 }
             };
 
+            const positionDualPopup = targetEl => {
+                const rect = anchorRect || targetEl.getBoundingClientRect();
+                const popupWidth = dualPopup.offsetWidth;
+                const popupHeight = dualPopup.offsetHeight;
+                const screenMargin = 10;
+                const targetLeft = Math.min(
+                    Math.max(rect.left + (rect.width / 2) - (popupWidth / 2), screenMargin),
+                    window.innerWidth - popupWidth - screenMargin
+                );
+                let targetTop = rect.bottom + 8;
+                if (rect.bottom + popupHeight + 8 > window.innerHeight && rect.top - popupHeight - 8 > screenMargin) {
+                    targetTop = rect.top - popupHeight - 8;
+                }
+                dualPopup.style.left = `${targetLeft}px`;
+                dualPopup.style.top = `${targetTop}px`;
+            };
+
+            const showPersonChoicePopup = (targetEl, candidates, locationValue) => {
+                const actionButtons = [
+                    document.getElementById('btnDualPerson'),
+                    document.getElementById('btnDualBio'),
+                    document.getElementById('btnDualTimeline'),
+                    document.getElementById('btnDualLocation')
+                ];
+                const choiceList = document.getElementById('dualPersonChoiceList');
+                actionButtons.forEach(button => {
+                    if (button) button.style.display = 'none';
+                });
+                if (!choiceList) return;
+
+                choiceList.replaceChildren();
+                candidates.forEach(candidate => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'px-3 py-2 text-left text-sm text-stone-800 hover:bg-amber-100 rounded whitespace-nowrap';
+                    const displayName = candidate.displayName || candidate.englishName || candidate.personID;
+                    const englishName = candidate.englishName && candidate.englishName !== displayName
+                        ? ` (${candidate.englishName})`
+                        : '';
+                    const description = String(candidate.description || '').trim();
+                    const descriptionLabel = description ? ` — ${description.slice(0, 60)}` : '';
+                    button.textContent = `${displayName}${englishName}${descriptionLabel}`;
+                    button.setAttribute('aria-label', `選擇人物：${displayName}${englishName}${descriptionLabel}`);
+                    button.title = `${displayName}${englishName}${description ? ` — ${description}` : ''}`;
+                    button.addEventListener('click', event => {
+                        event.stopPropagation();
+                        showActionPopup(targetEl, {
+                            personId: candidate.personID,
+                            locationValue
+                        });
+                    });
+                    choiceList.appendChild(button);
+                });
+                choiceList.style.display = 'flex';
+                dualPopup.style.display = 'flex';
+                dualPopup.classList.remove('hidden');
+                positionDualPopup(targetEl);
+            };
+
             // === 雙重身份模式 ===
             if (this.classList.contains('dual-link')) {
+                if (this.dataset.people) {
+                    showPersonChoicePopup(this, JSON.parse(this.dataset.people), this.dataset.location || null);
+                    return;
+                }
                 showActionPopup(this, {
                     personId: this.dataset.person,
                     locationValue: this.dataset.location
@@ -3671,6 +3809,10 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
             // === 單一身份模式 ===
             const value = this.dataset.value;
             if (this.classList.contains('people-link')) {
+                if (this.dataset.people) {
+                    showPersonChoicePopup(this, JSON.parse(this.dataset.people), null);
+                    return;
+                }
                 showActionPopup(this, {
                     personId: value,
                     locationValue: null

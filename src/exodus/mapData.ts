@@ -1,5 +1,5 @@
 export type Point = { x: number; y: number };
-export type Terrain = 'water' | 'river' | 'grass' | 'sand' | 'rock' | 'mountain' | 'road' | 'town' | 'oasis' | 'seabed';
+export type Terrain = 'water' | 'river' | 'grass' | 'sand' | 'rock' | 'mountain' | 'outcrop' | 'road' | 'town' | 'oasis' | 'seabed';
 
 export const WIDTH = 48;
 export const HEIGHT = 32;
@@ -41,6 +41,7 @@ export const terrainInfo: Record<Terrain, { name: string; colors: [string, strin
     sand: { name: '沙漠', colors: ['#aa784e', '#bd8d5c', '#cea272'], cost: 2, affinity: 90 },
     rock: { name: '曠野', colors: ['#98684b', '#ad7856', '#be8c63'], cost: 2, affinity: 90 },
     mountain: { name: '高山', colors: ['#6d5142', '#8c6954', '#b79576'], cost: Infinity, affinity: 0 },
+    outcrop: { name: '岩丘', colors: ['#6e5544', '#8a6a52', '#a8846a'], cost: Infinity, affinity: 0 },
     road: { name: '道路', colors: ['#a98456', '#bb9866', '#d8bc86'], cost: 1, affinity: 100 },
     town: { name: '城鎮', colors: ['#776e48', '#a59163', '#d4bc8f'], cost: 1, affinity: 110 },
     oasis: { name: '綠洲', colors: ['#556842', '#748451', '#8a9a5d'], cost: 1, affinity: 110 },
@@ -62,7 +63,22 @@ function trail(waypoints: Point[]) {
     return tiles;
 }
 
-const paths = trail([
+export function hashTile(x: number, y: number) {
+    let h = (x * 374761393 + y * 668265263) ^ 0x5bd1e995;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// Keep rules tests in tests/turnbased-game.test.js stable
+const PROTECTED: Point[] = [
+    { x: 10, y: 7 }, { x: 11, y: 7 }, { x: 15, y: 12 }, { x: 16, y: 12 }, { x: 17, y: 12 },
+    { x: 10, y: 5 }, { x: 11, y: 5 }, { x: 28, y: 15 }, { x: 29, y: 15 }, { x: 33, y: 19 },
+    { x: 10, y: 10 }, { x: 8, y: 7 }, { x: 11, y: 11 }, { x: 9, y: 8 }, { x: 15, y: 15 },
+    { x: 16, y: 15 }, { x: 21, y: 12 }, { x: 19, y: 12 }, { x: 24, y: 12 }, { x: 28, y: 13 },
+    { x: 30, y: 16 }, { x: 28, y: 12 }, { x: 30, y: 12 }, { x: 40, y: 27 }
+];
+
+export const pathTiles = trail([
     START, { x: 12, y: 8 }, { x: 16, y: 10 }, { x: 18, y: 12 }, SHORE,
     { x: 28, y: 13 }, MARAH, { x: 31, y: 18 }, SIN, { x: 37, y: 24 }, SINAI
 ]);
@@ -76,12 +92,45 @@ const base = Array.from({ length: WIDTH * HEIGHT }, (_, index): Terrain => {
     if (y <= coast || (x >= gulfWest && x <= gulfEast) || (y > 19 && x >= 47 - Math.floor((y - 19) * .33))) return 'water';
     if (same(p, START)) return 'town';
     if (same(p, MARAH) || (x === 33 && y === 19)) return 'oasis';
-    if (paths.has(index) || atShore(p) || atFarShore(p) || atSinai(p)) return 'road';
+    if (pathTiles.has(index) || atShore(p) || atFarShore(p) || atSinai(p)) return 'road';
     if (x < 11 - Math.max(0, y - 7)) return 'grass';
     const ridge = 40 + Math.sin(y * .8) * 2;
     if (y >= 17 && y <= 29 && x > 36 && Math.abs(x - ridge) <= 2.5) return 'mountain';
     return x > 28 && (x + y + Math.floor(Math.sin(y * .5) * 5)) % 11 < 6 ? 'rock' : 'sand';
 });
+
+const isProtectedForOutcrop = (p: Point) => {
+    if (p.y >= 11 && p.y <= 14 && p.x >= 20 && p.x <= 29) return true;
+    if (distance(p, START) <= 2 || distance(p, MARAH) <= 2 || distance(p, SIN) <= 2 ||
+        distance(p, { x: 33, y: 19 }) <= 2 || atSinai(p)) return true;
+    if (atShore(p) || atFarShore(p)) return true;
+    if (PROTECTED.some(pt => distance(p, pt) <= 1)) return true;
+    if (pathTiles.has(key(p))) return true;
+    for (const n of neighbors(p)) {
+        if (pathTiles.has(key(n)) || atShore(n) || atFarShore(n)) return true;
+    }
+    return false;
+};
+
+const outcropSeeds = new Set<number>();
+for (let y = 0; y < HEIGHT; y++) {
+    for (let x = 12; x < WIDTH; x++) {
+        const p = { x, y };
+        const idx = key(p);
+        if ((base[idx] === 'sand' || base[idx] === 'rock') && !isProtectedForOutcrop(p) && hashTile(x, y) < 0.11) {
+            base[idx] = 'outcrop';
+            if (hashTile(x, y) < 0.05) outcropSeeds.add(idx);
+        }
+    }
+}
+for (const seedIdx of outcropSeeds) {
+    for (const n of neighbors(point(seedIdx))) {
+        const idx = key(n);
+        if (n.x >= 12 && (base[idx] === 'sand' || base[idx] === 'rock') && !isProtectedForOutcrop(n)) {
+            base[idx] = 'outcrop';
+        }
+    }
+}
 
 export function terrainAt(p: Point, split = false): Terrain {
     if (!inside(p)) return 'water';

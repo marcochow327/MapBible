@@ -9,6 +9,7 @@ import { classes, isEnemy, type Role } from './units.ts';
 import { mapURL, paintFire, paintSeabed, paintWall } from './hdMap.ts';
 import { exportTerrain, isPaintTerrain, painterTypes, type PaintTerrain } from './terrainPainter.ts';
 import { createFallbackSprites, facingBetween, grayscaleOf, isPixelSprite, loadBattleSprites } from './unitSprites.ts';
+import { buildDecorLayer } from './decor.ts';
 import type { SpriteDirection, SpriteFrames } from '../utils/GlbSpriteBaker.ts';
 
 const WORLD_W = WIDTH * TILE;
@@ -51,6 +52,7 @@ export function GameCanvas(props: Props) {
         let mapReady = false;
         let alive = true;
         const sprites: Record<Role, SpriteFrames> = createFallbackSprites();
+        const decor = buildDecorLayer();
         const facings = new Map<string, SpriteDirection>();
         atlas.onload = () => {
             const brush = overview.getContext('2d');
@@ -58,6 +60,7 @@ export function GameCanvas(props: Props) {
             brush.imageSmoothingEnabled = true;
             brush.imageSmoothingQuality = 'high';
             brush.drawImage(atlas, 0, 0, mini.width, mini.height);
+            brush.drawImage(decor, 0, 0, mini.width, mini.height);
             mapReady = true;
             dirty = true;
         };
@@ -161,13 +164,14 @@ export function GameCanvas(props: Props) {
             ctx.fillRect(0, 0, width, height);
             ctx.scale(zoom, zoom);
             ctx.translate(-left, -top);
-            if (mapReady) {
+            const vw = Math.min(WORLD_W - left, width / zoom + TILE);
+            const vh = Math.min(WORLD_H - top, height / zoom + TILE);
+            if (mapReady && vw > 0 && vh > 0) {
                 const k = atlas.naturalWidth / WORLD_W;
-                const vw = Math.min(WORLD_W - left, width / zoom + TILE);
-                const vh = Math.min(WORLD_H - top, height / zoom + TILE);
-                if (vw > 0 && vh > 0) {
-                    ctx.drawImage(atlas, left * k, top * k, vw * k, vh * k, left, top, vw, vh);
-                }
+                ctx.drawImage(atlas, left * k, top * k, vw * k, vh * k, left, top, vw, vh);
+            }
+            if (vw > 0 && vh > 0) {
+                ctx.drawImage(decor, left * 2, top * 2, vw * 2, vh * 2, left, top, vw, vh);
             }
             if (supplyCache.paths !== data.paths || supplyCache.selected !== state.selected ||
                 supplyCache.split !== state.split || supplyCache.supplies !== state.supplies) {

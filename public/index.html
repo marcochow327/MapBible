@@ -550,13 +550,97 @@
         </header>
         <div id="progressMiniGamesCard" class="zion-panel-body">
             <div id="zionStoryMode">
-                <div class="zion-campaign-launch-card">
-                    <div>
-                        <strong>⚔️ 出埃及記戰役：過紅海</strong>
-                        <p>帶領摩西與以色列民穿越紅海，沿途重溫出埃及記的地點與經文。</p>
-                    </div>
-                    <button id="zionCampaignLaunch" type="button" class="progress-minigame-next">進入戰役</button>
-                    <p id="zionCampaignLoadStatus" role="status" aria-live="polite" hidden></p>
+                <h3 class="zion-story-heading">選擇故事章節</h3>
+                <div class="zion-story-grid" role="list" aria-label="故事章節">
+                    <article class="zion-story-card is-unlocked" role="listitem" data-story-stage="exodus">
+                        <div class="zion-story-preview" style="--story-preview-position: 0% 0%" role="img" aria-label="摩西帶領以色列民穿越分開的紅海"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status is-available">第一章 · 現正開放</span>
+                            <h4>出埃及記：過紅海</h4>
+                            <p>帶領摩西與以色列民穿越紅海，沿途重溫出埃及記的地點與經文。</p>
+                            <span class="zion-story-reference">出埃及記 12–15 章</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務</summary>
+                                <ol>
+                                    <li>三隊百姓全部存活，且結束時各隊體力至少 70%。</li>
+                                    <li>讓 12 名埃及士兵全部出現並擊退／淹沒。</li>
+                                    <li>在第 25 回合或之前完成戰役。</li>
+                                </ol>
+                            </details>
+                            <button id="zionCampaignLaunch" type="button" class="progress-minigame-next">進入戰役</button>
+                            <p id="zionCampaignLoadStatus" role="status" aria-live="polite" hidden></p>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="jericho" aria-label="第二章 約書亞記：耶利哥城，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 50% 0%" role="img" aria-label="以色列人繞行耶利哥城"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第二章 · 尚未開放</span>
+                            <h4>約書亞記：耶利哥城</h4>
+                            <p>帶領隊伍繞行城牆，迎接耶利哥城門開啟的時刻。</p>
+                            <span class="zion-story-reference">約書亞記 6:1–20</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>全隊存活並保持至少 70% 體力。</li><li>完成繞城並突破城門防線。</li><li>在 12 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="david-goliath" aria-label="第三章 撒母耳記上：大衛迎戰歌利亞，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 100% 0%" role="img" aria-label="大衛在山谷中迎戰歌利亞"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第三章 · 尚未開放</span>
+                            <h4>撒母耳記上：大衛迎戰歌利亞</h4>
+                            <p>在以拉谷面對巨人歌利亞，以勇氣和信靠迎接挑戰。</p>
+                            <span class="zion-story-reference">撒母耳記上 17:1–50</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>大衛存活並以至少 70% 體力完成戰役。</li><li>以投石擊敗歌利亞。</li><li>在 10 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="jonah" aria-label="第四章 約拿書：風暴與大魚，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 0% 100%" role="img" aria-label="約拿與海上的大魚和風暴"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第四章 · 尚未開放</span>
+                            <h4>約拿書：風暴與大魚</h4>
+                            <p>在風暴中經歷逃避、拯救與重新回應呼召。</p>
+                            <span class="zion-story-reference">約拿書 1:1–17</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>全體船員存活並保持至少 70% 體力。</li><li>平安度過風暴並完成約拿的使命。</li><li>在 15 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="daniel" aria-label="第五章 但以理書：獅子坑中的信心，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 50% 100%" role="img" aria-label="但以理在獅子坑中平靜禱告"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第五章 · 尚未開放</span>
+                            <h4>但以理書：獅子坑中的信心</h4>
+                            <p>在獅子坑中持守信仰，等待拯救來到。</p>
+                            <span class="zion-story-reference">但以理書 6:10–23</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>但以理存活並以至少 70% 體力完成戰役。</li><li>不傷害獅子，等待拯救並完成事件。</li><li>在 10 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="calming-storm" aria-label="第六章 馬可福音：平靜風浪，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 100% 100%" role="img" aria-label="耶穌在船上平靜風浪"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第六章 · 尚未開放</span>
+                            <h4>馬可福音：平靜風浪</h4>
+                            <p>與門徒一同面對暴風，在恐懼中學習信靠。</p>
+                            <span class="zion-story-reference">馬可福音 4:35–41</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>所有門徒存活並保持至少 70% 體力。</li><li>平息風浪，確保無人落水。</li><li>在 10 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
                 </div>
             </div>
             <section id="zionExodusCampaign" class="zion-exodus-game" aria-label="過紅海回合制戰役" hidden></section>

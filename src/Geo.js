@@ -6,6 +6,18 @@ let isGeoPlaying = true;
 let forcesTimeline = [];
 let geoTimelinePromise = null;
 const geoStageLayers = new Map();
+const GEO_DESKTOP_INITIAL_CENTER = [31.5, 35];
+const GEO_DESKTOP_INITIAL_ZOOM = 7;
+const GEO_MOBILE_INITIAL_CENTER = [32.5, 35];
+const GEO_MOBILE_INITIAL_ZOOM = 6;
+
+function setGeoInitialMapView() {
+    if (!map) return;
+    const isMobileViewport = window.matchMedia?.('(max-width: 767px)').matches || false;
+    const center = isMobileViewport ? GEO_MOBILE_INITIAL_CENTER : GEO_DESKTOP_INITIAL_CENTER;
+    const zoom = isMobileViewport ? GEO_MOBILE_INITIAL_ZOOM : GEO_DESKTOP_INITIAL_ZOOM;
+    map.setView(center, zoom, { animate: false });
+}
 
 const factionStyles = {
     israel: { color: '#3B82F6', fillColor: '#93C5FD', fillOpacity: 0.6, weight: 3 },
@@ -165,7 +177,8 @@ function initGeoMode() {
 
     loadGeoTimeline()
         .then(() => {
-            renderGeoStage(currentGeoIndex, true);
+            setGeoInitialMapView();
+            renderGeoStage(currentGeoIndex);
             startGeoTimer();
         })
         .catch(error => {
@@ -199,7 +212,7 @@ function prevGeoStage() {
     isGeoPlaying = false;
     updatePlayPauseUI();
     currentGeoIndex = (currentGeoIndex - 1 + forcesTimeline.length) % forcesTimeline.length;
-    renderGeoStage(currentGeoIndex, true);
+    renderGeoStage(currentGeoIndex);
 }
 
 function nextGeoStage() {
@@ -207,7 +220,7 @@ function nextGeoStage() {
     isGeoPlaying = false;
     updatePlayPauseUI();
     currentGeoIndex = (currentGeoIndex + 1) % forcesTimeline.length;
-    renderGeoStage(currentGeoIndex, true);
+    renderGeoStage(currentGeoIndex);
 }
 
 function updatePlayPauseUI() {
@@ -367,7 +380,7 @@ function getGeoStageLayer(stage) {
     return geoStageLayers.get(stage.periodId);
 }
 
-function renderGeoStage(index, shouldFitBounds = false) {
+function renderGeoStage(index) {
     const stage = forcesTimeline[index];
     if (!stage) return;
 
@@ -420,16 +433,4 @@ function renderGeoStage(index, shouldFitBounds = false) {
     window.geoLayerGroup.clearLayers();
     const stageLayer = getGeoStageLayer(stage);
     window.geoLayerGroup.addLayer(stageLayer);
-
-    if (shouldFitBounds && stageLayer.getLayers().length > 0) {
-        const bounds = stageLayer.getBounds();
-        if (bounds.isValid()) {
-            map.flyToBounds(bounds, {
-                padding: [40, 40],
-                duration: 0.6,
-                easeLinearity: 0.1,
-                animate: true,
-            });
-        }
-    }
 }

@@ -260,6 +260,9 @@ function createReadingProgressSandbox(savedProgress = null) {
         CHARACTER_PROP_MAP,
         PROP_HANDS,
         document,
+        Event: class {
+            constructor(type) { this.type = type; }
+        },
         CustomEvent: class {
             constructor(type, options = {}) {
                 this.type = type;
@@ -306,6 +309,7 @@ function createReadingProgressSandbox(savedProgress = null) {
             BIBLE_ACHIEVEMENTS = parseBibleOutline('創世記', outline);
             achievementDefinitionsLoaded = true;
         };
+        globalThis.testRenderAchievements = renderAchievements;
         globalThis.testSetBibleChapterRead = setBibleChapterRead;
         globalThis.testSetBibleReadingProgress = setBibleReadingProgress;
         globalThis.testAdvanceAchievementToast = () => {
@@ -2519,7 +2523,7 @@ test('Questions use Google FAQ.csv first and fall back to Bible summaries withou
             parseChatCsv: async csv => Papa.parse(csv, { header: true, skipEmptyLines: 'greedy' })
         },
         document: { addEventListener() {} },
-        console: { error() {} },
+        console: { log() {}, error() {} },
         Papa,
         loadReferenceCsvText: async () => Papa.unparse([
             feed.requiredHeaders,
@@ -2758,10 +2762,15 @@ test('First unread Bible reference follows canonical book and chapter order', ()
 
 test('Reading progress supplies completed chapters to the chronological unread lookup', () => {
     let completedChapters;
+    const dispatchedEvents = [];
     const sandbox = {
         CHARACTER_PROP_MAP,
         PROP_HANDS,
+        Event: class TestEvent {
+            constructor(type) { this.type = type; }
+        },
         window: {
+            dispatchEvent(event) { dispatchedEvents.push(event.type); },
             findFirstUnreadBibleReference: completed => {
                 completedChapters = Array.from(completed);
                 return { book: '創世記', chapter: 2 };
@@ -2785,6 +2794,7 @@ test('Reading progress supplies completed chapters to the chronological unread l
         { book: '創世記', chapter: 2 }
     );
     assert.deepEqual(completedChapters, ['創世記:1']);
+    assert.deepEqual(dispatchedEvents, ['mapbible:reading-progress-ready']);
     vm.runInContext("readingProgressStorageError = '讀經進度讀取失敗';", sandbox);
     assert.throws(() => sandbox.testGetNextUnreadBibleReference(), /讀經進度讀取失敗/);
 });
@@ -2885,6 +2895,21 @@ test('Bible outline paragraphs produce one range-based achievement each', () => 
     assert.deepEqual(genesisAchievements[0].requiredChapters, ['創世記:1', '創世記:2']);
     assert.equal(genesisAchievements[7].range, '37:1–50:26');
     assert.throws(() => sandbox.testParseBibleOutline('創世記', '缺少經文範圍'), /Invalid outline entry/);
+});
+
+test('achievement reference buttons open the first verse in their range', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    const openedReferences = [];
+    sandbox.window.openBibleWithVerse = reference => openedReferences.push(reference);
+    sandbox.testPrepareGenesisAchievements('1:1–2:3 創造與安息');
+    sandbox.testRenderAchievements();
+
+    const referenceButton = nodes.get('progressAchievementGrid').children[0].children[1];
+    assert.equal(referenceButton.type, 'button');
+    assert.equal(referenceButton.textContent, '創世記 1:1–2:3');
+    assert.equal(referenceButton.attributes['aria-label'], '開啟創世記 1:1–2:3');
+    referenceButton.listeners.click();
+    assert.deepEqual(openedReferences, ['創世記 1:1']);
 });
 
 test('achievement reading nudge appears only for sections spanning more than ten chapters', () => {
@@ -3955,6 +3980,7 @@ test('bundled location snapshot maps entries before live synchronization', async
         id: '7',
         name: 'Bundled Place',
         name_also: '',
+        exclusions: 'Bundled Place false-positive',
         en: 'Bundled Place',
         lat: '31.7',
         lng: '35.2',
@@ -3994,6 +4020,7 @@ test('bundled location snapshot maps entries before live synchronization', async
     assert.equal(locations.length, 1);
     assert.equal(locations[0].id, 7);
     assert.deepEqual(Array.from(locations[0].pos), [31.7, 35.2]);
+    assert.equal(locations[0].exclusions, 'Bundled Place false-positive');
     assert.equal(locations[0].verse.ref, 'Genesis 1:1');
     assert.equal(locations[0].verse_confirm, '創世記10:10');
     assert.throws(
@@ -4309,6 +4336,94 @@ test('Bible matcher index compiles literal aliases and caches by source arrays',
     assert.notEqual(sandbox.testGetBibleLinkSearchIndex(), firstIndex);
 });
 
+test('location exclusions suppress only matching verse occurrences', async () => {
+    const hyperlinks = [];
+    const rows = [];
+    const textSpans = [];
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: {
+            readyState: 'loading',
+            body: { appendChild() {} },
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll(selector) {
+                if (selector === '.verse-row') return rows;
+                if (selector === '.bible-hyperlink') return hyperlinks;
+                return [];
+            },
+            createDocumentFragment() {
+                return {
+                    children: [],
+                    appendChild(child) { this.children.push(child); }
+                };
+            },
+            createElement() {
+                const classes = new Set();
+                const element = {
+                    dataset: {},
+                    classList: {
+                        add(...names) { names.forEach(name => classes.add(name)); },
+                        contains(name) { return classes.has(name); }
+                    },
+                    addEventListener() {}
+                };
+                hyperlinks.push(element);
+                return element;
+            },
+            createTextNode(textContent) { return { nodeType: 3, textContent }; }
+        }
+    };
+    const makeVerseRow = (verseNumber, text) => {
+        const textSpan = {
+            textContent: text,
+            children: [],
+            querySelector() { return null; },
+            replaceChildren(fragment) { this.children = fragment.children; }
+        };
+        textSpans.push(textSpan);
+        const row = {
+            className: `verse-row verse-line-${verseNumber}`,
+            parentElement: { querySelectorAll: () => rows },
+            querySelector(selector) {
+                return selector === '.text-stone-800' ? textSpan : null;
+            }
+        };
+        rows.push(row);
+        return row;
+    };
+    makeVerseRow(1, 'Sela Petra');
+    makeVerseRow(2, 'Sela');
+
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        bibleFamilyTree = [];
+        bibleLocations = [{
+            name: 'Sela',
+            en: 'Sela',
+            exclusions: 'Sela Petra'
+        }];
+        bibleHighlightModes = new Set(['locations']);
+        globalThis.testProcessBibleLinks = processBibleLinks;`,
+        sandbox
+    );
+
+    await sandbox.testProcessBibleLinks();
+
+    const locationLinks = span => span.children.filter(child =>
+        child.classList?.contains('location-link')
+    );
+    assert.equal(locationLinks(textSpans[0]).length, 0);
+    assert.equal(textSpans[0].children.map(child => child.textContent).join(''), 'Sela Petra');
+    assert.equal(locationLinks(textSpans[1]).length, 1);
+    assert.equal(locationLinks(textSpans[1])[0].textContent, 'Sela');
+});
+
 test('Bible matcher enforces Han word boundaries and confirms ambiguous English aliases across translations', () => {
     const sandbox = {
         console,
@@ -4432,7 +4547,7 @@ test('single-character Han aliases require matching anchor aliases and aligned v
         olderSiblings: [],
         youngerSiblings: []
     }], [
-        { name: '但', en: 'Dan', name_also: '但支派, Tribe of Dan', exclusions: '但', verse_confirm: '創世記1:1' },
+        { name: '但', en: 'Dan', name_also: '但支派, Tribe of Dan', exclusions: '但是,但有,但願,不但', verse_confirm: '創世記1:1' },
         { name: '耶路撒冷', en: 'Jerusalem', name_also: 'Old City, Yerushalayim' }
     ]);
     const danPerson = index.people.find(person => person.name === '但');
@@ -4480,6 +4595,8 @@ test('single-character Han aliases require matching anchor aliases and aligned v
     assert.equal(sandbox.testAreVerseCountsAligned(cuvGenesis5Chapter.length, kjvGenesis5Chapter), true);
     assert.equal(sandbox.testIsAliasConfirmed(shemAliasConfirmation, kjvGenesis5Chapter[31], true), true);
     assert.equal(danAlias.requiresCrossVersionConfirmation, true);
+    assert.ok(danAlias.confirmedVerses.has('創世記1:1'));
+    assert.equal(jerusalemAlias.confirmedVerses, null, 'blank location verse_confirm must not restrict matching');
     for (const alias of [danAlias, personAliasConfirmation]) {
         assert.equal(sandbox.testIsAliasConfirmed(alias, 'The tribe of Dan settled there.', true), true);
         assert.equal(sandbox.testIsAliasConfirmed(alias, 'Daniel went there.', true), false);
@@ -4489,7 +4606,7 @@ test('single-character Han aliases require matching anchor aliases and aligned v
     }
     assert.equal(sandbox.testIsAliasConfirmed(jerusalemAlias, undefined, false), true);
     assert.ok(index.locations.some(alias => alias.name === 'Old City'));
-    assert.equal(Object.hasOwn(danAlias, 'exclusions'), false);
+    assert.deepEqual(Array.from(danAlias.exclusions), ['但是', '但有', '但願', '不但']);
     assert.equal(Object.hasOwn(danAlias, 'originalLoc'), false);
     assert.equal(Object.hasOwn(danPerson, 'exclusions'), false);
     assert.equal(sandbox.testAreVerseCountsAligned(42, Array(42)), true);
@@ -4594,9 +4711,94 @@ test('duplicate single-Han person aliases resolve to the unique aligned English 
     assert.equal(personAlias.entries.find(entry => entry.otNtType === 'OT').personID, 'Shaul001');
     assert.equal(confirmEntry(personAlias.entries.find(entry => entry.personID === 'Shaul001')), false);
     assert.equal(
-        sandbox.testSelectPersonEntryForVerse(personAlias, '撒母耳記上22:21', 'OT', confirmEntry).personID,
+        sandbox.testSelectPersonEntryForVerse(personAlias, '撒母耳記上22:21', 'OT', confirmEntry).entry.personID,
         'Saul001'
     );
+});
+
+test('person verse_confirm selects exact people, falls back to the blank primary, and exposes ambiguous confirmations', () => {
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: { readyState: 'loading', addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        globalThis.testBuildBibleLinkSearchIndex = buildBibleLinkSearchIndex;
+        globalThis.testSelectPersonEntryForVerse = selectPersonEntryForVerse;`,
+        sandbox
+    );
+    const alias = sandbox.testBuildBibleLinkSearchIndex([
+        {
+            personID: 'Other001',
+            name: '撒迦利亞',
+            en: 'Zechariah',
+            verse_ref: '撒迦利亞書1:1',
+            verse_confirm: '',
+            OT_NT: 'OT'
+        },
+        {
+            personID: 'Primary001',
+            name: '撒迦利亞',
+            en: 'Zechariah',
+            verse_ref: '撒迦利亞書1:1',
+            verse_confirm: '',
+            Main: 'Y',
+            OT_NT: 'OT'
+        },
+        {
+            personID: 'Prophet001',
+            name: '撒迦利亞',
+            en: 'Zechariah',
+            verse_ref: '撒迦利亞書1:1',
+            verse_confirm: '撒迦利亞書1:1',
+            OT_NT: 'OT'
+        },
+        {
+            personID: 'Priest001',
+            name: '撒迦利亞',
+            en: 'Zechariah',
+            verse_ref: '歷代志下24:20',
+            verse_confirm: '馬太福音23:35',
+            OT_NT: 'OT'
+        },
+        {
+            personID: 'AnotherConfirmed001',
+            name: '撒迦利亞',
+            en: 'Zechariah',
+            verse_ref: '撒迦利亞書1:1',
+            verse_confirm: '馬太福音23:35',
+            OT_NT: 'OT'
+        },
+        {
+            personID: 'NoConfirmation001',
+            name: '撒迦利亞',
+            en: 'Zechariah',
+            verse_ref: '撒迦利亞書1:1',
+            verse_confirm: '無',
+            OT_NT: 'OT'
+        }
+    ], []).people.find(person => person.name === '撒迦利亞');
+    const isConfirmed = () => true;
+
+    const exact = sandbox.testSelectPersonEntryForVerse(alias, '撒迦利亞書1:1', 'OT', isConfirmed);
+    assert.equal(exact.entry.personID, 'Prophet001');
+    assert.deepEqual(Array.from(exact.ambiguousEntries, entry => entry.personID), []);
+
+    const ambiguous = sandbox.testSelectPersonEntryForVerse(alias, '馬太福音23:35', 'NT', isConfirmed);
+    assert.equal(ambiguous.entry, null);
+    assert.deepEqual(
+        Array.from(ambiguous.ambiguousEntries, entry => entry.personID),
+        ['Priest001', 'AnotherConfirmed001']
+    );
+
+    const fallback = sandbox.testSelectPersonEntryForVerse(alias, '約翰福音3:16', 'NT', isConfirmed);
+    assert.equal(fallback.entry.personID, 'Primary001');
+    assert.deepEqual(Array.from(fallback.ambiguousEntries, entry => entry.personID), []);
 });
 
 test('unaligned Bible chapter warnings are emitted once per chapter', () => {
@@ -5114,6 +5316,7 @@ test('pulling, dragging, or wheeling at the final verse completes the chapter an
         classList: {
             add(...names) { names.forEach(name => classes.add(name)); },
             remove(...names) { names.forEach(name => classes.delete(name)); },
+            contains(name) { return classes.has(name); },
             toggle(name, force) {
                 if (force) classes.add(name);
                 else classes.delete(name);
@@ -5478,6 +5681,104 @@ test('family nodes open first appearance on double click and mobile double tap',
     assert.deepEqual(openedReferences, ['創世記 5:32', '創世記 5:32', '創世記 5:32']);
 });
 
+test('parallel genealogy person cards link to the matching row in the other genealogy', () => {
+    const navigation = [];
+    const centeredPeople = [];
+    const createNode = () => ({
+        style: {},
+        children: [],
+        listeners: {},
+        classList: { add() {}, remove() {}, contains() { return false; } },
+        addEventListener(type, listener) { this.listeners[type] = listener; },
+        setAttribute() {},
+        querySelector() { return null; },
+        appendChild(child) { this.children.push(child); }
+    });
+    const sandbox = {
+        console,
+        window: {
+            addEventListener() {},
+            escapeHTML: value => String(value ?? ''),
+            requestAnimationFrame: callback => callback()
+        },
+        document: {
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll() { return []; },
+            createElement: createNode
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/family.js')}
+        globalThis.testBuildFamilyDataMap = buildFamilyDataMap;
+        globalThis.testCreateMainNode = createMainNode;
+        globalThis.testCreateSiblingBranch = createSiblingBranch;
+        globalThis.testGetSamePersonLinkTarget = getSamePersonLinkTarget;
+        globalThis.testSetSamePersonLinkCallbacks = (setGenealogy, centerPerson) => {
+            setFamilyGenealogy = setGenealogy;
+            resetToAdam = centerPerson;
+        };`,
+        sandbox
+    );
+    const rows = Papa.parse(readProjectFile('public/data/family.csv'), {
+        header: true,
+        skipEmptyLines: 'greedy'
+    }).data;
+    const matthewTree = sandbox.testBuildFamilyDataMap(rows, 'matthew');
+    const joseph = matthewTree.find(person => person.PersonID === 'Joseph003');
+    const target = sandbox.testGetSamePersonLinkTarget(joseph);
+    const card = sandbox.testCreateMainNode(joseph, 36);
+    const link = card.children.find(child => child.className === 'same-person-link hide-on-zoom');
+    const siblingBranch = sandbox.testCreateSiblingBranch({
+        ...joseph,
+        personID: joseph.PersonID,
+        name: joseph.Name,
+        children: []
+    });
+    const siblingCard = siblingBranch.children[0];
+    const siblingLink = siblingCard.children.find(
+        child => child.className === 'same-person-link hide-on-zoom'
+    );
+    const rowByID = new Map(rows.map(row => [row.PersonID, row]));
+    [
+        ['Joseph003', 'Joseph004', 'luke'],
+        ['Zorobabel001', 'Zerubbabel001', 'luke'],
+        ['Salathiel001', 'Shealtiel001', 'luke']
+    ].forEach(([personID, targetID, genealogy]) => {
+        const pairTarget = sandbox.testGetSamePersonLinkTarget(rowByID.get(personID));
+        assert.deepEqual(JSON.parse(JSON.stringify(pairTarget)), {
+            personID: targetID,
+            genealogy,
+            name: rowByID.get(targetID).Name
+        });
+        const reciprocalTarget = sandbox.testGetSamePersonLinkTarget(rowByID.get(targetID));
+        assert.equal(reciprocalTarget.personID, personID);
+    });
+    sandbox.testSetSamePersonLinkCallbacks(
+        genealogy => navigation.push(genealogy),
+        personID => centeredPeople.push(personID)
+    );
+
+    assert.deepEqual(JSON.parse(JSON.stringify(target)), {
+        personID: 'Joseph004',
+        genealogy: 'luke',
+        name: '約瑟'
+    });
+    assert.equal(link.textContent, '同一人（另一家譜）');
+    assert.equal(siblingLink.textContent, '同一人（另一家譜）');
+    let defaultPrevented = false;
+    let propagationStopped = false;
+    link.listeners.click({
+        preventDefault() { defaultPrevented = true; },
+        stopPropagation() { propagationStopped = true; }
+    });
+    assert.deepEqual(navigation, ['luke']);
+    assert.deepEqual(centeredPeople, ['Joseph004']);
+    assert.equal(defaultPrevented, true);
+    assert.equal(propagationStopped, true);
+});
+
 test('family genealogy views select separate Luke and Matthew lines and reset Matthew to Abraham', () => {
     const sandbox = {
         window: { addEventListener() {} },
@@ -5491,6 +5792,7 @@ test('family genealogy views select separate Luke and Matthew lines and reset Ma
     vm.runInContext(
         `${readProjectFile('src/family.js')}
         globalThis.testBuildFamilyDataMap = buildFamilyDataMap;
+        globalThis.testGetPersonGeneration = getPersonGeneration;
         globalThis.testSetFamilyGenealogy = setFamilyGenealogy;`,
         sandbox
     );
@@ -5537,6 +5839,57 @@ test('family genealogy views select separate Luke and Matthew lines and reset Ma
 
     const bibleSource = readProjectFile('src/bible.js');
     assert.match(bibleSource, /changeMode\('family', undefined, \{ familyGenealogy: 'luke' \}\)/);
+});
+
+test('Matthew genealogy ordering and generation labels use Matthew_Generation', () => {
+    const sandbox = {
+        window: { addEventListener() {} },
+        document: {
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll() { return []; }
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/family.js')}
+        globalThis.testBuildFamilyDataMap = buildFamilyDataMap;
+        globalThis.testGetPersonGeneration = getPersonGeneration;`,
+        sandbox
+    );
+    const rows = [
+        { PersonID: 'First001', Name: '甲', Main: 'Y', Main_Matthew: 'Y', Generation: '30', Matthew_Generation: '21' },
+        { PersonID: 'Second001', Name: '乙', Main: 'Y', Main_Matthew: 'Y', Generation: '20', Matthew_Generation: '34' },
+        { PersonID: 'Third001', Name: '丙', Main: 'Y', Main_Matthew: 'Y', Generation: '10', Matthew_Generation: '35' }
+    ];
+
+    assert.deepEqual(
+        Array.from(sandbox.testBuildFamilyDataMap(rows, 'matthew'), person => person.personID),
+        ['First001', 'Second001', 'Third001']
+    );
+    assert.equal(sandbox.testGetPersonGeneration({ Generation: '30', Matthew_Generation: '21' }), 21);
+    sandbox.testBuildFamilyDataMap(rows, 'luke');
+    assert.equal(sandbox.testGetPersonGeneration({ Generation: '30', Matthew_Generation: '21' }), 30);
+});
+
+test('combined Group values map each role token to its lifespan filter', () => {
+    const sandbox = {
+        window: { addEventListener() {} },
+        document: { addEventListener() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/family.js')}
+        globalThis.testGetLifespanRoleGroups = getLifespanRoleGroups;`,
+        sandbox
+    );
+
+    const groups = sandbox.testGetLifespanRoleGroups(
+        { Group: '彌賽亞主軸, 南國猶大王' },
+        null,
+        new Map()
+    );
+    assert.deepEqual(Array.from(groups), ['messiah', 'kings']);
 });
 
 test('mobile lifespan legend is compact and draggable to the two bottom corners', () => {
@@ -6317,7 +6670,7 @@ test('map type control disables unavailable sources and starts collapsed in the 
     assert.match(styles, /\.map-enter-zion-btn\s*\{[^}]*z-index:\s*1101;/s);
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
     assert.match(mobileStyles, /\.leaflet-control-attribution\s*\{[^}]*font-size:\s*8px;[^}]*white-space:\s*nowrap;/s);
-    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*calc\(0\.65rem \+ 19px \+ env\(safe-area-inset-bottom\)\)\s*!important;/s);
+    assert.match(mobileStyles, /\.map-type-control\s*\{[^}]*margin-bottom:\s*calc\(0\.65rem \+ 1\.875dvh \+ env\(safe-area-inset-bottom\)\)\s*!important;/s);
     assert.match(mobileStyles, /\.map-type-control__toggle\s*\{[^}]*width:\s*3\.5rem;[^}]*height:\s*3\.5rem;[^}]*border-radius:\s*50%;/s);
 
     const selectStart = main.indexOf('function getMapTypeLayer(type)');
@@ -6570,11 +6923,13 @@ test('mobile journey menu scrolls within the main menu panel and reopens at the 
     const main = readProjectFile('src/main.js');
     const styles = readProjectFile('src/styles/main.css');
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
+    const baseMenuStyles = styles.slice(0, styles.indexOf('@media (max-width: 767px)'));
 
     assert.match(main, /if \(menuDropdown\.classList\.contains\('hidden'\)\) resetMenu\(\);/);
-    assert.match(mobileStyles, /#menuDropdown:not\(\.hidden\)\s*\{[^}]*height:\s*min\(80vh,\s*37rem\);[^}]*height:\s*min\(80dvh,\s*37rem\);/s);
-    assert.match(mobileStyles, /#menuContent\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s);
-    assert.match(mobileStyles, /#journeySubList:not\(\.hidden\)\s*\{[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/s);
+    assert.match(baseMenuStyles, /#menuDropdown:not\(\.hidden\)\s*\{[^}]*height:\s*min\(80vh,\s*37rem\);/s);
+    assert.match(mobileStyles, /#menuDropdown:not\(\.hidden\)\s*\{[^}]*height:\s*min\(80dvh,\s*37rem\);/s);
+    assert.match(baseMenuStyles, /#menuContent\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s);
+    assert.match(baseMenuStyles, /#journeySubList:not\(\.hidden\)\s*\{[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/s);
 });
 
 test('mobile biography and Bible controls share responsive styling', () => {
@@ -6632,6 +6987,33 @@ test('mobile Zion panels and System settings use the dock-clearing window layout
     assert.match(mobileStyles, /body\.progress-active \.app-settings-dialog\s*\{[^}]*top:\s*calc\(0\.5rem \+ env\(safe-area-inset-top\)\);[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
     assert.match(mobileStyles, /#zionPanelBibleQuiz \.progress-minigame-tabs\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*margin:\s*0\.45rem 0;/s);
     assert.match(mobileStyles, /#zionPanelBibleQuiz \.zion-panel-body\s*\{[^}]*gap:\s*0\.6rem;[^}]*padding:\s*0\.65rem 0\.8rem;/s);
+});
+
+test('Story Mode offers one playable story and five locked illustrated previews', () => {
+    const styles = readProjectFile('src/styles/main.css');
+    const previewPath = path.join(projectRoot, 'public', 'assets', 'maps', 'story-preview-atlas.webp');
+    assert.ok(fs.existsSync(previewPath), 'the story preview image atlas should be published');
+
+    for (const file of ['index.html', 'public/index.html']) {
+        const html = readProjectFile(file);
+        const start = html.indexOf('<div id="zionStoryMode">');
+        const end = html.indexOf('<section id="zionExodusCampaign"', start);
+        assert.ok(start >= 0 && end > start, `${file} should contain the Story Mode selector`);
+        const story = html.slice(start, end);
+        const stages = [...story.matchAll(/data-story-stage="([^"]+)"/g)].map(match => match[1]);
+        assert.deepEqual(stages, ['exodus', 'jericho', 'david-goliath', 'jonah', 'daniel', 'calming-storm']);
+        assert.equal((story.match(/class="zion-story-card is-locked"/g) || []).length, 5);
+        assert.equal((story.match(/class="zion-story-card is-unlocked"/g) || []).length, 1);
+        assert.equal((story.match(/<button[^>]*disabled[^>]*>尚未開放<\/button>/g) || []).length, 5);
+        assert.match(story, /id="zionCampaignLaunch"[^>]*>進入戰役<\/button>/);
+        assert.equal((story.match(/class="zion-story-preview"/g) || []).length, 6);
+        const starPreviews = [...story.matchAll(/<details class="zion-story-star-preview">([\s\S]*?)<\/details>/g)];
+        assert.equal(starPreviews.length, 6, 'every story chapter should preview its three star missions');
+        assert.ok(starPreviews.every(([, missions]) => (missions.match(/<li>/g) || []).length === 3));
+    }
+
+    assert.match(styles, /\.zion-story-preview\s*\{[^}]*background-image:\s*url\('\/assets\/maps\/story-preview-atlas\.webp'\);[^}]*background-size:\s*300% 200%;/s);
+    assert.match(styles, /\.zion-story-grid\s*\{\s*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/s);
 });
 
 test('Story Mode fills the screen while keeping the original sidebar tabs', () => {
@@ -6880,7 +7262,7 @@ test('Bible chat launcher can be dragged, clamped to the viewport, and persisted
     assert.match(styles, /@media \(min-width:\s*481px\)\s*\{[^}]*\.bible-chat-widget:not\(\.is-panel-left\) \.bible-chat-panel\s*\{[^}]*right:\s*calc\(100% \+ 0\.5rem\);/s);
     assert.match(styles, /@media \(min-width:\s*481px\)\s*\{[\s\S]*?\.bible-chat-widget\.is-panel-left \.bible-chat-panel\s*\{[^}]*left:\s*calc\(100% \+ 0\.5rem\);/s);
     assert.match(styles, /@media \(min-width:\s*761px\)\s*\{[^}]*\.bible-chat-panel,\s*\.bible-chat-panel\[hidden\]\s*\{[^}]*width:\s*min\(31\.2rem,\s*calc\(100vw - 6rem\)\);/s);
-    assert.match(styles, /@media \(max-width:\s*760px\) \{[\s\S]*?\.bible-chat-widget\s*\{[^}]*right:\s*0\.65rem;[^}]*bottom:\s*calc\(0\.65rem \+ 15px \+ env\(safe-area-inset-bottom\)\);[\s\S]*?body\.progress-active \.bible-chat-widget\s*\{[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
+    assert.match(styles, /@media \(max-width:\s*760px\) \{[\s\S]*?\.bible-chat-widget\s*\{[^}]*right:\s*0\.65rem;[^}]*bottom:\s*calc\(0\.65rem \+ 1\.875dvh \+ env\(safe-area-inset-bottom\)\);[\s\S]*?body\.progress-active \.bible-chat-widget\s*\{[^}]*bottom:\s*calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\);/s);
 
     const positionStart = chatbot.indexOf('function positionChatPanel(');
     const positionEnd = chatbot.indexOf('\nfunction initializeBibleChatbot', positionStart);
@@ -7710,7 +8092,7 @@ test('standardized 4-button entity action popup enforces family.csv rules and wi
     assert.match(chatbotSource.slice(appendChatStart, appendAiChatStart), /window\.linkBibleEntitiesInElement\(message, closeChatPanelForLink\)/);
     assert.match(chatbotSource.slice(appendAiChatStart), /window\.linkBibleEntitiesInElement\(message, closeChatPanelForLink\)/);
     assert.match(bibleSource, /function bindBibleLinkEvents\(root = document, beforeLinkAction\)/);
-    assert.match(bibleSource, /bindBibleLinkEvents\(containerEl\);/);
+    assert.match(bibleSource, /bindBibleLinkEvents\(containerEl,\s*beforeLinkAction\);/);
 });
 
 test('voice recognition helpers provide iPhone guidance and rebuild transcripts without duplicating iOS interim results', () => {

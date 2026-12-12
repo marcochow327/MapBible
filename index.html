@@ -568,13 +568,97 @@
         </header>
         <div id="progressMiniGamesCard" class="zion-panel-body">
             <div id="zionStoryMode">
-                <div class="zion-campaign-launch-card">
-                    <div>
-                        <strong>⚔️ 出埃及記戰役：過紅海</strong>
-                        <p>帶領摩西與以色列民穿越紅海，沿途重溫出埃及記的地點與經文。</p>
-                    </div>
-                    <button id="zionCampaignLaunch" type="button" class="progress-minigame-next">進入戰役</button>
-                    <p id="zionCampaignLoadStatus" role="status" aria-live="polite" hidden></p>
+                <h3 class="zion-story-heading">選擇故事章節</h3>
+                <div class="zion-story-grid" role="list" aria-label="故事章節">
+                    <article class="zion-story-card is-unlocked" role="listitem" data-story-stage="exodus">
+                        <div class="zion-story-preview" style="--story-preview-position: 0% 0%" role="img" aria-label="摩西帶領以色列民穿越分開的紅海"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status is-available">第一章 · 現正開放</span>
+                            <h4>出埃及記：過紅海</h4>
+                            <p>帶領摩西與以色列民穿越紅海，沿途重溫出埃及記的地點與經文。</p>
+                            <span class="zion-story-reference">出埃及記 12–15 章</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務</summary>
+                                <ol>
+                                    <li>三隊百姓全部存活，且結束時各隊體力至少 70%。</li>
+                                    <li>讓 12 名埃及士兵全部出現並擊退／淹沒。</li>
+                                    <li>在第 25 回合或之前完成戰役。</li>
+                                </ol>
+                            </details>
+                            <button id="zionCampaignLaunch" type="button" class="progress-minigame-next">進入戰役</button>
+                            <p id="zionCampaignLoadStatus" role="status" aria-live="polite" hidden></p>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="jericho" aria-label="第二章 約書亞記：耶利哥城，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 50% 0%" role="img" aria-label="以色列人繞行耶利哥城"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第二章 · 尚未開放</span>
+                            <h4>約書亞記：耶利哥城</h4>
+                            <p>帶領隊伍繞行城牆，迎接耶利哥城門開啟的時刻。</p>
+                            <span class="zion-story-reference">約書亞記 6:1–20</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>全隊存活並保持至少 70% 體力。</li><li>完成繞城並突破城門防線。</li><li>在 12 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="david-goliath" aria-label="第三章 撒母耳記上：大衛迎戰歌利亞，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 100% 0%" role="img" aria-label="大衛在山谷中迎戰歌利亞"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第三章 · 尚未開放</span>
+                            <h4>撒母耳記上：大衛迎戰歌利亞</h4>
+                            <p>在以拉谷面對巨人歌利亞，以勇氣和信靠迎接挑戰。</p>
+                            <span class="zion-story-reference">撒母耳記上 17:1–50</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>大衛存活並以至少 70% 體力完成戰役。</li><li>以投石擊敗歌利亞。</li><li>在 10 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="jonah" aria-label="第四章 約拿書：風暴與大魚，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 0% 100%" role="img" aria-label="約拿與海上的大魚和風暴"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第四章 · 尚未開放</span>
+                            <h4>約拿書：風暴與大魚</h4>
+                            <p>在風暴中經歷逃避、拯救與重新回應呼召。</p>
+                            <span class="zion-story-reference">約拿書 1:1–17</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>全體船員存活並保持至少 70% 體力。</li><li>平安度過風暴並完成約拿的使命。</li><li>在 15 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="daniel" aria-label="第五章 但以理書：獅子坑中的信心，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 50% 100%" role="img" aria-label="但以理在獅子坑中平靜禱告"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第五章 · 尚未開放</span>
+                            <h4>但以理書：獅子坑中的信心</h4>
+                            <p>在獅子坑中持守信仰，等待拯救來到。</p>
+                            <span class="zion-story-reference">但以理書 6:10–23</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>但以理存活並以至少 70% 體力完成戰役。</li><li>不傷害獅子，等待拯救並完成事件。</li><li>在 10 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="calming-storm" aria-label="第六章 馬可福音：平靜風浪，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 100% 100%" role="img" aria-label="耶穌在船上平靜風浪"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第六章 · 尚未開放</span>
+                            <h4>馬可福音：平靜風浪</h4>
+                            <p>與門徒一同面對暴風，在恐懼中學習信靠。</p>
+                            <span class="zion-story-reference">馬可福音 4:35–41</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol><li>所有門徒存活並保持至少 70% 體力。</li><li>平息風浪，確保無人落水。</li><li>在 10 回合內完成戰役。</li></ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
                 </div>
             </div>
             <section id="zionExodusCampaign" class="zion-exodus-game" aria-label="過紅海回合制戰役" hidden></section>
@@ -904,6 +988,7 @@
                 <li>線上衛星圖磚：<a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" target="_blank" rel="noopener noreferrer">Esri World Imagery</a>；來源包括 Esri、Vantor、Earthstar Geographics 及 GIS User Community，精簡署名仍顯示於地圖上。</li>
                 <li>離線衛星影像：<a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener noreferrer">NASA GIBS</a> MODIS Terra Corrected Reflectance (True Color)，使用 2026-11-20 快照。</li>
                 <li>古代歷史疆界：<a href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC 政治疆界資料</a>採 ODbL 1.0，依 Talbert 編《Barrington Atlas of the Greek and Roman World》(2000) 並經 AWMC 修訂。</li>
+                <li>部分古代疆界改繪自 <a href="https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/04b4e06bb4cce4f4834a057efbd23d4453619256/cliopatria.geojson.zip" target="_blank" rel="noopener noreferrer">Cliopatria（Seshat Global History Databank）</a>，採 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>；幾何曾依本專案用途調整，並修整至與鄰接勢力共界。個別來源見 Geo 工作表的 `Reference` 欄。</li>
                 <li><a href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a>資料預設為 CC0，個別圖徵的 license 標籤優先。使用腓尼基 <a href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a>（Woolmer 與 Markoe，2017）、新亞述 <a href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a>、<a href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a>（van de Mieroop，2005；後者另參 Karen Radner，UCL，2012），以及阿爾扎瓦 <a href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a>（van de Mieroop，2004）。</li>
                 <li>敘利亞與埃及行省圖徵分別見 OHM <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a>、<a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>；兩者未附歷史文獻來源，地圖中標示為較低可信度。完整來源審查與未採用候選資料見 <code>docs/1. geo.md</code>。</li>
                 <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>；本專案採用 Wikidata 來源的座標，資料集採 CC BY 4.0。</li>
@@ -920,6 +1005,7 @@
                 <li>Online satellite tiles: <a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" target="_blank" rel="noopener noreferrer">Esri World Imagery</a>; sources include Esri, Vantor, Earthstar Geographics, and the GIS User Community. The concise credit remains on the map.</li>
                 <li>Offline satellite imagery: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener noreferrer">NASA GIBS</a> MODIS Terra Corrected Reflectance (True Color), using the 2026-11-20 snapshot.</li>
                 <li>Ancient boundaries: the <a href="https://github.com/AWMC/geodata/tree/7ecf8bccea2efe1e1e9df2daf6001942de73fb87/Cultural-Data/political_shading" target="_blank" rel="noopener noreferrer">AWMC political-shading data</a> is ODbL 1.0, based on Talbert, ed., <i>Barrington Atlas of the Greek and Roman World</i> (2000), with AWMC modifications.</li>
+                <li>Some ancient boundaries are adapted from <a href="https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/04b4e06bb4cce4f4834a057efbd23d4453619256/cliopatria.geojson.zip" target="_blank" rel="noopener noreferrer">Cliopatria (Seshat Global History Databank)</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. The geometries were modified for this project, including trimming to shared borders with neighboring factions. Feature-level sources are listed in the Geo sheet's `Reference` column.</li>
                 <li><a href="https://www.openhistoricalmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenHistoricalMap</a> data is CC0 by default; feature-level license tags take precedence. Used Phoenicia <a href="https://www.openhistoricalmap.org/relation/2854667" target="_blank" rel="noopener noreferrer">2854667</a> (Woolmer and Markoe, 2017), Neo-Assyria <a href="https://www.openhistoricalmap.org/relation/2854737" target="_blank" rel="noopener noreferrer">2854737</a> and <a href="https://www.openhistoricalmap.org/relation/2854811" target="_blank" rel="noopener noreferrer">2854811</a> (van de Mieroop, 2005; the latter also cites Karen Radner, UCL, 2012), and Arzawa <a href="https://www.openhistoricalmap.org/relation/2852968" target="_blank" rel="noopener noreferrer">2852968</a> (van de Mieroop, 2004).</li>
                 <li>The Syria and Egypt province features are OHM relations <a href="https://www.openhistoricalmap.org/relation/2849556" target="_blank" rel="noopener noreferrer">2849556</a> and <a href="https://www.openhistoricalmap.org/relation/2849193" target="_blank" rel="noopener noreferrer">2849193</a>; neither includes a historical bibliography, so both are marked lower-confidence. See <code>docs/1. geo.md</code> for the full source review and rejected candidates.</li>
                 <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>; this project uses Wikidata-sourced coordinates. The dataset is licensed CC BY 4.0.</li>

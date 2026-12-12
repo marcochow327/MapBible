@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     advanceEnemyPhase, attack, attackRange, beginEnemyPhase, budget, canUse, createBattle,
-    dangerRange, endPlayerTurn, findPaths, hasAvailableAction, move, movementRange,
+    dangerRange, endPlayerTurn, findPaths, getExodusStarResults, hasAvailableAction, move, movementRange,
     movementSupplyCost, resolveEnemyPhase, respond, SUPPLY_MAX, useRoleSkill, useSkill, wait
 } from '../src/exodus/battle.ts';
 import {
-    CORRIDOR_WIDTH, EAST_SHORE_TILES, FAR_SHORE, HEIGHT, MAX_TURNS, SHORE, SINAI, START, WIDTH,
+    CORRIDOR_WIDTH, EAST_SHORE_TILES, FAR_SHORE, HEIGHT, MARAH, MAX_TURNS, SHORE, SINAI, START, WIDTH,
     atSinai,
-    key, terrainAt
+    key, neighbors, terrainAt, terrainInfo
 } from '../src/exodus/mapData.ts';
 import { affinity, isEnemy, makeUnit, movementCost } from '../src/exodus/units.ts';
 import { exportTerrain } from '../src/exodus/terrainPainter.ts';
@@ -47,6 +47,31 @@ test('stage one starts with Moses, Aaron, Miriam and three separate Israelite un
         ['moses', 'aaron', 'miriam', 'civilian', 'civilian', 'civilian']);
     assert.equal(new Set(battle.units.map(key)).size, 6);
     assert.equal(atSinai({ x: SINAI.x + 2, y: SINAI.y }), true);
+});
+
+test('Exodus stars require the three escort-health, full-enemy, and turn-limit goals on victory', () => {
+    const battle = createBattle();
+    battle.outcome = 'won';
+    battle.turn = 25;
+    battle.spawned = 12;
+    battle.enemies.length = 0;
+    battle.units.filter(unit => unit.role === 'civilian').forEach(unit => { unit.hp = 56; });
+    assert.deepEqual(getExodusStarResults(battle).map(star => star.earned), [true, true, true]);
+
+    battle.units.find(unit => unit.role === 'civilian').hp = 55;
+    battle.spawned = 11;
+    battle.turn = 26;
+    assert.deepEqual(getExodusStarResults(battle).map(star => star.earned), [false, false, false]);
+
+    battle.units.filter(unit => unit.role === 'civilian').forEach(unit => { unit.hp = 56; });
+    battle.spawned = 12;
+    battle.turn = 25;
+    battle.enemies.push(makeUnit('remaining-enemy', '追兵', 'egyptian-foot', { x: 1, y: 1 }));
+    assert.equal(getExodusStarResults(battle)[1].earned, false);
+
+    battle.enemies.length = 0;
+    battle.outcome = 'lost';
+    assert.deepEqual(getExodusStarResults(battle).map(star => star.earned), [false, false, false]);
 });
 
 test('weighted movement cannot traverse occupied, impassable or out-of-bounds tiles', () => {
@@ -325,4 +350,30 @@ test('a fallen escort unit or the end of turn 40 ends the mission', () => {
     assert.equal(timed.turn, MAX_TURNS);
     assert.equal(timed.outcome, 'lost');
     assert.match(timed.status, /第 40 回合/);
+});
+
+test('wilderness outcrops block movement but keep the route to Sinai connected', () => {
+    let outcrops = 0;
+    for (let y = 0; y < HEIGHT; y++) {
+        for (let x = 0; x < WIDTH; x++) {
+            if (terrainAt({ x, y }) === 'outcrop') outcrops++;
+        }
+    }
+    assert.ok(outcrops >= 40, `expected at least 40 outcrops, got ${outcrops}`);
+    assert.equal(movementCost(makeUnit('t', 't', 'civilian', START), 'outcrop'), Infinity);
+
+    const visited = new Set([key(START)]);
+    const queue = [START];
+    while (queue.length > 0) {
+        const current = queue.shift();
+        for (const next of neighbors(current)) {
+            const idx = key(next);
+            if (visited.has(idx)) continue;
+            if (!Number.isFinite(terrainInfo[terrainAt(next, true)].cost)) continue;
+            visited.add(idx);
+            queue.push(next);
+        }
+    }
+    assert.ok(visited.has(key(MARAH)), 'route from START to MARAH should remain connected');
+    assert.ok(visited.has(key(SINAI)), 'route from START to SINAI should remain connected');
 });

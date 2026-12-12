@@ -760,6 +760,7 @@ function mapLocationRows(rows) {
             id: parseInt(row.id),
             name: row.name,
             name_also: row.name_also || '',
+            exclusions: row.exclusions || '',
             verse_confirm: row.verse_confirm || '',
             en: row.en,
             pos: [latitude, longitude],

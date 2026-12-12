@@ -217,6 +217,9 @@ export function loadBattleSprites() {
       if (result.status === 'fulfilled') sprites[roles[i]] = result.value;
       else console.warn(`無法烘焙戰役部隊圖像：${roles[i]}`, result.reason);
     });
+    if (import.meta.env.DEV) {
+      (window as Window & { __exodusSprites?: Partial<Record<Role, SpriteFrames>> }).__exodusSprites = sprites;
+    }
     return sprites;
   })().catch((error) => {
     console.error('無法載入精靈圖烘焙程式。', error);

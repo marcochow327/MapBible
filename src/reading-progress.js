@@ -2898,9 +2898,15 @@ function renderAchievements() {
         seal.className = 'progress-achievement-seal';
         seal.textContent = isUnlocked ? achievement.icon : '🔒';
 
-        const reference = document.createElement('span');
+        const reference = document.createElement('button');
+        reference.type = 'button';
         reference.className = 'progress-achievement-reference';
         reference.textContent = `${achievement.book} ${achievement.range}`;
+        reference.setAttribute('aria-label', `開啟${achievement.book} ${achievement.range}`);
+        const startReference = achievement.range.split(/[–—-]/u)[0].trim();
+        reference.addEventListener('click', () => {
+            window.openBibleWithVerse(`${achievement.book} ${startReference}`);
+        });
 
         const title = document.createElement('h3');
         title.textContent = achievement.title;

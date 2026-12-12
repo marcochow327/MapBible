@@ -40,6 +40,13 @@ function updateFamilyGenealogySelect(rows = familyDataRows, genealogy = activeFa
     if (select) select.value = genealogy;
 }
 
+function getPersonGeneration(person) {
+    const generation = activeFamilyGenealogy === 'matthew'
+        ? person.Matthew_Generation
+        : person.Generation;
+    return parseInt(generation, 10) || parseInt(person.Generation, 10) || 0;
+}
+
 function buildFamilyDataMap(csvRows, genealogy = 'luke') {
     if (!['luke', 'matthew'].includes(genealogy)) {
         throw new Error(`Unknown family genealogy view: ${genealogy}`);
@@ -99,7 +106,7 @@ function buildFamilyDataMap(csvRows, genealogy = 'luke') {
 
     const mainNodes = Array.from(nodeMap.values())
         .filter(n => n.isMain)
-        .sort((a, b) => (parseInt(a.Generation) || 0) - (parseInt(b.Generation) || 0));
+        .sort((a, b) => getPersonGeneration(a) - getPersonGeneration(b));
 
     updateFamilyGenealogySelect(csvRows, genealogy);
 
@@ -271,6 +278,27 @@ function ensureLifespanTimelineStyles() {
         .lifespan-chart-canvas { cursor: grab; touch-action: none; user-select: none; }
         .lifespan-chart-canvas.is-panning,
         .lifespan-chart-canvas.is-panning * { cursor: grabbing !important; }
+        .lifespan-timeline-toolbar {
+            position: sticky;
+            top: 0;
+            left: 0;
+            z-index: 40;
+            box-sizing: border-box;
+            height: 40px;
+            background: #f9fafb;
+        }
+        .lifespan-ruler {
+            position: sticky;
+            top: 40px;
+            z-index: 30;
+            height: 48px;
+            background: #f9fafb;
+        }
+        .lifespan-tick-lines {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+        }
         .lifespan-bar-item:hover,
         .lifespan-bar-item.is-focused {
             border-color: #f59e0b !important;
@@ -661,19 +689,22 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
         const tickStep = getNiceTickStep(visibleYears, targetIntervals);
         const curMaxYear = curMinYear + Math.max(100, (curChartWidth - leftPad - rightPad) / curPxPerYear);
         const firstTick = Math.ceil(curMinYear / tickStep) * tickStep;
-        let html = '';
+        let labelsHtml = '';
+        let linesHtml = '';
         for (let y = firstTick; y <= curMaxYear; y += tickStep) {
             const x = leftPad + (y - curMinYear) * curPxPerYear;
             const bcLabel = y < 0 ? `BC ${Math.abs(y)}` : (y === 0 ? 'AD 1' : `AD ${y}`);
-            html += `
-                <div class="absolute top-6 bottom-0 border-l border-dashed border-stone-400/70 pointer-events-none z-10" style="left:${x}px;"></div>
+            labelsHtml += `
                 <span class="absolute top-0.5 -translate-x-1/2 px-1.5 py-0.5 text-[11px] font-bold text-stone-700 whitespace-nowrap z-20" style="left:${x}px;">${bcLabel}</span>
             `;
+            linesHtml += `
+                <div class="absolute top-6 bottom-0 border-l border-dashed border-stone-400/70 pointer-events-none z-10" style="left:${x}px;"></div>
+            `;
         }
-        return html;
+        return { labelsHtml, linesHtml };
     };
 
-    const ticksHtml = buildTicksHtml(minYear, pxPerYear, chartWidth);
+    const { labelsHtml: ticksHtml, linesHtml: tickLinesHtml } = buildTicksHtml(minYear, pxPerYear, chartWidth);
     const topYearBarHtml = `
         <div class="absolute top-0 left-0 right-0 h-6 bg-stone-200/80 border-b border-stone-300 z-10 pointer-events-none"></div>
     `;
@@ -729,15 +760,18 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
     timelineEl.className = 'absolute left-0 right-0 bottom-0 overflow-auto bg-stone-50 px-3 py-2 z-20 lifespan-timeline-viewport';
     timelineEl.style.top = `${Math.max(0, headerBottom)}px`;
     timelineEl.innerHTML = `
-        <div class="mb-2 flex items-center justify-end gap-1.5 text-xs sticky left-0">
+        <div class="lifespan-timeline-toolbar -mx-3 px-3 flex items-center justify-end gap-1.5 text-xs">
             <button type="button" id="lifespanZoomOut" class="px-2.5 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 font-semibold">➖ 縮小</button>
             <button type="button" id="lifespanZoomReset" class="px-2.5 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 font-semibold">${Math.round(lifespanZoomMultiplier * 100)}%</button>
             <button type="button" id="lifespanZoomIn" class="px-2.5 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 font-semibold">➕ 放大</button>
         </div>
         <div id="lifespanChartCanvas" class="relative bg-stone-50 border-t border-b border-stone-200 lifespan-chart-canvas" style="width:${chartWidth}px; height:${chartHeight}px;">
-            ${topYearBarHtml}
+            <div id="lifespanRuler" class="lifespan-ruler" style="width:${chartWidth}px;">
+                ${topYearBarHtml}
+                <div id="lifespanTicksLayer" class="pointer-events-none">${ticksHtml}</div>
+            </div>
+            <div id="lifespanTickLines" class="lifespan-tick-lines">${tickLinesHtml}</div>
             ${erasHtml}
-            <div id="lifespanTicksLayer" class="pointer-events-none">${ticksHtml}</div>
             ${rowsHtml || '<div class="absolute inset-x-0 top-24 text-center text-sm text-stone-500">目前篩選條件下沒有符合的人物，請調整左下角時代或右側群組篩選。</div>'}
         </div>
         <div id="lifespanLegendFilter" class="lifespan-legend-filter" data-corner="${activeLifespanLegendCorner}" data-collapsed="${activeLifespanLegendCollapsed}">
@@ -828,8 +862,15 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
         const curChartWidth = Math.max(availableWidth, Math.ceil((targetRulerMaxYear - curMinYear) * curPxPerYear) + leftPad + rightPad);
         canvasEl.style.width = `${curChartWidth}px`;
 
+        const rulerEl = document.getElementById('lifespanRuler');
+        const tickLinesEl = document.getElementById('lifespanTickLines');
+        const tickMarkup = buildTicksHtml(curMinYear, curPxPerYear, curChartWidth);
         if (ticksLayer) {
-            ticksLayer.innerHTML = buildTicksHtml(curMinYear, curPxPerYear, curChartWidth);
+            ticksLayer.innerHTML = tickMarkup.labelsHtml;
+        }
+        if (rulerEl) rulerEl.style.width = `${curChartWidth}px`;
+        if (tickLinesEl) {
+            tickLinesEl.innerHTML = tickMarkup.linesHtml;
         }
 
         canvasEl.querySelectorAll('.lifespan-era-band').forEach(band => {
@@ -1173,12 +1214,59 @@ async function openFirstPersonAppearance(person) {
     }
 }
 
+function getSamePersonLinkTarget(person) {
+    const personID = String(person.PersonID || person.personID || '').trim();
+    const targetID = String(person.SamePersonID || '').trim();
+    if (!targetID) return null;
+
+    const matchingRows = familyDataRows.filter(row =>
+        String(row.PersonID || '').trim() === targetID
+    );
+    if (matchingRows.length !== 1) {
+        throw new Error(`SamePersonID "${targetID}" must resolve to exactly one Family row.`);
+    }
+
+    const target = matchingRows[0];
+    if (String(target.SamePersonID || '').trim() !== personID) {
+        throw new Error(`SamePersonID pair "${personID}" and "${targetID}" must be mutual.`);
+    }
+    const genealogy = String(target.SourceView || '').trim().toLowerCase();
+    if (!['luke', 'matthew'].includes(genealogy)) {
+        throw new Error(`SamePersonID target "${targetID}" must specify Luke or Matthew in SourceView.`);
+    }
+
+    return {
+        personID: targetID,
+        genealogy,
+        name: String(target.Name || target.en || targetID).trim()
+    };
+}
+
+function createSamePersonLink(person) {
+    const target = getSamePersonLinkTarget(person);
+    if (!target) return null;
+
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'same-person-link hide-on-zoom';
+    link.textContent = '同一人（另一家譜）';
+    link.title = `跳轉到${target.genealogy === 'matthew' ? '馬太' : '路加'}家譜：${target.name}`;
+    link.setAttribute('aria-label', `${link.textContent}：${target.name}`);
+    link.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        setFamilyGenealogy(target.genealogy);
+        window.requestAnimationFrame(() => resetToAdam(target.personID));
+    });
+    return link;
+}
+
 function bindFamilyNodeActions(node, person, onClick) {
     let touchStart = null;
     let lastTapAt = 0;
     let ignoreClickUntil = 0;
     let ignoreDoubleClickUntil = 0;
-    const isNestedControl = target => target?.closest?.('.journey-trigger, .toggle-arrow');
+    const isNestedControl = target => target?.closest?.('.journey-trigger, .toggle-arrow, .same-person-link');
 
     node.addEventListener('touchstart', event => {
         if (event.touches.length !== 1 || isNestedControl(event.target)) {
@@ -1275,6 +1363,8 @@ function createMainNode(person, gen) {
     `;
 
     bindFamilyNodeActions(node, person, () => handleNodeClick(person, node, true));
+    const samePersonLink = createSamePersonLink(person);
+    if (samePersonLink) node.appendChild(samePersonLink);
 
     const journeyTrigger = node.querySelector('.journey-trigger');
     if (journeyTrigger) {
@@ -1337,6 +1427,8 @@ function createSiblingBranch(sib, visited = new Set()) {
     `;
 
     bindFamilyNodeActions(node, sib, () => handleNodeClick(sib, node, false));
+    const samePersonLink = createSamePersonLink(sib);
+    if (samePersonLink) node.appendChild(samePersonLink);
 
     const toggleArrow = node.querySelector('.toggle-arrow');
     if (toggleArrow) {
@@ -1558,9 +1650,9 @@ function getMainAxisNeighborBuffer(sibNode) {
     }
 
     // 2. 找到下一代主軸節點（例如：挪亞 → 含 → 亞法撒）
-    const targetGen = (parseInt(father.Generation) || 0) + 2;
+    const targetGen = getPersonGeneration(father) + 2;
     const nextMain = bibleFamilyTree.find(p => 
-        (parseInt(p.Generation) || 0) === targetGen && p.isMain === true
+        getPersonGeneration(p) === targetGen && p.isMain === true
     );
 
     if (!nextMain) {
@@ -1628,7 +1720,7 @@ function renderTree() {
 
         const mainContainer = document.createElement('div');
         mainContainer.style.flexShrink = '0';
-        mainContainer.appendChild(createMainNode(person, parseInt(person.Generation, 10) || index + 1));
+        mainContainer.appendChild(createMainNode(person, getPersonGeneration(person) || index + 1));
 
         // ================= 右側 (Younger Siblings) =================
         const rightSide = document.createElement('div');
