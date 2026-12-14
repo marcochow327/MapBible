@@ -1,7 +1,6 @@
 import type { SpriteDirection, SpriteFrames } from '../utils/GlbSpriteBaker.ts';
 import type { Point } from './mapData.ts';
 import { classes, type Role } from './units.ts';
-
 export const facingBetween = (from: Point, to: Point): SpriteDirection =>
   from.x !== to.x ? (from.x < to.x ? 'right' : 'left') : from.y < to.y ? 'down' : 'up';
 
@@ -194,14 +193,33 @@ export function loadBattleSprites() {
       releaseSpriteBakerRenderer,
     } = await import('../utils/GlbSpriteBaker.ts');
     const root = import.meta.env.BASE_URL;
+    const characterBaseUrl = `${root}asset/zion3d/characters/`;
     const roles: Role[] = ['moses', 'aaron', 'miriam', 'civilian', 'egyptian-foot', 'chariot'];
     const propBaseUrl = `${root}asset/zion3d/props/`;
     const results = await Promise.allSettled([
-      bakeModelToSprites(`${root}asset/zion3d/characters/moses.glb`, undefined, ['staff', 'tablets'], propBaseUrl),
-      bakeModelToSprites(`${root}asset/zion3d/characters/aaron.glb`, makeAaronPrimitive, ['censer'], propBaseUrl),
-      bakeModelToSprites(`${root}asset/zion3d/characters/miriam.glb`, makeMiriamPrimitive, ['tambourine'], propBaseUrl),
       bakeModelToSprites(
-        [`${root}asset/zion3d/characters/villager_man.glb`, `${root}asset/zion3d/characters/villager_woman.glb`],
+        `${characterBaseUrl}moses.glb`,
+        undefined,
+        ['staff', 'tablets'],
+        propBaseUrl
+      ),
+      bakeModelToSprites(
+        `${characterBaseUrl}aaron.glb`,
+        makeAaronPrimitive,
+        ['censer'],
+        propBaseUrl
+      ),
+      bakeModelToSprites(
+        `${characterBaseUrl}miriam.glb`,
+        makeMiriamPrimitive,
+        ['tambourine'],
+        propBaseUrl
+      ),
+      bakeModelToSprites(
+        [
+          `${root}asset/zion3d/characters/villager_man.glb`,
+          `${root}asset/zion3d/characters/villager_woman.glb`,
+        ],
         makeCivilianPrimitive
       ),
       OPTIONAL_ENEMY_GLBS
@@ -218,7 +236,9 @@ export function loadBattleSprites() {
       else console.warn(`無法烘焙戰役部隊圖像：${roles[i]}`, result.reason);
     });
     if (import.meta.env.DEV) {
-      (window as Window & { __exodusSprites?: Partial<Record<Role, SpriteFrames>> }).__exodusSprites = sprites;
+      (
+        window as Window & { __exodusSprites?: Partial<Record<Role, SpriteFrames>> }
+      ).__exodusSprites = sprites;
     }
     return sprites;
   })().catch((error) => {

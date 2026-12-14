@@ -762,6 +762,7 @@ function mapLocationRows(rows) {
             name_also: row.name_also || '',
             exclusions: row.exclusions || '',
             verse_confirm: row.verse_confirm || '',
+            verse_exclusion: row.verse_exclusion || '',
             en: row.en,
             pos: [latitude, longitude],
             history: row.history,
@@ -1626,6 +1627,17 @@ function updateSearchPlaceholder() {
     }
 }
 
+function handleSearchInputClick(mode, input, resultBox, refreshSearch, clearPendingSearch) {
+    if (mode !== 'bible' && !input.value.trim()) return;
+
+    if (resultBox.style.display === 'block') {
+        clearPendingSearch();
+        resultBox.style.display = 'none';
+    } else {
+        refreshSearch();
+    }
+}
+
 function clearSearchBar() {
     closeBibleSearchResults();
     const input = document.getElementById('searchInput');
@@ -2214,14 +2226,16 @@ function initSearchLogic() {
     }
 
     input.addEventListener('click', () => {
-        if (mode !== 'bible') return;
-        if (resultBox.style.display === 'block') {
-            clearTimeout(searchTimeout);
-            searchTimeout = null;
-            resultBox.style.display = 'none';
-        } else {
-            refreshBibleSearch();
-        }
+        handleSearchInputClick(
+            mode,
+            input,
+            resultBox,
+            refreshBibleSearch,
+            () => {
+                clearTimeout(searchTimeout);
+                searchTimeout = null;
+            }
+        );
     }, listenerOptions);
 
     // 將原本的 input 監聽器替換成這個有防抖(Debounce)功能的版本

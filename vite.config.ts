@@ -61,8 +61,24 @@ function versionServiceWorker(): Plugin {
       if (!worker.includes("'__BUILD_ID__'")) {
         throw new Error('Production Service Worker is missing the build ID placeholder')
       }
+      if (!worker.includes('__ZION_ASSET_COMMIT__')) {
+        throw new Error('Production Service Worker is missing the Zion asset commit placeholder')
+      }
 
-      await writeFile(workerPath, worker.replace("'__BUILD_ID__'", JSON.stringify(buildId)))
+      const revision = process.env.COMMIT_REF || 'HEAD'
+      const commitRef = execFileSync(
+        'git',
+        ['rev-parse', '--verify', `${revision}^{commit}`],
+        { cwd: projectRoot, encoding: 'utf8' },
+      ).trim()
+      if (!/^[a-f0-9]{40}$/i.test(commitRef)) {
+        throw new Error(`Could not determine Git commit hash for Zion assets: ${revision}`)
+      }
+
+      const versionedWorker = worker
+        .replace("'__BUILD_ID__'", JSON.stringify(buildId))
+        .replace('__ZION_ASSET_COMMIT__', commitRef)
+      await writeFile(workerPath, versionedWorker)
     },
   }
 }

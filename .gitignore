@@ -1,6 +1,7 @@
 # Dependencies
 node_modules/
 dist/
+public/Game/assets/
 
 # Lock file
 *.lock
@@ -25,3 +26,4 @@ brag-output/
 brag-output-*/
 
 scratch/
+Game/scratch/

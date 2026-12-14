@@ -1574,10 +1574,6 @@ async function loadBibleContent(targetVerse = null) {
                 if (versionInfo?.testament !== 'both' && versionInfo?.testament !== activeBibleTestament) {
                     return { version, data: null, unavailable: true };
                 }
-                if (version !== 'cuv' && version !== 'kjv') {
-                    const cached = await getCachedBibleVersionResponse(version);
-                    if (!cached) return { version, data: null, unavailable: false };
-                }
                 return { version, data: await loadBibleVersionData(version), unavailable: false };
             })
         );
@@ -1590,7 +1586,7 @@ async function loadBibleContent(targetVerse = null) {
                 const label = BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.label || version;
                 col.textContent = unavailable
                     ? `${label}只適用${BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.testament === 'OT' ? '舊約' : '新約'}。`
-                    : `${label}尚未下載。請按「下載」保存此譯本。`;
+                    : `${label}載入失敗。`;
                 col.classList.add('bible-version-not-downloaded');
                 continue;
             }
@@ -2818,14 +2814,14 @@ function splitNameAliases(value) {
         .filter(Boolean);
 }
 
-function getConfirmedVerseReferences(value, entityName) {
+function getConfirmedVerseReferences(value, entityName, fieldName = 'verse_confirm') {
     const confirmedVerses = new Set();
     splitNameAliases(value).forEach(reference => {
         if (reference === '無') return;
         const match = reference.match(/^(.+?)\s*([1-9]\d*)\s*[:：]\s*([1-9]\d*)$/);
         const bookName = match?.[1]?.trim();
         if (!match || !BIBLE_ID_MAP[bookName]) {
-            console.warn(`Invalid verse_confirm for ${entityName}: ${reference}`);
+            console.warn(`Invalid ${fieldName} for ${entityName}: ${reference}`);
             return;
         }
         confirmedVerses.add(`${bookName}${match[2]}:${match[3]}`);
@@ -2920,16 +2916,24 @@ function selectPersonEntryForVerse(personAlias, currentReference, testament, isE
     }
 
     const referenceEntries = personAlias.entries.filter(entry =>
+        !entry.hasVerseConfirmation &&
         entry.refs.some(ref => ref.replace(/\s+/g, '') === currentReference)
     );
-    const testamentEntries = personAlias.entries.filter(entry => entry.otNtType === testament);
-    const fallbackEntry = personAlias.entries.find(entry => entry.isDefault) || personAlias.entries[0];
+    const testamentEntries = personAlias.entries.filter(entry =>
+        !entry.hasVerseConfirmation && entry.otNtType === testament
+    );
+    const fallbackEntry = personAlias.entries.find(entry =>
+        entry.isDefault && !entry.hasVerseConfirmation
+    ) || personAlias.entries.find(entry => !entry.hasVerseConfirmation);
     let candidates = referenceEntries.length ? referenceEntries : testamentEntries;
     if (!candidates.length && fallbackEntry) candidates = [fallbackEntry];
 
     const confirmedEntries = candidates.filter(isEntryConfirmed);
+    if (confirmedEntries.length > 1) {
+        return { entry: null, ambiguousEntries: confirmedEntries };
+    }
     return {
-        entry: confirmedEntries.length === 1 ? confirmedEntries[0] : candidates[0] || null,
+        entry: confirmedEntries[0] || null,
         ambiguousEntries: []
     };
 }
@@ -3050,6 +3054,11 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
     const locationSearchList = [];
     locations.forEach(location => {
         const confirmedVerses = getConfirmedVerseReferences(location.verse_confirm, location.name);
+        const excludedVerses = getConfirmedVerseReferences(
+            location.verse_exclusion,
+            location.name,
+            'verse_exclusion'
+        );
         const verseRestricted = Boolean(location.verse_confirm?.trim());
         const locationExclusions = new Set(
             splitNameAliases(location.exclusions).map(term => term.toLowerCase())
@@ -3088,6 +3097,7 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 mainName: location.name,
                 exclusions: locationExclusions,
                 confirmedVerses: verseRestricted ? confirmedVerses : null,
+                excludedVerses,
                 requiresCrossVersionConfirmation: isSingleHanCharacter(name) ||
                     (isEnglish && (singleHanAliases.length > 0 ||
                         COMMON_ENGLISH_NAME_ALIASES.has(name.toLowerCase()))),
@@ -3290,6 +3300,7 @@ async function processBibleLinks() {
         const reference = `${currentBookName}${currentChapter}:${verseIndex + 1}`;
         return finalPeopleList.some(alias => alias.requiresCrossVersionConfirmation && nameAliasMatches(verseText, alias)) ||
             locationSearchList.some(alias => alias.requiresCrossVersionConfirmation &&
+                !alias.excludedVerses.has(reference) &&
                 (!alias.confirmedVerses || alias.confirmedVerses.has(reference)) && nameAliasMatches(verseText, alias));
     });
     let cuvAnchorVerses;
@@ -3394,6 +3405,7 @@ async function processBibleLinks() {
         // B. 匹配地點
         if (bibleHighlightModes.has('locations')) {
             locationSearchList.forEach(loc => {
+                if (loc.excludedVerses.has(cleanRef)) return;
                 if (loc.confirmedVerses && !loc.confirmedVerses.has(cleanRef)) return;
                 const regex = loc.regex;
                 regex.lastIndex = 0;

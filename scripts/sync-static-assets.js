@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,3 +25,4 @@ await Promise.all(staleModuleMirrors.map(file => rm(path.join(publicScripts, fil
 await copyFiles(runtimeFiles, path.join(projectRoot, 'src'), publicScripts);
 await copyFiles(translationFiles, path.join(projectRoot, 'json'), path.join(projectRoot, 'public', 'json'));
 await copyFiles(markerFiles, path.join(projectRoot, 'asset'), path.join(projectRoot, 'public', 'asset'));
+await cp(path.join(projectRoot, 'Game', 'assets'), path.join(projectRoot, 'public', 'Game', 'assets'), { recursive: true });

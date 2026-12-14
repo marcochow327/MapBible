@@ -1398,6 +1398,19 @@ test.describe('first visit page tours', () => {
     );
     expect(pinnedPositions.ruler.top).toBeGreaterThanOrEqual(pinnedPositions.toolbar.bottom - 1);
     expect(pinnedPositions.ruler.top).toBeLessThan(pinnedPositions.toolbar.bottom + 2);
+
+    await page.setViewportSize({ width: 393, height: 852 });
+    const mobileSpacing = await timeline.evaluate(element => {
+      const viewport = element.getBoundingClientRect();
+      const toolbar = element.querySelector('.lifespan-timeline-toolbar')!.getBoundingClientRect();
+      return {
+        paddingTop: Number.parseFloat(getComputedStyle(element).paddingTop),
+        toolbarTop: toolbar.top,
+        viewportTop: viewport.top,
+      };
+    });
+    expect(mobileSpacing.paddingTop).toBe(0);
+    expect(mobileSpacing.toolbarTop).toBeCloseTo(mobileSpacing.viewportTop, 0);
   });
 
   test('opens the Genesis 2:11 link menu and resumes at Genesis 1:1 after the Bible practice', async ({ page }) => {
@@ -1529,7 +1542,7 @@ test('opens a Bible verse from the Story Mode dialogue citation', async ({ page 
   await expect(page.locator('#startupLoader')).toBeHidden();
   await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
   await page.getByRole('button', { name: '故事模式', exact: true }).click();
-  const atlas = page.waitForResponse('**/assets/maps/exodus_hd_map.jpg');
+  const atlas = page.waitForResponse('**/Game/assets/maps/exodus_hand_map.jpg');
   await page.getByRole('button', { name: '進入戰役' }).click();
   expect((await atlas).ok()).toBe(true);
   await expect(page.getByRole('dialog', { name: '離開蘭塞' })).toBeVisible();
@@ -1545,7 +1558,7 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await page.goto('/');
   await expect(page.locator('#startupLoader')).toBeHidden();
   await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
-  const storyPreviews = page.waitForResponse('**/assets/maps/story-preview-atlas.webp');
+  const storyPreviews = page.waitForResponse('**/Game/assets/maps/story-preview-atlas.webp');
   await page.getByRole('button', { name: '故事模式', exact: true }).click();
   expect((await storyPreviews).ok()).toBe(true);
   await expect(page.locator('#zionStoryMode [data-story-stage]')).toHaveCount(6);
@@ -1558,7 +1571,7 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await expect(page.locator('.zion-side-dock [data-zion-panel="quiz"]')).toBeVisible();
   await expect(page.locator('.zion-side-dock [data-zion-panel="achievements"]')).toBeVisible();
   await expect(page.locator('#zionMissionObjectivesBtn')).toBeHidden();
-  const atlas = page.waitForResponse('**/assets/maps/exodus_hd_map.jpg');
+  const atlas = page.waitForResponse('**/Game/assets/maps/exodus_hand_map.jpg');
   await page.getByRole('button', { name: '進入戰役' }).click();
   expect((await atlas).ok()).toBe(true);
   await expect(page.getByRole('dialog', { name: '離開蘭塞' })).toBeVisible();
@@ -1573,7 +1586,7 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await expect(supplies).toBeVisible();
   await expect(page.getByRole('region', { name: '戰役進度' })).toContainText('抵達西奈山');
   await expect(page.getByText('隊伍抵達')).toBeVisible();
-  await expect(page.getByRole('region', { name: '摩西行動' }).locator('.exodus-inspector-vitals')).toBeVisible();
+  await expect(page.getByRole('region', { name: '摩西行動' }).locator('.exodus-vitals')).toBeVisible();
   const boardHeight = (await board.boundingBox())?.height ?? 0;
   expect(boardHeight).toBeGreaterThan(650);
   await board.press('+');
@@ -1584,15 +1597,18 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await board.press('Home');
   await board.press('Enter');
   await expect(page.getByText('已待命防守，待全隊待命後自動換回合。')).toBeVisible();
-  await page.getByRole('button', { name: '任務目標', exact: true }).click();
+  await page.locator('.exodus-menu-button').click();
+  await page.locator('.exodus-menu-list').getByRole('button', { name: /階段目標/ }).click();
   await expect(page.getByText('勝利條件', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '關閉' }).click();
-  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await page.locator('.exodus-menu-button').click();
+  await page.locator('.exodus-menu-list').getByRole('button', { name: /設定/ }).click();
   await page.getByRole('button', { name: '顯示方格：開' }).click();
   await expect(page.getByRole('button', { name: '顯示方格：關' })).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('button', { name: '移動速度：正常' }).click();
-  await page.getByRole('button', { name: '設定', exact: true }).click();
-  await page.getByRole('button', { name: '結束回合' }).click();
+  await page.locator('.exodus-menu-button').click();
+  await page.locator('.exodus-menu-list').getByRole('button', { name: /設定/ }).click();
+  await page.getByRole('button', { name: /結束回合/ }).click();
   await expect(page.getByText('回合 2/40')).toBeVisible();
   await expect(supplies).toHaveAttribute('aria-valuenow', '10');
   await page.screenshot({ path: 'test-results/exodus-supply-mobile.png' });
@@ -1607,7 +1623,8 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   expect(desktopLegendBounds!.y).toBeGreaterThanOrEqual(desktopObjectiveBounds!.y + desktopObjectiveBounds!.height);
   expect(desktopSupplyBounds!.x).toBeGreaterThan(desktopBoardBounds!.x + desktopBoardBounds!.width / 2);
   await page.screenshot({ path: 'test-results/exodus-supply-desktop.png' });
-  await page.getByRole('button', { name: '返回主地圖', exact: true }).click();
+  await page.locator('.exodus-menu-button').click();
+  await page.locator('.exodus-menu-list').getByRole('button', { name: /返回主地圖/ }).click();
   await expect(page.locator('#zionPanelMinigames')).toBeHidden();
   await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
   await page.getByRole('button', { name: '故事模式', exact: true }).click();
@@ -2708,9 +2725,10 @@ test('opens Hebrew and Greek Strong entries from downloaded original texts', asy
   await expect(page.locator('#bibleVersionTabs')).toContainText('KJV');
   await page.locator('#addBibleVersionTab').click();
   await page.locator('#bibleVersionAddMenu').getByRole('button', { name: 'WLC 希伯來文', exact: true }).click();
-  await expect(page.locator('#col-wlc')).toContainText('尚未下載');
+  await expect(page.locator('#col-wlc .verse-line-1 .verse-text')).toContainText('בְּרֵאשִׁ֖ית');
   await page.locator('#addBibleVersionTab').click();
   const hebrewDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="wlc"]');
+  await expect(hebrewDownload).toHaveText('下載');
   await hebrewDownload.click();
   await page.locator('#addBibleVersionTab').click();
   await expect(hebrewDownload).toHaveText('已下載');
@@ -2769,8 +2787,9 @@ test('opens Hebrew and Greek Strong entries from downloaded original texts', asy
   await expect(page.locator('#addBibleVersionTab')).toBeVisible();
   await page.locator('#addBibleVersionTab').click();
   await expect(page.locator('#bibleVersionAddMenu').getByRole('button', { name: '新譯本', exact: true })).toBeDisabled();
-  await expect(page.locator('#col-ognt')).toContainText('尚未下載');
+  await expect(page.locator('#col-ognt .verse-line-1 .verse-text')).toContainText('Βίβλος');
   const greekDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="ognt"]');
+  await expect(greekDownload).toHaveText('下載');
   await greekDownload.click();
   await page.locator('#addBibleVersionTab').click();
   await expect(greekDownload).toHaveText('已下載');
@@ -2814,12 +2833,40 @@ test('copies one or all open translations from a long-pressed verse', async ({ p
   await expect(page.locator('#bibleVersionMobileCompare')).toHaveValue('kjv');
   await page.locator('#bibleVersionMobileCompare').selectOption('ncv');
   await expect(page.locator('#bibleReadingArea .bible-column')).toHaveCount(2);
-  await expect(page.locator('#col-ncv')).toContainText('尚未下載');
+  await expect(page.locator('#col-ncv .verse-line-1 .verse-text')).toBeVisible();
+  await expect(page.locator('#col-ncv')).not.toContainText('尚未下載');
+  expect(await page.evaluate(async () =>
+    Boolean(await caches.match(new URL('./json/ncv.json', document.baseURI).href))
+  )).toBe(false);
+
+  await page.reload();
+  await page.locator('#menuBtn').click();
+  await page.locator('#biblemode').click();
+  await expect(page.locator('#bibleVersionMobileCompare')).toHaveValue('kjv');
+  await page.locator('#bibleVersionMobileCompare').selectOption('ncv');
+  await expect(page.locator('#col-ncv .verse-line-1 .verse-text')).toBeVisible();
+
   await page.locator('#addBibleVersionTab').click();
   const ncvDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="ncv"]');
   await ncvDownload.click();
   await page.locator('#addBibleVersionTab').click();
   await expect(ncvDownload).toHaveText('已下載');
+  expect(await page.evaluate(async () =>
+    Boolean(await caches.match(new URL('./json/ncv.json', document.baseURI).href))
+  )).toBe(true);
+
+  await page.reload();
+  await page.locator('#menuBtn').click();
+  await page.locator('#biblemode').click();
+  await expect(page.locator('#bibleVersionMobileCompare')).toHaveValue('kjv');
+  await page.context().setOffline(true);
+  await page.locator('#bibleVersionMobileCompare').selectOption('ncv');
+  await expect(page.locator('#col-ncv .verse-line-1 .verse-text')).toBeVisible();
+  await page.locator('#addBibleVersionTab').click();
+  await expect(page.locator('#bibleVersionAddMenu [data-download-bible-version="ncv"]'))
+    .toHaveText('已下載');
+  await page.context().setOffline(false);
+
   await page.locator('#addBibleVersionTab').click();
   await expect(page.locator('#col-ncv .verse-line-1')).toBeVisible();
 

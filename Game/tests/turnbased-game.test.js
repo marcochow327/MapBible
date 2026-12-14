@@ -20,17 +20,19 @@ function ready() {
 }
 
 function end(battle) {
+    if (battle.event) respond(battle, 'continue');
     beginEnemyPhase(battle);
     resolveEnemyPhase(battle);
+    if (battle.event && battle.event !== 'fatigue') respond(battle, 'comfort');
 }
 
 test('terrain painter exports a row-major grid without changing the live terrain or miracle', () => {
-    const edit = { x: 40, y: 27 };
-    const crossing = { x: 28, y: 13 };
+    const edit = { x: 52, y: 35 };
+    const crossing = { x: 40, y: 21 };
     const before = terrainAt(edit);
     const { width, height, tiles } = JSON.parse(exportTerrain(new Map([[key(edit), 'oasis']])));
-    assert.equal(width, 48);
-    assert.equal(height, 32);
+    assert.equal(width, 72);
+    assert.equal(height, 48);
     assert.equal(tiles.length, height);
     assert.ok(tiles.every(row => row.length === width));
     assert.deepEqual(tiles[edit.y][edit.x], { terrainType: 'oasis' });
@@ -66,7 +68,7 @@ test('Exodus stars require the three escort-health, full-enemy, and turn-limit g
     battle.units.filter(unit => unit.role === 'civilian').forEach(unit => { unit.hp = 56; });
     battle.spawned = 12;
     battle.turn = 25;
-    battle.enemies.push(makeUnit('remaining-enemy', '追兵', 'egyptian-foot', { x: 1, y: 1 }));
+    battle.enemies.push(makeUnit('remaining-enemy', '追兵', 'egyptian-foot', { x: 13, y: 9 }));
     assert.equal(getExodusStarResults(battle)[1].earned, false);
 
     battle.enemies.length = 0;
@@ -74,25 +76,25 @@ test('Exodus stars require the three escort-health, full-enemy, and turn-limit g
     assert.deepEqual(getExodusStarResults(battle).map(star => star.earned), [false, false, false]);
 });
 
-test('weighted movement cannot traverse occupied, impassable or out-of-bounds tiles', () => {
+test('weighted movement passes through allies but not enemies, impassable or out-of-bounds tiles', () => {
     const battle = ready();
     const [moses, front] = battle.units;
-    assert.equal(movementRange(battle, moses).get(key({ x: 10, y: 7 }))?.cost, 4);
+    assert.equal(movementRange(battle, moses).get(key({ x: 22, y: 15 }))?.cost, 2);
     assert.equal(move(battle, moses.id, front), false);
     assert.equal(move(battle, moses.id, { x: WIDTH, y: HEIGHT }), false);
-    assert.equal(move(battle, moses.id, { x: 0, y: 0 }), false);
-    assert.equal(move(battle, moses.id, { x: 10, y: 7 }), true);
+    assert.equal(move(battle, moses.id, { x: 12, y: 8 }), false);
+    assert.equal(move(battle, moses.id, { x: 22, y: 15 }), true);
     assert.equal(battle.autoWaitPending, moses.id);
     assert.equal(hasAvailableAction(battle, moses), false);
-    battle.enemies.push(makeUnit('adjacent-enemy', '相鄰敵兵', 'egyptian-foot', { x: 11, y: 7 }));
+    battle.enemies.push(makeUnit('adjacent-enemy', '相鄰敵兵', 'egyptian-foot', { x: 23, y: 15 }));
     assert.equal(hasAvailableAction(battle, moses), true);
-    assert.equal(move(battle, moses.id, { x: 11, y: 7 }), false);
+    assert.equal(move(battle, moses.id, { x: 23, y: 15 }), false);
 
-    const chariot = makeUnit('chariot', '戰車', 'chariot', { x: 15, y: 12 });
-    const foot = makeUnit('foot', '步兵', 'egyptian-foot', { x: 16, y: 12 });
+    const chariot = makeUnit('chariot', '戰車', 'chariot', { x: 27, y: 20 });
+    const foot = makeUnit('foot', '步兵', 'egyptian-foot', { x: 28, y: 20 });
     battle.enemies.push(chariot);
     assert.equal(isEnemy(foot), true);
-    assert.equal(findPaths(battle, chariot, 6).get(key({ x: 17, y: 12 }))?.cost, 6);
+    assert.equal(findPaths(battle, chariot, 6).get(key({ x: 29, y: 20 }))?.cost, 6);
     assert.equal(movementCost(chariot, 'road'), 1);
     assert.equal(movementCost(foot, 'sand'), 2);
 });
@@ -100,10 +102,10 @@ test('weighted movement cannot traverse occupied, impassable or out-of-bounds ti
 test('rough terrain spends supplies, while a dry route slows movement and causes starvation defeat before turn 40', () => {
     const rough = ready();
     const moses = rough.units[0];
-    rough.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 47, y: 26 + index }));
-    Object.assign(moses, { x: 10, y: 5 });
+    rough.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 59, y: 34 + index }));
+    Object.assign(moses, { x: 22, y: 13 });
     const paths = movementRange(rough, moses);
-    const sandTile = { x: 11, y: 5 };
+    const sandTile = { x: 23, y: 13 };
     assert.equal(terrainAt(sandTile), 'sand');
     assert.equal(movementSupplyCost(rough, moses, paths, key(sandTile)), 1);
     const suppliesBefore = rough.supplies;
@@ -129,9 +131,9 @@ test('Mara and an occupied oasis restore supplies before starvation penalties ap
     const mara = ready();
     const moses = mara.units[0];
     mara.supplies = 1;
-    mara.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 47, y: 26 + index }));
-    Object.assign(moses, { x: 28, y: 15 });
-    assert.equal(move(mara, moses.id, { x: 29, y: 15 }), true);
+    mara.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 59, y: 34 + index }));
+    Object.assign(moses, { x: 40, y: 23 });
+    assert.equal(move(mara, moses.id, { x: 41, y: 23 }), true);
     assert.equal(mara.supplies, SUPPLY_MAX);
     assert.equal(mara.event, 'marah');
 
@@ -139,7 +141,7 @@ test('Mara and an occupied oasis restore supplies before starvation penalties ap
     oasis.turn = 11;
     oasis.supplies = 2;
     oasis.enemies = [];
-    Object.assign(oasis.units[0], { x: 33, y: 19, morale: 100 });
+    Object.assign(oasis.units[0], { x: 45, y: 27, morale: 100 });
     end(oasis);
     assert.equal(oasis.supplies, 6);
     assert.equal(oasis.units[0].morale, 100);
@@ -148,10 +150,10 @@ test('Mara and an occupied oasis restore supplies before starvation penalties ap
 test('civilians attack in a cross, special characters attack diagonally, and every ally can wait', () => {
     const battle = ready();
     const [moses, aaron, miriam, civilian] = battle.units;
-    Object.assign(aaron, { x: 10, y: 10, moved: true });
-    Object.assign(civilian, { x: 8, y: 7, moved: true });
-    const diagonal = makeUnit('diagonal', '斜角敵兵', 'egyptian-foot', { x: 11, y: 11 });
-    const civilianDiagonal = makeUnit('civilian-diagonal', '斜角敵兵二', 'egyptian-foot', { x: 9, y: 8 });
+    Object.assign(aaron, { x: 22, y: 18, moved: true });
+    Object.assign(civilian, { x: 20, y: 15, moved: true });
+    const diagonal = makeUnit('diagonal', '斜角敵兵', 'egyptian-foot', { x: 23, y: 19 });
+    const civilianDiagonal = makeUnit('civilian-diagonal', '斜角敵兵二', 'egyptian-foot', { x: 21, y: 16 });
     battle.enemies.push(diagonal, civilianDiagonal);
     battle.selected = aaron.id;
     assert.equal(attackRange(battle, aaron).has(key(diagonal)), true);
@@ -217,9 +219,9 @@ test('waiting reduces enemy contact damage by forty percent', () => {
     const battle = ready();
     const moses = battle.units[0];
     battle.units.slice(1).forEach((unit, index) => Object.assign(unit, { hp: 0, x: 30 + index, y: 25 }));
-    Object.assign(moses, { x: 15, y: 15 });
+    Object.assign(moses, { x: 27, y: 23 });
     moses.defending = true;
-    battle.enemies.push(makeUnit('adjacent-foot', '近身步兵', 'egyptian-foot', { x: 16, y: 15 }));
+    battle.enemies.push(makeUnit('adjacent-foot', '近身步兵', 'egyptian-foot', { x: 28, y: 23 }));
     beginEnemyPhase(battle);
     const expectedDamage = Math.round(12 * 100 / affinity(moses, terrainAt(moses, battle.split)) * .6);
 
@@ -232,17 +234,17 @@ test('Moses opens an eight-tile crossing and fire blocks pursuers for two enemy 
     const [moses] = battle.units;
     assert.equal(useSkill(battle, 'split'), false);
     Object.assign(moses, SHORE);
-    const firstSeabed = { x: 21, y: 12 };
+    const firstSeabed = { x: 33, y: 20 };
     assert.equal(movementRange(battle, moses).has(key(firstSeabed)), false);
     assert.equal(useSkill(battle, 'split'), true);
     assert.equal(battle.event, 'sea');
     respond(battle);
     assert.equal(movementRange(battle, moses).has(key(firstSeabed)), true);
-    assert.deepEqual([11, 12, 13, 14].map(y => terrainAt({ x: 23, y }, battle.split)), ['water', 'seabed', 'seabed', 'water']);
+    assert.deepEqual([19, 20, 21, 22].map(y => terrainAt({ x: 35, y }, battle.split)), ['water', 'seabed', 'seabed', 'water']);
     assert.equal(useSkill(battle, 'fire'), false);
 
     end(battle);
-    const enemy = makeUnit('chariot', '戰車', 'chariot', { x: 19, y: 12 });
+    const enemy = makeUnit('chariot', '戰車', 'chariot', { x: 31, y: 20 });
     battle.enemies.push(enemy);
     assert.equal(useSkill(battle, 'fire'), true);
     assert.equal(dangerRange(battle).has(key(SHORE)), false);
@@ -265,11 +267,11 @@ test('the Red Sea closes only from the far shore after the whole party crosses, 
     end(battle);
     assert.equal(canUse(battle, 'close'), false);
 
-    battle.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 30 + index, y: 15 }));
+    battle.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 42 + index, y: 23 }));
     battle.enemies.push(
-        makeUnit('foot-sea', '埃及步兵', 'egyptian-foot', { x: 24, y: 12 }),
-        makeUnit('chariot-sea', '埃及戰車', 'chariot', { x: 28, y: 13 }),
-        makeUnit('foot-land', '岸上步兵', 'egyptian-foot', { x: 30, y: 16 })
+        makeUnit('foot-sea', '埃及步兵', 'egyptian-foot', { x: 36, y: 20 }),
+        makeUnit('chariot-sea', '埃及戰車', 'chariot', { x: 40, y: 21 }),
+        makeUnit('foot-land', '岸上步兵', 'egyptian-foot', { x: 42, y: 24 })
     );
     assert.equal(canUse(battle, 'close'), true);
     assert.equal(useSkill(battle, 'close'), true);
@@ -278,7 +280,7 @@ test('the Red Sea closes only from the far shore after the whole party crosses, 
     assert.deepEqual(battle.enemies.map(unit => unit.id), ['foot-land']);
     assert.equal(battle.split, false);
     assert.equal(battle.seaClosed, true);
-    assert.equal(terrainAt({ x: 24, y: 12 }, battle.split), 'water');
+    assert.equal(terrainAt({ x: 36, y: 20 }, battle.split), 'water');
     assert.equal(useSkill(battle, 'split'), false);
     assert.ok(EAST_SHORE_TILES.every(tile => tile.x === FAR_SHORE.x));
 });
@@ -288,11 +290,11 @@ test('the Red Sea closes automatically when Moses waits at the marked east-bank 
     const moses = battle.units[0];
     battle.split = true;
     Object.assign(moses, FAR_SHORE);
-    battle.units.slice(1, 5).forEach((unit, index) => Object.assign(unit, { x: 31 + index, y: 15 }));
-    Object.assign(battle.units[5], { x: 28, y: 12 });
-    battle.enemies.push(makeUnit('sea-foot', '海床步兵', 'egyptian-foot', { x: 24, y: 12 }));
+    battle.units.slice(1, 5).forEach((unit, index) => Object.assign(unit, { x: 43 + index, y: 23 }));
+    Object.assign(battle.units[5], { x: 40, y: 20 });
+    battle.enemies.push(makeUnit('sea-foot', '海床步兵', 'egyptian-foot', { x: 36, y: 20 }));
 
-    assert.equal(move(battle, battle.units[5].id, { x: 30, y: 12 }), true);
+    assert.equal(move(battle, battle.units[5].id, { x: 42, y: 20 }), true);
     assert.equal(battle.event, 'sea-close');
     assert.equal(battle.seaClosed, true);
     assert.equal(battle.drowned, 1);
@@ -326,6 +328,7 @@ test('Egypt sends twelve reinforcements in mixed foot-soldier and chariot cohort
     battle.units.forEach(unit => { unit.hp = 5000; });
     battle.turn = 4;
     for (let phase = 0; phase < 7; phase++) {
+        battle.units.forEach(unit => { unit.hp = 5000; unit.morale = 100; });
         end(battle);
     }
     assert.equal(battle.spawned, 12);
@@ -376,4 +379,67 @@ test('wilderness outcrops block movement but keep the route to Sinai connected',
     }
     assert.ok(visited.has(key(MARAH)), 'route from START to MARAH should remain connected');
     assert.ok(visited.has(key(SINAI)), 'route from START to SINAI should remain connected');
+});
+
+
+import { project, unproject, TILT } from '../src/exodus/projection.ts';
+test('2.5D projection round-trips and compresses y only', () => {
+    for (const [wx, wy] of [[0, 0], [640, 384], [1536, 1024], [123, 987]]) {
+        const proj = project(wx, wy, TILT);
+        assert.equal(proj.x, wx);
+        const back = unproject(proj.x, proj.y, TILT);
+        assert.ok(Math.abs(back.x - wx) < 1e-9 && Math.abs(back.y - wy) < 1e-9);
+    }
+    assert.equal(project(0, 100, 1).y, 100); // 俯視模式等價現行畫面
+});
+
+test('incident cards trigger by condition and choices apply consequences', () => {
+    const battle = ready();
+    battle.turn = 6; battle.lastEventTurn = 0; battle.supplies = 3;
+    battle.enemies.push(makeUnit('egyptian-foot-99', '埃及步兵', 'egyptian-foot',
+        { x: battle.units[3].x + 3, y: battle.units[3].y }));
+    beginEnemyPhase(battle); resolveEnemyPhase(battle);
+    assert.equal(battle.event, 'panic');
+    battle.units[3].morale = 50;
+    const moraleBefore = battle.units[3].morale;
+    respond(battle, 'comfort');
+    assert.equal(battle.event, null);
+    assert.equal(battle.eventFlags.panic, 'comfort');
+    assert.ok(battle.units[3].morale > moraleBefore);
+    // 不連續兩回合觸發
+    battle.supplies = 2;
+    beginEnemyPhase(battle); resolveEnemyPhase(battle);
+    assert.notEqual(battle.event, 'thirst');
+});
+
+test('skills cost SP and waiting restores it', () => {
+    const battle = ready();
+    const moses = battle.units[0];
+    Object.assign(moses, SHORE);
+    assert.equal(moses.sp, 100);
+    assert.equal(useSkill(battle, 'split'), true);
+    assert.equal(moses.sp, 70);
+    respond(battle);
+    const poor = ready();
+    poor.units[0].sp = 5;
+    Object.assign(poor.units[0], SHORE);
+    assert.equal(useSkill(poor, 'split'), false);
+    assert.equal(wait(poor, poor.units[0].id, true), false); // SP 不足不可防禦
+    wait(poor, poor.units[0].id, false);
+    assert.equal(poor.units[0].sp, 10);
+    const guard = ready();
+    wait(guard, guard.units[0].id, true);
+    assert.equal(guard.units[0].sp, 90);
+    assert.equal(guard.units[0].defending, true);
+});
+
+test('enemies never stack on the same tile', () => {
+    const battle = ready();
+    battle.turn = 4;
+    for (let phase = 0; phase < 8; phase++) {
+        battle.units.forEach(unit => { unit.hp = 5000; unit.morale = 100; });
+        end(battle);
+        const positions = battle.enemies.map(key);
+        assert.equal(new Set(positions).size, positions.length);
+    }
 });

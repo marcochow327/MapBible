@@ -6732,7 +6732,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .zion-story-preview {
     width: 100%;
     aspect-ratio: 1;
-    background-image: url('/assets/maps/story-preview-atlas.webp');
+    background-image: url('/Game/assets/maps/story-preview-atlas.webp');
     background-position: var(--story-preview-position);
     background-repeat: no-repeat;
     background-size: 300% 200%;

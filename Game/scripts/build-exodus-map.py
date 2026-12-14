@@ -5,7 +5,7 @@ from PIL import Image
 from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parent.parent
-MAP_PATH = ROOT / 'public' / 'assets' / 'maps' / 'exodus_hd_map.jpg'
+MAP_PATH = ROOT / 'assets' / 'maps' / 'exodus_hand_map.jpg'
 MASK_PATH = ROOT / 'scratch' / 'exodus-water-mask.json'
 
 with MASK_PATH.open('r', encoding='utf-8') as f:

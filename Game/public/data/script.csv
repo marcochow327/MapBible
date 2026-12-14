@@ -1,0 +1,22 @@
+battle_id,battle_name,row_type,key,step,trigger,speaker,role,focus_target,title,text,choice_a,choice_b,reference
+exodus_1,出埃及記：過紅海,map_condition,max_turns,,,,,,,40,,,
+exodus_1,出埃及記：過紅海,map_condition,supply_max,,,,,,,12,,,
+exodus_1,出埃及記：過紅海,map_condition,shore_west,,,,,"20,12",,摩西舉杖分海位置,,,出埃及記 14:16
+exodus_1,出埃及記：過紅海,map_condition,shore_east,,,,,"29,13",,摩西合海位置,,,出埃及記 14:26
+exodus_1,出埃及記：過紅海,map_condition,marah_tile,,,,,"29,15",,瑪拉（苦水綠洲，補充糧水並回復士氣）,,,出埃及記 15:23
+exodus_1,出埃及記：過紅海,map_condition,sin_tile,,,,,"34,22",,訊曠野（嗎哪補給點，提升移動力）,,,出埃及記 16:1
+exodus_1,出埃及記：過紅海,map_condition,sinai_goal,,,,,"39,26",,西奈山腳（全員抵達即勝利）,,,出埃及記 19:1-2
+exodus_1,出埃及記：過紅海,dialogue,opening,1,turn:1,摩西,moses,moses,,十災之後，法老終於准許我們離開埃及。趁著夜色未盡，大家立刻整隊出發！,,,出埃及記 12:31
+exodus_1,出埃及記：過紅海,dialogue,opening,2,turn:1,亞倫,aaron,aaron,,目前後方暫無追兵，但路途遙遠，須留意糧水補給與地形消耗。,,,
+exodus_1,出埃及記：過紅海,dialogue,opening,3,turn:1,米利暗,miriam,miriam,,我們的第一個目標，是先抵達紅海西岸的指定位置！,,,
+exodus_1,出埃及記：過紅海,camera_cue,opening_shore,4,after:opening,,,,"33,21",camera_pan:slow;cell_flash:2,鏡頭緩慢移至目標格並閃爍 2 次後回到摩西,,,
+exodus_1,出埃及記：過紅海,sudden_event,fatigue,,turn:3,以色列百姓,civilian,moses,曠野疲憊,百姓長途跋涉感到疲憊，後方傳來埃及追兵逼近的消息。,rest:休息一回合,continue:鼓勵百姓加快腳步,出埃及記 14:10-12
+exodus_1,出埃及記：過紅海,sudden_event,split_sea,,skill:split,摩西,moses,"20,12",分開紅海,摩西向海伸杖，耶和華便用大東風使海水一夜退去，海就成了乾地。,,,出埃及記 14:21
+exodus_1,出埃及記：過紅海,dialogue,after_split,1,after:split,亞倫,aaron,aaron,,海床已現！快護送百姓通過乾海床前往東岸！,,,出埃及記 14:22
+exodus_1,出埃及記：過紅海,dialogue,after_split,2,after:split,摩西,moses,moses,,我會守在岸邊直到最後一隊百姓安全上岸，若敵軍逼近可用火柱阻敵！,,,出埃及記 14:24
+exodus_1,出埃及記：過紅海,sudden_event,close_sea,,skill:close,摩西,moses,"29,13",海水合攏,海水復原，淹沒仍在乾海床上的埃及追兵與戰車。,,,出埃及記 14:27-28
+exodus_1,出埃及記：過紅海,dialogue,after_close,1,after:close,米利暗,miriam,miriam,,耶和華大大戰勝，將馬和騎兵投在海中！大家向著瑪拉與西奈山繼續前進！,,,出埃及記 15:20-21
+exodus_1,出埃及記：過紅海,camera_cue,sinai_goal_cue,2,after:close,,,,"39,26",camera_pan:slow;cell_flash:2,鏡頭緩慢移至西奈山並閃爍目標區 2 次後回到主角,,,
+exodus_1,出埃及記：過紅海,sudden_event,marah,,tile:29,15,摩西,moses,"29,15",瑪拉的苦水變甜,百姓因水苦而發怨言；耶和華指示摩西一棵樹，把樹丟在水裡，水就變甜了。全軍補滿糧水與士氣。,,,出埃及記 15:23-25
+exodus_1,出埃及記：過紅海,sudden_event,manna,,tile:34,22,摩西,moses,"34,22",曠野嗎哪,進入訊的曠野，耶和華從天降下糧食，補充全軍糧水並提升移動力。,,,出埃及記 16:14-15
+exodus_1,出埃及記：過紅海,dialogue,sinai_approach,1,tile:39,26,摩西,moses,"39,26",抵達西奈山腳,我們終於來到神的山腳下，準備領受耶和華的律法與約！,,,出埃及記 19:1-6

@@ -14,6 +14,7 @@ const SATELLITE_TILE_URL_PREFIX = `${SATELLITE_TILE_ORIGIN}${SATELLITE_TILE_PATH
 const SATELLITE_BOUNDS = { west: -15, east: 65, south: 5, north: 52 };
 const SATELLITE_MIN_ZOOM = 0;
 const SATELLITE_MAX_ZOOM = 8;
+const ZION_ASSET_CDN_BASE = 'https://cdn.jsdelivr.net/gh/marcochow327/MapBible@__ZION_ASSET_COMMIT__/public';
 const OFFLINE_ASSET_FETCH_MAX_ATTEMPTS = 3;
 const OFFLINE_CACHE_BASE_BUDGET = 35 * 1024 * 1024;
 const CORE_INSTALL_DATA = ['/data/locations.csv'];
@@ -106,7 +107,8 @@ const PRE_CACHED_OFFLINE_ASSETS = [
   '/json/cuv.json',
   '/json/kjv.json',
   ...PRE_CACHED_MAP_DATA,
-  '/assets/maps/exodus_hd_map.jpg',
+  '/Game/assets/maps/exodus_hd_map.jpg',
+  '/Game/assets/maps/exodus_hand_map.jpg',
   ...PRE_CACHED_FIGURE_ASSETS,
   ...PRE_CACHED_REFERENCE_DATA.filter(a => !CORE_INSTALL_DATA.includes(a)),
   ...PRE_CACHED_ZION3D_ASSETS,
@@ -374,8 +376,25 @@ async function setOfflineAccess(enabled, source) {
   }
 }
 
-async function fetchAndCache(cache, request) {
-  const response = await fetch(request);
+async function fetchZionAsset(request) {
+  const url = new URL(request.url);
+  const cdnUrl = `${ZION_ASSET_CDN_BASE}${url.pathname}${url.search}`;
+  let cdnError;
+
+  try {
+    const response = await fetch(cdnUrl, { mode: 'cors', credentials: 'omit' });
+    if (response.ok) return response;
+    cdnError = new Error(`HTTP ${response.status}`);
+  } catch (error) {
+    cdnError = error;
+  }
+
+  console.warn(`Zion CDN request failed; trying same-origin asset: ${url.pathname}`, cdnError);
+  return fetch(request);
+}
+
+async function fetchAndCache(cache, request, fetchResource = fetch) {
+  const response = await fetchResource(request);
   if (response.ok || response.type === 'opaque') {
     try {
       await cache.put(request, response.clone());
@@ -544,7 +563,7 @@ async function networkFirst(event, cacheName) {
   }
 }
 
-function staleWhileRevalidate(event, cacheName) {
+function staleWhileRevalidate(event, cacheName, fetchResource = fetch) {
   const cachePromise = caches.open(cacheName);
   const ignoreVary = new URL(event.request.url).origin === self.location.origin;
   const cachedPromise = cachePromise.then((cache) =>
@@ -552,7 +571,7 @@ function staleWhileRevalidate(event, cacheName) {
   );
   const updatePromise = cachePromise.then(async (cache) => {
     try {
-      return await fetchAndCache(cache, event.request);
+      return await fetchAndCache(cache, event.request, fetchResource);
     } catch (error) {
       const cached = await cache.match(event.request, { ignoreVary });
       if (cached) return cached;
@@ -613,21 +632,37 @@ self.addEventListener('fetch', (event) => {
   const isTranslation = isLocalResource
     && url.pathname.startsWith('/json/')
     && url.pathname.endsWith('.json');
+  if (isTranslation) {
+    event.respondWith((async () => {
+      try {
+        return await fetch(request);
+      } catch (error) {
+        if (!(await loadOfflineAccessPreference())) throw error;
+        const offlineCache = await caches.open(OFFLINE_CACHE);
+        const cached = await offlineCache.match(request, { ignoreVary: true });
+        if (cached) return cached;
+        throw error;
+      }
+    })());
+    return;
+  }
   const isZion3DModel = isLocalResource
     && (url.pathname.startsWith('/asset/zion3d/characters/')
       || url.pathname.startsWith('/asset/zion3d/props/')
       || url.pathname.startsWith('/asset/zion3d/nature/'))
     && url.pathname.endsWith('.glb');
+  const isZion3DAsset = isLocalResource
+    && url.pathname.startsWith('/asset/zion3d/');
   const isOfflineAccessAsset = isLocalResource
-    && (OFFLINE_ACCESS_ASSETS.includes(url.pathname) || isTranslation || isZion3DModel);
+    && (OFFLINE_ACCESS_ASSETS.includes(url.pathname) || isZion3DModel);
   if (isOfflineAccessAsset) {
     event.respondWith((async () => {
       const enabled = await loadOfflineAccessPreference();
-      if (!enabled) return fetch(request);
+      if (!enabled) return isZion3DAsset ? fetchZionAsset(request) : fetch(request);
 
       const offlineCache = await caches.open(OFFLINE_CACHE);
       try {
-        const response = await fetch(request);
+        const response = isZion3DAsset ? await fetchZionAsset(request) : await fetch(request);
         if (response.ok) {
           try {
             await offlineCache.put(request, response.clone());
@@ -649,6 +684,7 @@ self.addEventListener('fetch', (event) => {
     && PRE_CACHED_REFERENCE_DATA.includes(url.pathname);
   event.respondWith(staleWhileRevalidate(
     event,
-    isPreCachedReferenceData ? DATA_CACHE : APP_CACHE
+    isPreCachedReferenceData ? DATA_CACHE : APP_CACHE,
+    isZion3DAsset ? fetchZionAsset : fetch
   ));
 });

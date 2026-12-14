@@ -22,6 +22,6 @@
       "src/*": ["./src/*"]
     }
   },
-  "include": ["src/**/*", "index.html"],
+  "include": ["src/**/*", "Game/src/**/*", "index.html"],
   "exclude": ["node_modules", "dist"]
 }

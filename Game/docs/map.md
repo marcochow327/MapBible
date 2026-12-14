@@ -1,15 +1,15 @@
 # 戰役底圖與 2D 精靈圖製作指南
 
-這份指南適用於「聖城 3D → 故事模式」的戰棋地圖，不是網站主地圖的圖磚製作指南。以下以「摩西分開紅海」為例；關卡規則與操作見 [1. Turnbase.md](1.%20Turnbase.md)。
+這份指南適用於「聖城 3D → 故事模式」的戰棋地圖，不是網站主地圖的圖磚製作指南。以下以「摩西分開紅海」為例；關卡規則與操作見 [Turnbase.md](Turnbase.md)。
 
 ## 1. 製作戰役底圖
 
-1. **先固定戰術格，再選影像。** 以 [mapData.ts](../src/exodus/mapData.ts) 的格線與關鍵座標為準。出埃及關保留 **48 × 32** 格，原圖為 **2400 × 1600 px**，每格 **50 × 50 來源像素**。原點在左上，`x` 向東、`y` 向南；例如 `(21, 12)` 的左上角為 `(1050, 600)`。畫布格距、縮放倍率與螢幕像素密度不改變地形座標。
+1. **先固定戰術格，再選影像。** 以 [mapData.ts](../src/exodus/mapData.ts) 的格線與關鍵座標為準。出埃及關使用 **72 × 48** 格，核心 **48 × 32** 設計區以 `(12, 8)` 偏移置中；手繪底圖為 **3600 × 2400 px**，每格 **50 × 50 來源像素**，畫布中一格為 32 世界像素。原點在左上，`x` 向東、`y` 向南。畫布縮放、裝置像素密度及可切換的 2.5D 斜俯視不改變地形座標。
 2. **確認影像來源與使用條件。** 先用 Esri World Imagery 參考海岸線與地貌，再以可供專案發布的影像製作底圖。現有底圖取材自 [NASA EOSDIS GIBS](https://www.earthdata.nasa.gov/data/tools/gibs) 的 MODIS Terra 真色影像（2025-08-15；範圍約東經 28.8–35.6°、北緯 27–32.4°），不含 Esri 圖磚。更換來源時，記錄圖層、日期、範圍、處理方式與署名要求。
 3. **校正關鍵地貌，保留北向。** 先裁切影像，再把海岸與地形輪廓對齊蘭塞、以倘、渡海兩岸、瑪拉、訊曠野和西奈山的戰術位置。優先核對可通行格是否看起來像陸地、阻擋格是否有清楚的水域或山地。可為玩法調整比例，但應保留「地理示意」標示，不把關卡當成考古路線。
-4. **調成易讀的 2.5D 地貌。** 柔化衛星影像的細碎紋理，重著色為低飽和的深藍水域、橄欖綠三角洲與暖褐色荒漠；保留山脊方向和適度陰影，不做會破壞方格對位的透視變形。海岸線由 `scripts/build-exodus-map.py` 依戰術格平滑化並補繪淺水帶。將地名、格線、移動範圍以及分海、浪花、火柱留給畫布，避免把動態資訊燒進底圖（已知待修：底圖仍殘留部分靜態虛線、綠洲標記、蘭塞圖示，以及西奈半島 x 39–43、y 24–32 的半透明多邊形）。交付檔為 [exodus_hd_map.jpg](../public/assets/maps/exodus_hd_map.jpg)；小地圖直接縮繪同一張圖。
+4. **調成易讀的手繪地貌。** 柔化細碎紋理，使用低飽和深藍水域、橄欖綠三角洲和暖褐荒漠，保留山脊方向及適度陰影，不做破壞格線對位的透視變形。關卡使用 [exodus_hand_map.jpg](../assets/maps/exodus_hand_map.jpg) 作為畫布底圖與分海海床取樣；動態地名、格線、移動範圍、水牆和火柱由遊戲繪製。`exodus_hd_map.jpg` 保留為舊底圖／地形建置素材。
 5. **用開發工具對格。** 執行 `npm run dev`，進入戰役後點「地形編輯」。選擇地形筆刷後點擊或拖曳；按住 Shift 拖曳可平移。縮放後再核對一次，並用「複製」或「下載」匯出 `mapGrid.json`。輸出以 `tiles[y][x].terrainType` 表示地形，從零開始；`parted_sea` 表示分海後才可通行。編輯器是對位與匯出工具，**不會**把 JSON 自動匯入戰役，也不會覆寫現行規則。
-6. **重建底圖。** 調整 [mapData.ts](../src/exodus/mapData.ts) 水域後，依序執行 `node scripts/export-exodus-grid.mjs` 與 `python scripts/build-exodus-map.py`。腳本會讀取由前者產出的 `scratch/exodus-water-mask.json`（已納入 `.gitignore`），以高斯模糊與 0.5 閾值平滑海岸線並確保每格中心維持原地形；接著將舊水域改為陸地的區域以鄰近陸地紋理填補，最後重繪水域質感與淺水帶並寫回 [exodus_hd_map.jpg](../public/assets/maps/exodus_hd_map.jpg)。曠野岩丘與棕櫚／灌木裝飾由 [decor.ts](../src/exodus/decor.ts) 於畫布即時疊加繪製，不會燒進底圖 JPEG；放置規則與避讓區定義於 [mapData.ts](../src/exodus/mapData.ts)。
+6. **重建底圖。** 調整 [mapData.ts](../src/exodus/mapData.ts) 水域後，依序執行 `node Game/scripts/export-exodus-grid.mjs` 與 `python Game/scripts/build-exodus-map.py`。腳本會讀取由前者產出的 `Game/scratch/exodus-water-mask.json`（已納入 `.gitignore`），以高斯模糊與 0.5 閾值平滑海岸線並確保每格中心維持原地形；接著將舊水域改為陸地的區域以鄰近陸地紋理填補，最後重繪水域質感與淺水帶並更新 [exodus_hand_map.jpg](../assets/maps/exodus_hand_map.jpg)。曠野岩丘與棕櫚／灌木裝飾由 [decor.ts](../src/exodus/decor.ts) 於畫布即時疊加繪製，不會燒進底圖 JPEG；放置規則與避讓區定義於 [mapData.ts](../src/exodus/mapData.ts)。
 
 ## 2. 可移植的聖經戰役地圖與障礙物
 
@@ -74,7 +74,7 @@ type Obstacle = {
 
 ## 3. 給 PNG 美術製作者／其他 Agent 的交接規格
 
-提供給美術 Agent 的委託，至少附上：目標戰役與經文情境、北向地圖截圖或底圖、格線 overlay、遊戲中實際顯示的 tile 尺寸、物件 footprint、通行／視線規則、現有參考精靈和交付檔案命名。沒有格線參考或尺寸時，先要求補足，不要猜物件比例。
+提供給美術 Agent 的委託，至少附上：目標戰役與經文情境、北向地圖截圖或底圖、格線 overlay、遊戲中實際顯示的 tile 尺寸、物件 footprint、通行／視線規則、現有參考精靈和交付檔案命名。沒有格線參考或尺寸時，先要求補足，不要猜物件比例。完成並驗收的戰役資產放在 `Game/assets/`，共用網站素材仍放在原有的 `asset/` 或 `public/asset/`。
 
 ### PNG 製作規格
 
@@ -91,7 +91,7 @@ type Obstacle = {
 
 > 為 MapBible 的「{戰役名稱}」製作一張可直接用於 HTML Canvas 戰術地圖的原創透明 PNG：`{物件名稱}`。請依附上的格線截圖與現有 Exodus 戰場美術，保持低飽和、啞光、手繪像素插畫、固定俯視斜角、自然柔和接觸陰影和一致光源。單格是 32 × 32 世界像素，資產輸出採 2×，因此本圖為 `{寬格} × {高格}` 格，PNG 尺寸 `{寬像素} × {高像素}`。底部中心為錨點 `{anchor}`，實際 footprint 是 `{格座標／格數}`。背景必須是真透明；不要加入格線、文字、HUD、光暈或任何不可編輯的玩法符號。請回報檔名、尺寸、錨點、碰撞 footprint、是否阻擋移動／視線及原創／授權資訊，並附一張標示格線和錨點的預覽。
 
-交付後由整合者把 PNG 放進戰役專屬的 assets 目錄，將路徑、錨點與碰撞設定加入 map data，再透過 Canvas 裝飾層載入；不要讓美術 Agent 直接修改其他關卡或共用戰鬥規則。PNG 經驗收合格後才接入正式地圖。
+交付後由整合者把 PNG 放進 `Game/assets/` 的戰役專屬目錄，將路徑、錨點與碰撞設定加入 map data，再透過 Canvas 裝飾層載入；不要讓美術 Agent 直接修改其他關卡或共用戰鬥規則。PNG 經驗收合格後才接入正式地圖。
 
 ## 4. 從 GLB 製作戰場 2D 精靈圖
 
@@ -105,4 +105,4 @@ type Obstacle = {
 - 在桌機與手機確認格線對位、拖曳／縮放後的點擊落點、小地圖視窗與部隊點位，以及分海前後的通行範圍。
 - 用實際 GLB 與缺檔情境各測一次，確認四個方向可見、落點一致，而且回合進行時不會重新烘焙。
 - 檢查所有障礙的 footprint、出生點／目標點避讓、路線連通與固定 seed 重現；確認裝飾不會意外擋路，碰撞規則不依賴 PNG 透明邊界。
-- 跑 `node --test tests/turnbased-game.test.js` 驗證戰役規則與地形匯出；跑 `npm run test:e2e -- --grep "tactical campaign"` 驗證正式建置中的底圖載入及手機戰場操作。
+- 跑 `node --test Game/tests/turnbased-game.test.js` 驗證戰役規則與地形匯出；跑 `npm run test:e2e -- --grep "tactical campaign"` 驗證正式建置中的底圖載入及手機戰場操作。

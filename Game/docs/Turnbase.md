@@ -12,7 +12,7 @@
 
 ## 畫面與操作
 
-- 48 × 32 格正交戰場，底圖為 2400 × 1600 的手繪風衛星地貌（每格 50 × 50 來源像素）。角色以無文字的四方向 2D 精靈呈現：像素風備援圖具正面、背面與側面三種視角（左向為側面鏡像），不再旋轉畫布；GLB 烘焙採用聖城既有模型（摩西手持手杖與法版、亞倫持香爐、米利暗持鈴鼓，百姓以男女村民組隊），並於烘焙前調整為自然下垂的 I-pose，埃及步兵與戰車使用具標準化臉部與裝備細節的內建模型。角色腳下以藍／紅光環標示陣營，血條隨體力下降轉黃、轉紅；移動時以腳底為軸呈現跨步彈跳與輕微傾角，待機時具柔和呼吸晃動，待命後精靈轉灰。手機預設以較大倍率開啟，縮放範圍為 0.8–2.5。地圖右上顯示回合、士氣與帶綠／黃／紅色警示的糧水條；底部選單可切換格線、敵軍威脅及倍速設定。
+- 72 × 48 格戰場，核心路線保留原 48 × 32 設計區並向外延展；底圖為 3600 × 2400 的手繪地貌（每格 50 × 50 來源像素），以 2.5D 斜俯視呈現，並可切換正俯視。角色以無文字四方向 2D 精靈呈現：像素風備援圖具正面、背面與側面三種視角（左向為側面鏡像），GLB 烘焙採用聖城共用模型（摩西手持手杖與法版、亞倫持香爐、米利暗持鈴鼓，百姓以男女村民組隊），埃及步兵與戰車則用內建模型。角色腳下以藍／紅光環標示陣營，血條隨體力下降轉黃、轉紅；移動時呈現跨步彈跳與輕微傾角，待命後精靈轉灰。手機預設較大倍率，縮放範圍為 0.8–2.5。HUD 顯示回合、士氣、糧水及各角色 HP/SP；底部選單可切換格線、敵軍威脅、視角與倍速。
 - 拖曳戰場或點選小地圖可移動視角，滾輪與加減鍵可縮放。鍵盤可用方向鍵移動準星、Enter 選取或移動、Home 回到當前部隊。
 - 每隊每回合可移動一次，再攻擊、使用技能或待命。移動後點選金色格內的敵軍即可攻擊；百姓只能攻擊十字相鄰格，摩西、亞倫與米利暗可攻擊周圍九宮格。百姓沒有技能；亞倫的「祭司祝禱」恢復九宮格友軍體力與士氣，米利暗的「先知之歌」鼓舞九宮格友軍。摩西可使用分海、火柱與安撫等神蹟。道路與草原花費 1 點，沙地和曠野花費 2 點（戰車花費 3 點），深海、岩丘與高山不可通行。曠野散布岩丘（不可通行）、棕櫚與灌木裝飾；岩丘避開行軍路線與關鍵地點，確保路線連通。城鎮及綠洲會於回合交接時恢復體力、士氣；低士氣降低移動力。
 - 點「待命（防守）」會結束該角色本回合行動、增加防禦並將角色精靈轉灰；移動後若沒有可用技能或攻擊目標，角色會在走完動畫後自動待命。移動中的角色可再次點擊以排入待命；「結束回合」會讓所有存活友軍一同防守並立即進入敵軍階段。我方全員待命後也會自動換回合。敵軍逐名行動，鏡頭會拉近並跟隨其平滑移動；敵軍全部行動後回到原本視角。第三回合的疲憊事件中，百姓會驚呼追兵逼近；選擇鼓勵趕路會使百姓士氣下降，但本回合全隊移動力增加 1，選擇休息則恢復體力與士氣，追兵仍會前進。
@@ -43,17 +43,17 @@
 
 ## 實作位置
 
-- [turnbased-game.js](../src/turnbased-game.js) 接入聖城故事模式；Vite 建置 React、TypeScript 和 Tailwind 介面。
+- [turnbased-game.js](../src/turnbased-game.js) 接入聖城故事模式；由主網站 Vite 建置 React、TypeScript 和戰役介面。
 - [mapData.ts](../src/exodus/mapData.ts)、[units.ts](../src/exodus/units.ts)、[events.ts](../src/exodus/events.ts) 管理地形、部隊與敘事資料；[battle.ts](../src/exodus/battle.ts) 實作戰棋規則。
 - [Campaign.tsx](../src/exodus/Campaign.tsx) 串接回合狀態；[GameCanvas.tsx](../src/exodus/GameCanvas.tsx) 負責 HD 底圖、[decor.ts](../src/exodus/decor.ts) 障礙物／地貌裝飾層、縮放和小地圖；[HUD.tsx](../src/exodus/HUD.tsx) 呈現指令、部隊資料與對話。
-- [GlbSpriteBaker.ts](../src/utils/GlbSpriteBaker.ts) 在進入戰役時烘焙並快取 192 × 192 精靈圖，並於烘焙前將角色骨骼調整為 I-pose。摩西（配手杖與法版）、亞倫（配香爐）、米利暗（配鈴鼓）與百姓分別使用聖城既有的 `asset/zion3d/characters/` 模型（`moses.glb`、`aaron.glb`、`miriam.glb`、`villager_man.glb` + `villager_woman.glb`）與 `asset/zion3d/props/` 道具；埃及步兵與戰車直接使用具標準化臉部與裝備多邊形的 Three.js 簡化模型，不發送多餘網路請求。日後若補齊 `public/models/egyptian_soldier.glb` 與 `egyptian_chariot.glb`，可於 [unitSprites.ts](../src/exodus/unitSprites.ts) 開啟對應常數啟用。
-- `node --test tests/turnbased-game.test.js` 驗證部隊編成、移動、攻擊範圍、技能、待命防禦、自動換回合、分海與合海、敵軍批次、事件及勝敗條件；Playwright 手機 E2E 驗證全螢幕入口、選單與回到主地圖。
+- [GlbSpriteBaker.ts](../src/utils/GlbSpriteBaker.ts) 在進入戰役時烘焙並快取 192 × 192 精靈圖。角色模型與道具直接重用網站既有 `public/asset/zion3d/characters/`、`public/asset/zion3d/props/`，不另存重複 GLB；埃及步兵和戰車使用內建模型。
+- `node --test Game/tests/turnbased-game.test.js` 驗證部隊編成、移動、攻擊範圍、技能、待命防禦、自動換回合、分海與合海、敵軍批次、事件及勝敗條件；Playwright 手機 E2E 驗證全螢幕入口、選單與回到主地圖。
 
 ## 底圖與地形編輯
 
-完整的底圖製程、戰術格對位及 GLB 精靈圖製作步驟，見 [2. map.md](2.%20map.md)。
+完整的底圖製程、戰術格對位及 GLB 精靈圖製作步驟，見 [map.md](map.md)。
 
-[exodus_hd_map.jpg](../public/assets/maps/exodus_hd_map.jpg) 以 Esri World Imagery 為視覺參考，使用 NASA EOSDIS GIBS MODIS Terra 真色影像（2025-08-15）重著色、轉換地貌並對齊既有戰術格。發布的底圖不含 Esri 圖磚。
+戰役目前使用手繪底圖 [exodus_hand_map.jpg](../assets/maps/exodus_hand_map.jpg)。舊版衛星風格底圖 [exodus_hd_map.jpg](../assets/maps/exodus_hd_map.jpg) 保留作為參考；它以 Esri World Imagery 作視覺參考，並使用 NASA EOSDIS GIBS MODIS Terra 真色影像（2025-08-15）重著色，發布版本不含 Esri 圖磚。
 
 以 `npm run dev` 開啟戰役後，按地圖右上角「地形編輯」，選擇筆刷並拖曳上色；按住 Shift 拖曳可平移。使用「複製」或「下載」匯出 `mapGrid.json`。`tiles[y][x].terrainType` 從左上角以零為起點，`parted_sea` 表示分海後才可通行的海床。編輯只供預覽與匯出，不會改寫戰役地形或影響存檔。
 

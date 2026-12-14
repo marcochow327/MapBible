@@ -1503,6 +1503,80 @@ test('a cache write failure does not block a successful network response', async
     assert.equal(await response.text(), 'network response');
 });
 
+test('Zion assets prefer the pinned GitHub CDN and fall back to the same-origin asset', async () => {
+    const workerSource = readProjectFile('public/service-worker.js');
+    const helperStart = workerSource.indexOf('async function fetchZionAsset(');
+    const helperEnd = workerSource.indexOf('\nasync function fetchAndCache', helperStart);
+    assert.ok(helperStart >= 0 && helperEnd > helperStart);
+    assert.match(
+        workerSource,
+        /const ZION_ASSET_CDN_BASE = 'https:\/\/cdn\.jsdelivr\.net\/gh\/marcochow327\/MapBible@__ZION_ASSET_COMMIT__\/public';/
+    );
+    assert.ok(workerSource.includes('isZion3DAsset ? fetchZionAsset(request)'));
+    const viteConfig = readProjectFile('vite.config.ts');
+    assert.ok(viteConfig.includes("process.env.COMMIT_REF || 'HEAD'"));
+    assert.ok(viteConfig.includes(".replace('__ZION_ASSET_COMMIT__', commitRef)"));
+
+    const helper = workerSource.slice(helperStart, helperEnd);
+    const assetRequest = new Request(
+        'https://mapbible.test/asset/zion3d/characters/aaron.glb'
+    );
+    const cdnBase = 'https://cdn.jsdelivr.net/gh/marcochow327/MapBible@c70ca014bb1feb1b0b87fe5caccea4bbef4f306b/public';
+
+    let calls = [];
+    let warnings = [];
+    let sandbox = {
+        URL,
+        Response,
+        ZION_ASSET_CDN_BASE: cdnBase,
+        console: { warn(...args) { warnings.push(args); } },
+        fetch: async (url, options) => {
+            calls.push([typeof url === 'string' ? url : url.url, options]);
+            return new Response('GitHub asset');
+        }
+    };
+    vm.runInNewContext(`${helper}\nglobalThis.testFetchZionAsset = fetchZionAsset;`, sandbox);
+    let response = await sandbox.testFetchZionAsset(assetRequest);
+    assert.equal(await response.text(), 'GitHub asset');
+    assert.equal(calls.length, 1);
+    assert.equal(
+        calls[0][0],
+        `${cdnBase}/asset/zion3d/characters/aaron.glb`
+    );
+    assert.equal(calls[0][1].mode, 'cors');
+    assert.equal(calls[0][1].credentials, 'omit');
+
+    calls = [];
+    warnings = [];
+    sandbox.fetch = async (url, options) => {
+        calls.push([typeof url === 'string' ? url : url.url, options]);
+        if (typeof url === 'string' && url.startsWith(cdnBase)) {
+            return new Response('missing on GitHub', { status: 404 });
+        }
+        return new Response('Netlify fallback');
+    };
+    response = await sandbox.testFetchZionAsset(assetRequest);
+    assert.equal(await response.text(), 'Netlify fallback');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1][0], assetRequest.url);
+    assert.equal(warnings.length, 1);
+
+    calls = [];
+    warnings = [];
+    sandbox.fetch = async (url, options) => {
+        calls.push([typeof url === 'string' ? url : url.url, options]);
+        if (typeof url === 'string' && url.startsWith(cdnBase)) {
+            throw new TypeError('CDN is unavailable');
+        }
+        return new Response('Netlify fallback after CDN network failure');
+    };
+    response = await sandbox.testFetchZionAsset(assetRequest);
+    assert.equal(await response.text(), 'Netlify fallback after CDN network failure');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1][0], assetRequest.url);
+    assert.equal(warnings.length, 1);
+});
+
 test('stale-while-revalidate falls back to cached assets quietly when the network is unavailable', async () => {
     const workerSource = readProjectFile('public/service-worker.js');
     const fetchStart = workerSource.indexOf('async function fetchAndCache(');
@@ -3986,6 +4060,7 @@ test('bundled location snapshot maps entries before live synchronization', async
         lng: '35.2',
         history: 'History',
         verse_confirm: '創世記10:10',
+        verse_exclusion: '馬可福音6:27,路加福音19:13',
         verse_ref: 'Genesis 1:1',
         verse_text: 'Text'
     }];
@@ -4023,6 +4098,7 @@ test('bundled location snapshot maps entries before live synchronization', async
     assert.equal(locations[0].exclusions, 'Bundled Place false-positive');
     assert.equal(locations[0].verse.ref, 'Genesis 1:1');
     assert.equal(locations[0].verse_confirm, '創世記10:10');
+    assert.equal(locations[0].verse_exclusion, '馬可福音6:27,路加福音19:13');
     assert.throws(
         () => sandbox.testMapLocationRows([{ ...rows[0], lat: '', lng: '' }]),
         /Invalid coordinates for location 7 \(Bundled Place\)/
@@ -4424,6 +4500,107 @@ test('location exclusions suppress only matching verse occurrences', async () =>
     assert.equal(locationLinks(textSpans[1])[0].textContent, 'Sela');
 });
 
+test('location verse_exclusion suppresses links only on explicitly excluded verses', async () => {
+    const hyperlinks = [];
+    const rows = [];
+    const textSpans = [];
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: {
+            readyState: 'loading',
+            body: { appendChild() {} },
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll(selector) {
+                if (selector === '.verse-row') return rows;
+                if (selector === '.bible-hyperlink') return hyperlinks;
+                return [];
+            },
+            createDocumentFragment() {
+                return {
+                    children: [],
+                    appendChild(child) { this.children.push(child); }
+                };
+            },
+            createElement() {
+                const classes = new Set();
+                const element = {
+                    dataset: {},
+                    classList: {
+                        add(...names) { names.forEach(name => classes.add(name)); },
+                        contains(name) { return classes.has(name); }
+                    },
+                    addEventListener() {}
+                };
+                hyperlinks.push(element);
+                return element;
+            },
+            createTextNode(textContent) { return { nodeType: 3, textContent }; }
+        }
+    };
+    const makeVerseRow = (verseNumber, text) => {
+        const textSpan = {
+            textContent: text,
+            children: [],
+            querySelector() { return null; },
+            replaceChildren(fragment) { this.children = fragment.children; }
+        };
+        textSpans.push(textSpan);
+        rows.push({
+            className: `verse-row verse-line-${verseNumber}`,
+            parentElement: { querySelectorAll: () => rows },
+            querySelector(selector) {
+                return selector === '.text-stone-800' ? textSpan : null;
+            }
+        });
+    };
+
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        bibleFamilyTree = [];
+        bibleLocations = [{
+            id: 394,
+            name: '拿約',
+            en: 'Naioth',
+            verse_exclusion: '馬可福音6:27,路加福音19:13'
+        }];
+        bibleHighlightModes = new Set(['locations']);
+        globalThis.testProcessBibleLinks = processBibleLinks;
+        globalThis.testSetBibleReference = (bookName, bookId, chapter) => {
+            bibleState.CNname = bookName;
+            bibleState.currentBook = bookId;
+            bibleState.currentChapter = chapter;
+        };`,
+        sandbox
+    );
+    const locationLinks = span => span.children.filter(child =>
+        child.classList?.contains('location-link')
+    );
+
+    sandbox.testSetBibleReference('馬可福音', 'mk', 6);
+    makeVerseRow(27, '隨即差一個護衛兵，吩咐約翰的頭來。');
+    await sandbox.testProcessBibleLinks();
+    assert.equal(locationLinks(textSpans[0]).length, 0);
+
+    rows.length = 0;
+    sandbox.testSetBibleReference('路加福音', 'lk', 19);
+    makeVerseRow(13, '叫了他的十個僕人來，交給他們十錠銀子。');
+    await sandbox.testProcessBibleLinks();
+    assert.equal(locationLinks(textSpans[1]).length, 0);
+
+    rows.length = 0;
+    sandbox.testSetBibleReference('馬可福音', 'mk', 6);
+    makeVerseRow(28, '他和撒母耳往拿約去居住。');
+    await sandbox.testProcessBibleLinks();
+    assert.equal(locationLinks(textSpans[2]).length, 1);
+    assert.equal(locationLinks(textSpans[2])[0].textContent, '拿約');
+});
+
 test('Bible matcher enforces Han word boundaries and confirms ambiguous English aliases across translations', () => {
     const sandbox = {
         console,
@@ -4799,6 +4976,43 @@ test('person verse_confirm selects exact people, falls back to the blank primary
     const fallback = sandbox.testSelectPersonEntryForVerse(alias, '約翰福音3:16', 'NT', isConfirmed);
     assert.equal(fallback.entry.personID, 'Primary001');
     assert.deepEqual(Array.from(fallback.ambiguousEntries, entry => entry.personID), []);
+
+    const johnAlias = sandbox.testBuildBibleLinkSearchIndex([
+        {
+            personID: 'JohnTheBaptist001',
+            name: '施洗約翰',
+            en: 'John the Baptist',
+            Name_also: '約翰',
+            verse_ref: '馬太福音3:1,路加福音1:13',
+            verse_confirm: '',
+            OT_NT: 'NT'
+        },
+        {
+            personID: 'JohnTheApostle001',
+            name: '約翰',
+            en: 'John',
+            verse_ref: '馬太福音4:21,約翰福音13:23',
+            verse_confirm: '馬太福音4:21,馬太福音10:2',
+            OT_NT: 'NT'
+        }
+    ], []).people.find(person => person.name === '約翰');
+    const outOfList = sandbox.testSelectPersonEntryForVerse(
+        johnAlias,
+        '馬可福音6:27',
+        'NT',
+        isConfirmed
+    );
+    assert.equal(outOfList.entry.personID, 'JohnTheBaptist001');
+    assert.deepEqual(Array.from(outOfList.ambiguousEntries), []);
+
+    const noUnconfirmedCandidate = sandbox.testSelectPersonEntryForVerse(
+        johnAlias,
+        '馬可福音6:27',
+        'NT',
+        () => false
+    );
+    assert.equal(noUnconfirmedCandidate.entry, null);
+    assert.deepEqual(Array.from(noUnconfirmedCandidate.ambiguousEntries), []);
 });
 
 test('unaligned Bible chapter warnings are emitted once per chapter', () => {
@@ -5942,6 +6156,7 @@ test('lifespan timeline canvas sits below the family header and supports two-axi
     assert.match(familySource, /timelineEl\.scrollTop = chartPanState\.scrollTop - deltaY/);
     assert.match(familySource, /if \(el === draggedPersonTrigger\)/);
     assert.match(familySource, /@media \(max-width: 767px\)[\s\S]*?\.lifespan-timeline-viewport\s*\{[\s\S]*?scrollbar-width:\s*none;/);
+    assert.match(familySource, /@media \(max-width: 767px\)[\s\S]*?\.lifespan-timeline-viewport\s*\{[^}]*padding-top:\s*0;/);
     assert.match(familySource, /\.lifespan-timeline-viewport::-webkit-scrollbar\s*\{\s*display:\s*none;/);
     assert.match(familySource, /lifespan-timeline-viewport/);
     assert.match(familySource, /const friction = Math\.exp\(-elapsed \/ 220\)/);
@@ -6611,6 +6826,46 @@ test('default map starts at its final view to avoid intermediate satellite tile 
     assert.match(main, /map\.getZoom\(\) !== 7 \|\| !map\.getCenter\(\)\.equals\(\[31\.7, 35\.2\]\)/);
 });
 
+test('clicking a populated search input toggles and refreshes results in every search mode', () => {
+    const main = readProjectFile('src/main.js');
+    const helperStart = main.indexOf('function handleSearchInputClick(');
+    const helperEnd = main.indexOf('\n}', helperStart) + 2;
+    assert.ok(helperStart >= 0 && helperEnd > helperStart, 'search click helper should exist');
+
+    const sandbox = {};
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${main.slice(helperStart, helperEnd)}
+        globalThis.testHandleSearchInputClick = handleSearchInputClick;`,
+        sandbox
+    );
+
+    for (const mode of ['bible', 'family', 'bio', 'default', 'journey', 'geo']) {
+        let refreshes = 0;
+        let cleared = 0;
+        const input = { value: 'sample query' };
+        const resultBox = { style: { display: 'none' } };
+        const refresh = () => { refreshes += 1; };
+        const clearPending = () => { cleared += 1; };
+
+        sandbox.testHandleSearchInputClick(mode, input, resultBox, refresh, clearPending);
+        assert.equal(refreshes, 1, `${mode} should refresh a hidden result panel`);
+        assert.equal(resultBox.style.display, 'none');
+
+        resultBox.style.display = 'block';
+        sandbox.testHandleSearchInputClick(mode, input, resultBox, refresh, clearPending);
+        assert.equal(resultBox.style.display, 'none', `${mode} should close a visible result panel`);
+        assert.equal(cleared, 1, `${mode} should cancel a pending search when closing results`);
+        assert.equal(refreshes, 1);
+    }
+
+    let refreshes = 0;
+    const emptyInput = { value: '  ' };
+    const resultBox = { style: { display: 'none' } };
+    sandbox.testHandleSearchInputClick('family', emptyInput, resultBox, () => { refreshes += 1; }, () => {});
+    assert.equal(refreshes, 0, 'empty non-Bible searches should keep the existing recommendation behavior');
+});
+
 test('map type control disables unavailable sources and starts collapsed in the bottom-left', () => {
     const main = readProjectFile('src/main.js');
     const html = readProjectFile('index.html');
@@ -6991,7 +7246,7 @@ test('mobile Zion panels and System settings use the dock-clearing window layout
 
 test('Story Mode offers one playable story and five locked illustrated previews', () => {
     const styles = readProjectFile('src/styles/main.css');
-    const previewPath = path.join(projectRoot, 'public', 'assets', 'maps', 'story-preview-atlas.webp');
+    const previewPath = path.join(projectRoot, 'Game', 'assets', 'maps', 'story-preview-atlas.webp');
     assert.ok(fs.existsSync(previewPath), 'the story preview image atlas should be published');
 
     for (const file of ['index.html', 'public/index.html']) {
@@ -7012,7 +7267,7 @@ test('Story Mode offers one playable story and five locked illustrated previews'
         assert.ok(starPreviews.every(([, missions]) => (missions.match(/<li>/g) || []).length === 3));
     }
 
-    assert.match(styles, /\.zion-story-preview\s*\{[^}]*background-image:\s*url\('\/assets\/maps\/story-preview-atlas\.webp'\);[^}]*background-size:\s*300% 200%;/s);
+    assert.match(styles, /\.zion-story-preview\s*\{[^}]*background-image:\s*url\('\/Game\/assets\/maps\/story-preview-atlas\.webp'\);[^}]*background-size:\s*300% 200%;/s);
     assert.match(styles, /\.zion-story-grid\s*\{\s*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/s);
 });
 
@@ -7020,7 +7275,7 @@ test('Story Mode fills the screen while keeping the original sidebar tabs', () =
     const html = readProjectFile('index.html');
     const publicHtml = readProjectFile('public/index.html');
     const settings = readProjectFile('src/app-settings.js');
-    const game = readProjectFile('src/exodus/Campaign.tsx');
+    const game = readProjectFile('Game/src/exodus/Campaign.tsx');
     const styles = readProjectFile('src/styles/main.css');
 
     for (const source of [html, publicHtml]) {
@@ -7052,16 +7307,16 @@ test('Zion battle code is loaded only after the user requests the campaign', () 
     for (const htmlPath of ['index.html', 'public/index.html']) {
         const html = readProjectFile(htmlPath);
         assert.doesNotMatch(html, /<script[^>]+src="\/src\/turnbased-game\.js"/);
-        assert.match(html, /<script type="module" src="\/src\/turnbased-game-loader\.js"><\/script>/);
+        assert.match(html, /<script type="module" src="\/Game\/src\/turnbased-game-loader\.js"><\/script>/);
         assert.match(html, /id="zionCampaignLoadStatus"[^>]*role="status"/);
     }
 
-    const lazyLoader = readProjectFile('src/turnbased-game-loader.js');
+    const lazyLoader = readProjectFile('Game/src/turnbased-game-loader.js');
     assert.match(lazyLoader, /launchButton\.addEventListener\('click'/);
     assert.match(lazyLoader, /await import\('\.\/turnbased-game\.js'\)/);
     assert.match(lazyLoader, /launchZionBattle\(\)/);
 
-    const battle = readProjectFile('src/turnbased-game.js');
+    const battle = readProjectFile('Game/src/turnbased-game.js');
     assert.match(battle, /export function launchZionBattle\(\)/);
     assert.doesNotMatch(battle, /DOMContentLoaded/);
 
@@ -7075,10 +7330,10 @@ test('Zion battle code is loaded only after the user requests the campaign', () 
 });
 
 test('Story Mode scripture citations link directly to the Bible reader', () => {
-    const hud = readProjectFile('src/exodus/HUD.tsx');
+    const hud = readProjectFile('Game/src/exodus/HUD.tsx');
     assert.match(hud, /const openReference = \(\) => \{\s*if \(scene\?\.reference && readVerse\(scene\.reference\) !== false\) choose\(\);\s*\};/);
-    assert.match(hud, /<a href="#" className="exodus-reference-link" onClick=\{event => \{\s*event\.preventDefault\(\);\s*openReference\(\);\s*\}\}>\{scene\.reference\}<\/a>/);
-    assert.match(hud, /<button type="button" onClick=\{openReference\}>閱讀經文<\/button>/);
+    assert.match(hud, /<a\s+href="#"[\s\S]*?className="exodus-reference-link"[\s\S]*?onClick=\{\(event\) => \{\s*event\.preventDefault\(\);\s*openReference\(\);\s*\}\}[\s\S]*?>\s*\{scene\.reference\}\s*<\/a>/);
+    assert.match(hud, /<button\s+type="button"\s+onClick=\{openReference\}>\s*閱讀經文\s*<\/button>/);
 });
 
 test('HUD compass replaces the reset-view button and stays clickable', () => {

@@ -334,6 +334,7 @@ function ensureLifespanTimelineStyles() {
             .lifespan-legend-filter[data-collapsed="true"] { width: 3.5rem; }
             .lifespan-legend-expand-button { width: 3.5rem; height: 3.5rem; font-size: 1.5rem; }
             .lifespan-timeline-viewport {
+                padding-top: 0;
                 scrollbar-width: none;
                 -ms-overflow-style: none;
             }
