@@ -12,6 +12,12 @@ vm.runInNewContext(await readFile(configPath, 'utf8'), configSandbox, { filename
 
 const feeds = configSandbox.window.MAPBIBLE_REFERENCE_FEEDS;
 const outputDirectory = path.join(projectRoot, 'public', 'data');
+const selectedFeeds = process.argv.slice(2);
+const unknownFeeds = selectedFeeds.filter(name => !Object.hasOwn(feeds, name));
+if (unknownFeeds.length > 0) {
+    throw new Error(`Unknown reference feed(s): ${unknownFeeds.join(', ')}`);
+}
+const selectedFeedSet = new Set(selectedFeeds);
 await mkdir(outputDirectory, { recursive: true });
 
 function gvizJsonToCsv(body, name) {
@@ -38,6 +44,7 @@ function gvizJsonToCsv(body, name) {
 }
 
 for (const [name, feed] of Object.entries(feeds)) {
+    if (selectedFeedSet.size > 0 && !selectedFeedSet.has(name)) continue;
     const response = await fetch(feed.syncUrl ?? feed.url);
     if (!response.ok) {
         throw new Error(`Unable to download ${name} reference data: HTTP ${response.status}`);

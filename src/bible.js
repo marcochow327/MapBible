@@ -21,6 +21,7 @@ const fileMap = {
     'cuv': 'cuv.json',
     'kjv': 'kjv.json',
     'ncv': 'ncv.json',
+    'web': 'web.json',
     'wlc': 'wlc.json',
     'ognt': 'ognt.json'
 };
@@ -35,6 +36,7 @@ const BIBLE_VERSION_OPTIONS = [
     { id: 'kjv', label: 'KJV', testament: 'both', script: 'latin' },
     { id: 'ncv', label: '新譯本', testament: 'both', script: 'chinese' },
     { id: 'bbe', label: 'BBE', testament: 'both', script: 'latin' },
+    { id: 'web', label: 'WEB', testament: 'both', script: 'latin' },
     { id: 'wlc', label: 'WLC 希伯來文', testament: 'OT', script: 'hebrew' },
     { id: 'ognt', label: 'OpenGNT 希臘文', testament: 'NT', script: 'greek' }
 ];
@@ -1739,6 +1741,29 @@ function appendBibleOriginalWords(container, verseText, wordIds, version, verseI
     container.replaceChildren(fragment);
 }
 
+function getBibleStrongVerseWords(verseText, wordIds, version) {
+    const sourceWords = String(verseText).match(/\S+/gu) || [];
+    const displayWords = [];
+
+    sourceWords.forEach((sourceWord, sourceWordIndex) => {
+        const sourceIds = Array.isArray(wordIds[sourceWordIndex]) ? wordIds[sourceWordIndex] : [];
+        const maqafParts = version === 'wlc' ? sourceWord.split(/[־?]/u) : [sourceWord];
+        const hasAlignedMaqafParts = maqafParts.length > 1 &&
+            sourceIds.length === maqafParts.length;
+        const visibleWords = hasAlignedMaqafParts ? maqafParts : [sourceWord];
+
+        visibleWords.forEach((word, partIndex) => {
+            displayWords.push({
+                text: word,
+                strongIds: hasAlignedMaqafParts ? [sourceIds[partIndex]] : sourceIds,
+                separatorAfter: hasAlignedMaqafParts && partIndex < visibleWords.length - 1 ? '־' : ''
+            });
+        });
+    });
+
+    return displayWords;
+}
+
 function openBibleStrongDictionary(originalWord, version, verseIndex, clickedWordIndex) {
     const dialog = document.getElementById('bibleStrongLexiconDialog');
     const reference = document.getElementById('bibleStrongLexiconReference');
@@ -1761,10 +1786,34 @@ function openBibleStrongDictionary(originalWord, version, verseIndex, clickedWor
     const wordIds = bibleStrongDataCache[version]?.wordMap?.books?.[bookId]?.[chapterIndex]?.[verseIndex] || [];
     const section = document.createElement('section');
     section.className = 'bible-strong-verse';
+    const cuvReference = document.createElement('div');
+    cuvReference.className = 'bible-strong-cuv-reference';
+    const cuvHeading = document.createElement('h3');
+    cuvHeading.textContent = '和合本對照';
+    const cuvVerseText = document.createElement('p');
+    cuvVerseText.className = 'bible-strong-cuv-verse';
+    cuvVerseText.textContent = '載入中…';
+    cuvReference.append(cuvHeading, cuvVerseText);
+
     const originalVerseText = document.createElement('p');
     originalVerseText.className = 'bible-strong-verse-original';
     originalVerseText.dir = version === 'wlc' ? 'rtl' : 'ltr';
-    originalVerseText.textContent = originalVerse;
+    const displayWords = getBibleStrongVerseWords(originalVerse, wordIds, version);
+    displayWords.forEach((displayWord, wordIndex) => {
+        const word = document.createElement('button');
+        word.type = 'button';
+        word.className = 'bible-strong-verse-original-word';
+        word.dataset.wordIndex = String(wordIndex);
+        word.setAttribute('aria-label', `${displayWord.text}，選取原文詞語 ${wordIndex + 1}`);
+        word.textContent = displayWord.text;
+        word.addEventListener('click', () => selectBibleStrongVerseWord(section, wordIndex));
+        originalVerseText.appendChild(word);
+        if (displayWord.separatorAfter) {
+            originalVerseText.appendChild(document.createTextNode(displayWord.separatorAfter));
+        } else if (wordIndex < displayWords.length - 1) {
+            originalVerseText.appendChild(document.createTextNode(' '));
+        }
+    });
     const heading = document.createElement('h3');
     heading.textContent = '全節 Strong 詞義';
     const wordGrid = document.createElement('div');
@@ -1772,59 +1821,83 @@ function openBibleStrongDictionary(originalWord, version, verseIndex, clickedWor
     wordGrid.dir = version === 'wlc' ? 'rtl' : 'ltr';
     wordGrid.setAttribute('aria-label', '本節逐詞 Strong 詞義');
 
-    const sourceWords = originalVerse.match(/\S+/gu) || [];
-    let sourceWordIndex = 0;
-    let displayWordIndex = 0;
-    sourceWords.forEach(segment => {
-        const sourceIds = Array.isArray(wordIds[sourceWordIndex]) ? wordIds[sourceWordIndex] : [];
-        const maqafParts = version === 'wlc' ? segment.split(/[־?]/u) : [segment];
-        const hasAlignedMaqafParts = maqafParts.length > 1 && sourceIds.length === maqafParts.length;
-        const displayWords = hasAlignedMaqafParts ? maqafParts : [segment];
-        displayWords.forEach((displayWord, partIndex) => {
-            const ids = hasAlignedMaqafParts ? [sourceIds[partIndex]] : sourceIds;
-            const article = document.createElement('article');
-            article.className = 'bible-strong-verse-word';
-            article.dir = version === 'wlc' ? 'rtl' : 'ltr';
-            if (displayWordIndex === clickedWordIndex) article.classList.add('is-selected');
-
-            const word = document.createElement('h4');
-            word.className = 'bible-strong-verse-word-text';
-            word.textContent = displayWord;
-            article.appendChild(word);
-
-            if (ids.length) {
-                ids.forEach(id => {
-                    const entry = lexicon[id];
-                    if (!entry) return;
-                    const strongId = document.createElement('p');
-                    strongId.className = 'bible-strong-lexicon-id';
-                    strongId.textContent = `Strong ${entry.strongId}`;
-                    const gloss = document.createElement('p');
-                    gloss.className = 'bible-strong-verse-word-gloss';
-                    gloss.textContent = `詞義：${window.BibleStrongTranslation.getGloss(
-                        bibleStrongDataCache[version]?.translations,
-                        id,
-                        entry.gloss
-                    )}`;
-                    article.append(strongId, gloss);
-                });
-            }
-            if (!ids.length || article.children.length === 1) {
-                const missingGloss = document.createElement('p');
-                missingGloss.className = 'bible-strong-verse-word-missing';
-                missingGloss.textContent = '沒有 Strong 詞條';
-                article.appendChild(missingGloss);
-            }
-            wordGrid.appendChild(article);
-            displayWordIndex++;
+    displayWords.forEach((displayWord, wordIndex) => {
+        const ids = displayWord.strongIds;
+        const article = document.createElement('article');
+        article.className = 'bible-strong-verse-word';
+        article.dir = version === 'wlc' ? 'rtl' : 'ltr';
+        article.dataset.wordIndex = String(wordIndex);
+        article.setAttribute('role', 'button');
+        article.setAttribute('tabindex', '0');
+        article.setAttribute('aria-pressed', 'false');
+        article.addEventListener('click', () => selectBibleStrongVerseWord(section, wordIndex));
+        article.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            selectBibleStrongVerseWord(section, wordIndex);
         });
-        sourceWordIndex++;
+
+        const word = document.createElement('h4');
+        word.className = 'bible-strong-verse-word-text';
+        word.textContent = displayWord.text;
+        article.appendChild(word);
+
+        if (ids.length) {
+            ids.forEach(id => {
+                const entry = lexicon[id];
+                if (!entry) return;
+                const strongId = document.createElement('p');
+                strongId.className = 'bible-strong-lexicon-id';
+                strongId.textContent = `Strong ${entry.strongId}`;
+                const gloss = document.createElement('p');
+                gloss.className = 'bible-strong-verse-word-gloss';
+                gloss.textContent = `詞義：${window.BibleStrongTranslation.getGloss(
+                    bibleStrongDataCache[version]?.translations,
+                    id,
+                    entry.gloss
+                )}`;
+                article.append(strongId, gloss);
+            });
+        }
+        if (!ids.length || article.children.length === 1) {
+            const missingGloss = document.createElement('p');
+            missingGloss.className = 'bible-strong-verse-word-missing';
+            missingGloss.textContent = '沒有 Strong 詞條';
+            article.appendChild(missingGloss);
+        }
+        wordGrid.appendChild(article);
     });
 
-    section.append(originalVerseText, heading, wordGrid);
+    section.append(cuvReference, originalVerseText, heading, wordGrid);
     entriesContainer.appendChild(section);
 
     if (!dialog.open) dialog.showModal();
+
+    const dictionaryReference = `${bookId}:${chapterIndex}:${verseIndex}`;
+    dialog.dataset.dictionaryReference = dictionaryReference;
+    loadBibleVersionData('cuv').then(cuvBooks => {
+        if (dialog.dataset.dictionaryReference !== dictionaryReference) return;
+        const cuvBook = cuvBooks.find(book => book.id.toLowerCase() === bookId.toLowerCase());
+        const cuvVerse = cuvBook?.chapters?.[chapterIndex]?.[verseIndex];
+        cuvVerseText.textContent = typeof cuvVerse === 'string' && cuvVerse.trim()
+            ? cuvVerse
+            : '〔和合本未收錄此節〕';
+    }).catch(error => {
+        console.error(`Unable to load CUV cross-reference for ${verseReference}`, error);
+        if (dialog.dataset.dictionaryReference === dictionaryReference) {
+            cuvVerseText.textContent = '和合本對照載入失敗。';
+            cuvVerseText.classList.add('is-error');
+        }
+    });
+    selectBibleStrongVerseWord(section, clickedWordIndex);
+}
+
+function selectBibleStrongVerseWord(section, selectedWordIndex) {
+    section.querySelectorAll('[data-word-index]').forEach(word => {
+        const selected = Number(word.dataset.wordIndex) === selectedWordIndex;
+        word.classList.toggle('is-selected', selected);
+        word.setAttribute('aria-pressed', String(selected));
+    });
 }
 
 function hasSelectedVerseText(row) {
@@ -2840,14 +2913,21 @@ function createNameAliasRegex(name, isEnglish) {
     return new RegExp(pattern, 'giu');
 }
 
+const HAN_LOCATION_PREPOSITIONS = new Set(Array.from('到往向至在於于從自入出經抵靠'));
+const HAN_LOCATION_DIRECTION_SUFFIXES = new Set(Array.from('到往去至入出旁邊'));
+
 function isAliasMatchAtWordBoundary(text, start, end, alias) {
     const name = alias?.name;
     if (!name || /^[A-Za-z]/.test(name) || Array.from(name).length < 2) return true;
 
     const precedingCharacter = Array.from(text.slice(0, start)).pop() || '';
     const followingCharacter = Array.from(text.slice(end))[0] || '';
-    return !(/^\p{Script=Han}$/u.test(precedingCharacter) &&
-        !/^\p{Script=Han}$/u.test(followingCharacter));
+    if (!/^\p{Script=Han}$/u.test(precedingCharacter)) return true;
+    if (!followingCharacter) return false;
+    if (!/^\p{Script=Han}$/u.test(followingCharacter)) return true;
+
+    return HAN_LOCATION_PREPOSITIONS.has(precedingCharacter) ||
+        HAN_LOCATION_DIRECTION_SUFFIXES.has(followingCharacter);
 }
 
 function nameAliasMatches(text, alias) {
@@ -3053,19 +3133,26 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
 
     const locationSearchList = [];
     locations.forEach(location => {
-        const confirmedVerses = getConfirmedVerseReferences(location.verse_confirm, location.name);
+        const verseConfirm = String(location.verse_confirm ?? '').trim();
+        const verseExclusion = String(location.verse_exclusion ?? '').trim();
+        const hasVerseConfirmation = Boolean(verseConfirm);
+        if (hasVerseConfirmation && verseExclusion) {
+            console.warn(
+                `Location ${location.id ?? location.name} (${location.name}) has both verse_confirm and verse_exclusion; verse_confirm takes precedence`
+            );
+        }
+        const confirmedVerses = getConfirmedVerseReferences(verseConfirm, location.name);
         const excludedVerses = getConfirmedVerseReferences(
-            location.verse_exclusion,
+            verseExclusion,
             location.name,
             'verse_exclusion'
         );
-        const verseRestricted = Boolean(location.verse_confirm?.trim());
         const locationExclusions = new Set(
             splitNameAliases(location.exclusions).map(term => term.toLowerCase())
         );
         const names = new Set([
             location.name,
-            verseRestricted ? location.name?.replace(/\s*[（(][^）)]+[）)]$/, '') : null,
+            hasVerseConfirmation ? location.name?.replace(/\s*[（(][^）)]+[）)]$/, '') : null,
             location.en,
             ...splitNameAliases(location.name_also)
         ].map(name => typeof name === 'string' ? name.trim() : '').filter(Boolean));
@@ -3096,7 +3183,8 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 regex: createNameAliasRegex(name, isEnglish),
                 mainName: location.name,
                 exclusions: locationExclusions,
-                confirmedVerses: verseRestricted ? confirmedVerses : null,
+                confirmedVerses: hasVerseConfirmation ? confirmedVerses : null,
+                hasVerseConfirmation,
                 excludedVerses,
                 requiresCrossVersionConfirmation: isSingleHanCharacter(name) ||
                     (isEnglish && (singleHanAliases.length > 0 ||
@@ -3300,8 +3388,10 @@ async function processBibleLinks() {
         const reference = `${currentBookName}${currentChapter}:${verseIndex + 1}`;
         return finalPeopleList.some(alias => alias.requiresCrossVersionConfirmation && nameAliasMatches(verseText, alias)) ||
             locationSearchList.some(alias => alias.requiresCrossVersionConfirmation &&
-                !alias.excludedVerses.has(reference) &&
-                (!alias.confirmedVerses || alias.confirmedVerses.has(reference)) && nameAliasMatches(verseText, alias));
+                (alias.hasVerseConfirmation
+                    ? alias.confirmedVerses.has(reference)
+                    : !alias.excludedVerses.has(reference)) &&
+                nameAliasMatches(verseText, alias));
     });
     let cuvAnchorVerses;
     let anchorVerses;
@@ -3405,8 +3495,11 @@ async function processBibleLinks() {
         // B. 匹配地點
         if (bibleHighlightModes.has('locations')) {
             locationSearchList.forEach(loc => {
-                if (loc.excludedVerses.has(cleanRef)) return;
-                if (loc.confirmedVerses && !loc.confirmedVerses.has(cleanRef)) return;
+                if (loc.hasVerseConfirmation) {
+                    if (!loc.confirmedVerses.has(cleanRef)) return;
+                } else if (loc.excludedVerses.has(cleanRef)) {
+                    return;
+                }
                 const regex = loc.regex;
                 regex.lastIndex = 0;
                 let m;

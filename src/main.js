@@ -917,6 +917,7 @@ function initApp(initialLandingMode) {
     mapTypeLayers = {
         satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
             maxZoom: 19,
+            maxNativeZoom: 17,
             attribution: 'Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community'
         }),
         satelliteOffline: L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2026-11-20/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpeg', {

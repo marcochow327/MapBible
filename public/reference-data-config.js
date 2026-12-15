@@ -1,4 +1,22 @@
 window.MAPBIBLE_REFERENCE_FEEDS = Object.freeze({
+    script: Object.freeze({
+        url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1737040092&single=true&output=csv',
+        snapshotPath: '/data/script.csv',
+        requiredHeaders: [
+            'schema_version', 'battle_id', 'battle_name', 'row_type', 'key', 'step', 'trigger',
+            'speaker', 'role', 'focus_target', 'title', 'text', 'choice_a', 'choice_b',
+            'choice_c', 'choice_d', 'consequence_a', 'consequence_b', 'consequence_c',
+            'consequence_d', 'reference'
+        ]
+    }),
+    map: Object.freeze({
+        url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1894431841&single=true&output=csv',
+        snapshotPath: '/data/map.csv',
+        requiredHeaders: [
+            'schema_version', 'battle_id', 'map_id', 'row_type', 'key', 'value', 'x', 'y',
+            'terrain_type', 'label', 'asset_url'
+        ]
+    }),
     faq: Object.freeze({
         url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=357936782&single=true&output=csv',
         snapshotPath: '/data/faq.csv',
@@ -9,7 +27,7 @@ window.MAPBIBLE_REFERENCE_FEEDS = Object.freeze({
         url: 'https://docs.google.com/spreadsheets/d/1XyB4R7emKGLbF3Bu6Jp8gBNsn9fA7Lco12cG01RP98w/export?format=csv&gid=1825372662',
         syncUrl: 'https://docs.google.com/spreadsheets/d/1XyB4R7emKGLbF3Bu6Jp8gBNsn9fA7Lco12cG01RP98w/export?format=csv&gid=1825372662',
         snapshotPath: '/data/locations.csv',
-        requiredHeaders: ['id', 'name', 'lat', 'lng']
+        requiredHeaders: ['id', 'name', 'lat', 'lng', 'verse_confirm', 'verse_exclusion']
     }),
     journeys: Object.freeze({
         url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTNtIbpV0yFVQoygyhcQXteN-qZ3xLF5j1k5JvfZULBdWi1SbrK8iEebifXUsLCDarKeU2z47SOoU4B/pub?gid=1925847178&single=true&output=csv',

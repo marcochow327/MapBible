@@ -5421,9 +5421,36 @@ ol.bible-chat-list {
     display: grid;
     min-height: 0;
     flex: 1 1 auto;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
     gap: 0.65rem;
     padding-top: 0.25rem;
+}
+
+.bible-strong-cuv-reference {
+    display: grid;
+    gap: 0.2rem;
+    padding: 0.5rem 0.7rem;
+    border: 1px solid #e6d9c4;
+    border-radius: 0.55rem;
+    background: #fffaf0;
+}
+
+.bible-strong-cuv-reference h3 {
+    margin: 0;
+    color: #704b2b;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+.bible-strong-cuv-verse {
+    margin: 0;
+    color: #4a3524;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.bible-strong-cuv-verse.is-error {
+    color: #9f1239;
 }
 
 .bible-strong-verse-original {
@@ -5436,6 +5463,28 @@ ol.bible-chat-list {
     font-size: 1.05rem;
     line-height: 1.8;
     text-align: start;
+}
+
+.bible-strong-verse-original-word {
+    padding: 0 0.12rem;
+    border: 0;
+    border-radius: 0.2rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    cursor: pointer;
+}
+
+.bible-strong-verse-original-word:hover,
+.bible-strong-verse-original-word:focus-visible {
+    outline: 2px solid #b7791f;
+    outline-offset: 1px;
+}
+
+.bible-strong-verse-original-word.is-selected {
+    background: #f4e4bc;
+    box-shadow: 0 0 0 1px rgba(183, 121, 31, 0.35);
 }
 
 .bible-strong-verse > h3 {
@@ -5472,6 +5521,13 @@ ol.bible-chat-list {
     border: 1px solid #e6d9c4;
     border-radius: 0.5rem;
     background: #fffaf0;
+    cursor: pointer;
+    text-align: start;
+}
+
+.bible-strong-verse-word:focus-visible {
+    outline: 2px solid #b7791f;
+    outline-offset: 2px;
 }
 
 .bible-strong-verse-word.is-selected {
@@ -6732,7 +6788,7 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 .zion-story-preview {
     width: 100%;
     aspect-ratio: 1;
-    background-image: url('/Game/assets/maps/story-preview-atlas.webp');
+    background-image: url('/assets/maps/story-preview-atlas.webp');
     background-position: var(--story-preview-position);
     background-repeat: no-repeat;
     background-size: 300% 200%;

@@ -7,6 +7,13 @@ import { fileURLToPath } from 'node:url';
 import Papa from 'papaparse';
 import faqSubmit from '../netlify/functions/faq-submit.mjs';
 import {
+    getLocationAliases,
+    getRecommendedMethod,
+    makeAuditRows,
+    mergeReviewClassifications,
+    scanLocationOccurrences
+} from '../scripts/audit-location-links.js';
+import {
     CHARACTER_PROP_MAP, DEFAULT_PROP_HAND, HAND_PROP_SPECS, PROP_HANDS
 } from '../src/props.js';
 
@@ -1396,6 +1403,7 @@ test('online satellite uses Esri while offline satellite tiles cover the region 
     assert.ok(urls.includes(`${sandbox.SATELLITE_TILE_URL_PREFIX}/8/104/153.jpeg`));
     assert.ok(urls.every(url => Number(url.slice(sandbox.SATELLITE_TILE_URL_PREFIX.length + 1).split('/')[0]) <= Number(maxZoom)));
     assert.match(main, /satellite:\s*L\.tileLayer\('https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/tile\/\{z\}\/\{y\}\/\{x\}'/);
+    assert.match(main, /satellite:[\s\S]*?maxZoom: 19,\s*maxNativeZoom: 17,/);
     assert.match(main, /satelliteOffline:\s*L\.tileLayer\('https:\/\/gibs\.earthdata\.nasa\.gov\/wmts\/epsg3857\/best\/MODIS_Terra_CorrectedReflectance_TrueColor\/default\/2026-11-20\/GoogleMapsCompatible_Level9\/\{z\}\/\{y\}\/\{x\}\.jpeg/);
     assert.match(main, new RegExp(`satelliteOffline:[^\\r\\n]+\\r?\\n\\s*maxZoom: 19,\\r?\\n\\s*maxNativeZoom: ${maxZoom},`));
     assert.match(main, /NASA GIBS/);
@@ -1627,11 +1635,24 @@ test('stale-while-revalidate falls back to cached assets quietly when the networ
 });
 
 test('all packaged Bible translations parse and contain 66 books', () => {
-    for (const version of ['bbe', 'cuv', 'kjv', 'ncv']) {
+    for (const version of ['bbe', 'cuv', 'kjv', 'ncv', 'web']) {
         const books = JSON.parse(readProjectFile(`json/${version}.json`).replace(/^\uFEFF/, ''));
         assert.equal(books.length, 66, `${version} should contain 66 books`);
         assert.ok(books.every(book => Array.isArray(book.chapters)), `${version} chapters should be arrays`);
     }
+});
+
+test('WEB import uses canonical book IDs and excludes scraped footnote artifacts', () => {
+    const web = JSON.parse(readProjectFile('json/web.json'));
+    const kjv = JSON.parse(readProjectFile('json/kjv.json'));
+    assert.deepEqual(web.map(book => book.id), kjv.map(book => book.id));
+    assert.equal(
+        web[0].chapters[0][0],
+        'In the beginning, God created the heavens and the earth.'
+    );
+    assert.ok(web.every(book => book.chapters.every(chapter =>
+        chapter.every(verse => !verse.includes('(Elohim).') && !/\s+[,.?!;:]/u.test(verse))
+    )));
 });
 
 test('Bible book picker filters all 66 books by testament', () => {
@@ -4105,6 +4126,149 @@ test('bundled location snapshot maps entries before live synchronization', async
     );
 });
 
+test('location audit scans each alias and recommends whitelist on a 50 percent tie', () => {
+    const location = {
+        id: '7',
+        name: '大河',
+        name_also: '幼發拉底, Euphrates',
+        verse_confirm: ''
+    };
+    const aliases = getLocationAliases(location);
+    assert.deepEqual(aliases, ['大河', '幼發拉底', 'Euphrates']);
+
+    const candidates = scanLocationOccurrences(
+        [location],
+        [{ id: 'gn', chapters: [['大河與幼發拉底；Euphrates。']] }],
+        new Map([['gn', '創世記']])
+    );
+    assert.deepEqual(candidates.map(candidate => [candidate.alias, candidate.reference]), [
+        ['大河', '創世記1:1'],
+        ['幼發拉底', '創世記1:1'],
+        ['Euphrates', '創世記1:1']
+    ]);
+
+    assert.equal(getRecommendedMethod([
+        { classification: 'true', occurrences: 1 },
+        { classification: 'false', occurrences: 1 }
+    ]), 'whitelist');
+    assert.equal(getRecommendedMethod([
+        { classification: 'true', occurrences: 2 },
+        { classification: 'false', occurrences: 1 }
+    ]), 'blacklist');
+    assert.equal(getRecommendedMethod([
+        { classification: 'true', occurrences: 1 },
+        { classification: 'false', occurrences: 0 }
+    ]), 'unrestricted');
+    assert.equal(getRecommendedMethod([
+        { classification: 'false', occurrences: 1 }
+    ]), 'SUSPECT_ROW');
+    assert.equal(getRecommendedMethod([
+        { classification: '', occurrences: 1 }
+    ]), 'NEEDS_CLASSIFICATION');
+});
+
+test('location audit derives verse classifications from whitelist and blacklist fields', () => {
+    const locations = [
+        { id: 'w', name: '白名地', verse_confirm: '創世記1:1' },
+        { id: 'b', name: '黑名地', verse_exclusion: '創世記1:2' },
+        { id: 'u', name: '自由地' },
+        { id: 'x', name: '重疊地', verse_confirm: '創世記1:1', verse_exclusion: '創世記1:2' }
+    ];
+    const candidates = scanLocationOccurrences(
+        locations,
+        [{
+            id: 'gn',
+            chapters: [[
+                '白名地 黑名地 自由地 重疊地',
+                '白名地 黑名地 自由地 重疊地',
+                '白名地 黑名地 自由地 重疊地'
+            ]]
+        }],
+        new Map([['gn', '創世記']])
+    );
+    const forLocation = id => candidates.filter(candidate => candidate.location_id === id);
+    const whitelist = forLocation('w');
+    const blacklist = forLocation('b');
+    const unrestricted = forLocation('u');
+    const both = forLocation('x');
+
+    assert.deepEqual(whitelist.map(item => item.classification), ['true', 'false', 'false']);
+    assert.deepEqual(blacklist.map(item => item.classification), ['true', 'false', 'true']);
+    assert.deepEqual(unrestricted.map(item => item.classification), ['true', 'true', 'true']);
+    assert.deepEqual(both.map(item => item.classification), ['true', 'false', 'false']);
+    assert.equal(getRecommendedMethod(whitelist), 'whitelist');
+    assert.equal(getRecommendedMethod(blacklist), 'blacklist');
+    assert.equal(getRecommendedMethod(unrestricted), 'unrestricted');
+    assert.equal(getRecommendedMethod(both), 'whitelist');
+});
+
+test('location audit review CSV only overrides nonblank policy-derived classifications', () => {
+    const candidate = {
+        location_id: '7',
+        location_name: '白名地',
+        alias: '白名地',
+        reference: '創世記1:1',
+        classification: 'true'
+    };
+    const reviewed = mergeReviewClassifications([candidate], [{
+        location_id: '7',
+        location_name: '白名地',
+        alias: '白名地',
+        reference: '創世記1:1',
+        classification: ''
+    }]);
+    assert.equal(reviewed[0].classification, 'true');
+});
+
+test('location audit validates shared references across aliases and reports method divergence', () => {
+    const locations = [
+        {
+            id: 'shared',
+            name: '主城',
+            name_also: '城甲,聖城,Unknown',
+            verse_exclusion: '創世記1:3,創世記1:5'
+        },
+        {
+            id: 'divergent',
+            name: '約但河',
+            name_also: '約但',
+            verse_exclusion: '創世記1:2'
+        }
+    ];
+    const candidates = scanLocationOccurrences(
+        locations,
+        [{
+            id: 'gn',
+            chapters: [[
+                '城甲 聖城 約但河',
+                '城甲 約但平原',
+                '城甲 約但河',
+                '聖城',
+                '聖城'
+            ]]
+        }],
+        new Map([['gn', '創世記']])
+    );
+    const rows = makeAuditRows(locations, candidates);
+    const shared = rows.filter(row => row.location_id === 'shared');
+    const divergent = rows.filter(row => row.location_id === 'divergent');
+
+    assert.ok(shared.every(row => row.row_recommended_method === 'blacklist'));
+    assert.ok(shared.every(row => row.row_compliant === true));
+    assert.ok(shared.every(row => row.alias_diverges_from_other_aliases === ''));
+    assert.ok(divergent.every(row => row.row_recommended_method === 'REVIEW_ALIAS_DIVERGENCE'));
+    assert.ok(divergent.every(row => row.row_compliant === 'REVIEW'));
+    assert.ok(divergent.every(row => row.alias_diverges_from_other_aliases));
+});
+
+test('location reference feed requires whitelist and blacklist headers', () => {
+    const configSandbox = { window: {} };
+    vm.runInNewContext(readProjectFile('public/reference-data-config.js'), configSandbox);
+    const headers = configSandbox.window.MAPBIBLE_REFERENCE_FEEDS.locations.requiredHeaders;
+    assert.ok(headers.includes('verse_confirm'));
+    assert.ok(headers.includes('verse_exclusion'));
+});
+
 test('the Vite app bundles reading progress from canonical source modules', () => {
     const html = readProjectFile('index.html');
     const entry = readProjectFile('src/reading-progress-entry.js');
@@ -4127,7 +4291,7 @@ test('production runtime and Bible files stay synchronized from canonical source
     }
 
     for (const file of [
-        'bbe.json', 'cuv.json', 'kjv.json', 'ncv.json', 'wlc.json', 'ognt.json',
+        'bbe.json', 'cuv.json', 'kjv.json', 'ncv.json', 'web.json', 'wlc.json', 'ognt.json',
         'wlc-strongs-map.json', 'ognt-strongs-map.json', 'strongs-lexicon.json', 'translation.json'
     ]) {
         assert.equal(
@@ -4599,6 +4763,202 @@ test('location verse_exclusion suppresses links only on explicitly excluded vers
     await sandbox.testProcessBibleLinks();
     assert.equal(locationLinks(textSpans[2]).length, 1);
     assert.equal(locationLinks(textSpans[2])[0].textContent, '拿約');
+});
+
+test('location whitelist, blacklist, aliases, and Han substring boundaries follow precedence rules', async () => {
+    const rows = [];
+    const textSpans = [];
+    const warnings = [];
+    const sandbox = {
+        console: { ...console, warn: (...args) => warnings.push(args.join(' ')) },
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: {
+            readyState: 'loading',
+            body: { appendChild() {} },
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll(selector) {
+                if (selector === '.verse-row') return rows;
+                if (selector === '.bible-hyperlink') return [];
+                return [];
+            },
+            createDocumentFragment() {
+                return {
+                    children: [],
+                    appendChild(child) { this.children.push(child); }
+                };
+            },
+            createElement() {
+                const classes = new Set();
+                return {
+                    dataset: {},
+                    classList: {
+                        add(...names) { names.forEach(name => classes.add(name)); },
+                        contains(name) { return classes.has(name); }
+                    },
+                    addEventListener() {}
+                };
+            },
+            createTextNode(textContent) { return { nodeType: 3, textContent }; }
+        }
+    };
+    const texts = [
+        '白名地',
+        '白名地',
+        '黑名地',
+        '黑名地',
+        '重疊地',
+        '重疊地',
+        '自由地',
+        '他們到了阿斐，從那裡出發。',
+        '亞伯拉罕'
+    ];
+    texts.forEach((text, index) => {
+        const textSpan = {
+            textContent: text,
+            children: [],
+            querySelector() { return null; },
+            replaceChildren(fragment) { this.children = fragment.children; }
+        };
+        textSpans.push(textSpan);
+        rows.push({
+            className: `verse-row verse-line-${index + 1}`,
+            parentElement: { querySelectorAll: () => rows },
+            querySelector(selector) {
+                return selector === '.text-stone-800' ? textSpan : null;
+            }
+        });
+    });
+
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        bibleFamilyTree = [];
+        bibleLocations = [
+            { id: 1, name: '白名地', verse_confirm: '創世記1:2' },
+            { id: 2, name: '黑名地', verse_exclusion: '創世記1:3' },
+            { id: 3, name: '重疊地', verse_confirm: '創世記1:5', verse_exclusion: '創世記1:5' },
+            { id: 4, name: '自由地' },
+            { id: 5, name: '主名稱', name_also: '阿斐' },
+            { id: 6, name: '幼發拉底河', name_also: '伯拉' }
+        ];
+        bibleHighlightModes = new Set(['locations']);
+        globalThis.testProcessBibleLinks = processBibleLinks;
+        globalThis.testSetBibleReference = (bookName, bookId, chapter) => {
+            bibleState.CNname = bookName;
+            bibleState.currentBook = bookId;
+            bibleState.currentChapter = chapter;
+        };`,
+        sandbox
+    );
+    sandbox.testSetBibleReference('創世記', 'gn', 1);
+    await sandbox.testProcessBibleLinks();
+
+    const locationLinks = span => span.children.filter(child =>
+        child.classList?.contains('location-link')
+    );
+    assert.equal(locationLinks(textSpans[0]).length, 0, 'whitelist excludes unlisted verses');
+    assert.equal(locationLinks(textSpans[1])[0].textContent, '白名地', 'whitelist includes listed verses');
+    assert.equal(locationLinks(textSpans[2]).length, 0, 'blacklist suppresses listed verses');
+    assert.equal(locationLinks(textSpans[3])[0].textContent, '黑名地', 'blacklist allows unlisted verses');
+    assert.equal(locationLinks(textSpans[4])[0].textContent, '重疊地', 'whitelist takes precedence over blacklist');
+    assert.equal(locationLinks(textSpans[5]).length, 0, 'whitelist remains restrictive outside listed verses');
+    assert.equal(locationLinks(textSpans[6])[0].textContent, '自由地', 'blank rules allow all matching verses');
+    assert.equal(locationLinks(textSpans[7])[0].textContent, '阿斐', 'aliases use their row rule');
+    assert.equal(locationLinks(textSpans[8]).length, 0, 'an alias inside a longer Han name is not linked');
+    assert.ok(warnings.some(warning => warning.includes('both verse_confirm and verse_exclusion')));
+});
+
+test('location names next to Han text link before punctuation and verse_ref does not restrict them', async () => {
+    const rows = [];
+    const textSpans = [];
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: {
+            readyState: 'loading',
+            body: { appendChild() {} },
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll(selector) {
+                if (selector === '.verse-row') return rows;
+                return [];
+            },
+            createDocumentFragment() {
+                return {
+                    children: [],
+                    appendChild(child) { this.children.push(child); }
+                };
+            },
+            createElement() {
+                const classes = new Set();
+                return {
+                    dataset: {},
+                    classList: {
+                        add(...names) { names.forEach(name => classes.add(name)); },
+                        contains(name) { return classes.has(name); }
+                    },
+                    addEventListener() {},
+                    get isLocationLink() { return classes.has('location-link'); }
+                };
+            },
+            createTextNode(textContent) { return { nodeType: 3, textContent }; }
+        }
+    };
+    const makeVerseRow = (verseNumber, text) => {
+        const textSpan = {
+            textContent: text,
+            children: [],
+            querySelector() { return null; },
+            replaceChildren(fragment) { this.children = fragment.children; }
+        };
+        textSpans.push(textSpan);
+        rows.push({
+            className: `verse-row verse-line-${verseNumber}`,
+            parentElement: { querySelectorAll: () => rows },
+            querySelector(selector) {
+                return selector === '.text-stone-800' ? textSpan : null;
+            }
+        });
+    };
+
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        bibleFamilyTree = [];
+        bibleLocations = [{
+            name: '俄斐',
+            en: 'Ophir',
+            verse: { ref: '列王紀上9:28' }
+        }];
+        bibleHighlightModes = new Set(['locations']);
+        globalThis.testProcessBibleLinks = processBibleLinks;
+        globalThis.testSetBibleReference = (bookName, bookId, chapter) => {
+            bibleState.CNname = bookName;
+            bibleState.currentBook = bookId;
+            bibleState.currentChapter = chapter;
+        };`,
+        sandbox
+    );
+    sandbox.testSetBibleReference('列王紀上', '1ki', 9);
+    makeVerseRow(28, '他們到了俄斐，從那裡得了金子。');
+    await sandbox.testProcessBibleLinks();
+
+    const locationLinks = span => span.children.filter(child => child.isLocationLink);
+    assert.equal(locationLinks(textSpans[0]).length, 1);
+    assert.equal(locationLinks(textSpans[0])[0].textContent, '俄斐');
+
+    rows.length = 0;
+    sandbox.testSetBibleReference('列王紀上', '1ki', 10);
+    makeVerseRow(11, '他們到了俄斐，從那裡得了金子。');
+    await sandbox.testProcessBibleLinks();
+    assert.equal(locationLinks(textSpans[1]).length, 1);
 });
 
 test('Bible matcher enforces Han word boundaries and confirms ambiguous English aliases across translations', () => {
@@ -6812,6 +7172,7 @@ test('map tiles and offline detail layers follow map visibility', () => {
         /\(selectedMapType === 'terrain' \|\| navigator\.onLine === false\)\s*&& MODE_SETTINGS\[initialLandingMode\]\?\.showMap/
     );
     assert.match(main, /maxZoom:\s*19/);
+    assert.match(main, /satellite:[\s\S]*?maxNativeZoom:\s*17/);
 });
 
 test('default map starts at its final view to avoid intermediate satellite tile requests', () => {
@@ -7246,7 +7607,7 @@ test('mobile Zion panels and System settings use the dock-clearing window layout
 
 test('Story Mode offers one playable story and five locked illustrated previews', () => {
     const styles = readProjectFile('src/styles/main.css');
-    const previewPath = path.join(projectRoot, 'Game', 'assets', 'maps', 'story-preview-atlas.webp');
+    const previewPath = path.join(projectRoot, 'public', 'assets', 'maps', 'story-preview-atlas.webp');
     assert.ok(fs.existsSync(previewPath), 'the story preview image atlas should be published');
 
     for (const file of ['index.html', 'public/index.html']) {
@@ -7267,7 +7628,7 @@ test('Story Mode offers one playable story and five locked illustrated previews'
         assert.ok(starPreviews.every(([, missions]) => (missions.match(/<li>/g) || []).length === 3));
     }
 
-    assert.match(styles, /\.zion-story-preview\s*\{[^}]*background-image:\s*url\('\/Game\/assets\/maps\/story-preview-atlas\.webp'\);[^}]*background-size:\s*300% 200%;/s);
+    assert.match(styles, /\.zion-story-preview\s*\{[^}]*background-image:\s*url\('\/assets\/maps\/story-preview-atlas\.webp'\);[^}]*background-size:\s*300% 200%;/s);
     assert.match(styles, /\.zion-story-grid\s*\{\s*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/s);
 });
 
@@ -7275,7 +7636,7 @@ test('Story Mode fills the screen while keeping the original sidebar tabs', () =
     const html = readProjectFile('index.html');
     const publicHtml = readProjectFile('public/index.html');
     const settings = readProjectFile('src/app-settings.js');
-    const game = readProjectFile('Game/src/exodus/Campaign.tsx');
+    const game = readProjectFile('src/exodus/Campaign.tsx');
     const styles = readProjectFile('src/styles/main.css');
 
     for (const source of [html, publicHtml]) {
@@ -7307,18 +7668,21 @@ test('Zion battle code is loaded only after the user requests the campaign', () 
     for (const htmlPath of ['index.html', 'public/index.html']) {
         const html = readProjectFile(htmlPath);
         assert.doesNotMatch(html, /<script[^>]+src="\/src\/turnbased-game\.js"/);
-        assert.match(html, /<script type="module" src="\/Game\/src\/turnbased-game-loader\.js"><\/script>/);
+        assert.match(html, /<script type="module" src="\/src\/turnbased-game-loader\.js"><\/script>/);
         assert.match(html, /id="zionCampaignLoadStatus"[^>]*role="status"/);
     }
 
-    const lazyLoader = readProjectFile('Game/src/turnbased-game-loader.js');
+    const lazyLoader = readProjectFile('src/turnbased-game-loader.js');
     assert.match(lazyLoader, /launchButton\.addEventListener\('click'/);
     assert.match(lazyLoader, /await import\('\.\/turnbased-game\.js'\)/);
-    assert.match(lazyLoader, /launchZionBattle\(\)/);
+    assert.match(lazyLoader, /launchButton\.textContent = '加載戰場中'/);
+    assert.match(lazyLoader, /await launchZionBattle\(\)/);
 
-    const battle = readProjectFile('Game/src/turnbased-game.js');
-    assert.match(battle, /export function launchZionBattle\(\)/);
+    const battle = readProjectFile('src/turnbased-game.js');
+    assert.match(battle, /export async function launchZionBattle\(\)/);
+    assert.match(battle, /await loadBattleScript\('exodus_1'\)/);
     assert.doesNotMatch(battle, /DOMContentLoaded/);
+    assert.doesNotMatch(readProjectFile('src/exodus/Campaign.tsx'), /exodus-loading|正在載入戰役資料/);
 
     const main = readProjectFile('src/main.js');
     const startup = main.slice(
@@ -7330,7 +7694,7 @@ test('Zion battle code is loaded only after the user requests the campaign', () 
 });
 
 test('Story Mode scripture citations link directly to the Bible reader', () => {
-    const hud = readProjectFile('Game/src/exodus/HUD.tsx');
+    const hud = readProjectFile('src/exodus/HUD.tsx');
     assert.match(hud, /const openReference = \(\) => \{\s*if \(scene\?\.reference && readVerse\(scene\.reference\) !== false\) choose\(\);\s*\};/);
     assert.match(hud, /<a\s+href="#"[\s\S]*?className="exodus-reference-link"[\s\S]*?onClick=\{\(event\) => \{\s*event\.preventDefault\(\);\s*openReference\(\);\s*\}\}[\s\S]*?>\s*\{scene\.reference\}\s*<\/a>/);
     assert.match(hud, /<button\s+type="button"\s+onClick=\{openReference\}>\s*閱讀經文\s*<\/button>/);

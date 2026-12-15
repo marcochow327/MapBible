@@ -1,0 +1,61 @@
+schema_version,battle_id,battle_name,row_type,key,step,trigger,speaker,role,focus_target,title,text,choice_a,choice_b,choice_c,choice_d,consequence_a,consequence_b,consequence_c,consequence_d,reference
+2,exodus_1,出埃及記：過紅海,event,intro,,turn:1,摩西、亞倫與米利暗,moses,,離開蘭塞,"摩西：法老終於容許我們離開埃及；我們要帶百姓離開奴役，敬拜耶和華。
+亞倫：第一站是紅海西岸，先沿路經過以倘。
+米利暗：我會陪伴百姓。摩西，請帶大家到海邊，再帶領我們走過前路！
+任務：前往左側紅海岸邊的金色標記。法老的步兵與戰車將在第三回合後從蘭塞追來。",,,,,,,,,出埃及記 12:37
+2,exodus_1,出埃及記：過紅海,battle,max_turns,,,,,,,40,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,battle,supply_max,,,,,,,12,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,supply_turn_cost,,,,,,,2,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,oasis_supply_bonus,,,,,,,6,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,starvation_morale_loss,,,,,,,15,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,starvation_hp_loss,,,,,,,8,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,defend_damage_factor,,,,,,,0.6,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,sea_close_min_x,,,,,,,41,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,enemy_spawn_start_turn,,,,,,,4,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,enemy_spawn_end_turn,,,,,,,10,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,enemy_total_count,,,,,,,12,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,enemy_cohort_size,,,,,,,3,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,manna_trigger_radius,,,,,,,2,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,star_civilians_hp_pct,,,,,,,70,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,star_speed_max_turn,,,,,,,25,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,auto_goal_stage_1,,,,,"32,21",,,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,auto_goal_stage_2,,,,,"53,34",,,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,skill_sp_split,,,,,,,30,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,skill_sp_fire,,,,,,,25,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,skill_sp_close,,,,,,,30,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,skill_sp_encourage,,,,,,,10,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,role_skill_sp,,,,,,,15,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,defend_sp_cost,,,,,,,10,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,fire_duration_turns,,,,,,,2,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,marah_heal_hp,,,,,,,25,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,marah_heal_morale,,,,,,,20,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,manna_move_bonus,,,,,,,1,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,fatigue_morale_penalty,,,,,,,15,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,rule,fatigue_move_bonus,,,,,,,1,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,unit,moses,,,摩西,moses,"20,15",,"{""hp"":100,""sp"":100,""movement"":5,""attack"":30}",,,,,,,,,
+2,exodus_1,出埃及記：過紅海,unit,aaron,,,亞倫,aaron,"19,15",,"{""hp"":90,""sp"":80,""movement"":4,""attack"":28}",,,,,,,,,
+2,exodus_1,出埃及記：過紅海,unit,miriam,,,米利暗,miriam,"21,15",,"{""hp"":90,""sp"":80,""movement"":4,""attack"":26}",,,,,,,,,
+2,exodus_1,出埃及記：過紅海,unit,people-1,,,以色列百姓一,civilian,"19,16",,"{""hp"":80,""sp"":40,""movement"":4,""attack"":18}",,,,,,,,,
+2,exodus_1,出埃及記：過紅海,unit,people-2,,,以色列百姓二,civilian,"20,16",,"{""hp"":80,""sp"":40,""movement"":4,""attack"":18}",,,,,,,,,
+2,exodus_1,出埃及記：過紅海,unit,people-3,,,以色列百姓三,civilian,"21,16",,"{""hp"":80,""sp"":40,""movement"":4,""attack"":18}",,,,,,,,,
+2,exodus_1,出埃及記：過紅海,unit,egyptian-foot,,,埃及步兵,egyptian-foot,"44,18",,"{""hp"":90,""sp"":0,""movement"":4,""attack"":14}",,,,,,,,,
+2,exodus_1,出埃及記：過紅海,unit,chariot,,,埃及戰車,chariot,"43,17",,"{""hp"":110,""sp"":0,""movement"":6,""attack"":20}",,,,,,,,,
+2,exodus_1,出埃及記：過紅海,dialogue,opening_1,1,opening,摩西,moses,moses,前行對話,十災之後，法老終於准許我們離開埃及。趁著夜色未盡，大家立刻整隊出發！,,,,,,,,,出埃及記 12:31
+2,exodus_1,出埃及記：過紅海,dialogue,opening_2,2,opening,亞倫,aaron,aaron,前行對話,目前後方暫無追兵，但路途遙遠，須留意糧水補給與地形消耗。,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,dialogue,opening_3,3,opening,米利暗,miriam,miriam,前行對話,我們的第一個目標，是先抵達紅海西岸的指定位置！,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,dialogue,after_split_1,1,after:sea,亞倫,aaron,,海床已現,海床已現！快護送百姓通過乾海床前往東岸！,,,,,,,,,出埃及記 14:22
+2,exodus_1,出埃及記：過紅海,dialogue,after_split_2,2,after:sea,摩西,moses,,守住岸邊,我會守在岸邊直到最後一隊百姓安全上岸，若敵軍逼近可用火柱阻敵！,,,,,,,,,出埃及記 14:24
+2,exodus_1,出埃及記：過紅海,dialogue,after_close_1,3,after:sea-close,米利暗,miriam,,繼續前行,耶和華大大戰勝，將馬和騎兵投在海中！大家向著瑪拉與西奈山繼續前進！,,,,,,,,,出埃及記 15:20-21
+2,exodus_1,出埃及記：過紅海,dialogue,sinai_approach_1,4,"tile:51,34",摩西,moses,,抵達西奈山腳,我們終於來到神的山腳下，準備領受耶和華的律法與約！,,,,,,,,,出埃及記 19:1-6
+2,exodus_1,出埃及記：過紅海,event,fatigue,,turn:3,以色列百姓,civilian,,百姓疲憊,百姓驚呼：「埃及的戰車追上來了！」眾人又累又怕。可以停下休息一回合、恢復體力，但追兵仍會前進；也可以聽從摩西鼓勵，加快腳步（本回合移動力增加 1，百姓士氣各減少 15）。,休息一回合（恢復體力與士氣，追兵仍會前進）,鼓勵百姓加快腳步（本回合移動力 +1，百姓士氣 -15）,,,hp:10;morale:35;enemy_advance:1,move:1;civilian_morale:-15,,,
+2,exodus_1,出埃及記：過紅海,event,sea,,skill:split,摩西,moses,,舉杖分海,摩西向海伸杖，海中露出八格長、兩格寬的乾地。請讓百姓全部通過；摩西要留在東岸指定格（瑪拉以北的金色格）。最後一隊百姓離開海床時，將觸發合海劇情。,,,,,,,,,出埃及記 14:21-22
+2,exodus_1,出埃及記：過紅海,event,sea-close,,skill:close,摩西,moses,,合起紅海,眾人已安全越過紅海。摩西再次伸杖，海水轟然合起，仍在海床上的埃及兵馬被水淹沒。,,,,,,,,,出埃及記 14:26-28
+2,exodus_1,出埃及記：過紅海,event,marah,,"tile:41,23",以色列百姓,civilian,,苦水變甜,瑪拉的水本來是苦的。摩西照耶和華所指示的，把木頭丟進水裡，水就變甜了。全隊恢復體力、士氣與糧水。,,,,,,,,,出埃及記 15:23-25
+2,exodus_1,出埃及記：過紅海,event,manna,,"tile:46,30",摩西,moses,,天降嗎哪,百姓在訊曠野得到從天而來的食物。糧水與士氣回升，本回合起友軍移動力增加 1，向西奈山前進。,,,,,,,,,出埃及記 16:13-15
+2,exodus_1,出埃及記：過紅海,event,panic,,enemy_near,以色列百姓,civilian,,百姓恐慌,百姓向摩西哭喊：「難道在埃及沒有墳地，你把我們帶來死在曠野嗎？」追兵的塵土已在身後揚起，眾人進退失據。,安撫百姓（全隊士氣 +20，糧水 -1）,催促趕路（本回合移動力 +1，百姓士氣 -15）,亞倫代禱（全隊士氣 +10，亞倫本回合不可行動）,,morale:20;supply:-1,move:1;civilian_morale:-15,morale:10;aaron_wait:1,,出埃及記 14:11-13
+2,exodus_1,出埃及記：過紅海,event,thirst,,low_supply,以色列百姓,civilian,,糧水告急,水袋見底，孩童哭著要水，牲畜也走不動了。必須立刻決定怎樣分配僅餘的糧水。,嚴格配給（糧水 +2，全隊士氣 -10）,派人尋找水源（糧水 +4，百姓士氣 -5）,忍耐趕路（本回合移動力 +1，全隊士氣 -5）,,supply:2;morale:-10,supply:4;civilian_morale:-5,move:1;morale:-5,,出埃及記 15:22
+2,exodus_1,出埃及記：過紅海,event,lost-child,,civilian_morale_low,一位母親,civilian,,孩童走失,一位母親哭著跑來：她的孩子在隊伍中走失了。停下來尋找會耗費糧水與時間；繼續前進，百姓的心會沉下去。,停下尋找（糧水 -1，全隊士氣 +15）,繼續前進（糧水 +1，全隊士氣 -10）,,,supply:-1;morale:15,supply:1;morale:-10,,,
+2,exodus_1,出埃及記：過紅海,event,spring,,sea_closed,米利暗,miriam,,曠野清泉,米利暗在岩縫間發現一股清泉！眾人歡呼。是讓大家暢飲休息，還是把水袋全部裝滿再上路？,暢飲休息（全隊體力與士氣恢復）,裝滿水袋（糧水補滿，士氣 -5）,,,hp:20;morale:20,supply:12;morale:-5,,,
+2,exodus_1,出埃及記：過紅海,objective,people-health,,people_health,,,,百姓安然,三隊百姓全部存活，且結束時各隊體力至少 70%。,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,objective,defeat-egyptians,,defeat_egyptians,,,,全殲追兵,讓 12 名埃及士兵全部出現並擊退／淹沒。,,,,,,,,,
+2,exodus_1,出埃及記：過紅海,objective,turn-limit,,turn_limit,,,,迅速抵達,在第 25 回合或之前完成戰役。,,,,,,,,,
