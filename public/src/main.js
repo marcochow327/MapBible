@@ -1498,6 +1498,16 @@ function changeMode(newMode, btnEl, options = {}) {
     
     // 更新當前模式全域變數（在 setup 前先更新以供圖層判斷）
     mode = newMode;
+    const modeButtonIds = {
+        default: 'mapmode',
+        journey: 'journeymode',
+        geo: 'geomode',
+        family: 'familymode',
+        bio: 'biomode',
+        bible: 'biblemode',
+        progress: 'progressmode'
+    };
+    updateActiveUI(document.getElementById(modeButtonIds[newMode]) || btnEl);
     if (modeConfigs[newMode]) {
         modeConfigs[newMode].setup(options);
     } else {
@@ -2524,6 +2534,7 @@ function showSidebar(content) {
 
 function showJourneyList() {
     mode = 'journey';
+    updateActiveUI(document.getElementById('journeymode'), true);
 
     const dropdown = document.getElementById('menuDropdown');
     const mainList = document.getElementById('mainModeList');

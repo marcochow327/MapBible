@@ -1524,6 +1524,7 @@ test('Zion assets prefer the pinned GitHub CDN and fall back to the same-origin 
     const viteConfig = readProjectFile('vite.config.ts');
     assert.ok(viteConfig.includes("process.env.COMMIT_REF || 'HEAD'"));
     assert.ok(viteConfig.includes(".replace('__ZION_ASSET_COMMIT__', commitRef)"));
+    assert.match(viteConfig, /server:\s*\{\s*allowedHosts:\s*\['\.trycloudflare\.com'\]/);
 
     const helper = workerSource.slice(helperStart, helperEnd);
     const assetRequest = new Request(
@@ -3507,7 +3508,21 @@ test('new figure unlocks show the Bible Adventure card back before the character
     assert.deepEqual(JSON.parse(revealCanvas.dataset.props), [{ prop: 'staff', hand: 'R' }]);
     const card = descendants.find(node => node.className === 'figure-unlock-card');
     const stage = descendants.find(node => node.className === 'figure-unlock-stage');
+    const frontBadge = descendants.find(node => node.className === 'figure-unlock-front-badge');
     const styles = readProjectFile('src/styles/main.css');
+    const expectedFoilRank = vm.runInContext(
+        'getFigureFoilRank(BIBLICAL_FIGURES.find(figure => figure.id === "abraham"))',
+        sandbox
+    );
+    const rarityLabels = { 1: '普通', 2: '稀有', 3: '史詩', 4: '傳說' };
+    assert.equal(card.dataset.foilRank, String(expectedFoilRank));
+    assert.equal(stage.dataset.foilRank, String(expectedFoilRank));
+    assert.ok(['common', 'rare', 'epic', 'legendary'].includes(card.dataset.foilRarity));
+    assert.equal(frontBadge.textContent, `✦ ${rarityLabels[expectedFoilRank]}角色解鎖`);
+    assert.match(styles, /\.figure-unlock-card\[data-foil-rarity="legendary"\] \.figure-unlock-card-face\s*\{[^}]*conic-gradient/s);
+    assert.match(styles, /\.figure-unlock-card\[data-foil-rarity="legendary"\] \.figure-unlock-front-details\s*\{[^}]*linear-gradient/s);
+    assert.match(styles, /\.figure-unlock-stage\[data-foil-rank="4"\] \.figure-unlock-spark\s*\{[^}]*#ff8be9/s);
+    assert.match(styles, /\.progress-figure-card\[data-foil-rarity="legendary"\] \.tcg-footer\s*\{[^}]*linear-gradient/s);
     assert.match(styles, /\.figure-unlock-overlay\s*\{[^}]*background:\s*rgba\(0, 0, 0, 0\.92\);[^}]*animation:\s*figure-unlock-overlay-in 1s/s);
     assert.match(styles, /\.figure-unlock-card\s*\{[^}]*animation:\s*figure-unlock-card-pop 1s[^;]* 1s both;/s);
     assert.match(styles, /@keyframes figure-unlock-card-pop\s*\{\s*from\s*\{\s*opacity:\s*1;\s*transform:\s*translateY\(110vh\) scale\(1\) rotateZ\(0\);/s);
@@ -3540,6 +3555,15 @@ test('new figure unlocks show the Bible Adventure card back before the character
     skipButton.listeners.click();
     assert.equal(sounds.filter(kind => kind === 'card-reveal').length, 1);
     assert.equal(vm.runInContext('figureUnlockRevealQueue.length', sandbox), 0);
+});
+
+test('unlock and share card character framing moves toward a shared vertical position', () => {
+    const styles = readProjectFile('src/styles/main.css');
+    const shareMedia = readProjectFile('src/figure-share-media.js');
+    assert.match(styles, /\.figure-unlock-glb-canvas\s*\{[^}]*top:\s*53%;/s);
+    assert.match(styles, /@media \(max-width: 600px\)[\s\S]*?\.figure-unlock-glb-canvas\s*\{[^}]*top:\s*53%;/);
+    assert.match(styles, /@media \(max-width: 360px\)[\s\S]*?\.figure-unlock-glb-canvas\s*\{[^}]*top:\s*53%;/);
+    assert.match(shareMedia, /drawImage\(characterCanvas,\s*CARD\.x \+ 14,\s*CARD\.y \+ 270,\s*CARD\.width - 28,\s*500\)/);
 });
 
 test('figure biography lookup prefers person IDs when names are shared', () => {
@@ -3681,6 +3705,121 @@ test('locked figure cards render a centered 3D lock with full grayscale styling'
     const styles = readProjectFile('src/styles/main.css');
     assert.match(styles, /\.progress-figure-card\.is-locked \.tcg-card-face\s*\{[^}]*filter:\s*grayscale\(1\)/s);
     assert.match(styles, /\.tcg-locked-visual\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*place-items:\s*center;/s);
+});
+
+test('figure foil ranks follow ability-score quartiles with stronger pixel offsets at higher ranks', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.testRenderFigures();
+
+    const figures = JSON.parse(vm.runInContext(
+        'JSON.stringify(BIBLICAL_FIGURES.map(({ id, stats }) => ({ id, stats })))',
+        sandbox
+    ));
+    const rankedFigures = figures
+        .map((figure, index) => ({
+            ...figure,
+            index,
+            score: Object.values(figure.stats).reduce((total, value) => total + value, 0)
+        }))
+        .sort((first, second) => first.score - second.score || first.index - second.index);
+    const cards = nodes.get('progressFiguresGrid').children;
+    const indexOfFigure = id => figures.findIndex(figure => figure.id === id);
+
+    assert.equal(cards[indexOfFigure(rankedFigures[0].id)].dataset.foilRank, '1');
+    assert.equal(cards[indexOfFigure(rankedFigures[rankedFigures.length - 1].id)].dataset.foilRank, '4');
+    assert.deepEqual(new Set(cards.map(card => card.dataset.foilRank)), new Set(['1', '2', '3', '4']));
+});
+
+test('figure cards expose a future foil tier marker and apply foil only as an overlay', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    vm.runInContext("BIBLICAL_FIGURES[0].foilTier = 'important'", sandbox);
+    vm.runInContext('BIBLICAL_FIGURES[0].foilRank = 4', sandbox);
+    sandbox.testRenderFigures();
+
+    const cards = nodes.get('progressFiguresGrid').children;
+    assert.equal(cards[0].dataset.foilTier, 'important');
+    assert.equal(cards[0].dataset.foilRank, '4');
+    assert.equal(cards[0].dataset.foilRarity, 'legendary');
+    assert.equal(cards[1].dataset.foilTier, 'standard');
+    assert.ok(['1', '2', '3', '4'].includes(cards[1].dataset.foilRank));
+    assert.ok(['common', 'rare', 'epic', 'legendary'].includes(cards[1].dataset.foilRarity));
+    const styles = readProjectFile('src/styles/main.css');
+    assert.match(styles, /\.tcg-art-frame::after\s*\{[^}]*mix-blend-mode:\s*overlay;/s);
+    assert.match(styles, /\.progress-figure-card\[data-foil-rank="4"\] \.tcg-art-frame::after\s*\{[^}]*--foil-opacity:\s*0\.32;[^}]*--foil-offset-x:\s*12px;/s);
+    assert.match(styles, /\.progress-figure-card\[data-foil-rank="4"\] \.tcg-art-frame::after\s*\{[\s\S]*?linear-gradient\([\s\S]*?rgba\(255, 39, 93, 0\.72\)[\s\S]*?rgba\(62, 148, 255, 0\.76\)/);
+    assert.match(styles, /\.progress-figure-card\[data-foil-rarity="legendary"\] \.tcg-basic-badge\s*\{[^}]*linear-gradient/s);
+    assert.match(styles, /\.progress-figure-card\[data-foil-rarity="legendary"\] \.tcg-card-front\s*\{[^}]*conic-gradient/s);
+    assert.match(styles, /\.progress-figure-card\[data-foil-rank="4"\] \.tcg-art-frame::before\s*\{[^}]*opacity:\s*0\.76;/s);
+    assert.match(styles, /@keyframes foil-center-star[\s\S]*?rotate\(8deg\)/);
+    assert.match(styles, /\.progress-figure-card\[data-foil-tier="important"\] \.tcg-art-frame::after\s*\{[^}]*--foil-opacity:\s*0\.28;/s);
+    assert.match(styles, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.progress-figure-card\.is-foil-active\s*\{\s*transform:\s*none;/);
+    assert.match(styles, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?foil-center-star[\s\S]*?animation:\s*none;/);
+});
+
+test('figure foil follows one large card with a capped tilt and resets on leave or touch release', () => {
+    const { sandbox, nodes } = createReadingProgressSandbox();
+    sandbox.testRenderFigures();
+
+    const grid = nodes.get('progressFiguresGrid');
+    const [largeCard, smallCard] = grid.children;
+    const findNode = (node, className) => {
+        if (node.className === className) return node;
+        for (const child of node.children) {
+            const found = findNode(child, className);
+            if (found) return found;
+        }
+        return null;
+    };
+    const prepareCard = (card, width) => {
+        card.clientWidth = width;
+        card.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 600 });
+        card.querySelector = selector => selector === '.tcg-art-frame'
+            ? findNode(card, 'tcg-art-frame')
+            : null;
+        card.querySelector('.tcg-art-frame').getBoundingClientRect =
+            () => ({ left: 0, top: 100, width, height: 300 });
+        card.style.setProperty = (name, value) => {
+            card.style[name] = value;
+        };
+    };
+    prepareCard(largeCard, 400);
+    prepareCard(smallCard, 250);
+    const targetFor = card => ({ closest: selector => selector === '.progress-figure-card' ? card : null });
+
+    grid.listeners.pointermove({
+        target: targetFor(largeCard), pointerType: 'mouse', clientX: 400, clientY: 600
+    });
+    assert.equal(largeCard.classList.contains('is-foil-active'), true);
+    assert.equal(largeCard.style['--foil-tilt-x'], '-8.00deg');
+    assert.equal(largeCard.style['--foil-tilt-y'], '8.00deg');
+    assert.equal(largeCard.style['--foil-x'], '100.0%');
+
+    grid.listeners.pointermove({
+        target: targetFor(smallCard), pointerType: 'mouse', clientX: 100, clientY: 200
+    });
+    assert.equal(largeCard.classList.contains('is-foil-active'), false);
+    assert.equal(smallCard.classList.contains('is-foil-active'), false);
+
+    grid.listeners.pointerdown({
+        target: targetFor(largeCard), pointerType: 'touch', isPrimary: true,
+        pointerId: 7, clientX: 100, clientY: 200
+    });
+    grid.listeners.pointermove({
+        target: targetFor(largeCard), pointerType: 'touch',
+        pointerId: 7, clientX: 140, clientY: 240
+    });
+    grid.listeners.pointerup({ pointerId: 7 });
+    assert.equal(largeCard.classList.contains('is-foil-active'), false);
+    assert.equal(largeCard.dataset.foilDragged, 'true');
+
+    let prevented = false;
+    largeCard.listeners.click({
+        target: { closest: () => null },
+        preventDefault() { prevented = true; }
+    });
+    assert.equal(prevented, true);
+    assert.equal(largeCard.dataset.foilDragged, undefined);
+    assert.equal(largeCard.classList.contains('is-flipped'), false);
 });
 
 test('figure cards keep their GLB canvases across unchanged progress refreshes', () => {
@@ -7605,10 +7744,12 @@ test('mobile Zion panels and System settings use the dock-clearing window layout
     assert.match(mobileStyles, /#zionPanelBibleQuiz \.zion-panel-body\s*\{[^}]*gap:\s*0\.6rem;[^}]*padding:\s*0\.65rem 0\.8rem;/s);
 });
 
-test('Story Mode offers one playable story and five locked illustrated previews', () => {
+test('Story Mode offers two Exodus campaigns and five locked illustrated previews', () => {
     const styles = readProjectFile('src/styles/main.css');
     const previewPath = path.join(projectRoot, 'public', 'assets', 'maps', 'story-preview-atlas.webp');
     assert.ok(fs.existsSync(previewPath), 'the story preview image atlas should be published');
+    const exodus2PreviewPath = path.join(projectRoot, 'public', 'assets', 'maps', 'exodus_2_preview.jpg');
+    assert.ok(fs.existsSync(exodus2PreviewPath), 'the chapter 2 preview image should be published');
 
     for (const file of ['index.html', 'public/index.html']) {
         const html = readProjectFile(file);
@@ -7617,18 +7758,25 @@ test('Story Mode offers one playable story and five locked illustrated previews'
         assert.ok(start >= 0 && end > start, `${file} should contain the Story Mode selector`);
         const story = html.slice(start, end);
         const stages = [...story.matchAll(/data-story-stage="([^"]+)"/g)].map(match => match[1]);
-        assert.deepEqual(stages, ['exodus', 'jericho', 'david-goliath', 'jonah', 'daniel', 'calming-storm']);
-        assert.equal((story.match(/class="zion-story-card is-locked"/g) || []).length, 5);
+        assert.deepEqual(stages, ['exodus', 'exodus-long', 'jericho', 'david-goliath', 'jonah', 'daniel', 'calming-storm']);
+        assert.equal((story.match(/class="zion-story-card is-locked"/g) || []).length, 6);
         assert.equal((story.match(/class="zion-story-card is-unlocked"/g) || []).length, 1);
-        assert.equal((story.match(/<button[^>]*disabled[^>]*>尚未開放<\/button>/g) || []).length, 5);
+        assert.equal((story.match(/<button[^>]*disabled[^>]*>尚未開放<\/button>/g) || []).length, 6);
         assert.match(story, /id="zionCampaignLaunch"[^>]*>進入戰役<\/button>/);
-        assert.equal((story.match(/class="zion-story-preview"/g) || []).length, 6);
+        assert.doesNotMatch(story, /data-campaign-battle-id="exodus_long"/);
+        assert.match(story, /aria-label="第二章 出埃及記，尚未開放"/);
+        assert.match(story, /金牛犢、磐石出水/);
+        assert.doesNotMatch(story, /data-campaign-battle-id="exodus_2"|出埃及記：瑪拉/);
+        assert.match(story, /經瑪拉與訊曠野一路帶領百姓前往西奈山/);
+        assert.equal((story.match(/class="zion-story-preview(?: has-custom-art)?"/g) || []).length, 7);
+        assert.match(story, /background-image:\s*url\('\/assets\/maps\/exodus_2_preview\.jpg'\)/);
         const starPreviews = [...story.matchAll(/<details class="zion-story-star-preview">([\s\S]*?)<\/details>/g)];
-        assert.equal(starPreviews.length, 6, 'every story chapter should preview its three star missions');
+        assert.equal(starPreviews.length, 7, 'every story chapter should preview its three star missions');
         assert.ok(starPreviews.every(([, missions]) => (missions.match(/<li>/g) || []).length === 3));
     }
 
     assert.match(styles, /\.zion-story-preview\s*\{[^}]*background-image:\s*url\('\/assets\/maps\/story-preview-atlas\.webp'\);[^}]*background-size:\s*300% 200%;/s);
+    assert.match(styles, /\.zion-story-preview\.has-custom-art\s*\{[^}]*background-position:\s*center;[^}]*background-size:\s*cover;/s);
     assert.match(styles, /\.zion-story-grid\s*\{\s*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/s);
 });
 
@@ -7676,11 +7824,13 @@ test('Zion battle code is loaded only after the user requests the campaign', () 
     assert.match(lazyLoader, /launchButton\.addEventListener\('click'/);
     assert.match(lazyLoader, /await import\('\.\/turnbased-game\.js'\)/);
     assert.match(lazyLoader, /launchButton\.textContent = '加載戰場中'/);
-    assert.match(lazyLoader, /await launchZionBattle\(\)/);
+    assert.match(lazyLoader, /await launchZionBattle\(battleId,\s*\{\s*resumeSave\s*\}\)/);
 
     const battle = readProjectFile('src/turnbased-game.js');
-    assert.match(battle, /export async function launchZionBattle\(\)/);
-    assert.match(battle, /await loadBattleScript\('exodus_1'\)/);
+    assert.match(battle, /export async function launchZionBattle\(battleId = 'exodus_1', options = \{\}\)/);
+    assert.match(battle, /await loadBattleScript\(battleId\)/);
+    assert.match(battle, /campaignSession\+\+/);
+    assert.match(readProjectFile('src/exodus/Campaign.tsx'), /key=\{`\$\{definition\.rules\.battleId\}-\$\{session\}`\}/);
     assert.doesNotMatch(battle, /DOMContentLoaded/);
     assert.doesNotMatch(readProjectFile('src/exodus/Campaign.tsx'), /exodus-loading|正在載入戰役資料/);
 

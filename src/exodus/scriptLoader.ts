@@ -18,7 +18,6 @@ export type BattleScriptConfig = {
   enemySpawnEndTurn: number;
   enemyTotalCount: number;
   enemyCohortSize: number;
-  mannaTriggerRadius: number;
   starCiviliansHpPct: number;
   starSpeedMaxTurn: number;
   autoGoalStage1: Point;
@@ -30,11 +29,10 @@ export type BattleScriptConfig = {
   roleSkillSp: number;
   defendSpCost: number;
   fireDurationTurns: number;
-  marahHealHp: number;
-  marahHealMorale: number;
   mannaMoveBonus: number;
   fatigueMoralePenalty: number;
   fatigueMoveBonus: number;
+  eventCooldownTurns: number;
 };
 
 export type UnitDefinition = {
@@ -55,6 +53,7 @@ export type StageEvent = {
   reference: string;
   choices: EventChoice[];
   consequences: Record<string, string>;
+  automaticConsequences: string;
 };
 export type StageMap = {
   id: string;
@@ -64,7 +63,7 @@ export type StageMap = {
   landmarks: Array<Point & { name: string; assetUrl?: string }>;
   meta: Record<string, string>;
   anchors: Partial<
-    Record<'start' | 'shore_west' | 'shore_east' | 'marah' | 'sin' | 'sinai', Point>
+    Record<'start' | 'shore_west' | 'shore_east' | 'marah' | 'sin' | 'sinai' | 'goal', Point>
   >;
 };
 export type StageDefinition = {
@@ -85,7 +84,8 @@ export type StageDefinition = {
   map: StageMap;
 };
 
-export const SCRIPT_SCHEMA_VERSION = 2;
+export const SCRIPT_SCHEMA_VERSION = 3;
+const MAP_SCHEMA_VERSION = 2;
 export const SCRIPT_COLUMNS = [
   'schema_version',
   'battle_id',
@@ -108,6 +108,7 @@ export const SCRIPT_COLUMNS = [
   'consequence_c',
   'consequence_d',
   'reference',
+  'auto_consequence',
 ] as const;
 export const MAP_COLUMNS = [
   'schema_version',
@@ -147,7 +148,6 @@ const DEFAULT_RULES: BattleScriptConfig = {
   enemySpawnEndTurn: 10,
   enemyTotalCount: 12,
   enemyCohortSize: 3,
-  mannaTriggerRadius: 2,
   starCiviliansHpPct: 70,
   starSpeedMaxTurn: 25,
   autoGoalStage1: { x: 32, y: 21 },
@@ -159,11 +159,10 @@ const DEFAULT_RULES: BattleScriptConfig = {
   roleSkillSp: 15,
   defendSpCost: 10,
   fireDurationTurns: 2,
-  marahHealHp: 25,
-  marahHealMorale: 20,
   mannaMoveBonus: 1,
   fatigueMoralePenalty: 15,
   fatigueMoveBonus: 1,
+  eventCooldownTurns: 2,
 };
 
 const RULE_KEYS: Record<string, keyof BattleScriptConfig> = {
@@ -179,7 +178,6 @@ const RULE_KEYS: Record<string, keyof BattleScriptConfig> = {
   enemy_spawn_end_turn: 'enemySpawnEndTurn',
   enemy_total_count: 'enemyTotalCount',
   enemy_cohort_size: 'enemyCohortSize',
-  manna_trigger_radius: 'mannaTriggerRadius',
   star_civilians_hp_pct: 'starCiviliansHpPct',
   star_speed_max_turn: 'starSpeedMaxTurn',
   skill_sp_split: 'skillSpSplit',
@@ -189,11 +187,10 @@ const RULE_KEYS: Record<string, keyof BattleScriptConfig> = {
   role_skill_sp: 'roleSkillSp',
   defend_sp_cost: 'defendSpCost',
   fire_duration_turns: 'fireDurationTurns',
-  marah_heal_hp: 'marahHealHp',
-  marah_heal_morale: 'marahHealMorale',
   manna_move_bonus: 'mannaMoveBonus',
   fatigue_morale_penalty: 'fatigueMoralePenalty',
   fatigue_move_bonus: 'fatigueMoveBonus',
+  event_cooldown_turns: 'eventCooldownTurns',
   auto_goal_stage_1: 'autoGoalStage1',
   auto_goal_stage_2: 'autoGoalStage2',
 };
@@ -291,6 +288,7 @@ function validateConsequence(value: string, label: string) {
     'civilian_morale',
     'hp',
     'civilian_hp',
+    'manna',
   ]);
   for (const action of value
     .split(';')
@@ -302,34 +300,137 @@ function validateConsequence(value: string, label: string) {
   }
 }
 
-function validateTrigger(value: string, label: string, type: 'dialogue' | 'event') {
+type StageAnchor = 'start' | 'shore_west' | 'shore_east' | 'marah' | 'sin' | 'sinai' | 'goal';
+type ConditionId = 'enemy_near' | 'low_supply' | 'civilian_morale_low' | 'sea_closed';
+
+export type StageTrigger =
+  | { type: 'opening' }
+  | { type: 'turn'; turn: number }
+  | { type: 'tile'; x: number; y: number }
+  | { type: 'anchor'; anchor: StageAnchor }
+  | { type: 'near'; anchor: StageAnchor; radius: number }
+  | { type: 'after'; eventId: string }
+  | { type: 'skill'; skill: 'split' | 'close' }
+  | {
+      type: 'condition';
+      condition: ConditionId;
+      parameters: Record<string, number | boolean>;
+    };
+
+const CONDITION_PARAMETERS = {
+  enemy_near: { min_turn: 0, radius: 0, require_split: false },
+  low_supply: { min_turn: 0, max_supplies: 0 },
+  civilian_morale_low: { min_turn: 0, morale_below: 0 },
+  sea_closed: { min_turn: 0 },
+} as const;
+const ANCHORS: readonly StageAnchor[] = [
+  'start',
+  'shore_west',
+  'shore_east',
+  'marah',
+  'sin',
+  'sinai',
+  'goal',
+];
+
+export function parseStageTrigger(value: string): StageTrigger {
+  if (value === 'opening') return { type: 'opening' };
+  const turn = /^turn:([1-9]\d*)$/.exec(value);
+  if (turn) return { type: 'turn', turn: Number(turn[1]) };
   const tile = /^tile:(\d+),(\d+)$/.exec(value);
   if (tile) {
-    coordinate(`${tile[1]},${tile[2]}`, `${label}.trigger`, 72, 48);
-    return;
+    const point = coordinate(`${tile[1]},${tile[2]}`, 'trigger', 72, 48);
+    return { type: 'tile', ...point };
   }
-  if (type === 'dialogue' && (value === 'opening' || /^after:[\w-]+$/.test(value))) return;
-  if (
-    type === 'event' &&
-    (/^turn:[1-9]\d*$/.test(value) ||
-      value === 'skill:split' ||
-      value === 'skill:close' ||
-      ['enemy_near', 'low_supply', 'civilian_morale_low', 'sea_closed'].includes(value))
-  )
-    return;
-  throw new Error(`${label} has unsupported trigger "${value}"`);
+  const anchor = /^anchor:([a-z_]+)$/.exec(value);
+  if (anchor && (ANCHORS as readonly string[]).includes(anchor[1]))
+    return { type: 'anchor', anchor: anchor[1] as StageAnchor };
+  const near = /^near:([a-z_]+);radius=(\d+)$/.exec(value);
+  if (near && (ANCHORS as readonly string[]).includes(near[1]) && Number(near[2]) <= 72)
+    return { type: 'near', anchor: near[1] as StageAnchor, radius: Number(near[2]) };
+  const after = /^after:([\w-]+)$/.exec(value);
+  if (after) return { type: 'after', eventId: after[1] };
+  const skill = /^skill:(split|close)$/.exec(value);
+  if (skill) return { type: 'skill', skill: skill[1] as 'split' | 'close' };
+  const condition =
+    /^condition:(enemy_near|low_supply|civilian_morale_low|sea_closed)(?:;(.*))?$/.exec(value);
+  const conditionId = condition?.[1];
+  if (conditionId) {
+    const parameters: Record<string, number | boolean> = {};
+    const parameterSchema = CONDITION_PARAMETERS[conditionId as ConditionId];
+    const seenParameters = new Set<string>();
+    for (const entry of (condition?.[2] ?? '').split(';').filter(Boolean)) {
+      const [key, raw] = entry.split('=', 2);
+      if (!key || raw === undefined || !(key in parameterSchema) || seenParameters.has(key))
+        throw new Error(`Unsupported trigger parameter "${entry}"`);
+      seenParameters.add(key);
+      const current = parameterSchema[key as keyof typeof parameterSchema];
+      if (typeof current === 'boolean') {
+        if (raw !== 'true' && raw !== 'false')
+          throw new Error(`Trigger parameter "${key}" must be true or false`);
+        parameters[key] = raw === 'true';
+      } else {
+        const parsed = Number(raw);
+        if (
+          !Number.isFinite(parsed) ||
+          parsed < 0 ||
+          (['min_turn', 'radius'].includes(key) && !Number.isInteger(parsed))
+        )
+          throw new Error(`Trigger parameter "${key}" must be a non-negative number`);
+        parameters[key] = parsed;
+      }
+    }
+    const missingParameters = Object.keys(parameterSchema).filter(
+      (key) => !seenParameters.has(key)
+    );
+    if (missingParameters.length)
+      throw new Error(`Missing trigger parameters: ${missingParameters.join(', ')}`);
+    return { type: 'condition', condition: conditionId as ConditionId, parameters };
+  }
+  throw new Error(`Unsupported trigger "${value}"`);
+}
+
+function validateTrigger(value: string, label: string, type: 'dialogue' | 'event') {
+  let trigger: StageTrigger;
+  try {
+    trigger = parseStageTrigger(value);
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    throw new Error(`${label} has unsupported trigger "${value}"${detail}`);
+  }
+  if (type === 'dialogue' && ['turn', 'skill', 'condition', 'near'].includes(trigger.type))
+    throw new Error(`${label} does not support trigger "${value}"`);
+  if (type === 'event' && trigger.type === 'opening')
+    throw new Error(`${label} does not support trigger "${value}"`);
 }
 
 function defaultEventData(): Record<string, StageEvent> {
+  const triggers: Partial<Record<EventId, string>> = {
+    intro: 'turn:1',
+    fatigue: 'turn:3',
+    sea: 'skill:split',
+    'sea-close': 'skill:close',
+    marah: 'anchor:marah',
+    manna: 'near:sin;radius=2',
+    panic: 'condition:enemy_near;min_turn=5;radius=8;require_split=false',
+    thirst: 'condition:low_supply;min_turn=4;max_supplies=3',
+    'lost-child': 'condition:civilian_morale_low;min_turn=8;morale_below=75',
+    spring: 'condition:sea_closed;min_turn=12',
+  };
+  const automaticConsequences: Partial<Record<EventId, string>> = {
+    marah: 'hp:25;morale:20;supplies:12',
+    manna: 'hp:10;morale:20;supplies:12;manna:1',
+  };
   return Object.fromEntries(
     Object.entries(defaultEvents).map(([id, event]) => [
       id,
       {
         ...event,
         id,
-        trigger: '',
+        trigger: triggers[id] ?? '',
         choices: event.choices ?? [],
         consequences: {},
+        automaticConsequences: automaticConsequences[id] ?? '',
       },
     ])
   );
@@ -386,6 +487,7 @@ export function createDefaultStageDefinition(battleId = 'exodus_1'): StageDefini
         marah: { x: 41, y: 23 },
         sin: { x: 46, y: 30 },
         sinai: { x: 51, y: 34 },
+        goal: { x: 51, y: 34 },
       },
     },
   };
@@ -489,6 +591,8 @@ export function parseScriptCsv(text: string, battleId = 'exodus_1'): StageDefini
           throw new Error(`${type}.${row.key} must be greater than zero`);
         if (row.key === 'defend_damage_factor' && numeric > 1)
           throw new Error('rule.defend_damage_factor must be between zero and one');
+        if (row.key === 'event_cooldown_turns' && !Number.isInteger(numeric))
+          throw new Error('rule.event_cooldown_turns must be an integer');
         if (row.key === 'star_civilians_hp_pct' && numeric > 100)
           throw new Error('rule.star_civilians_hp_pct must be between zero and 100');
         (definition.rules as unknown as Record<string, number | Point | string>)[property] =
@@ -549,6 +653,7 @@ export function parseScriptCsv(text: string, battleId = 'exodus_1'): StageDefini
         reference: row.reference,
         choices: [] as EventChoice[],
         consequences: {} as Record<string, string>,
+        automaticConsequences: '',
       };
       if (type === 'dialogue') event.step = numberValue(row.step, `dialogue.${row.key}.step`);
       if (row.trigger) event.trigger = row.trigger;
@@ -560,6 +665,10 @@ export function parseScriptCsv(text: string, battleId = 'exodus_1'): StageDefini
       if (row.text)
         event.text = previous && type === 'dialogue' ? `${previous.text}\n${row.text}` : row.text;
       if (row.reference) event.reference = row.reference;
+      if (row.auto_consequence) {
+        validateConsequence(row.auto_consequence, `${type}.${row.key}.auto_consequence`);
+        event.automaticConsequences = row.auto_consequence;
+      }
       for (const letter of ['a', 'b', 'c', 'd']) {
         const label = row[`choice_${letter}` as keyof typeof row];
         if (label) {
@@ -641,7 +750,7 @@ export function parseMapCsv(text: string, battleId = 'exodus_1'): StageMap {
   };
   const seen = new Set<string>();
   for (const row of selected) {
-    if (row.schema_version !== String(SCRIPT_SCHEMA_VERSION))
+    if (row.schema_version !== String(MAP_SCHEMA_VERSION))
       throw new Error(`Unsupported map schema_version "${row.schema_version}"`);
     if (!(MAP_ROW_TYPES as readonly string[]).includes(row.row_type))
       throw new Error(`Unknown map row_type "${row.row_type}"`);
@@ -699,6 +808,7 @@ export function parseMapCsv(text: string, battleId = 'exodus_1'): StageMap {
       }
     }
   }
+  if (!seen.has('meta:goal') && map.anchors.sinai) map.anchors.goal = { ...map.anchors.sinai };
   if (map.width !== 72 || map.height !== 48)
     throw new Error('Map dimensions must match the runtime grid (72x48)');
   if (!('width' in map.meta) || !('height' in map.meta))

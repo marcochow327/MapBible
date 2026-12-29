@@ -963,6 +963,41 @@ const BIBLICAL_FIGURES = [
     BIBLICAL_FIGURE_ORDER_INDEX.get(first.id) - BIBLICAL_FIGURE_ORDER_INDEX.get(second.id)
 );
 
+const FIGURE_FOIL_RANKS = (() => {
+    const rankedFigures = BIBLICAL_FIGURES
+        .map((figure, index) => {
+            const score = ['faith', 'wisdom', 'courage', 'compassion']
+                .reduce((total, stat) => {
+                    const value = figure.stats?.[stat];
+                    if (!Number.isFinite(value)) {
+                        throw new Error(`Missing ${stat} score for biblical figure "${figure.id}"`);
+                    }
+                    return total + value;
+                }, 0);
+            return { id: figure.id, index, score };
+        })
+        .sort((first, second) => first.score - second.score || first.index - second.index);
+    return new Map(rankedFigures.map(({ id }, index) => [
+        id,
+        Math.min(4, Math.floor(index * 4 / rankedFigures.length) + 1)
+    ]));
+})();
+
+function getFigureFoilRank(figure) {
+    const rank = figure.foilRank ?? FIGURE_FOIL_RANKS.get(figure.id);
+    if (!Number.isInteger(rank) || rank < 1 || rank > 4) {
+        throw new Error(`Invalid foil rank for biblical figure "${figure.id}"`);
+    }
+    return rank;
+}
+
+const FIGURE_FOIL_RARITIES = {
+    1: { id: 'common', label: '普通' },
+    2: { id: 'rare', label: '稀有' },
+    3: { id: 'epic', label: '史詩' },
+    4: { id: 'legendary', label: '傳說' }
+};
+
 const RESOURCE_LABELS = {
     wood: '木材（香柏木）',
     stone: '石材',
@@ -1489,6 +1524,10 @@ function showNextFigureUnlockReveal() {
 
     const stage = document.createElement('div');
     stage.className = 'figure-unlock-stage';
+    const foilRank = getFigureFoilRank(figure);
+    const foilRarity = FIGURE_FOIL_RARITIES[foilRank];
+    stage.dataset.foilRank = String(foilRank);
+    stage.dataset.foilRarity = foilRarity.id;
     const stars = document.createElement('div');
     stars.className = 'figure-unlock-stars';
     stars.setAttribute('aria-hidden', 'true');
@@ -1496,7 +1535,9 @@ function showNextFigureUnlockReveal() {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'figure-unlock-card';
-    card.setAttribute('aria-label', `翻開${figure.name}的角色卡`);
+    card.dataset.foilRank = String(foilRank);
+    card.dataset.foilRarity = foilRarity.id;
+    card.setAttribute('aria-label', `翻開${foilRarity.label}稀有度的${figure.name}角色卡`);
     card.setAttribute('aria-pressed', 'false');
     const cardInner = document.createElement('div');
     cardInner.className = 'figure-unlock-card-inner';
@@ -1532,7 +1573,7 @@ function showNextFigureUnlockReveal() {
 
     const frontBadge = document.createElement('span');
     frontBadge.className = 'figure-unlock-front-badge';
-    frontBadge.textContent = '✨ 新角色解鎖';
+    frontBadge.textContent = `✦ ${foilRarity.label}角色解鎖`;
     const frontDetails = document.createElement('div');
     frontDetails.className = 'figure-unlock-front-details';
     const title = document.createElement('h2');
@@ -2350,6 +2391,101 @@ function renderLandmarks() {
     });
 }
 
+function bindFigureFoilInteractions(grid) {
+    if (grid.dataset.figureFoilInteractionsBound === 'true') return;
+    grid.dataset.figureFoilInteractionsBound = 'true';
+    let activeCard = null;
+    let touchGesture = null;
+
+    const getCard = target => target?.closest?.('.progress-figure-card') || null;
+    const isReducedMotion = () =>
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    const clearCard = card => {
+        if (!card) return;
+        card.classList.remove('is-foil-active');
+        card.style.setProperty('--foil-x', '50%');
+        card.style.setProperty('--foil-y', '50%');
+        card.style.setProperty('--foil-tilt-x', '0deg');
+        card.style.setProperty('--foil-tilt-y', '0deg');
+        if (activeCard === card) activeCard = null;
+    };
+    const updateCard = (card, event) => {
+        if (card.clientWidth < 320 || isReducedMotion()) {
+            if (activeCard) clearCard(activeCard);
+            clearCard(card);
+            return false;
+        }
+        if (activeCard && activeCard !== card) clearCard(activeCard);
+        activeCard = card;
+        card.classList.add('is-foil-active');
+
+        const frame = card.querySelector('.tcg-art-frame');
+        const frameRect = frame?.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        if (!frameRect || frameRect.width <= 0 || cardRect.width <= 0 || cardRect.height <= 0) {
+            return true;
+        }
+        const x = Math.min(1, Math.max(0, (event.clientX - frameRect.left) / frameRect.width));
+        const y = Math.min(1, Math.max(0, (event.clientY - frameRect.top) / frameRect.height));
+        const tiltX = (0.5 - (event.clientY - cardRect.top) / cardRect.height) * 16;
+        const tiltY = ((event.clientX - cardRect.left) / cardRect.width - 0.5) * 16;
+        card.style.setProperty('--foil-x', `${(x * 100).toFixed(1)}%`);
+        card.style.setProperty('--foil-y', `${(y * 100).toFixed(1)}%`);
+        card.style.setProperty('--foil-tilt-x', `${tiltX.toFixed(2)}deg`);
+        card.style.setProperty('--foil-tilt-y', `${tiltY.toFixed(2)}deg`);
+        return true;
+    };
+
+    grid.addEventListener('pointermove', event => {
+        const card = getCard(event.target);
+        if (!card) return;
+        if (event.pointerType === 'touch') {
+            if (!touchGesture || touchGesture.pointerId !== event.pointerId) return;
+            if (Math.hypot(event.clientX - touchGesture.startX, event.clientY - touchGesture.startY) > 5) {
+                touchGesture.moved = true;
+            }
+        } else if (event.pointerType !== 'mouse') {
+            return;
+        }
+        updateCard(card, event);
+    });
+
+    grid.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch' || !event.isPrimary) return;
+        const card = getCard(event.target);
+        if (!card || card.clientWidth < 320 || isReducedMotion()) {
+            if (activeCard) clearCard(activeCard);
+            return;
+        }
+        touchGesture = {
+            card,
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            moved: false
+        };
+        updateCard(card, event);
+    });
+
+    const finishTouch = event => {
+        if (!touchGesture || touchGesture.pointerId !== event.pointerId) return;
+        const { card, moved } = touchGesture;
+        if (moved) card.dataset.foilDragged = 'true';
+        touchGesture = null;
+        clearCard(card);
+    };
+    grid.addEventListener('pointerup', finishTouch);
+    grid.addEventListener('pointercancel', finishTouch);
+
+    grid.addEventListener('pointerout', event => {
+        if (event.pointerType !== 'mouse') return;
+        const card = getCard(event.target);
+        if (card && card === activeCard && getCard(event.relatedTarget) !== card) {
+            clearCard(card);
+        }
+    });
+}
+
 function renderFigures() {
     const grid = document.getElementById('progressFiguresGrid');
     const countEl = document.getElementById('progressFigureCount');
@@ -2359,8 +2495,14 @@ function renderFigures() {
         countEl.textContent = `${unlockedCount} / ${figures.length} 位已進駐`;
     }
     if (!grid) return;
+    bindFigureFoilInteractions(grid);
     const figureStateSignature = JSON.stringify(
-        figures.map(({ id, unlocked, currentCount }) => [id, unlocked, currentCount])
+        figures.map(figure => [
+            figure.id,
+            figure.unlocked,
+            figure.currentCount,
+            getFigureFoilRank(figure)
+        ])
     );
     if (grid.dataset.figureStateSignature === figureStateSignature &&
         grid.children.length === figures.length) {
@@ -2372,6 +2514,14 @@ function renderFigures() {
     figures.forEach((figure, idx) => {
         const card = document.createElement('article');
         card.className = `progress-figure-card ${figure.unlocked ? 'is-unlocked' : 'is-locked'}`;
+        card.dataset.foilTier = figure.foilTier === 'important' ? 'important' : 'standard';
+        card.dataset.foilRank = String(getFigureFoilRank(figure));
+        const foilRarity = FIGURE_FOIL_RARITIES[getFigureFoilRank(figure)];
+        card.dataset.foilRarity = foilRarity.id;
+        const sGradeIds = new Set(['moses', 'david', 'abraham', 'paul', 'peter', 'john', 'mary', 'john_baptist', 'jesus']);
+        const aGradeIds = new Set(['aaron', 'miriam', 'joshua', 'elijah', 'samuel', 'solomon', 'daniel', 'isaiah', 'joseph', 'esther']);
+        const fid = String(figure.id || '').toLowerCase();
+        card.dataset.foilGrade = sGradeIds.has(fid) ? 'S' : aGradeIds.has(fid) ? 'A' : 'B';
         card.tabIndex = 0;
         card.setAttribute('role', 'button');
         card.setAttribute('aria-label', `${figure.name} 角色卡，點擊翻面`);
@@ -2390,7 +2540,8 @@ function renderFigures() {
 
         const basicBadge = document.createElement('span');
         basicBadge.className = 'tcg-basic-badge';
-        basicBadge.textContent = 'BASIC';
+        basicBadge.textContent = foilRarity.label;
+        basicBadge.setAttribute('aria-label', `${foilRarity.label}稀有度`);
 
         const name = document.createElement('h3');
         name.textContent = figure.name;
@@ -2634,6 +2785,11 @@ function renderFigures() {
                 if (card.classList.toggle('is-flipped')) figureShare?.start();
             };
             card.addEventListener('click', event => {
+                if (card.dataset.foilDragged === 'true') {
+                    delete card.dataset.foilDragged;
+                    event.preventDefault();
+                    return;
+                }
                 if (event.target.closest?.(
                     '.progress-figure-actions button, .tcg-find-btn, .tcg-location-banner, .figure-unlock-share-actions button'
                 )) return;

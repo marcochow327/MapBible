@@ -1,13 +1,20 @@
-import { createDefaultStageDefinition, type StageDefinition } from './scriptLoader.ts';
+import {
+  createDefaultStageDefinition,
+  parseStageTrigger,
+  type StageDefinition,
+  type StageTrigger,
+} from './scriptLoader.ts';
 import {
   START,
   FAR_SHORE,
   MARAH,
   SIN,
+  SINAI,
+  SHORE,
   WIDTH,
   HEIGHT,
   atShore,
-  atSinai,
+  atGoal,
   distance,
   inCorridor,
   inside,
@@ -109,11 +116,23 @@ export function createBattle(definition: StageDefinition = createDefaultStageDef
     enemyQueue: [] as string[],
     enemyIndex: 0,
     enemyAttackCounts: {} as Record<string, number>,
-    status: '由蘭塞出發，護送百姓前往以倘。',
+    status: `由${definition.map.meta.start_name || '蘭塞'}出發，護送百姓前往${definition.map.meta.goal_name || '西奈山腳'}。`,
     motion: null as { id: string; path: Point[] } | null,
     attackFx: null as { id: string; from: Point; to: Point; seq: number } | null,
     attackSeq: 0,
+    visualFx: null as { kind: 'fire' | 'water' | 'holy'; target: Point; seq: number } | null,
+    visualFxSeq: 0,
   };
+}
+
+function emitVisualFx(state: Battle, kind: 'fire' | 'water' | 'holy', target: Point) {
+  state.visualFx = { kind, target: { ...target }, seq: ++state.visualFxSeq };
+}
+
+function seaFxTarget(state: Battle): Point {
+  const west = mapFor(state).anchors.shore_west ?? SHORE;
+  const east = mapFor(state).anchors.shore_east ?? FAR_SHORE;
+  return { x: Math.round((west.x + east.x) / 2), y: Math.round((west.y + east.y) / 2) };
 }
 
 export const fireAt = (state: Battle, p: Point) => state.fireTurns > 0 && atShore(p, mapFor(state));
@@ -121,7 +140,7 @@ const active = (state: Battle) => !state.outcome && !state.event && state.phase 
 export const allUnits = (state: Battle) =>
   [...state.units, ...state.enemies].filter((unit) => unit.hp > 0);
 export const arrived = (state: Battle) =>
-  state.units.filter((unit) => unit.hp > 0 && atSinai(unit, mapFor(state))).length;
+  state.units.filter((unit) => unit.hp > 0 && atGoal(unit, mapFor(state))).length;
 export function getZionMissionObjectiveProgress(state: Battle) {
   return {
     seaSplit: state.split || state.seaClosed,
@@ -316,6 +335,7 @@ export function useRoleSkill(state: Battle, id: string): RoleSkill | null {
       .filter((ally) => Math.abs(ally.x - unit.x) <= 1 && Math.abs(ally.y - unit.y) <= 1)
       .forEach((ally) => restore(ally, 24, 16));
     unit.actionUsed = true;
+    emitVisualFx(state, 'holy', unit);
     state.status = '亞倫施行祭司祝禱，九宮格內的友軍恢復體力與士氣。';
     return 'aaron-prayer';
   }
@@ -325,6 +345,7 @@ export function useRoleSkill(state: Battle, id: string): RoleSkill | null {
       ally.morale = Math.min(100, ally.morale + 25);
     });
   unit.actionUsed = true;
+  emitVisualFx(state, 'holy', unit);
   state.status = '米利暗以先知之歌鼓舞九宮格內的友軍。';
   return 'miriam-song';
 }
@@ -351,18 +372,18 @@ export function dangerRange(state: Battle) {
 }
 
 function trigger(state: Battle, event: EventId) {
+  const automaticConsequences = state.definition.events[event]?.automaticConsequences;
+  if (automaticConsequences) applyEventConsequences(state, automaticConsequences);
   state.seen.add(event);
   state.event = event;
   state.lastEventTurn = state.turn;
 }
 
-function triggerSignal(state: Battle, signal: string, fallback: EventId) {
+function triggerSignal(state: Battle, signal: string) {
   const configured = Object.entries(state.definition.events).find(
     ([id, event]) => event.trigger === signal && !state.seen.has(id)
   );
-  const id = configured?.[0] ?? fallback;
-  state.seen.add(fallback);
-  trigger(state, id);
+  if (configured) trigger(state, configured[0]);
 }
 
 function triggerFollowUp(state: Battle, event: EventId) {
@@ -373,29 +394,75 @@ function triggerFollowUp(state: Battle, event: EventId) {
   if (next) trigger(state, next[0]);
 }
 
+function conditionMatches(state: Battle, trigger: Extract<StageTrigger, { type: 'condition' }>) {
+  const { condition, parameters } = trigger;
+  if (state.turn < Number(parameters.min_turn ?? 1)) return false;
+  if (condition === 'enemy_near') {
+    if (state.split !== Boolean(parameters.require_split ?? false)) return false;
+    const radius = Number(parameters.radius ?? 8);
+    const civilians = state.units.filter((unit) => unit.role === 'civilian');
+    return state.enemies.some(
+      (enemy) => enemy.hp > 0 && civilians.some((civilian) => distance(enemy, civilian) <= radius)
+    );
+  }
+  if (condition === 'low_supply') return state.supplies <= Number(parameters.max_supplies ?? 3);
+  if (condition === 'civilian_morale_low') {
+    const threshold = Number(parameters.morale_below ?? 75);
+    return state.units.some((unit) => unit.role === 'civilian' && unit.morale < threshold);
+  }
+  return state.seaClosed;
+}
+
 // 突發事件卡：條件觸發、抉擇後果；不連續兩回合觸發，同一張只出現一次。
 function maybeTriggerIncident(state: Battle) {
-  if (state.outcome || state.event || state.turn - state.lastEventTurn < 2) return;
+  if (
+    state.outcome ||
+    state.event ||
+    state.turn - state.lastEventTurn < rulesFor(state).eventCooldownTurns
+  )
+    return;
   const byTurn = Object.entries(state.definition.events).find(
     ([id, event]) => event.trigger === `turn:${state.turn}` && !state.seen.has(id)
   );
   if (byTurn) return trigger(state, byTurn[0]);
-  const civilians = state.units.filter((unit) => unit.role === 'civilian');
-  const enemyNear = state.enemies.some(
-    (enemy) => enemy.hp > 0 && civilians.some((civilian) => distance(enemy, civilian) <= 8)
-  );
-  if (!state.seen.has('panic') && !state.split && state.turn >= 5 && enemyNear)
-    return triggerSignal(state, 'enemy_near', 'panic');
-  if (!state.seen.has('thirst') && state.supplies <= 3 && state.turn >= 4)
-    return triggerSignal(state, 'low_supply', 'thirst');
-  if (
-    !state.seen.has('lost-child') &&
-    state.turn >= 8 &&
-    civilians.some((civilian) => civilian.morale < 75)
-  )
-    return triggerSignal(state, 'civilian_morale_low', 'lost-child');
-  if (!state.seen.has('spring') && state.seaClosed && state.turn >= 12)
-    return triggerSignal(state, 'sea_closed', 'spring');
+  const conditionEvent = Object.entries(state.definition.events)
+    .filter(([id]) => !state.seen.has(id))
+    .find(([, event]) => {
+      const parsed = parseStageTrigger(event.trigger);
+      return parsed.type === 'condition' && conditionMatches(state, parsed);
+    });
+  if (conditionEvent) return trigger(state, conditionEvent[0]);
+}
+
+function anchorPosition(
+  state: Battle,
+  anchor: Extract<StageTrigger, { type: 'anchor' }>['anchor']
+) {
+  const defaults = {
+    start: START,
+    shore_west: SHORE,
+    shore_east: FAR_SHORE,
+    marah: MARAH,
+    sin: SIN,
+    sinai: SINAI,
+    goal: SINAI,
+  };
+  return mapFor(state).anchors[anchor] ?? defaults[anchor];
+}
+
+function movementTriggerMatches(state: Battle, triggerText: string, path: Point[]) {
+  const parsed = parseStageTrigger(triggerText);
+  if (parsed.type === 'tile')
+    return path.some((point) => point.x === parsed.x && point.y === parsed.y);
+  if (parsed.type === 'anchor') {
+    const anchor = anchorPosition(state, parsed.anchor);
+    return path.some((point) => same(point, anchor));
+  }
+  if (parsed.type === 'near') {
+    const anchor = anchorPosition(state, parsed.anchor);
+    return path.some((point) => distance(point, anchor) <= parsed.radius);
+  }
+  return false;
 }
 
 export function move(state: Battle, id: string, destination: Point) {
@@ -421,54 +488,15 @@ export function move(state: Battle, id: string, destination: Point) {
   unit.y = destination.y;
   unit.moved = true;
   state.status = `${unit.name}已移動。`;
-  const anchors = mapFor(state).anchors;
-  if (
-    !state.seen.has('marah') &&
-    state.motion.path.some((p) => distance(p, anchors.marah ?? MARAH) === 0)
-  ) {
-    state.units.forEach((ally) =>
-      restore(ally, rulesFor(state).marahHealHp, rulesFor(state).marahHealMorale)
-    );
-    state.supplies = rulesFor(state).supplyMax;
-    triggerSignal(
-      state,
-      `tile:${(anchors.marah ?? MARAH).x},${(anchors.marah ?? MARAH).y}`,
-      'marah'
-    );
-  }
-  if (
-    !state.seen.has('manna') &&
-    state.motion.path.some(
-      (p) => distance(p, anchors.sin ?? SIN) <= rulesFor(state).mannaTriggerRadius
-    )
-  ) {
-    state.units.forEach((ally) => restore(ally, 10, 20));
-    state.supplies = rulesFor(state).supplyMax;
-    state.manna = true;
-    triggerSignal(state, `tile:${(anchors.sin ?? SIN).x},${(anchors.sin ?? SIN).y}`, 'manna');
-  }
-  const farShore = anchors.shore_east ?? FAR_SHORE;
-  if (
-    state.split &&
-    !state.seaClosed &&
-    same(state.units[0], farShore) &&
-    state.units.slice(1).every((ally) => ally.x >= rulesFor(state).seaCloseMinX)
-  )
-    closeSea(state);
   if (!state.event) {
     const tileEvent = Object.entries(state.definition.events)
       .filter(([id]) => !state.seen.has(id))
-      .map(([id, event]) => ({ id, trigger: event.trigger }))
-      .find(({ trigger }) => {
-        if (!trigger.startsWith('tile:')) return false;
-        const [x, y] = trigger.slice('tile:'.length).split(',').map(Number);
-        return state.motion?.path.some((p) => p.x === x && p.y === y);
-      });
-    if (tileEvent) trigger(state, tileEvent.id);
+      .find(([, event]) => movementTriggerMatches(state, event.trigger, movementPath));
+    if (tileEvent) trigger(state, tileEvent[0]);
   }
   if (arrived(state) === state.units.length) {
     state.outcome = 'won';
-    state.status = '摩西與百姓平安抵達西奈山腳！';
+    state.status = `摩西與百姓平安抵達${mapFor(state).meta.goal_name || '西奈山腳'}！`;
   }
   return true;
 }
@@ -484,9 +512,12 @@ export function canUse(state: Battle, skill: Skill) {
   )
     return false;
   const moses = state.units[0];
-  if (skill === 'split') return !state.split && !state.seaClosed && atShore(moses, mapFor(state));
+  const seaCrossing = mapFor(state).meta.sea_crossing?.toLowerCase() !== 'false';
+  if (skill === 'split')
+    return seaCrossing && !state.split && !state.seaClosed && atShore(moses, mapFor(state));
   if (skill === 'fire')
     return (
+      seaCrossing &&
       state.split &&
       !state.seaClosed &&
       state.fireTurns === 0 &&
@@ -494,6 +525,7 @@ export function canUse(state: Battle, skill: Skill) {
     );
   if (skill === 'close')
     return (
+      seaCrossing &&
       state.split &&
       !state.seaClosed &&
       same(moses, mapFor(state).anchors.shore_east ?? FAR_SHORE) &&
@@ -519,10 +551,12 @@ export function useSkill(state: Battle, skill: Skill) {
   state.units[0].actionUsed = true;
   if (skill === 'split') {
     state.split = true;
+    emitVisualFx(state, 'water', seaFxTarget(state));
     state.status = '乾地顯現，百姓可以渡海。';
-    triggerSignal(state, 'skill:split', 'sea');
+    triggerSignal(state, 'skill:split');
   } else if (skill === 'fire') {
     state.fireTurns = rulesFor(state).fireDurationTurns;
+    emitVisualFx(state, 'fire', state.units[0]);
     state.status = '火柱阻敵：西岸入口在接下來兩次敵軍階段不受埃及追兵侵擾。';
   } else if (skill === 'close') {
     closeSea(state);
@@ -530,12 +564,14 @@ export function useSkill(state: Battle, skill: Skill) {
     state.units
       .filter((unit) => distance(unit, state.units[0]) <= 3)
       .forEach((unit) => restore(unit, 0, 30));
+    emitVisualFx(state, 'holy', state.units[0]);
     state.status = '摩西安撫了附近的百姓。';
   }
   return true;
 }
 
 function closeSea(state: Battle) {
+  emitVisualFx(state, 'water', seaFxTarget(state));
   state.units[0].actionUsed = true;
   state.skillUsed = true;
   state.drowned = state.enemies.filter((unit) => inCorridor(unit, mapFor(state))).length;
@@ -544,7 +580,7 @@ function closeSea(state: Battle) {
   state.seaClosed = true;
   state.fireTurns = 0;
   state.status = `摩西合起紅海，${state.drowned} 名仍在海床上的埃及士兵被海水淹沒。`;
-  triggerSignal(state, 'skill:close', 'sea-close');
+  triggerSignal(state, 'skill:close');
 }
 
 export function wait(state: Battle, id: string, defend = true) {
@@ -661,6 +697,7 @@ function applyEventConsequences(state: Battle, consequence: string) {
       });
     else if (key === 'hp') all.forEach((unit) => restore(unit, amount, 0));
     else if (key === 'civilian_hp') civilians.forEach((unit) => restore(unit, amount, 0));
+    else if (key === 'manna') state.manna = amount > 0;
     else throw new Error(`Unknown event consequence "${key}"`);
   }
 }
@@ -860,7 +897,7 @@ function finishEnemyPhase(state: Battle) {
   state.opponent = '';
   if (state.turn >= rulesFor(state).maxTurns) {
     state.outcome = 'lost';
-    state.status = `第 ${rulesFor(state).maxTurns} 回合已結束，未能抵達西奈山腳。`;
+    state.status = `第 ${rulesFor(state).maxTurns} 回合已結束，未能抵達${mapFor(state).meta.goal_name || '西奈山腳'}。`;
     return;
   }
   state.fireTurns = Math.max(0, state.fireTurns - 1);
@@ -901,7 +938,6 @@ function finishEnemyPhase(state: Battle) {
   }
   if (!state.supplies && !state.outcome)
     state.status = '糧水耗盡！士氣下降、移動力降低；請前往瑪拉或綠洲補給。';
-  if (state.turn === 3 && !state.seen.has('fatigue')) triggerSignal(state, 'turn:3', 'fatigue');
   maybeTriggerIncident(state);
 }
 

@@ -6,7 +6,7 @@ import {
   SHORE,
   TILE,
   WIDTH,
-  atSinai,
+  atGoal,
   hashTile,
   inCorridor,
   inside,
@@ -35,6 +35,8 @@ import {
 import { buildDecorLayer } from './decor.ts';
 import type { SpriteDirection, SpriteFrames } from '../utils/GlbSpriteBaker.ts';
 import { tiltOf, type ViewMode } from './projection.ts';
+import { OpenFxPlayer, type OpenFxKind } from './openfxPlayer.ts';
+import { playBattleSound } from './battleSound.ts';
 
 const WORLD_W = WIDTH * TILE;
 const WORLD_H = HEIGHT * TILE;
@@ -47,8 +49,10 @@ type Props = {
   skillRange: Set<number>;
   grid: boolean;
   fast: boolean;
+  soundEnabled: boolean;
   activate: (p: Point) => void;
   viewMode: ViewMode;
+  onSelectedAnchor?: (pos: { x: number; y: number; visible: boolean } | null) => void;
 };
 
 export function GameCanvas(props: Props) {
@@ -166,6 +170,20 @@ export function GameCanvas(props: Props) {
     let floaters: { x: number; y: number; text: string; color: string; at: number }[] = [];
     let attackSeenSeq = 0;
     let attackAt = 0;
+    let visualSeenSeq = 0;
+    let lastFloaterTick = -1;
+    let lastFxFrame = 0;
+    let lastAnchorKey = '';
+    let lastPhaseSeen = latest.current.state.phase;
+    let lastOutcomeSeen = latest.current.state.outcome;
+    let prevEnemies = new Map<string, Point>();
+    let dissolves: Array<{ x: number; y: number; at: number }> = [];
+    let directorStartAt = 0;
+    let directorDuration = 4200;
+    let directorActive = false;
+    let splitPlayedBefore = false;
+    let lastDirectorCaption = '';
+    const openFx = new OpenFxPlayer();
 
     const tilt = () => tiltOf(latest.current.viewMode);
     const bounded = (p: Point) => ({
@@ -241,18 +259,29 @@ export function GameCanvas(props: Props) {
       }
     };
 
-    const paint = (data: Props, time: number) => {
+    const paint = (data: Props, time: number, deltaSeconds: number) => {
       const { state } = data;
       const map = state.definition.map;
       const shore = map.anchors.shore_west ?? SHORE;
       const farShore = map.anchors.shore_east ?? FAR_SHORE;
       const selectedUnit = state.units.find((unit) => unit.id === state.selected);
       const reduced = motionPreference.matches;
+      const directorElapsed = directorActive && !reduced ? time - directorStartAt : directorDuration;
+      const directorProg = directorActive ? Math.min(1, directorElapsed / directorDuration) : 1;
+      if (directorActive && directorProg >= 1) {
+        directorActive = false;
+        if (lastDirectorCaption) {
+          lastDirectorCaption = '';
+          window.dispatchEvent(new CustomEvent('exodus-redsea-director', { detail: { active: false, caption: '' } }));
+        }
+      }
       const reveal = !state.split
         ? 0
         : reduced || !revealAt
           ? 1
-          : Math.min(1, (time - revealAt) / (data.fast ? 260 : 800));
+          : directorActive
+            ? Math.max(0, Math.min(1, (directorProg - 0.35) / 0.45))
+            : Math.min(1, (time - revealAt) / (data.fast ? 260 : 800));
       const { x: left, y: top } = camera;
       const t = tilt();
       const topWorld = top / t;
@@ -328,7 +357,7 @@ export function GameCanvas(props: Props) {
             if (mapReady && inCorridor(p, map)) paintSeabed(ctx, atlas, px, py);
             if (waterWall(p, map)) paintWall(ctx, p, fxTime);
           }
-          if (atSinai(p, map)) {
+          if (atGoal(p, map)) {
             ctx.strokeStyle = '#f3d695';
             ctx.setLineDash([3, 3]);
             ctx.strokeRect(px + 4, py + 4, TILE - 8, TILE - 8);
@@ -653,24 +682,42 @@ export function GameCanvas(props: Props) {
         ctx.fillText(place.name, x, y);
       }
       ctx.globalAlpha = 1;
+      const pendingLabels: Array<{
+        priority: number;
+        cx: number;
+        y: number;
+        label: string;
+        enemy: boolean;
+        selected: boolean;
+      }> = [];
+      let selectedScreenAnchor: { x: number; y: number; visible: boolean } | null = null;
       for (const { unit, p } of actors) {
         let x = Math.round(p.x * TILE);
         let y = Math.round(p.y * TILE * t);
-        // 攻擊動畫：攻擊者撲向目標、目標受擊震動
+        // 攻擊八拍節奏：前搖後拉 → 突進 → 命中閃白震動
         const fx = state.attackFx;
         const fxAge = fx && !reduced ? (time - attackAt) / (data.fast ? 260 : 480) : 1;
+        let hitFlash = false;
         if (fx && fxAge < 1) {
-          const lunge = Math.sin(Math.min(1, fxAge) * Math.PI);
           if (unit.id === fx.id) {
-            x += Math.round((fx.to.x - fx.from.x) * TILE * 0.42 * lunge);
-            y +=
-              Math.round((fx.to.y - fx.from.y) * TILE * t * 0.42 * lunge) - Math.round(lunge * 5);
+            if (fxAge < 0.16) {
+              const windup = Math.sin((fxAge / 0.16) * Math.PI);
+              x -= Math.round((fx.to.x - fx.from.x) * TILE * 0.16 * windup);
+              y -= Math.round((fx.to.y - fx.from.y) * TILE * t * 0.16 * windup);
+            } else {
+              const lunge = Math.sin(Math.min(1, (fxAge - 0.16) / 0.84) * Math.PI);
+              x += Math.round((fx.to.x - fx.from.x) * TILE * 0.42 * lunge);
+              y +=
+                Math.round((fx.to.y - fx.from.y) * TILE * t * 0.42 * lunge) - Math.round(lunge * 5);
+            }
             facings.set(unit.id, facingBetween(fx.from, fx.to));
           }
           const targetUnit = units.find(
             (u) => u.x === fx.to.x && u.y === fx.to.y && u.id !== fx.id
           );
           if (targetUnit && unit.id === targetUnit.id && fxAge > 0.35) {
+            if (fxAge < 0.56) hitFlash = true;
+            const lunge = Math.sin(Math.min(1, fxAge) * Math.PI);
             const shake = Math.sin((fxAge - 0.35) * 40) * 3 * (1 - fxAge);
             x += Math.round(shake + (fx.to.x - fx.from.x) * 4 * lunge);
             y += Math.round((fx.to.y - fx.from.y) * 3 * lunge);
@@ -692,19 +739,26 @@ export function GameCanvas(props: Props) {
         }
         ctx.lineWidth = 1;
         ctx.globalAlpha = unit.waited ? 0.62 : unit.moved ? 0.72 : 1;
-        const baseSprite = sprites[unit.role][facings.get(unit.id) ?? 'down'];
-        const sprite = unit.waited ? grayscaleOf(baseSprite) : baseSprite;
         const phase = [...unit.id].reduce((sum, character) => sum + character.charCodeAt(0), 0);
         const walking = motion?.id === unit.id;
-        const stride = walking ? Math.sin(time / 70 + phase) : 0;
+        const direction = facings.get(unit.id) ?? 'down';
+        const frames = sprites[unit.role].animations?.[walking ? 'walk' : 'idle'][direction];
+        const frameDuration = walking ? (data.fast ? 16 : 24) : 150;
+        const frameTime = reduced ? 0 : walking ? time - moveAt : time + phase;
+        const frameIndex = frames ? Math.floor(frameTime / frameDuration) % frames.length : 0;
+        const baseSprite = frames?.[frameIndex] ?? sprites[unit.role][direction];
+        const sprite = unit.waited ? grayscaleOf(baseSprite) : baseSprite;
+        const stride = walking && !frames ? Math.sin(time / 70 + phase) : 0;
         const bob = reduced
           ? 0
-          : walking
-            ? Math.abs(stride) * 2.4
-            : Math.sin(time / 420 + phase) * 0.6;
+          : frames
+            ? 0
+            : walking
+              ? Math.abs(stride) * 2.4
+              : Math.sin(time / 420 + phase) * 0.6;
         const sway = reduced || !walking ? 0 : stride * 1.1;
         const tilt = reduced || !walking ? 0 : stride * 0.075;
-        const breathe = reduced || walking ? 1 : 1 + Math.sin(time / 420 + phase) * 0.018;
+        const breathe = reduced || walking || frames ? 1 : 1 + Math.sin(time / 420 + phase) * 0.018;
         const smoothing = ctx.imageSmoothingEnabled;
         ctx.imageSmoothingEnabled = !isPixelSprite(sprite);
         ctx.save();
@@ -712,6 +766,10 @@ export function GameCanvas(props: Props) {
         if (tilt) ctx.rotate(tilt);
         if (breathe !== 1) ctx.scale(1, breathe);
         ctx.drawImage(sprite, -30, -50, 60, 60);
+        if (hitFlash) {
+          ctx.fillStyle = 'rgba(255, 250, 230, 0.55)';
+          ctx.fillRect(-14, -36, 28, 36);
+        }
         ctx.restore();
         ctx.imageSmoothingEnabled = smoothing;
         ctx.globalAlpha = 1;
@@ -726,16 +784,34 @@ export function GameCanvas(props: Props) {
               ? '#e8c45a'
               : '#e2674f';
         ctx.fillRect(x + 5, y + 29, Math.round(22 * ratio), 3);
-        // 名字標籤（曹操傳式）
-        ctx.font = 'bold 9px "Microsoft JhengHei", sans-serif';
         const label = unit.name.split('・')[0];
-        const lw = ctx.measureText(label).width + 6;
-        ctx.fillStyle = isEnemy(unit) ? '#4a1f18cc' : '#1d3049cc';
-        ctx.fillRect(x + 16 - lw / 2, y - 34, lw, 11);
-        ctx.fillStyle = isEnemy(unit) ? '#ffb3a0' : '#cfe6ff';
-        ctx.fillText(label, x + 16, y - 25.5);
+        const isSel = unit.id === state.selected || unit.id === state.opponent;
+        const priority = isSel
+          ? 0
+          : isEnemy(unit)
+            ? 1
+            : unit.role === 'moses' || unit.role === 'aaron' || unit.role === 'miriam'
+              ? 2
+              : 3;
+        pendingLabels.push({
+          priority,
+          cx: x + 16,
+          y,
+          label,
+          enemy: isEnemy(unit),
+          selected: isSel,
+        });
+        if (unit.id === state.selected) {
+          const sx = (x + 16 - left) * zoom;
+          const sy = (y + 16 - top) * zoom;
+          selectedScreenAnchor = {
+            x: Math.round(sx),
+            y: Math.round(sy),
+            visible: sx >= -24 && sx <= width + 24 && sy >= -24 && sy <= height + 24,
+          };
+        }
         const seenHp = hpSeen.get(unit.id);
-        if (seenHp !== undefined && seenHp !== unit.hp && !reduced) {
+        if (seenHp !== undefined && seenHp !== unit.hp) {
           const delta = unit.hp - seenHp;
           floaters.push({
             x: x + 16,
@@ -747,16 +823,104 @@ export function GameCanvas(props: Props) {
         }
         hpSeen.set(unit.id, unit.hp);
       }
+      // 名字標籤防重疊（優先顯示選中／敵軍／主角，手機放大字體）
+      const labelFontPx = width < 640 ? 12 : 11;
+      const labelH = labelFontPx + 4;
+      ctx.font = `bold ${labelFontPx}px "Microsoft JhengHei", sans-serif`;
+      ctx.textAlign = 'center';
+      pendingLabels.sort((a, b) => a.priority - b.priority);
+      const usedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      const collides = (x1: number, y1: number, x2: number, y2: number) =>
+        usedRects.some((r) => !(x2 < r.x1 || x1 > r.x2 || y2 < r.y1 || y1 > r.y2));
+      for (const item of pendingLabels) {
+        const lw = Math.ceil(ctx.measureText(item.label).width) + 8;
+        const x1 = item.cx - lw / 2;
+        const x2 = x1 + lw;
+        let topY = item.y - 36;
+        if (collides(x1, topY, x2, topY + labelH)) {
+          const staggeredY = topY - (labelH + 2);
+          if (!collides(x1, staggeredY, x2, staggeredY + labelH)) {
+            topY = staggeredY;
+          } else if (!item.selected) {
+            continue;
+          }
+        }
+        usedRects.push({ x1: x1 - 1, y1: topY - 1, x2: x2 + 1, y2: topY + labelH + 1 });
+        ctx.fillStyle = item.enemy ? '#4a1f18dd' : '#1d3049dd';
+        ctx.fillRect(x1, topY, lw, labelH);
+        if (item.selected) {
+          ctx.strokeStyle = '#ffdb7e';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x1 + 0.5, topY + 0.5, lw - 1, labelH - 1);
+        }
+        ctx.fillStyle = item.enemy ? '#ffb3a0' : '#cfe6ff';
+        ctx.fillText(item.label, item.cx, topY + labelFontPx);
+      }
+      if (data.onSelectedAnchor) {
+        const anchorKey = selectedScreenAnchor
+          ? `${Math.round(selectedScreenAnchor.x / 2)},${Math.round(selectedScreenAnchor.y / 2)},${selectedScreenAnchor.visible}`
+          : 'none';
+        if (anchorKey !== lastAnchorKey) {
+          lastAnchorKey = anchorKey;
+          data.onSelectedAnchor(selectedScreenAnchor);
+        }
+      }
+      if (reduced) openFx.clear();
+      else openFx.updateAndDraw(ctx, deltaSeconds, data.fast, TILE, t);
+      dissolves = dissolves.filter((d) => time - d.at < 450);
+      if (!reduced) {
+        for (const d of dissolves) {
+          const age = (time - d.at) / 450;
+          const dx = d.x * TILE + 16;
+          const dy = d.y * TILE * t + 12;
+          ctx.save();
+          ctx.globalAlpha = 1 - age;
+          ctx.fillStyle = '#e7d7b9';
+          for (let i = 0; i < 6; i++) {
+            const ox = Math.sin(i * 1.9 + age * 4) * (4 + age * 10);
+            const oy = -age * 24 - (i % 3) * 4;
+            ctx.fillRect(Math.round(dx + ox), Math.round(dy + oy), 2, 2);
+          }
+          ctx.restore();
+        }
+      }
+      if (directorActive && !reduced) {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const dimAlpha =
+          directorProg < 0.18
+            ? (directorProg / 0.18) * 0.34
+            : directorProg > 0.85
+              ? ((1 - directorProg) / 0.15) * 0.34
+              : 0.34;
+        ctx.fillStyle = `rgba(18, 16, 12, ${dimAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+        const nextCaption =
+          directorProg < 0.3
+            ? '摩西向海伸杖…'
+            : directorProg < 0.72
+              ? '東風大作，海水漸分'
+              : '乾地顯現，可以渡海！';
+        if (nextCaption !== lastDirectorCaption) {
+          lastDirectorCaption = nextCaption;
+          window.dispatchEvent(
+            new CustomEvent('exodus-redsea-director', {
+              detail: { active: true, caption: nextCaption },
+            })
+          );
+        }
+      }
       floaters = floaters.filter((f) => time - f.at < 1100);
       ctx.font = 'bold 15px "Microsoft JhengHei", sans-serif';
       for (const f of floaters) {
         const age = (time - f.at) / 1100;
-        ctx.globalAlpha = 1 - age;
+        ctx.globalAlpha = reduced ? 1 : 1 - age;
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#1a1208';
-        ctx.strokeText(f.text, f.x, f.y - age * 26);
+        ctx.strokeText(f.text, f.x, f.y - (reduced ? 0 : age * 26));
         ctx.fillStyle = f.color;
-        ctx.fillText(f.text, f.x, f.y - age * 26);
+        ctx.fillText(f.text, f.x, f.y - (reduced ? 0 : age * 26));
       }
       ctx.globalAlpha = 1;
       ctx.lineWidth = 1;
@@ -810,10 +974,33 @@ export function GameCanvas(props: Props) {
       if (last?.state !== data.state) {
         if (!last?.state.split && data.state.split) {
           revealAt = time;
+          if (!motionPreference.matches) {
+            directorDuration = (splitPlayedBefore ? 1800 : 4200) * (data.fast ? 0.5 : 1);
+            directorStartAt = time;
+            directorActive = true;
+            splitPlayedBefore = true;
+          }
           const shore = data.state.definition.map.anchors.shore_west ?? SHORE;
           centerOn({ x: shore.x + 4, y: shore.y });
         }
         if (!data.state.split) revealAt = 0;
+        if (data.state.phase !== lastPhaseSeen) {
+          lastPhaseSeen = data.state.phase;
+          if (data.soundEnabled) playBattleSound('turn', 0.02);
+        }
+        if (data.state.outcome !== lastOutcomeSeen) {
+          lastOutcomeSeen = data.state.outcome;
+          if (data.soundEnabled && data.state.outcome) {
+            playBattleSound(data.state.outcome === 'won' ? 'victory' : 'defeat', 0.05);
+          }
+        }
+        const currentEnemyIds = new Set(data.state.enemies.map((e) => e.id));
+        for (const [eid, pos] of prevEnemies) {
+          if (!currentEnemyIds.has(eid)) {
+            dissolves.push({ x: pos.x, y: pos.y, at: time });
+          }
+        }
+        prevEnemies = new Map(data.state.enemies.map((e) => [e.id, { x: e.x, y: e.y }]));
         if (data.state.motion) {
           motion = data.state.motion;
           moveAt = time;
@@ -821,6 +1008,45 @@ export function GameCanvas(props: Props) {
         if (data.state.attackFx && data.state.attackFx.seq !== attackSeenSeq) {
           attackSeenSeq = data.state.attackFx.seq;
           attackAt = time;
+          if (!motionPreference.matches) {
+            openFx.play('slash-impact', data.state.attackFx.to, {
+              delay: data.fast ? 0.08 : 0.16,
+              scale: 0.85,
+            });
+          }
+          if (data.soundEnabled) {
+            playBattleSound('impact', data.fast ? 0.06 : 0.14);
+            playBattleSound('hit', data.fast ? 0.1 : 0.2);
+          }
+        }
+        if (data.state.visualFx && data.state.visualFx.seq !== visualSeenSeq) {
+          visualSeenSeq = data.state.visualFx.seq;
+          const kind: OpenFxKind =
+            data.state.visualFx.kind === 'fire'
+              ? 'fire-pillar'
+              : data.state.visualFx.kind === 'water'
+                ? 'water-splash'
+                : data.state.status.includes('亞倫')
+                  ? 'heal-prayer'
+                  : data.state.status.includes('米利暗')
+                    ? 'level-rally'
+                    : 'blessing-light';
+          if (!motionPreference.matches) {
+            openFx.play(kind, data.state.visualFx.target, { scale: 0.9 });
+          }
+          if (data.soundEnabled) {
+            const snd =
+              kind === 'fire-pillar'
+                ? 'fire'
+                : kind === 'water-splash'
+                  ? 'water'
+                  : kind === 'heal-prayer'
+                    ? 'heal'
+                    : kind === 'level-rally'
+                      ? 'rally'
+                      : 'holy';
+            playBattleSound(snd, 0.12);
+          }
         }
         if (data.state.turn < lastTurn) {
           showOpening(data.state.units[0]);
@@ -866,6 +1092,7 @@ export function GameCanvas(props: Props) {
       }
       const frame = motionPreference.matches ? 0 : Math.floor(time / 32);
       const idleTick = motionPreference.matches ? 0 : Math.floor(time / 50);
+      const floaterTick = Math.floor(time / 100);
       const moving = Math.abs(target.x - camera.x) > 0.1 || Math.abs(target.y - camera.y) > 0.1;
       if (moving) {
         const ease = motionPreference.matches ? 1 : panEase;
@@ -886,10 +1113,17 @@ export function GameCanvas(props: Props) {
           moving ||
           motion ||
           (!motionPreference.matches && idleTick !== lastIdleTick) ||
+          (floaters.length > 0 && floaterTick !== lastFloaterTick) ||
+          (dissolves.length > 0 && floaterTick !== lastFloaterTick) ||
+          directorActive ||
+          openFx.hasActive() ||
           (data.state.split && frame !== lastFrame))
       ) {
-        paint(data, time);
+        const deltaSeconds = lastFxFrame ? (time - lastFxFrame) / 1000 : 0;
+        lastFxFrame = time;
+        paint(data, time, deltaSeconds);
         lastIdleTick = idleTick;
+        lastFloaterTick = floaterTick;
       }
       lastPainter = painter.current;
       last = data;
@@ -1098,13 +1332,28 @@ export function GameCanvas(props: Props) {
       }
     };
     window.addEventListener('exodus-camera-focus', onCameraFocus);
+    const onSkipDirector = () => {
+      if (!directorActive) return;
+      directorActive = false;
+      revealAt = performance.now() - 10000;
+      if (lastDirectorCaption) {
+        lastDirectorCaption = '';
+        window.dispatchEvent(
+          new CustomEvent('exodus-redsea-director', { detail: { active: false, caption: '' } })
+        );
+      }
+      dirty = true;
+    };
+    window.addEventListener('exodus-redsea-skip', onSkipDirector);
     return () => {
       showcaseTimers.forEach((id) => window.clearTimeout(id));
+      window.removeEventListener('exodus-redsea-skip', onSkipDirector);
       window.removeEventListener('exodus-shore-showcase', onShoreShowcase);
       window.removeEventListener('exodus-zoom', onZoomBtn);
       window.removeEventListener('exodus-camera-focus', onCameraFocus);
       visible = false;
       alive = false;
+      openFx.clear();
       atlas.onload = atlas.onerror = null;
       cancelAnimationFrame(raf);
       resize.disconnect();

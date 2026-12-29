@@ -52,6 +52,8 @@ export const atFarShore = ({ x, y }: Point, map?: StageMap) => {
   return x === shore.x && (y === shore.y - 1 || y === shore.y);
 };
 export const atSinai = (p: Point, map?: StageMap) => distance(p, map?.anchors.sinai ?? SINAI) <= 2;
+export const atGoal = (p: Point, map?: StageMap) =>
+  distance(p, map?.anchors.goal ?? map?.anchors.sinai ?? SINAI) <= 2;
 export const inCorridor = ({ x, y }: Point, map?: StageMap) => {
   const west = map?.anchors.shore_west ?? SHORE;
   const east = map?.anchors.shore_east ?? FAR_SHORE;

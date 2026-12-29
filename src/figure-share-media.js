@@ -319,7 +319,7 @@ export async function createFigureShareRenderer(figure, characterCanvas, signal)
         roundedRect(context, CARD.x, CARD.y, CARD.width, CARD.height, CARD.radius);
         context.clip();
         if (characterCanvas?.width && characterCanvas?.height) {
-            context.drawImage(characterCanvas, CARD.x + 14, CARD.y + 300, CARD.width - 28, 500);
+            context.drawImage(characterCanvas, CARD.x + 14, CARD.y + 270, CARD.width - 28, 500);
         }
         context.restore();
         context.save();

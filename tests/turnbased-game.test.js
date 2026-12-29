@@ -2,15 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-    advanceEnemyPhase, attack, attackRange, beginEnemyPhase, budget, canUse, createBattle,
-    dangerRange, endPlayerTurn, findPaths, getExodusStarResults, hasAvailableAction, move, movementRange,
-    movementSupplyCost, resolveEnemyPhase, respond, SUPPLY_MAX, useRoleSkill, useSkill, wait
+    advanceEnemyPhase,
+    attack,
+    attackRange,
+    beginEnemyPhase,
+    budget,
+    canUse,
+    createBattle,
+    dangerRange,
+    endPlayerTurn,
+    findPaths,
+    getExodusStarResults,
+    hasAvailableAction,
+    move,
+    movementRange,
+    movementSupplyCost,
+    resolveEnemyPhase,
+    respond,
+    SUPPLY_MAX,
+    useRoleSkill,
+    useSkill,
+    wait,
 } from '../src/exodus/battle.ts';
-import {
-    CORRIDOR_WIDTH, EAST_SHORE_TILES, FAR_SHORE, HEIGHT, MARAH, MAX_TURNS, SHORE, SINAI, START, WIDTH,
-    atSinai,
-    key, neighbors, terrainAt, terrainInfo
-} from '../src/exodus/mapData.ts';
+import { CORRIDOR_WIDTH, EAST_SHORE_TILES, FAR_SHORE, HEIGHT, MARAH, MAX_TURNS, SHORE, SINAI, START, WIDTH, atGoal, atSinai, key, neighbors, terrainAt, terrainInfo } from '../src/exodus/mapData.ts';
 import { affinity, isEnemy, makeUnit, movementCost } from '../src/exodus/units.ts';
 import { exportTerrain } from '../src/exodus/terrainPainter.ts';
 import { parseMapCsv, parseScriptCsv } from '../src/exodus/scriptLoader.ts';
@@ -34,26 +48,39 @@ test('campaign snapshots drive the opening, event choices, objectives, and compl
     assert.equal(/\?{2,}/.test(scriptCsv), false);
     assert.equal(/\?{2,}/.test(mapCsv), false);
     const definition = parseScriptCsv(scriptCsv);
+    assert.throws(() => parseScriptCsv(scriptCsv, 'exodus_2'), /No rows found/);
+    assert.throws(() => parseScriptCsv(scriptCsv.replace('condition:low_supply;min_turn=4;max_supplies=3', 'condition:low_supply;min_turn=4;unknown=3')), /Unsupported trigger parameter/);
+    assert.throws(() => parseScriptCsv(scriptCsv.replace('condition:low_supply;min_turn=4;max_supplies=3', 'condition:low_supply;min_turn=4')), /Missing trigger parameters/);
     definition.map = parseMapCsv(mapCsv);
 
     assert.equal(definition.rules.maxTurns, 40);
+    assert.equal(definition.rules.eventCooldownTurns, 2);
     assert.equal(definition.units.length, 6);
     assert.equal(Object.values(definition.events).filter(event => event.trigger === 'opening').length, 3);
     assert.equal(definition.events.fatigue.choices.length, 2);
+    assert.equal(definition.events.panic.trigger, 'condition:enemy_near;min_turn=5;radius=8;require_split=false');
+    assert.equal(definition.events.bitter_water.trigger, 'after:after_close_1');
+    assert.equal(definition.events.bitter_water.consequences['bitter_water:a'], 'supply:1');
+    assert.equal(definition.events.marah.trigger, 'after:bitter_water');
+    assert.equal(definition.events.marah.automaticConsequences, 'hp:25;morale:20;supplies:12');
     assert.equal(definition.events.panic.consequences['panic:c'], 'morale:10;aaron_wait:1');
     assert.equal(definition.objectives.length, 3);
     assert.equal(Object.keys(definition.map.tiles).length, 72 * 48);
     assert.equal(definition.map.anchors.shore_west.x, 32);
+    assert.deepEqual(definition.map.anchors.goal, definition.map.anchors.sinai);
     assert.equal(definition.map.meta.background_asset, '/assets/maps/exodus_hand_map.jpg');
-    assert.deepEqual(definition.map.landmarks.map(landmark => landmark.name), [
-        '尼羅河三角洲', '蘭塞', '以倘', '紅海', '瑪拉', '訊曠野', '西奈山'
-    ]);
+    assert.deepEqual(
+        definition.map.landmarks.map(landmark => landmark.name),
+        ['尼羅河三角洲', '蘭塞', '以倘', '紅海', '瑪拉', '訊曠野', '西奈山']
+    );
 
     const battle = createBattle(definition);
     assert.equal(battle.event, 'intro');
     respond(battle);
     assert.equal(battle.event, null);
-    battle.units.forEach(unit => { unit.morale = 50; });
+    battle.units.forEach(unit => {
+        unit.morale = 50;
+    });
     battle.event = 'panic';
     respond(battle, 'panic:c');
     const aaron = battle.units.find(unit => unit.role === 'aaron');
@@ -62,12 +89,80 @@ test('campaign snapshots drive the opening, event choices, objectives, and compl
     assert.equal(aaron.actionUsed, true);
 });
 
+test('Sinai journey uses the Jordan east-bank goal and sheet-defined story events', async () => {
+    const scriptCsv = await readFile(new URL('../public/data/script.csv', import.meta.url), 'utf8');
+    const mapCsv = await readFile(new URL('../public/data/map.csv', import.meta.url), 'utf8');
+    const definition = parseScriptCsv(scriptCsv, 'exodus_long');
+    definition.map = parseMapCsv(mapCsv, 'exodus_long');
+
+    assert.equal(definition.rules.battleName, '出埃及記');
+    assert.equal(definition.rules.enemyTotalCount, 0);
+    assert.deepEqual(definition.map.anchors.start, { x: 51, y: 34 });
+    assert.deepEqual(definition.map.anchors.goal, { x: 63, y: 42 });
+    assert.equal(definition.map.meta.goal_name, '摩押平原（約但河東）');
+    assert.equal(definition.map.meta.sea_crossing.toLowerCase(), 'false');
+    assert.equal(definition.map.meta.background_asset, '/assets/maps/exodus_hand_map.jpg');
+    assert.equal(definition.events.golden_calf.trigger, 'tile:53,36');
+    assert.equal(definition.events.rock_water.trigger, 'tile:58,40');
+    assert.equal(definition.events.bronze_serpent.trigger, 'after:rock_water');
+    assert.equal(definition.events.moab_plains.trigger, 'near:goal;radius=2');
+    assert.deepEqual(definition.objectives.map(objective => objective.trigger), [
+        'people_health',
+        'turn_limit',
+        'win',
+    ]);
+    assert.equal(atGoal(definition.map.anchors.goal, definition.map), true);
+    assert.equal(atGoal(definition.map.anchors.sinai, definition.map), false);
+
+    const battle = createBattle(definition);
+    assert.ok(findPaths(battle, battle.units[0], 200).has(key(definition.map.anchors.goal)));
+    respond(battle);
+    battle.units[0].x = definition.map.anchors.shore_west.x;
+    battle.units[0].y = definition.map.anchors.shore_west.y;
+    assert.equal(canUse(battle, 'split'), false);
+});
+
+test('Marah story events follow Red Sea closure and use Script-defined effects', async () => {
+    const scriptCsv = await readFile(new URL('../public/data/script.csv', import.meta.url), 'utf8');
+    const mapCsv = await readFile(new URL('../public/data/map.csv', import.meta.url), 'utf8');
+    const definition = parseScriptCsv(scriptCsv);
+    definition.map = parseMapCsv(mapCsv);
+    definition.events.thirst.trigger = 'condition:low_supply;min_turn=4;max_supplies=4';
+
+    const conditionBattle = createBattle(definition);
+    respond(conditionBattle);
+    conditionBattle.turn = 3;
+    conditionBattle.lastEventTurn = 0;
+    conditionBattle.supplies = 6;
+    conditionBattle.enemies = [];
+    beginEnemyPhase(conditionBattle);
+    resolveEnemyPhase(conditionBattle);
+    assert.equal(conditionBattle.turn, 4);
+    assert.equal(conditionBattle.supplies, 4);
+    assert.equal(conditionBattle.event, 'thirst');
+
+    const marahBattle = createBattle(definition);
+    respond(marahBattle);
+    marahBattle.split = true;
+    marahBattle.supplies = 1;
+    marahBattle.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 43 + index, y: 23 }));
+    Object.assign(marahBattle.units[0], { ...definition.map.anchors.shore_east, hp: 50, morale: 50 });
+    assert.equal(useSkill(marahBattle, 'close'), true);
+    assert.equal(marahBattle.event, 'sea-close');
+    respond(marahBattle);
+    assert.equal(marahBattle.event, 'after_close_1');
+    respond(marahBattle);
+    assert.equal(marahBattle.event, 'bitter_water');
+    respond(marahBattle, 'bitter_water:a');
+    assert.equal(marahBattle.event, 'marah');
+    assert.equal(marahBattle.supplies, definition.rules.supplyMax);
+    assert.equal(marahBattle.units[0].hp, 75);
+    assert.equal(marahBattle.units[0].morale, 70);
+});
+
 test('map sheet rejects unsafe background asset URLs', async () => {
     const mapCsv = await readFile(new URL('../public/data/map.csv', import.meta.url), 'utf8');
-    assert.throws(
-        () => parseMapCsv(mapCsv.replace('/assets/maps/exodus_hand_map.jpg', 'javascript:alert(1)')),
-        /background_asset/
-    );
+    assert.throws(() => parseMapCsv(mapCsv.replace('/assets/maps/exodus_hand_map.jpg', 'javascript:alert(1)')), /background_asset/);
 });
 
 test('sheet-defined tile dialogue triggers when a unit crosses its coordinate', () => {
@@ -100,8 +195,10 @@ test('terrain painter exports a row-major grid without changing the live terrain
 
 test('stage one starts with Moses, Aaron, Miriam and three separate Israelite units', () => {
     const battle = createBattle();
-    assert.deepEqual(battle.units.map(unit => unit.role),
-        ['moses', 'aaron', 'miriam', 'civilian', 'civilian', 'civilian']);
+    assert.deepEqual(
+        battle.units.map(unit => unit.role),
+        ['moses', 'aaron', 'miriam', 'civilian', 'civilian', 'civilian']
+    );
     assert.equal(new Set(battle.units.map(key)).size, 6);
     assert.equal(atSinai({ x: SINAI.x + 2, y: SINAI.y }), true);
 });
@@ -112,15 +209,29 @@ test('Exodus stars require the three escort-health, full-enemy, and turn-limit g
     battle.turn = 25;
     battle.spawned = 12;
     battle.enemies.length = 0;
-    battle.units.filter(unit => unit.role === 'civilian').forEach(unit => { unit.hp = 56; });
-    assert.deepEqual(getExodusStarResults(battle).map(star => star.earned), [true, true, true]);
+    battle.units
+        .filter(unit => unit.role === 'civilian')
+        .forEach(unit => {
+            unit.hp = 56;
+        });
+    assert.deepEqual(
+        getExodusStarResults(battle).map(star => star.earned),
+        [true, true, true]
+    );
 
     battle.units.find(unit => unit.role === 'civilian').hp = 55;
     battle.spawned = 11;
     battle.turn = 26;
-    assert.deepEqual(getExodusStarResults(battle).map(star => star.earned), [false, false, false]);
+    assert.deepEqual(
+        getExodusStarResults(battle).map(star => star.earned),
+        [false, false, false]
+    );
 
-    battle.units.filter(unit => unit.role === 'civilian').forEach(unit => { unit.hp = 56; });
+    battle.units
+        .filter(unit => unit.role === 'civilian')
+        .forEach(unit => {
+            unit.hp = 56;
+        });
     battle.spawned = 12;
     battle.turn = 25;
     battle.enemies.push(makeUnit('remaining-enemy', '追兵', 'egyptian-foot', { x: 13, y: 9 }));
@@ -128,7 +239,10 @@ test('Exodus stars require the three escort-health, full-enemy, and turn-limit g
 
     battle.enemies.length = 0;
     battle.outcome = 'lost';
-    assert.deepEqual(getExodusStarResults(battle).map(star => star.earned), [false, false, false]);
+    assert.deepEqual(
+        getExodusStarResults(battle).map(star => star.earned),
+        [false, false, false]
+    );
 });
 
 test('weighted movement passes through allies but not enemies, impassable or out-of-bounds tiles', () => {
@@ -208,13 +322,17 @@ test('civilians attack in a cross, special characters attack diagonally, and eve
     Object.assign(aaron, { x: 22, y: 18, moved: true });
     Object.assign(civilian, { x: 20, y: 15, moved: true });
     const diagonal = makeUnit('diagonal', '斜角敵兵', 'egyptian-foot', { x: 23, y: 19 });
-    const civilianDiagonal = makeUnit('civilian-diagonal', '斜角敵兵二', 'egyptian-foot', { x: 21, y: 16 });
+    const civilianDiagonal = makeUnit('civilian-diagonal', '斜角敵兵二', 'egyptian-foot', {
+        x: 21,
+        y: 16,
+    });
     battle.enemies.push(diagonal, civilianDiagonal);
     battle.selected = aaron.id;
     assert.equal(attackRange(battle, aaron).has(key(diagonal)), true);
     assert.equal(attackRange(battle, civilian).has(key(civilianDiagonal)), false);
     assert.equal(attack(battle, aaron.id, diagonal.id), true);
     assert.ok(diagonal.hp < 90);
+    assert.deepEqual(battle.attackFx.to, { x: diagonal.x, y: diagonal.y });
     assert.equal(attack(battle, aaron.id, civilianDiagonal.id), false);
 
     const support = ready();
@@ -223,12 +341,14 @@ test('civilians attack in a cross, special characters attack diagonally, and eve
     support.selected = supportAaron.id;
     assert.equal(hasAvailableAction(support, supportAaron), true);
     assert.equal(useRoleSkill(support, supportAaron.id), 'aaron-prayer');
+    assert.equal(support.visualFx.kind, 'holy');
     assert.equal(supportAaron.hp, 74);
     assert.equal(supportAaron.actionUsed, true);
 
     supportMiriam.morale = 60;
     support.selected = supportMiriam.id;
     assert.equal(useRoleSkill(support, supportMiriam.id), 'miriam-song');
+    assert.equal(support.visualFx.kind, 'holy');
     assert.equal(supportMiriam.morale, 85);
     for (const unit of support.units) assert.equal(wait(support, unit.id), true);
     assert.equal(support.phase, 'enemy');
@@ -248,7 +368,9 @@ test('ending the player turn puts every living ally on defense', () => {
 
 test('enemy phase advances one focused unit at a time and waits for its movement', () => {
     const battle = ready();
-    battle.units.forEach(unit => { unit.hp = 5000; });
+    battle.units.forEach(unit => {
+        unit.hp = 5000;
+    });
     battle.turn = 4;
     beginEnemyPhase(battle);
     assert.equal(battle.enemyQueue.length, 3);
@@ -278,7 +400,7 @@ test('waiting reduces enemy contact damage by forty percent', () => {
     moses.defending = true;
     battle.enemies.push(makeUnit('adjacent-foot', '近身步兵', 'egyptian-foot', { x: 28, y: 23 }));
     beginEnemyPhase(battle);
-    const expectedDamage = Math.round(12 * 100 / affinity(moses, terrainAt(moses, battle.split)) * .6);
+    const expectedDamage = Math.round(((12 * 100) / affinity(moses, terrainAt(moses, battle.split))) * 0.6);
 
     resolveEnemyPhase(battle);
     assert.equal(moses.hp, 100 - expectedDamage);
@@ -292,16 +414,21 @@ test('Moses opens an eight-tile crossing and fire blocks pursuers for two enemy 
     const firstSeabed = { x: 33, y: 20 };
     assert.equal(movementRange(battle, moses).has(key(firstSeabed)), false);
     assert.equal(useSkill(battle, 'split'), true);
+    assert.equal(battle.visualFx.kind, 'water');
     assert.equal(battle.event, 'sea');
     respond(battle);
     assert.equal(movementRange(battle, moses).has(key(firstSeabed)), true);
-    assert.deepEqual([19, 20, 21, 22].map(y => terrainAt({ x: 35, y }, battle.split)), ['water', 'seabed', 'seabed', 'water']);
+    assert.deepEqual(
+        [19, 20, 21, 22].map(y => terrainAt({ x: 35, y }, battle.split)),
+        ['water', 'seabed', 'seabed', 'water']
+    );
     assert.equal(useSkill(battle, 'fire'), false);
 
     end(battle);
     const enemy = makeUnit('chariot', '戰車', 'chariot', { x: 31, y: 20 });
     battle.enemies.push(enemy);
     assert.equal(useSkill(battle, 'fire'), true);
+    assert.equal(battle.visualFx.kind, 'fire');
     assert.equal(dangerRange(battle).has(key(SHORE)), false);
     assert.equal(findPaths(battle, enemy, 6).has(key(firstSeabed)), false);
     end(battle);
@@ -330,9 +457,13 @@ test('the Red Sea closes only from the far shore after the whole party crosses, 
     );
     assert.equal(canUse(battle, 'close'), true);
     assert.equal(useSkill(battle, 'close'), true);
+    assert.equal(battle.visualFx.kind, 'water');
     assert.equal(battle.event, 'sea-close');
     assert.equal(battle.drowned, 2);
-    assert.deepEqual(battle.enemies.map(unit => unit.id), ['foot-land']);
+    assert.deepEqual(
+        battle.enemies.map(unit => unit.id),
+        ['foot-land']
+    );
     assert.equal(battle.split, false);
     assert.equal(battle.seaClosed, true);
     assert.equal(terrainAt({ x: 36, y: 20 }, battle.split), 'water');
@@ -340,16 +471,21 @@ test('the Red Sea closes only from the far shore after the whole party crosses, 
     assert.ok(EAST_SHORE_TILES.every(tile => tile.x === FAR_SHORE.x));
 });
 
-test('the Red Sea closes automatically when Moses waits at the marked east-bank tile for the last escort', () => {
+test('walking Moses onto the far-shore cell leaves Red Sea closure to the player skill', () => {
     const battle = ready();
     const moses = battle.units[0];
     battle.split = true;
-    Object.assign(moses, FAR_SHORE);
-    battle.units.slice(1, 5).forEach((unit, index) => Object.assign(unit, { x: 43 + index, y: 23 }));
-    Object.assign(battle.units[5], { x: 40, y: 20 });
+    battle.units.slice(1).forEach((unit, index) => Object.assign(unit, { x: 43 + index, y: 23 }));
+    Object.assign(moses, { x: FAR_SHORE.x + 1, y: FAR_SHORE.y });
     battle.enemies.push(makeUnit('sea-foot', '海床步兵', 'egyptian-foot', { x: 36, y: 20 }));
 
-    assert.equal(move(battle, battle.units[5].id, { x: 42, y: 20 }), true);
+    assert.equal(move(battle, moses.id, FAR_SHORE), true);
+    assert.equal(battle.split, true);
+    assert.equal(battle.seaClosed, false);
+    assert.equal(battle.enemies.length, 1);
+    assert.equal(canUse(battle, 'close'), true);
+
+    assert.equal(useSkill(battle, 'close'), true);
     assert.equal(battle.event, 'sea-close');
     assert.equal(battle.seaClosed, true);
     assert.equal(battle.drowned, 1);
@@ -373,24 +509,39 @@ test('fatigue choice either commits the turn or lowers civilian morale; Moses ca
     respond(battle, 'continue');
     assert.equal(battle.phase, 'player');
     assert.equal(battle.units.find(unit => unit.role === 'civilian').morale, 85);
-    assert.equal(budget(battle, battle.units.find(unit => unit.role === 'civilian')), 5);
+    assert.equal(
+        budget(
+            battle,
+            battle.units.find(unit => unit.role === 'civilian')
+        ),
+        5
+    );
     assert.equal(useSkill(battle, 'encourage'), true);
+    assert.equal(battle.visualFx.kind, 'holy');
     assert.equal(battle.units.find(unit => unit.role === 'civilian').morale, 100);
 });
 
 test('Egypt sends twelve reinforcements in mixed foot-soldier and chariot cohorts after turn three', () => {
     const battle = ready();
-    battle.units.forEach(unit => { unit.hp = 5000; });
+    battle.units.forEach(unit => {
+        unit.hp = 5000;
+    });
     battle.turn = 4;
     for (let phase = 0; phase < 7; phase++) {
-        battle.units.forEach(unit => { unit.hp = 5000; unit.morale = 100; });
+        battle.units.forEach(unit => {
+            unit.hp = 5000;
+            unit.morale = 100;
+        });
         end(battle);
     }
     assert.equal(battle.spawned, 12);
     assert.equal(battle.enemies.length, 12);
     assert.equal(battle.enemies.filter(unit => unit.role === 'egyptian-foot').length, 6);
     assert.equal(battle.enemies.filter(unit => unit.role === 'chariot').length, 6);
-    assert.equal(battle.enemies.every(unit => isEnemy(unit)), true);
+    assert.equal(
+        battle.enemies.every(unit => isEnemy(unit)),
+        true
+    );
 });
 
 test('a fallen escort unit or the end of turn 40 ends the mission', () => {
@@ -436,10 +587,14 @@ test('wilderness outcrops block movement but keep the route to Sinai connected',
     assert.ok(visited.has(key(SINAI)), 'route from START to SINAI should remain connected');
 });
 
-
 import { project, unproject, TILT } from '../src/exodus/projection.ts';
 test('2.5D projection round-trips and compresses y only', () => {
-    for (const [wx, wy] of [[0, 0], [640, 384], [1536, 1024], [123, 987]]) {
+    for (const [wx, wy] of [
+        [0, 0],
+        [640, 384],
+        [1536, 1024],
+        [123, 987],
+    ]) {
         const proj = project(wx, wy, TILT);
         assert.equal(proj.x, wx);
         const back = unproject(proj.x, proj.y, TILT);
@@ -450,10 +605,17 @@ test('2.5D projection round-trips and compresses y only', () => {
 
 test('incident cards trigger by condition and choices apply consequences', () => {
     const battle = ready();
-    battle.turn = 6; battle.lastEventTurn = 0; battle.supplies = 3;
-    battle.enemies.push(makeUnit('egyptian-foot-99', '埃及步兵', 'egyptian-foot',
-        { x: battle.units[3].x + 3, y: battle.units[3].y }));
-    beginEnemyPhase(battle); resolveEnemyPhase(battle);
+    battle.turn = 6;
+    battle.lastEventTurn = 0;
+    battle.supplies = 3;
+    battle.enemies.push(
+        makeUnit('egyptian-foot-99', '埃及步兵', 'egyptian-foot', {
+            x: battle.units[3].x + 3,
+            y: battle.units[3].y,
+        })
+    );
+    beginEnemyPhase(battle);
+    resolveEnemyPhase(battle);
     assert.equal(battle.event, 'panic');
     battle.units[3].morale = 50;
     const moraleBefore = battle.units[3].morale;
@@ -463,7 +625,8 @@ test('incident cards trigger by condition and choices apply consequences', () =>
     assert.ok(battle.units[3].morale > moraleBefore);
     // 不連續兩回合觸發
     battle.supplies = 2;
-    beginEnemyPhase(battle); resolveEnemyPhase(battle);
+    beginEnemyPhase(battle);
+    resolveEnemyPhase(battle);
     assert.notEqual(battle.event, 'thirst');
 });
 
@@ -492,9 +655,102 @@ test('enemies never stack on the same tile', () => {
     const battle = ready();
     battle.turn = 4;
     for (let phase = 0; phase < 8; phase++) {
-        battle.units.forEach(unit => { unit.hp = 5000; unit.morale = 100; });
+        battle.units.forEach(unit => {
+            unit.hp = 5000;
+            unit.morale = 100;
+        });
         end(battle);
         const positions = battle.enemies.map(key);
         assert.equal(new Set(positions).size, positions.length);
     }
+});
+
+test('Stage 1 campaignMeta: save/resume round-trip, incompatible version reset, difficulty & tutorial flags', async () => {
+    const {
+        DIFFICULTY_OPTIONS,
+        SAVE_SCHEMA_VERSION,
+        SAVE_STORAGE_KEY,
+        clearCampaignSave,
+        deserializeBattle,
+        isTutorialDone,
+        loadCampaignSave,
+        loadDifficulty,
+        markTutorialDone,
+        resetTutorialDone,
+        saveCampaignState,
+        saveDifficulty,
+        serializeBattle,
+    } = await import('../src/exodus/campaignMeta.ts');
+
+    const store = new Map();
+    const mockStorage = {
+        getItem: (k) => store.get(k) ?? null,
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: (k) => { store.delete(k); },
+    };
+
+    const battle = ready();
+    battle.turn = 4;
+    battle.units[0].x = 25;
+    assert.equal(saveCampaignState('exodus_1', battle, 'story', serializeBattle(battle), mockStorage), true);
+
+    const loaded = loadCampaignSave('exodus_1', mockStorage);
+    assert.equal(loaded.status, 'ok');
+    if (loaded.status === 'ok') {
+        assert.equal(loaded.payload.version, SAVE_SCHEMA_VERSION);
+        assert.equal(loaded.payload.difficulty, 'story');
+        const restored = deserializeBattle(loaded.payload.state, battle.definition);
+        assert.equal(restored.turn, 4);
+        assert.equal(restored.units[0].x, 25);
+        assert.equal(restored.seen instanceof Set, true);
+    }
+
+    // Incompatible version safely resets
+    mockStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify({ version: 999, battleId: 'exodus_1' }));
+    const bad = loadCampaignSave('exodus_1', mockStorage);
+    assert.equal(bad.status, 'incompatible');
+    assert.equal(mockStorage.getItem(SAVE_STORAGE_KEY), null);
+
+    // Difficulty defaults to standard and preserves 1.0x balance
+    assert.equal(loadDifficulty(mockStorage), 'standard');
+    saveDifficulty('story', mockStorage);
+    assert.equal(loadDifficulty(mockStorage), 'story');
+    assert.equal(DIFFICULTY_OPTIONS.story.softFail, true);
+    assert.equal(DIFFICULTY_OPTIONS.story.enemyDamageMultiplier, 1.0);
+    assert.equal(DIFFICULTY_OPTIONS.standard.enemyHpMultiplier, 1.0);
+
+    // Tutorial flag
+    assert.equal(isTutorialDone(mockStorage), false);
+    markTutorialDone(mockStorage);
+    assert.equal(isTutorialDone(mockStorage), true);
+    resetTutorialDone(mockStorage);
+    assert.equal(isTutorialDone(mockStorage), false);
+
+    clearCampaignSave('exodus_1', mockStorage);
+});
+
+test('Stage 2 foilTiers & OpenFX atlas: S/A/B/normal grades and 6 compact sprite sheets', async () => {
+    const { getFoilGrade } = await import('../src/exodus/foilTiers.ts');
+    assert.equal(getFoilGrade('moses'), 'S');
+    assert.equal(getFoilGrade('jesus'), 'S');
+    assert.equal(getFoilGrade('aaron'), 'A');
+    assert.equal(getFoilGrade('miriam'), 'A');
+    assert.equal(getFoilGrade('caleb'), 'B');
+    assert.equal(getFoilGrade('civilian'), 'normal');
+    assert.equal(getFoilGrade('egyptian-foot'), 'normal');
+
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const atlas = JSON.parse(fs.readFileSync(path.resolve('public/assets/openfx/atlas.json'), 'utf8'));
+    assert.equal(atlas.source, 'selimagirel/OpenFX (MIT)');
+    const expected = ['fire-pillar', 'water-splash', 'blessing-light', 'slash-impact', 'heal-prayer', 'level-rally'];
+    let totalBytes = 0;
+    for (const id of expected) {
+        const meta = atlas.effects[id];
+        assert.ok(meta, `Missing OpenFX effect ${id}`);
+        const p = path.resolve('public/assets/openfx', meta.file);
+        assert.ok(fs.existsSync(p), `Missing OpenFX sheet ${meta.file}`);
+        totalBytes += fs.statSync(p).size;
+    }
+    assert.ok(totalBytes < 40 * 1024, `OpenFX sheets should stay compact (<40KB), got ${totalBytes}`);
 });

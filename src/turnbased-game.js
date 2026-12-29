@@ -1,10 +1,14 @@
 import { mountCampaign } from './exodus/Campaign.tsx';
+import { loadCampaignSave, loadDifficulty } from './exodus/campaignMeta.ts';
 import { loadBattleScript } from './exodus/scriptLoader.ts';
 
 let campaignRender;
 let campaignRefresh = () => {};
 let isInitialized = false;
-let campaignDefinition;
+let activeCampaignDefinition;
+let activeCampaignOptions;
+let campaignSession = 0;
+const campaignDefinitions = new Map();
 
 function initializeZionBattle() {
     const launch = document.getElementById('zionCampaignLaunch');
@@ -30,14 +34,32 @@ function initializeZionBattle() {
     });
     document.getElementById('zionMissionObjectivesClose')?.addEventListener('click', () => setObjectivesVisibility(false));
 
-    campaignRefresh = () => campaignRender?.(!campaign.hidden && !panel.hidden);
+    campaignRefresh = () =>
+        campaignRender?.(
+            !campaign.hidden && !panel.hidden,
+            activeCampaignDefinition,
+            campaignSession,
+            activeCampaignOptions
+        );
     new MutationObserver(campaignRefresh).observe(panel, { attributeFilter: ['hidden'] });
     return { launch, story, campaign, panel };
 }
 
-export async function launchZionBattle() {
+export async function launchZionBattle(battleId = 'exodus_1', options = {}) {
     const { story, campaign, panel } = initializeZionBattle();
-    campaignDefinition ??= await loadBattleScript('exodus_1');
+    let definition = campaignDefinitions.get(battleId);
+    if (!definition) {
+        definition = await loadBattleScript(battleId);
+        campaignDefinitions.set(battleId, definition);
+    }
+    const saveResult = options.resumeSave ? loadCampaignSave(battleId) : { status: 'none' };
+    activeCampaignOptions = {
+        initialSave: saveResult.status === 'ok' ? saveResult.payload : null,
+        initialDifficulty: loadDifficulty(),
+        saveNotice: saveResult.status === 'incompatible' ? '舊版戰役存檔不相容，已安全重設。' : undefined,
+    };
+    campaignSession++;
+    activeCampaignDefinition = definition;
     story.hidden = true;
     campaign.hidden = false;
     panel.classList.add('is-campaign-active');
@@ -46,12 +68,7 @@ export async function launchZionBattle() {
             campaign.hidden = true;
             story.hidden = false;
             panel.classList.remove('is-campaign-active');
-            window.closeZionPanels?.();
-            if (typeof window.mapBibleZion3D?.transitionToMap === 'function') {
-                window.mapBibleZion3D.transitionToMap();
-            } else {
-                window.changeMode?.('default');
-            }
+            window.dispatchEvent(new CustomEvent('mapbible:story-save-updated'));
             campaignRefresh();
         },
         readVerse(reference) {
@@ -63,6 +80,6 @@ export async function launchZionBattle() {
             window.openBibleWithVerse(reference);
             return true;
         }
-    }, campaignDefinition);
+    });
     campaignRefresh();
 }

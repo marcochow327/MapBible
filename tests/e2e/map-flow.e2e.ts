@@ -1856,6 +1856,41 @@ test('opens a Bible verse from the Story Mode dialogue citation', async ({ page 
   await expect(page.locator('#bibleReaderContainer')).toBeVisible();
 });
 
+test.skip('launches the extended Exodus campaign with its Jordan goal', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.route('https://gibs.earthdata.nasa.gov/**', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+  await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
+  await page.getByRole('button', { name: '故事模式', exact: true }).click();
+  await page.route('https://docs.google.com/spreadsheets/**', async (route) => {
+    const gid = new URL(route.request().url()).searchParams.get('gid');
+    const feed = gid === '1737040092' ? 'script' : gid === '1894431841' ? 'map' : null;
+    if (!feed) {
+      await route.abort();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/csv; charset=utf-8',
+      headers: { 'access-control-allow-origin': '*' },
+      body: readFileSync(`public/data/${feed}.csv`, 'utf8'),
+    });
+  });
+  await page.locator('[data-campaign-battle-id="exodus_long"]').click();
+  await expect(page.getByRole('dialog', { name: '離開西奈' })).toBeVisible();
+  await page.getByRole('button', { name: '繼續戰役' }).click();
+  await page.getByRole('button', { name: '確定（繼續直式遊玩）' }).click();
+  await expect(page.locator('.exodus-objective-heading strong')).toHaveText(
+    '抵達摩押平原（約但河東）'
+  );
+  await page.getByRole('button', { name: '技能' }).click();
+  await expect(page.getByRole('button', { name: '分開紅海' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '安撫百姓' })).toBeVisible();
+});
+
 test('opens the tactical campaign from the mobile story dock and moves Moses on the canvas', async ({
   page,
 }) => {
@@ -1869,16 +1904,19 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   const storyPreviews = page.waitForResponse('**/assets/maps/story-preview-atlas.webp');
   await page.getByRole('button', { name: '故事模式', exact: true }).click();
   expect((await storyPreviews).ok()).toBe(true);
-  await expect(page.locator('#zionStoryMode [data-story-stage]')).toHaveCount(6);
-  await expect(page.locator('#zionStoryMode .zion-story-star-preview')).toHaveCount(6);
-  await expect(page.locator('#zionStoryMode .zion-story-card.is-locked')).toHaveCount(5);
+  await expect(page.locator('#zionStoryMode [data-story-stage]')).toHaveCount(7);
+  await expect(page.locator('#zionStoryMode .zion-story-star-preview')).toHaveCount(7);
+  await expect(page.locator('#zionStoryMode .zion-story-card.is-locked')).toHaveCount(6);
+  await expect(page.locator('#zionStoryMode .zion-story-card.is-unlocked')).toHaveCount(1);
   await expect(
     page.locator('#zionStoryMode .zion-story-card.is-unlocked #zionCampaignLaunch')
   ).toBeEnabled();
-  await expect(page.locator('#zionStoryMode .zion-story-card.is-locked button')).toHaveCount(5);
+  await expect(page.locator('#zionStoryMode [data-campaign-battle-id="exodus_2"]')).toHaveCount(0);
+  await expect(page.locator('#zionStoryMode [data-campaign-battle-id="exodus_long"]')).toHaveCount(0);
+  await expect(page.locator('#zionStoryMode .zion-story-card.is-locked button')).toHaveCount(6);
   await expect(
     page.locator('#zionStoryMode .zion-story-card.is-locked button:disabled')
-  ).toHaveCount(5);
+  ).toHaveCount(6);
   await expect(page.locator('#zionStoryMode .zion-story-preview').first()).toHaveCSS(
     'background-image',
     /story-preview-atlas\.webp/
@@ -2005,8 +2043,12 @@ test('opens the tactical campaign from the mobile story dock and moves Moses on 
   await expect(page.locator('#zionPanelMinigames')).toBeHidden();
   await page.getByRole('button', { name: '聖城 3D', exact: true }).click();
   await page.getByRole('button', { name: '故事模式', exact: true }).click();
-  await page.getByRole('button', { name: '進入戰役' }).click();
-  await expect(page.getByText('回合 2/40')).toBeVisible();
+  await page.locator('[data-campaign-battle-id="exodus_1"]').click();
+  await expect(page.getByRole('dialog', { name: '離開蘭塞' })).toBeVisible();
+  await page.getByRole('button', { name: '繼續戰役' }).click();
+  await expect(page.getByRole('region', { name: '戰前對話' })).toContainText(
+    '十災之後'
+  );
 });
 
 test('loads all bundled reference datasets when Google Sheets are unavailable', async ({
@@ -2580,6 +2622,63 @@ test('sends feedback with an optional photo and retains it after a failed upload
   await submit.click();
   await expect(dialog.getByRole('status')).toContainText('已送出建議');
   expect(uploads[2].body).not.toContain('name="photo"');
+});
+
+test('animates mobile mode navigation and switches instantly with reduced motion', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await waitForReferenceData(page);
+  await page.waitForFunction(() => performance.getEntriesByName('mapbible:app-ready').length > 0);
+
+  await page.evaluate(() => {
+    const shifts: number[] = [];
+    const observerStartedAt = performance.now();
+    (window as Window & { __modeMotionLayoutShifts?: number[] }).__modeMotionLayoutShifts = shifts;
+    new PerformanceObserver((entries) => {
+      for (const entry of entries.getEntries()) {
+        const layoutShift = entry as PerformanceEntry & {
+          value: number;
+          hadRecentInput: boolean;
+        };
+        if (entry.startTime >= observerStartedAt && !layoutShift.hadRecentInput) {
+          shifts.push(layoutShift.value);
+        }
+      }
+    }).observe({ type: 'layout-shift', buffered: true } as PerformanceObserverInit);
+  });
+
+  await page.locator('#menuBtn').click();
+  await page.locator('#biblemode').click();
+  await expect(page.locator('#biblemode')).toHaveClass(/active-mode/);
+  await expect(page.locator('#bibleReaderContainer')).toHaveClass(/active/);
+  await expect(page.locator('#map')).toBeHidden();
+  await expect
+    .poll(() =>
+      page.locator('#bibleReaderContainer').evaluate((element) => getComputedStyle(element).animationDuration)
+    )
+    .toBe('0.22s');
+
+  await page.locator('#menuBtn').click();
+  await page.locator('#mapmode').click();
+  await expect(page.locator('#mapmode')).toHaveClass(/active-mode/);
+  await expect(page.locator('#map')).toBeVisible();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('#menuBtn').click();
+  await page.locator('#biblemode').click();
+  await expect(page.locator('#biblemode')).toHaveClass(/active-mode/);
+  const reducedMotion = await page.evaluate(() => ({
+    buttonTransition: getComputedStyle(document.querySelector('#biblemode')!).transitionDuration,
+    panelAnimation: getComputedStyle(document.querySelector('#bibleReaderContainer')!).animationDuration,
+    layoutShifts:
+      (window as Window & { __modeMotionLayoutShifts?: number[] }).__modeMotionLayoutShifts ?? [],
+  }));
+  expect(reducedMotion.buttonTransition).toBe('0s');
+  expect(reducedMotion.panelAnimation).toBe('0s');
+  expect(reducedMotion.layoutShifts.reduce((total, shift) => total + shift, 0)).toBe(0);
 });
 
 test('shows the full mobile menu without a vertical scrollbar', async ({ page }) => {

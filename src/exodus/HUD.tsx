@@ -13,6 +13,8 @@ import {
 } from './battle.ts';
 import { affinity, unitStats, type Role, type Unit } from './units.ts';
 import type { StageEvent } from './scriptLoader.ts';
+import { DIFFICULTY_OPTIONS, type Difficulty } from './campaignMeta.ts';
+import { FOIL_GRADE_LABELS, getFoilGrade } from './foilTiers.ts';
 import { portrait } from './art.ts';
 
 const PORTRAIT_PNGS: Partial<Record<Role, string>> = {
@@ -41,13 +43,18 @@ export function Portrait({ role }: { role: Role }) {
 
   if (pngUrl && !imgFailed) {
     return (
-      <img
-        src={pngUrl}
-        alt=""
-        aria-hidden="true"
-        className="exodus-portrait exodus-portrait-img"
-        onError={() => setImgFailed(true)}
-      />
+      <span
+        className="exodus-portrait-wrap"
+        style={{ backgroundImage: `url('${import.meta.env.BASE_URL}assets/images/bg.png')` }}
+      >
+        <img
+          src={pngUrl}
+          alt=""
+          aria-hidden="true"
+          className="exodus-portrait exodus-portrait-img"
+          onError={() => setImgFailed(true)}
+        />
+      </span>
     );
   }
   return (
@@ -67,14 +74,21 @@ function Inspector({
   if (!unit) return null;
   const descriptor = unitStats(state.definition, unit.role);
   const terrain = terrainAt(unit, state.split, state.definition.map);
+  const foilGrade = getFoilGrade(unit.role);
   return (
     <section
       className={`exodus-inspector${enemy ? ' is-enemy' : ''}`}
+      data-foil-grade={foilGrade}
       aria-label={enemy ? '敵軍部隊資料' : '友軍部隊資料'}
     >
       <Portrait role={unit.role} />
       <div className="exodus-inspector-copy">
-        <strong>{unit.name}</strong>
+        <div className="exodus-inspector-title-row">
+          <strong>{unit.name}</strong>
+          <span className="exodus-foil-badge" data-foil-grade={foilGrade}>
+            {FOIL_GRADE_LABELS[foilGrade]}
+          </span>
+        </div>
         <small>
           {descriptor.title} · 移動力 {budget(state, unit)}
           {unit.moved && ' · 已移動'}
@@ -120,11 +134,26 @@ type HUDProps = {
   selected?: Unit;
   opponent?: Unit;
   fast: boolean;
+  soundEnabled: boolean;
   grid: boolean;
+  gridMode: 'auto' | 'on' | 'off';
+  cycleGridMode: () => void;
+  cardMode: 'follow' | 'fixed';
+  toggleCardMode: () => void;
+  unitAnchor: { x: number; y: number; visible: boolean } | null;
+  difficulty: Difficulty;
+  setDifficulty: (next: Difficulty) => void;
+  softRetry: () => void;
+  saveNotice?: string;
+  onSaveAndExit: () => void;
+  onExitWithoutSave: () => void;
+  tutorialDone: boolean;
+  dismissTutorial: () => void;
   showDanger: boolean;
   autoMove: boolean;
   toggleAutoMove: () => void;
   toggleFast: () => void;
+  toggleSound: () => void;
   toggleGrid: () => void;
   toggleDanger: () => void;
   viewMode: 'tilt' | 'top';
@@ -147,12 +176,26 @@ type HUDProps = {
 
 export function HUD(props: HUDProps) {
   const { state } = props;
+  const goalName = state.definition.map.meta.goal_name || '西奈山腳';
+  const hasSeaCrossing = state.definition.map.meta.sea_crossing?.toLowerCase() !== 'false';
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [skillDesc, setSkillDesc] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [rotateDismissed, setRotateDismissed] = useState(false);
   const [panel, setPanel] = useState<'units' | 'objectives' | 'settings' | null>(null);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const [confirmEndTurn, setConfirmEndTurn] = useState(false);
+  const [directorCaption, setDirectorCaption] = useState('');
   const [introStep, setIntroStep] = useState<number>(0);
+
+  useEffect(() => {
+    const onDirector = (e: Event) => {
+      const detail = (e as CustomEvent<{ active: boolean; caption: string }>).detail;
+      setDirectorCaption(detail?.active ? detail.caption : '');
+    };
+    window.addEventListener('exodus-redsea-director', onDirector);
+    return () => window.removeEventListener('exodus-redsea-director', onDirector);
+  }, []);
   const introBeats = Object.values(state.definition.events)
     .filter((event) => event.trigger === 'opening')
     .sort((a, b) => (a.step ?? 0) - (b.step ?? 0))
@@ -205,6 +248,36 @@ export function HUD(props: HUDProps) {
       : '敵軍行動';
   const togglePanel = (next: 'units' | 'objectives' | 'settings') =>
     setPanel((current) => (current === next ? null : next));
+  const unactedCount = state.units.filter((u) => u.hp > 0 && !u.waited).length;
+  const handleEndTurnClick = () => {
+    if (locked) return;
+    if (unactedCount > 0) {
+      setConfirmEndTurn(true);
+    } else {
+      props.endTurn();
+    }
+  };
+  const handleExitClick = () => {
+    if (state.outcome) {
+      props.back();
+    } else {
+      setConfirmExit(true);
+    }
+  };
+  const turnRatio = Math.min(1, Math.max(0, state.turn / state.definition.rules.maxTurns));
+  const ringRadius = 29;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = ringCircumference * (1 - turnRatio);
+  const gridModeLabel =
+    props.gridMode === 'auto' ? '選單位顯示' : props.gridMode === 'on' ? '常駐開' : '關';
+  const tutorialText =
+    !props.tutorialDone && state.turn <= 3 && !state.event && !state.outcome && !activeIntro
+      ? selected?.moved || state.turn >= 2
+        ? '教學 3/3：摩西抵達紅海西岸可施放「分開紅海」；按右下圓形按鈕結束回合。'
+        : selected
+          ? '教學 2/3：點選藍色格子前進；注意沙漠與曠野會消耗糧水。'
+          : '教學 1/3：點選摩西（或任意友軍）查看藍色移動範圍。'
+      : null;
   return (
     <div className="exodus-tactics">
       {!rotateDismissed && (
@@ -384,20 +457,32 @@ export function HUD(props: HUDProps) {
             </button>
             <button
               type="button"
-              className="exodus-end-turn-top"
-              disabled={locked}
-              onClick={() => props.endTurn()}
+              className="exodus-exit-btn"
+              onClick={handleExitClick}
             >
-              結束回合 ⏭
+              🚪 退出
             </button>
           </div>
         </header>
+        {props.saveNotice && (
+          <div className="exodus-save-notice" role="status">
+            {props.saveNotice}
+          </div>
+        )}
+        {tutorialText && (
+          <aside className="exodus-tutorial-pill" aria-label="新手教學提示">
+            <span>{tutorialText}</span>
+            <button type="button" onClick={props.dismissTutorial}>
+              跳過教學
+            </button>
+          </aside>
+        )}
         <section className="exodus-objective-card" aria-label="戰役進度">
           <div className="exodus-objective-heading">
             <span aria-hidden="true">⚑</span>
             <div>
               <small>護送任務</small>
-              <strong>抵達西奈山</strong>
+              <strong>抵達{goalName}</strong>
             </div>
           </div>
           <div className="exodus-objective-progress">
@@ -413,10 +498,12 @@ export function HUD(props: HUDProps) {
             </span>
           </div>
           <div className="exodus-objective-footer">
-            <span className={`exodus-crossing-status${progress.seaSplit ? ' is-open' : ''}`}>
-              <span aria-hidden="true">{progress.seaSplit ? '✓' : '◇'}</span>
-              {progress.seaSplit ? '海路已開' : '等待分開紅海'}
-            </span>
+            {hasSeaCrossing && (
+              <span className={`exodus-crossing-status${progress.seaSplit ? ' is-open' : ''}`}>
+                <span aria-hidden="true">{progress.seaSplit ? '✓' : '◇'}</span>
+                {progress.seaSplit ? '海路已開' : '等待分開紅海'}
+              </span>
+            )}
             <button
               type="button"
               className="exodus-objective-btn"
@@ -491,11 +578,13 @@ export function HUD(props: HUDProps) {
             {panel === 'objectives' && (
               <div className="exodus-objectives">
                 <ul className="exodus-stage-objectives">
-                  <li className={progress.seaSplit ? 'is-complete' : ''}>
-                    分開紅海（{progress.seaSplit ? '已完成' : '待完成'}）
-                  </li>
+                  {hasSeaCrossing && (
+                    <li className={progress.seaSplit ? 'is-complete' : ''}>
+                      分開紅海（{progress.seaSplit ? '已完成' : '待完成'}）
+                    </li>
+                  )}
                   <li className={progress.arrivedUnits === state.units.length ? 'is-complete' : ''}>
-                    全員抵達西奈山腳（{progress.arrivedUnits} / {state.units.length}）
+                    全員抵達{goalName}（{progress.arrivedUnits} / {state.units.length}）
                   </li>
                   <li
                     className={
@@ -507,7 +596,7 @@ export function HUD(props: HUDProps) {
                   </li>
                 </ul>
                 <h4>勝利條件</h4>
-                <p>護送摩西與百姓抵達西奈山腳。</p>
+                <p>護送摩西與百姓抵達{goalName}。</p>
                 <p>
                   已抵達：{progress.arrivedUnits} / {state.units.length}
                 </p>
@@ -568,35 +657,37 @@ export function HUD(props: HUDProps) {
                               ['close', '合起紅海', '摩西站在東岸指定格，且全隊越海後使用'],
                               ['encourage', '安撫百姓', '恢復附近友軍的士氣'],
                             ] as const
-                          ).map(([skill, label, hint]) => (
-                            <button
-                              key={skill}
-                              id={
-                                skill === 'split'
-                                  ? 'zionSplitSea'
-                                  : skill === 'close'
-                                    ? 'zionCloseSea'
-                                    : undefined
-                              }
-                              type="button"
-                              title={hint}
-                              disabled={locked || !canUse(state, skill)}
-                              onClick={() => props.skill(skill)}
-                              onPointerEnter={() => {
-                                props.preview(skill);
-                                setSkillDesc(hint);
-                              }}
-                              onPointerLeave={() => props.preview(null)}
-                              onFocus={() => {
-                                props.preview(skill);
-                                setSkillDesc(hint);
-                              }}
-                              onBlur={() => props.preview(null)}
-                            >
-                              <span>{label}</span>
-                              <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
-                            </button>
-                          ))}
+                          )
+                            .filter(([skill]) => hasSeaCrossing || skill === 'encourage')
+                            .map(([skill, label, hint]) => (
+                              <button
+                                key={skill}
+                                id={
+                                  skill === 'split'
+                                    ? 'zionSplitSea'
+                                    : skill === 'close'
+                                      ? 'zionCloseSea'
+                                      : undefined
+                                }
+                                type="button"
+                                title={hint}
+                                disabled={locked || !canUse(state, skill)}
+                                onClick={() => props.skill(skill)}
+                                onPointerEnter={() => {
+                                  props.preview(skill);
+                                  setSkillDesc(hint);
+                                }}
+                                onPointerLeave={() => props.preview(null)}
+                                onFocus={() => {
+                                  props.preview(skill);
+                                  setSkillDesc(hint);
+                                }}
+                                onBlur={() => props.preview(null)}
+                              >
+                                <span>{label}</span>
+                                <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
+                              </button>
+                            ))}
                         {selected.role === 'aaron' && (
                           <button
                             type="button"
@@ -669,8 +760,28 @@ export function HUD(props: HUDProps) {
                 <button type="button" aria-pressed={props.fast} onClick={props.toggleFast}>
                   移動速度：{props.fast ? '倍速' : '正常'}
                 </button>
-                <button type="button" aria-pressed={props.grid} onClick={props.toggleGrid}>
-                  顯示方格：{props.grid ? '開' : '關'}
+                <button type="button" aria-pressed={props.soundEnabled} onClick={props.toggleSound}>
+                  戰鬥音效：{props.soundEnabled ? '開' : '靜音'}
+                </button>
+                <button type="button" aria-pressed={props.grid} onClick={props.cycleGridMode}>
+                  顯示方格：{gridModeLabel}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={props.cardMode === 'follow'}
+                  onClick={props.toggleCardMode}
+                >
+                  單位卡：{props.cardMode === 'follow' ? '跟隨單位' : '固定左下'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const order: Difficulty[] = ['story', 'standard', 'challenge'];
+                    const next = order[(order.indexOf(props.difficulty) + 1) % order.length];
+                    props.setDifficulty(next);
+                  }}
+                >
+                  難度：{DIFFICULTY_OPTIONS[props.difficulty].label}
                 </button>
                 <button type="button" aria-pressed={props.showDanger} onClick={props.toggleDanger}>
                   敵軍威脅：{props.showDanger ? '開' : '關'}
@@ -719,35 +830,37 @@ export function HUD(props: HUDProps) {
                               ['close', '合起紅海', '摩西站在東岸指定格，且全隊越海後使用'],
                               ['encourage', '安撫百姓', '恢復附近友軍的士氣'],
                             ] as const
-                          ).map(([skill, label, hint]) => (
-                            <button
-                              key={skill}
-                              id={
-                                skill === 'split'
-                                  ? 'zionSplitSea'
-                                  : skill === 'close'
-                                    ? 'zionCloseSea'
-                                    : undefined
-                              }
-                              type="button"
-                              title={hint}
-                              disabled={locked || !canUse(state, skill)}
-                              onClick={() => props.skill(skill)}
-                              onPointerEnter={() => {
-                                props.preview(skill);
-                                setSkillDesc(hint);
-                              }}
-                              onPointerLeave={() => props.preview(null)}
-                              onFocus={() => {
-                                props.preview(skill);
-                                setSkillDesc(hint);
-                              }}
-                              onBlur={() => props.preview(null)}
-                            >
-                              <span>{label}</span>
-                              <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
-                            </button>
-                          ))}
+                          )
+                            .filter(([skill]) => hasSeaCrossing || skill === 'encourage')
+                            .map(([skill, label, hint]) => (
+                              <button
+                                key={skill}
+                                id={
+                                  skill === 'split'
+                                    ? 'zionSplitSea'
+                                    : skill === 'close'
+                                      ? 'zionCloseSea'
+                                      : undefined
+                                }
+                                type="button"
+                                title={hint}
+                                disabled={locked || !canUse(state, skill)}
+                                onClick={() => props.skill(skill)}
+                                onPointerEnter={() => {
+                                  props.preview(skill);
+                                  setSkillDesc(hint);
+                                }}
+                                onPointerLeave={() => props.preview(null)}
+                                onFocus={() => {
+                                  props.preview(skill);
+                                  setSkillDesc(hint);
+                                }}
+                                onBlur={() => props.preview(null)}
+                              >
+                                <span>{label}</span>
+                                <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
+                              </button>
+                            ))}
                         {selected.role === 'aaron' && (
                           <button
                             type="button"
@@ -824,8 +937,36 @@ export function HUD(props: HUDProps) {
             )}
           </section>
         )}
-        {selected && (
-          <section className="exodus-command-panel" aria-label={`${selected.name}行動`}>
+        {directorCaption && (
+          <div className="exodus-director-bar" role="status" aria-live="polite">
+            <span>{directorCaption}</span>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('exodus-redsea-skip'))}
+            >
+              跳過演出
+            </button>
+          </div>
+        )}
+        {selected && props.cardMode === 'fixed' && (
+          <section
+            className="exodus-command-panel"
+            data-foil-grade={getFoilGrade(selected.role)}
+            aria-label={`${selected.name}行動`}
+          >
+            <Inspector unit={selected} state={state} />
+          </section>
+        )}
+        {selected && props.cardMode === 'follow' && props.unitAnchor?.visible && (
+          <section
+            className={`exodus-unit-follow-card${props.unitAnchor.x > (typeof window !== 'undefined' ? window.innerWidth * 0.55 : 640) ? ' is-left' : ' is-right'}${props.unitAnchor.y < 200 ? ' is-below' : ' is-above'}`}
+            data-foil-grade={getFoilGrade(selected.role)}
+            style={{
+              left: `${Math.max(12, Math.min((typeof window !== 'undefined' ? window.innerWidth : 1280) - 248, props.unitAnchor.x > (typeof window !== 'undefined' ? window.innerWidth * 0.55 : 640) ? props.unitAnchor.x - 244 : props.unitAnchor.x + 28))}px`,
+              top: `${Math.max(68, Math.min((typeof window !== 'undefined' ? window.innerHeight : 720) - 180, props.unitAnchor.y < 200 ? props.unitAnchor.y + 32 : props.unitAnchor.y - 110))}px`,
+            }}
+            aria-label={`${selected.name}跟隨資料卡`}
+          >
             <Inspector unit={selected} state={state} />
           </section>
         )}
@@ -866,35 +1007,37 @@ export function HUD(props: HUDProps) {
                       ['close', '合起紅海', '摩西站在東岸指定格，且全隊越海後使用'],
                       ['encourage', '安撫百姓', '恢復附近友軍的士氣'],
                     ] as const
-                  ).map(([skill, label, hint]) => (
-                    <button
-                      key={skill}
-                      id={
-                        skill === 'split'
-                          ? 'zionSplitSea'
-                          : skill === 'close'
-                            ? 'zionCloseSea'
-                            : undefined
-                      }
-                      type="button"
-                      title={hint}
-                      disabled={locked || !canUse(state, skill)}
-                      onClick={() => props.skill(skill)}
-                      onPointerEnter={() => {
-                        props.preview(skill);
-                        setSkillDesc(hint);
-                      }}
-                      onPointerLeave={() => props.preview(null)}
-                      onFocus={() => {
-                        props.preview(skill);
-                        setSkillDesc(hint);
-                      }}
-                      onBlur={() => props.preview(null)}
-                    >
-                      <span>{label}</span>
-                      <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
-                    </button>
-                  ))}
+                  )
+                    .filter(([skill]) => hasSeaCrossing || skill === 'encourage')
+                    .map(([skill, label, hint]) => (
+                      <button
+                        key={skill}
+                        id={
+                          skill === 'split'
+                            ? 'zionSplitSea'
+                            : skill === 'close'
+                              ? 'zionCloseSea'
+                              : undefined
+                        }
+                        type="button"
+                        title={hint}
+                        disabled={locked || !canUse(state, skill)}
+                        onClick={() => props.skill(skill)}
+                        onPointerEnter={() => {
+                          props.preview(skill);
+                          setSkillDesc(hint);
+                        }}
+                        onPointerLeave={() => props.preview(null)}
+                        onFocus={() => {
+                          props.preview(skill);
+                          setSkillDesc(hint);
+                        }}
+                        onBlur={() => props.preview(null)}
+                      >
+                        <span>{label}</span>
+                        <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
+                      </button>
+                    ))}
                 {selected.role === 'aaron' && (
                   <button
                     type="button"
@@ -952,7 +1095,7 @@ export function HUD(props: HUDProps) {
         {state.outcome && (
           <section className="exodus-outcome" role="status">
             <strong>{state.outcome === 'won' ? '戰役勝利' : '戰役失敗'}</strong>
-            {state.outcome === 'won' && <p>摩西與百姓已抵達西奈山腳。</p>}
+            {state.outcome === 'won' && <p>摩西與百姓已抵達{goalName}。</p>}
             <h3>{state.outcome === 'won' ? `三星任務 · ${earnedStars}/3` : '三星任務'}</h3>
             <ol className="exodus-star-results">
               {starResults.map((star, index) => (
@@ -968,10 +1111,165 @@ export function HUD(props: HUDProps) {
                 </li>
               ))}
             </ol>
-            <button type="button" onClick={props.restart}>
-              重新開始
-            </button>
+            {state.outcome === 'lost' && props.difficulty === 'story' && (
+              <button type="button" className="exodus-primary" onClick={props.softRetry}>
+                從階段起點重試（故事模式）
+              </button>
+            )}
+            <div className="exodus-geo-recap" aria-label="本章地理與經文回顧">
+              <h4>🗺️ 本章地理與經文回顧</h4>
+              <div className="exodus-recap-row">
+                <span>地點：</span>
+                {['蘭塞', '以倘', '紅海', '瑪拉', '訊的曠野', '西乃山'].map((place) => (
+                  <button
+                    key={place}
+                    type="button"
+                    className="exodus-recap-chip"
+                    onClick={() => {
+                      const win = window as Window & {
+                        closeZionPanels?: () => void;
+                        focusLocationByName?: (name: string) => void;
+                      };
+                      win.closeZionPanels?.();
+                      win.focusLocationByName?.(place);
+                    }}
+                  >
+                    📍 {place}
+                  </button>
+                ))}
+              </div>
+              <div className="exodus-recap-row">
+                <span>人物：</span>
+                {['摩西', '亞倫', '米利暗'].map((person) => (
+                  <button
+                    key={person}
+                    type="button"
+                    className="exodus-recap-chip"
+                    onClick={() => {
+                      const win = window as Window & {
+                        closeZionPanels?: () => void;
+                        openFigureBio?: (name: string) => void;
+                      };
+                      win.closeZionPanels?.();
+                      win.openFigureBio?.(person);
+                    }}
+                  >
+                    👤 {person}
+                  </button>
+                ))}
+              </div>
+              <div className="exodus-recap-row">
+                <span>經文：</span>
+                {['出埃及記 12:37', '出埃及記 14:21', '出埃及記 15:23', '出埃及記 16:4', '出埃及記 19:20'].map(
+                  (ref) => (
+                    <button
+                      key={ref}
+                      type="button"
+                      className="exodus-recap-chip is-verse"
+                      onClick={() => {
+                        const win = window as Window & {
+                          closeZionPanels?: () => void;
+                          openBibleWithVerse?: (r: string) => void;
+                        };
+                        win.closeZionPanels?.();
+                        win.openBibleWithVerse?.(ref);
+                      }}
+                    >
+                      📖 {ref}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+            <div className="exodus-outcome-actions">
+              <button type="button" onClick={props.restart}>
+                再玩一次
+              </button>
+              <button type="button" onClick={props.back}>
+                返回章節
+              </button>
+            </div>
           </section>
+        )}
+        <button
+          type="button"
+          className="exodus-end-turn-fab"
+          disabled={locked}
+          onClick={handleEndTurnClick}
+          aria-label={`結束回合（第 ${state.turn} / ${state.definition.rules.maxTurns} 回合）`}
+        >
+          <svg viewBox="0 0 68 68" className="exodus-end-turn-ring" aria-hidden="true">
+            <circle cx="34" cy="34" r={ringRadius} className="exodus-ring-track" />
+            <circle
+              cx="34"
+              cy="34"
+              r={ringRadius}
+              className="exodus-ring-fill"
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={ringDashOffset}
+            />
+          </svg>
+          <span className="exodus-fab-copy">
+            <strong>結束回合</strong>
+            <small>
+              {state.turn}/{state.definition.rules.maxTurns}
+            </small>
+          </span>
+        </button>
+        {confirmEndTurn && (
+          <div className="exodus-confirm-backdrop" role="dialog" aria-modal="true" aria-label="確認結束回合">
+            <div className="exodus-confirm-card">
+              <h4>確認結束回合</h4>
+              <p>尚有 {unactedCount} 支隊伍尚未行動，確定要結束本回合嗎？</p>
+              <div className="exodus-confirm-actions">
+                <button type="button" onClick={() => setConfirmEndTurn(false)}>
+                  返回繼續操作
+                </button>
+                <button
+                  type="button"
+                  className="exodus-primary"
+                  onClick={() => {
+                    setConfirmEndTurn(false);
+                    props.endTurn();
+                  }}
+                >
+                  確定結束回合
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {confirmExit && (
+          <div className="exodus-confirm-backdrop" role="dialog" aria-modal="true" aria-label="確認退出戰役">
+            <div className="exodus-confirm-card">
+              <h4>離開戰役</h4>
+              <p>目前戰役仍在進行中，是否先保存進度再返回章節選單？</p>
+              <div className="exodus-confirm-actions">
+                <button type="button" onClick={() => setConfirmExit(false)}>
+                  繼續戰役
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmExit(false);
+                    props.onExitWithoutSave();
+                  }}
+                >
+                  不儲存退出
+                </button>
+                <button
+                  type="button"
+                  className="exodus-primary"
+                  onClick={() => {
+                    setConfirmExit(false);
+                    props.onSaveAndExit();
+                  }}
+                >
+                  儲存並退出
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

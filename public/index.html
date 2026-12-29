@@ -63,12 +63,12 @@
 				<span>AD 2026</span>
 			</div>
 
-			<div class="w-full h-1.5 bg-white/20 rounded-full relative border border-white/10 mb-5">
+			<div class="w-full h-1.5 bg-white/20 rounded-full relative border border-white/10 mb-5" aria-readonly="true">
 				<div id="timelineProgress" class="absolute h-full bg-gradient-to-r from-amber-600 to-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.4)] transition-all duration-700 ease-out"></div>
 				
 				<div id="timelineIndicator" class="absolute top-0 flex flex-col items-center transition-all duration-500 ease-out" style="left: 0%; transform: translateX(-50%);">
-					<div class="text-white text-[10px] md:text-xs transform -translate-y-full mb-4 filter drop-shadow-[0_0_3px_rgba(255,255,255,0.8)]">
-						▼
+					<div class="text-white text-[10px] md:text-xs transform -translate-y-full mb-4 filter drop-shadow-[0_0_3px_rgba(255,255,255,0.8)] whitespace-nowrap">
+						<span id="timelineIndicatorLabel" class="timeline-indicator-badge">目前位置</span> ▼
 					</div>
 				</div>
 			</div>
@@ -557,8 +557,8 @@
                         <div class="zion-story-card-body">
                             <span class="zion-story-status is-available">第一章 · 現正開放</span>
                             <h4>出埃及記：過紅海</h4>
-                            <p>帶領摩西與以色列民穿越紅海，沿途重溫出埃及記的地點與經文。</p>
-                            <span class="zion-story-reference">出埃及記 12–15 章</span>
+                            <p>從蘭塞出發，穿越紅海，經瑪拉與訊曠野一路帶領百姓前往西奈山。</p>
+                            <button type="button" class="zion-story-reference is-link" data-story-verse-ref="出埃及記 12:1">📖 出埃及記 12–19 章</button>
                             <details class="zion-story-star-preview">
                                 <summary>三星任務</summary>
                                 <ol>
@@ -567,14 +567,32 @@
                                     <li>在第 25 回合或之前完成戰役。</li>
                                 </ol>
                             </details>
-                            <button id="zionCampaignLaunch" type="button" class="progress-minigame-next">進入戰役</button>
-                            <p id="zionCampaignLoadStatus" role="status" aria-live="polite" hidden></p>
+                            <button id="zionCampaignLaunch" type="button" class="progress-minigame-next" data-campaign-battle-id="exodus_1">進入戰役</button>
+                            <p id="zionCampaignLoadStatus" data-campaign-load-status role="status" aria-live="polite" hidden></p>
                         </div>
                     </article>
-                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="jericho" aria-label="第二章 約書亞記：耶利哥城，尚未開放">
-                        <div class="zion-story-preview" style="--story-preview-position: 50% 0%" role="img" aria-label="以色列人繞行耶利哥城"></div>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="exodus-long" aria-label="第二章 出埃及記，尚未開放">
+                        <div class="zion-story-preview has-custom-art" style="background-image: url('/assets/maps/exodus_2_preview.jpg')" role="img" aria-label="從西奈山出發，經曠野前往約但河東"></div>
                         <div class="zion-story-card-body">
                             <span class="zion-story-status">🔒 第二章 · 尚未開放</span>
+                            <h4>出埃及記</h4>
+                            <p>從西奈山接續旅程，經歷金牛犢、磐石出水與曠野事件，護送百姓抵達約但河東。</p>
+                            <span class="zion-story-reference">出埃及記 32 章；民數記 20–21 章；申命記 2–3 章</span>
+                            <details class="zion-story-star-preview">
+                                <summary>三星任務（關卡開放後啟用）</summary>
+                                <ol>
+                                    <li>三隊百姓全部存活，且結束時各隊體力至少 70%。</li>
+                                    <li>在第 35 回合或之前完成戰役。</li>
+                                    <li>完成戰役並抵達約但河東。</li>
+                                </ol>
+                            </details>
+                            <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
+                        </div>
+                    </article>
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="jericho" aria-label="第三章 約書亞記：耶利哥城，尚未開放">
+                        <div class="zion-story-preview" style="--story-preview-position: 50% 0%" role="img" aria-label="以色列人繞行耶利哥城"></div>
+                        <div class="zion-story-card-body">
+                            <span class="zion-story-status">🔒 第三章 · 尚未開放</span>
                             <h4>約書亞記：耶利哥城</h4>
                             <p>帶領隊伍繞行城牆，迎接耶利哥城門開啟的時刻。</p>
                             <span class="zion-story-reference">約書亞記 6:1–20</span>
@@ -585,10 +603,10 @@
                             <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
                         </div>
                     </article>
-                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="david-goliath" aria-label="第三章 撒母耳記上：大衛迎戰歌利亞，尚未開放">
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="david-goliath" aria-label="第四章 撒母耳記上：大衛迎戰歌利亞，尚未開放">
                         <div class="zion-story-preview" style="--story-preview-position: 100% 0%" role="img" aria-label="大衛在山谷中迎戰歌利亞"></div>
                         <div class="zion-story-card-body">
-                            <span class="zion-story-status">🔒 第三章 · 尚未開放</span>
+                            <span class="zion-story-status">🔒 第四章 · 尚未開放</span>
                             <h4>撒母耳記上：大衛迎戰歌利亞</h4>
                             <p>在以拉谷面對巨人歌利亞，以勇氣和信靠迎接挑戰。</p>
                             <span class="zion-story-reference">撒母耳記上 17:1–50</span>
@@ -599,10 +617,10 @@
                             <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
                         </div>
                     </article>
-                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="jonah" aria-label="第四章 約拿書：風暴與大魚，尚未開放">
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="jonah" aria-label="第五章 約拿書：風暴與大魚，尚未開放">
                         <div class="zion-story-preview" style="--story-preview-position: 0% 100%" role="img" aria-label="約拿與海上的大魚和風暴"></div>
                         <div class="zion-story-card-body">
-                            <span class="zion-story-status">🔒 第四章 · 尚未開放</span>
+                            <span class="zion-story-status">🔒 第五章 · 尚未開放</span>
                             <h4>約拿書：風暴與大魚</h4>
                             <p>在風暴中經歷逃避、拯救與重新回應呼召。</p>
                             <span class="zion-story-reference">約拿書 1:1–17</span>
@@ -613,10 +631,10 @@
                             <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
                         </div>
                     </article>
-                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="daniel" aria-label="第五章 但以理書：獅子坑中的信心，尚未開放">
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="daniel" aria-label="第六章 但以理書：獅子坑中的信心，尚未開放">
                         <div class="zion-story-preview" style="--story-preview-position: 50% 100%" role="img" aria-label="但以理在獅子坑中平靜禱告"></div>
                         <div class="zion-story-card-body">
-                            <span class="zion-story-status">🔒 第五章 · 尚未開放</span>
+                            <span class="zion-story-status">🔒 第六章 · 尚未開放</span>
                             <h4>但以理書：獅子坑中的信心</h4>
                             <p>在獅子坑中持守信仰，等待拯救來到。</p>
                             <span class="zion-story-reference">但以理書 6:10–23</span>
@@ -627,10 +645,10 @@
                             <button type="button" class="progress-minigame-next" disabled>尚未開放</button>
                         </div>
                     </article>
-                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="calming-storm" aria-label="第六章 馬可福音：平靜風浪，尚未開放">
+                    <article class="zion-story-card is-locked" role="listitem" data-story-stage="calming-storm" aria-label="第七章 馬可福音：平靜風浪，尚未開放">
                         <div class="zion-story-preview" style="--story-preview-position: 100% 100%" role="img" aria-label="耶穌在船上平靜風浪"></div>
                         <div class="zion-story-card-body">
-                            <span class="zion-story-status">🔒 第六章 · 尚未開放</span>
+                            <span class="zion-story-status">🔒 第七章 · 尚未開放</span>
                             <h4>馬可福音：平靜風浪</h4>
                             <p>與門徒一同面對暴風，在恐懼中學習信靠。</p>
                             <span class="zion-story-reference">馬可福音 4:35–41</span>
@@ -963,6 +981,8 @@
                 <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>；本專案採用 Wikidata 來源的座標，資料集採 CC BY 4.0。</li>
                 <li>線上地圖圖磚：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 貢獻者</a>，依 ODbL 1.0 提供；圖磚使用遵循<a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">服務政策</a>。</li>
                 <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> 採 BSD-2-Clause；Leaflet.markercluster 及 PapaParse 採 MIT。</li>
+                <li><a href="https://github.com/patch-gg/pixelfx/tree/5294518ce7c72e48b6100a744596e0acf57f2826" target="_blank" rel="noopener noreferrer">pixelfx</a>（Patch、Hugo Duprez，MIT；Copyright © 2026）提供出埃及戰役的火柱、水花、祝禱光效與命中火花；精簡並調整粒子數量。所選效果及 <code>core/sim.js</code> 依其 NOTICE 改編自 Sprite Fusion VFX（Hugo Duprez，MIT）。授權與 NOTICE 隨附於 <code>src/exodus/pixelfx/</code>。</li>
+                <li><a href="https://github.com/selimagirel/OpenFX" target="_blank" rel="noopener noreferrer">OpenFX</a>（Selim.py，MIT；Copyright © 2026）提供出埃及戰役第 2 階段之 sprite sheet 特效格式與 6 款聖經主題特效（火柱、浪花、祝福光、斬擊、祝禱、鼓舞）；授權隨附於 <code>public/assets/openfx/LICENSE</code>。</li>
                 <li>配樂：<a href="https://opengameart.org/content/peaceful-music" target="_blank" rel="noopener noreferrer">《小確幸》（September）</a>，Eliot Corley（ChaosIsHarmony），採 <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>；遊戲版降低音量、加入淡入淡出並重新編碼。音效：artisticdude 的 <a href="https://opengameart.org/content/rpg-sound-pack" target="_blank" rel="noopener noreferrer">RPG Sound Pack</a>（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a>）。</li>
                 <li>隨附聖經譯本的來源及再散布授權仍待確認；請勿假設其為公有領域或可自由再散布。</li>
                 <li>本儲存庫目前未提供專案程式碼的整體授權聲明。</li>
@@ -980,6 +1000,8 @@
                 <li><a href="https://github.com/openbibleinfo/Bible-Geocoding-Data" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a>; this project uses Wikidata-sourced coordinates. The dataset is licensed CC BY 4.0.</li>
                 <li>Online map tiles © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>, available under ODbL 1.0; tile usage follows the <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">service policy</a>.</li>
                 <li><a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a> is BSD-2-Clause; Leaflet.markercluster and PapaParse are MIT.</li>
+                <li><a href="https://github.com/patch-gg/pixelfx/tree/5294518ce7c72e48b6100a744596e0acf57f2826" target="_blank" rel="noopener noreferrer">pixelfx</a> by Patch and Hugo Duprez (MIT; Copyright © 2026) provides the Exodus campaign's flame pillar, water splash, blessing light, and hit spark; effects are selected and particle counts adjusted. The selected effects and <code>core/sim.js</code> adapt Sprite Fusion VFX by Hugo Duprez (MIT), as noted upstream. The license and notice are included in <code>src/exodus/pixelfx/</code>.</li>
+                <li><a href="https://github.com/selimagirel/OpenFX" target="_blank" rel="noopener noreferrer">OpenFX</a> by Selim.py (MIT; Copyright © 2026) provides the Stage 2 sprite-sheet VFX format and 6 biblical-themed combat/skill effects; license included in <code>public/assets/openfx/LICENSE</code>.</li>
                 <li>Music: <a href="https://opengameart.org/content/peaceful-music" target="_blank" rel="noopener noreferrer">Little Happiness (September)</a> by Eliot Corley from ChaosIsHarmony, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>; attenuated, faded, and re-encoded for the game. Sounds: <a href="https://opengameart.org/content/rpg-sound-pack" target="_blank" rel="noopener noreferrer">RPG Sound Pack</a> by artisticdude (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a>).</li>
                 <li>Sources and redistribution terms for bundled Bible translations remain to be confirmed. Do not assume they are public domain or freely redistributable.</li>
                 <li>This repository does not currently declare an overall license for its own source code.</li>

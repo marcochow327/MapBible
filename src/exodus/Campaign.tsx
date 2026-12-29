@@ -33,6 +33,19 @@ import {
   type Point,
 } from './mapData.ts';
 import { loadBattleScript, type StageDefinition } from './scriptLoader.ts';
+import {
+  clearCampaignSave,
+  deserializeBattle,
+  isTutorialDone,
+  loadDifficulty,
+  markTutorialDone,
+  saveCampaignState,
+  saveDifficulty,
+  serializeBattle,
+  type Difficulty,
+  type SavePayload,
+  type SerializableBattle,
+} from './campaignMeta.ts';
 import './campaign.css';
 import type { ViewMode } from './projection.ts';
 
@@ -43,10 +56,30 @@ function CampaignRuntime({
   back,
   readVerse,
   definition,
-}: Config & { visible: boolean; definition: StageDefinition }) {
-  const [state, setState] = useState(() => createBattle(definition));
-  const [grid, setGrid] = useState(true);
+  initialSave,
+  initialDifficulty,
+  saveNotice,
+}: Config & {
+  visible: boolean;
+  definition: StageDefinition;
+  initialSave?: SavePayload | null;
+  initialDifficulty?: Difficulty;
+  saveNotice?: string;
+}) {
+  const [state, setState] = useState<Battle>(() =>
+    initialSave ? deserializeBattle(initialSave.state, definition) : createBattle(definition)
+  );
+  const [difficulty, setDifficultyState] = useState<Difficulty>(
+    () => initialSave?.difficulty ?? initialDifficulty ?? loadDifficulty()
+  );
+  const [gridMode, setGridMode] = useState<'auto' | 'on' | 'off'>('auto');
+  const [cardMode, setCardMode] = useState<'follow' | 'fixed'>('follow');
+  const [unitAnchor, setUnitAnchor] = useState<{ x: number; y: number; visible: boolean } | null>(
+    null
+  );
+  const [tutorialDone, setTutorialDone] = useState(() => isTutorialDone());
   const [fast, setFast] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [showDanger, setShowDanger] = useState(true);
   const [autoMove, setAutoMove] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('tilt');
@@ -54,6 +87,12 @@ function CampaignRuntime({
   const [preview, setPreview] = useState<Skill | null>(null);
   const pendingWait = useRef('');
   const historyRef = useRef<Battle[]>([]);
+  const checkpointRef = useRef<SerializableBattle>(
+    initialSave?.checkpoint ?? serializeBattle(state)
+  );
+  const splitCheckpointCapturedRef = useRef(Boolean(state.split));
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const lastTurnRef = useRef(state.turn);
   if (lastTurnRef.current !== state.turn) {
     lastTurnRef.current = state.turn;
@@ -61,8 +100,87 @@ function CampaignRuntime({
   }
   const selected = state.units.find((unit) => unit.id === state.selected);
   const opponent = state.enemies.find((unit) => unit.id === state.opponent);
+  const effectiveGrid = gridMode === 'on' || (gridMode === 'auto' && Boolean(selected));
+  const setDifficulty = (next: Difficulty) => {
+    setDifficultyState(next);
+    saveDifficulty(next);
+  };
+  const cycleGridMode = () =>
+    setGridMode((m) => (m === 'auto' ? 'on' : m === 'on' ? 'off' : 'auto'));
+  const toggleCardMode = () => setCardMode((m) => (m === 'follow' ? 'fixed' : 'follow'));
+  const dismissTutorial = () => {
+    markTutorialDone();
+    setTutorialDone(true);
+  };
+  const softRetry = () => {
+    historyRef.current = [];
+    setState(deserializeBattle(checkpointRef.current, definition));
+  };
+  const onSaveAndExit = () => {
+    if (!state.outcome) {
+      saveCampaignState(
+        definition.rules.battleId,
+        state,
+        difficulty,
+        checkpointRef.current
+      );
+    }
+    back();
+  };
+  const onExitWithoutSave = () => {
+    clearCampaignSave(definition.rules.battleId);
+    back();
+  };
+
+  useEffect(() => {
+    if (!splitCheckpointCapturedRef.current && state.split) {
+      splitCheckpointCapturedRef.current = true;
+      checkpointRef.current = serializeBattle(state);
+    }
+    if (state.outcome === 'won') {
+      clearCampaignSave(definition.rules.battleId);
+    } else if (!state.outcome && visible) {
+      saveCampaignState(
+        definition.rules.battleId,
+        state,
+        difficulty,
+        checkpointRef.current
+      );
+    }
+  }, [state, difficulty, visible, definition.rules.battleId]);
   const range = useMemo(() => movementRange(state, selected), [state, selected]);
   const attacks = useMemo(() => attackRange(state, selected), [state, selected]);
+  const rangeRef = useRef(range);
+  rangeRef.current = range;
+  const attacksRef = useRef(attacks);
+  attacksRef.current = attacks;
+
+  useEffect(() => {
+    if (!(import.meta.env.DEV || import.meta.env.MODE === 'test')) return;
+    const win = window as Window & {
+      __exodusTestHook?: {
+        getState: () => Battle;
+        getMovementRangeSize: () => number;
+        getAttackRangeSize: () => number;
+        seedState: (patcher: (draft: Battle) => void) => void;
+      };
+    };
+    win.__exodusTestHook = {
+      getState: () => stateRef.current,
+      getMovementRangeSize: () => rangeRef.current.size,
+      getAttackRangeSize: () => attacksRef.current.size,
+      seedState: (patcher) =>
+        setState((current) => {
+          const next = structuredClone(current);
+          next.motion = null;
+          patcher(next);
+          return next;
+        }),
+    };
+    return () => {
+      delete win.__exodusTestHook;
+    };
+  }, []);
   const danger = useMemo(
     () => (showDanger ? dangerRange(state) : new Set<number>()),
     [showDanger, state]
@@ -287,12 +405,27 @@ function CampaignRuntime({
         selected={selected}
         opponent={opponent}
         fast={fast}
-        grid={grid}
+        soundEnabled={soundEnabled}
+        grid={effectiveGrid}
+        gridMode={gridMode}
+        cycleGridMode={cycleGridMode}
+        cardMode={cardMode}
+        toggleCardMode={toggleCardMode}
+        unitAnchor={unitAnchor}
+        difficulty={difficulty}
+        setDifficulty={setDifficulty}
+        softRetry={softRetry}
+        saveNotice={saveNotice}
+        onSaveAndExit={onSaveAndExit}
+        onExitWithoutSave={onExitWithoutSave}
+        tutorialDone={tutorialDone}
+        dismissTutorial={dismissTutorial}
         showDanger={showDanger}
         autoMove={autoMove}
         toggleAutoMove={() => setAutoMove((value) => !value)}
         toggleFast={() => setFast((value) => !value)}
-        toggleGrid={() => setGrid((value) => !value)}
+        toggleSound={() => setSoundEnabled((value) => !value)}
+        toggleGrid={cycleGridMode}
         toggleDanger={() => setShowDanger((value) => !value)}
         viewMode={viewMode}
         toggleView={() => setViewMode((v) => (v === 'tilt' ? 'top' : 'tilt'))}
@@ -336,9 +469,13 @@ function CampaignRuntime({
         }}
         restart={() => {
           historyRef.current = [];
-          setState(createBattle(definition));
+          const fresh = createBattle(definition);
+          checkpointRef.current = serializeBattle(fresh);
+          splitCheckpointCapturedRef.current = false;
+          clearCampaignSave(definition.rules.battleId);
+          setState(fresh);
         }}
-        back={back}
+        back={onSaveAndExit}
         inspected={inspected}
         split={state.split}
       >
@@ -348,10 +485,12 @@ function CampaignRuntime({
           attacks={attacks}
           danger={danger}
           skillRange={skillRange}
-          grid={grid}
+          grid={effectiveGrid}
           fast={fast}
+          soundEnabled={soundEnabled}
           activate={activate}
           viewMode={viewMode}
+          onSelectedAnchor={setUnitAnchor}
         />
         {!state.event && !state.outcome && (
           <div
@@ -376,8 +515,27 @@ function CampaignRuntime({
   );
 }
 
-export function mountCampaign(host: HTMLElement, config: Config, definition: StageDefinition) {
+export function mountCampaign(host: HTMLElement, config: Config) {
   const root = createRoot(host);
-  return (visible: boolean) =>
-    root.render(<CampaignRuntime {...config} definition={definition} visible={visible} />);
+  return (
+    visible: boolean,
+    definition: StageDefinition,
+    session: number,
+    options?: {
+      initialSave?: SavePayload | null;
+      initialDifficulty?: Difficulty;
+      saveNotice?: string;
+    }
+  ) =>
+    root.render(
+      <CampaignRuntime
+        key={`${definition.rules.battleId}-${session}`}
+        {...config}
+        definition={definition}
+        visible={visible}
+        initialSave={options?.initialSave}
+        initialDifficulty={options?.initialDifficulty}
+        saveNotice={options?.saveNotice}
+      />
+    );
 }

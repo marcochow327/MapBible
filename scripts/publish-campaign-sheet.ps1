@@ -26,7 +26,8 @@ $expectedHeaders = @{
     Script = @(
         'schema_version', 'battle_id', 'battle_name', 'row_type', 'key', 'step', 'trigger',
         'speaker', 'role', 'focus_target', 'title', 'text', 'choice_a', 'choice_b', 'choice_c',
-        'choice_d', 'consequence_a', 'consequence_b', 'consequence_c', 'consequence_d', 'reference'
+        'choice_d', 'consequence_a', 'consequence_b', 'consequence_c', 'consequence_d',
+        'reference', 'auto_consequence'
     )
     Map = @(
         'schema_version', 'battle_id', 'map_id', 'row_type', 'key', 'value', 'x', 'y',

@@ -23,13 +23,17 @@ import {
 import { createMeshoptGLTFLoader } from '../meshopt-gltf-loader.js';
 import { HAND_PROP_SPECS, PROP_REFERENCE_CHARACTER_HEIGHT } from '../props.js';
 
-const SIZE = 192;
+const SIZE = 144;
 const S = SIZE / 128;
 const directions = { down: 0, right: Math.PI / 2, up: Math.PI, left: -Math.PI / 2 };
 export type SpriteDirection = keyof typeof directions;
-export type SpriteFrames = Record<SpriteDirection, HTMLCanvasElement>;
+export type SpriteAnimation = 'idle' | 'walk';
+export type SpriteFrames = Record<SpriteDirection, HTMLCanvasElement> & {
+  animations?: Record<SpriteAnimation, Record<SpriteDirection, HTMLCanvasElement[]>>;
+};
 const cache = new Map<string, Promise<SpriteFrames>>();
 let renderer: WebGLRenderer | undefined;
+const ANIMATION_FRAMES = 8;
 
 function surface() {
   const canvas = document.createElement('canvas');
@@ -61,7 +65,9 @@ function bakeFrame(source: HTMLCanvasElement, mask: ReturnType<typeof surface>) 
     const angle = (i * Math.PI) / 4;
     ctx.drawImage(mask.canvas, Math.cos(angle) * 2.1 * S, Math.sin(angle) * 2.1 * S);
   }
+  ctx.filter = 'saturate(1.14) contrast(1.06)';
   ctx.drawImage(source, 0, 0);
+  ctx.filter = 'none';
   return canvas;
 }
 
@@ -107,7 +113,9 @@ function renderModel(model: Object3D): SpriteFrames {
   scene.add(pivot, new HemisphereLight(0xfff0d9, 0x675749, 2.1));
   const sun = new DirectionalLight(0xffdfad, 2.7);
   sun.position.set(-4, 7, 5);
-  scene.add(sun);
+  const rim = new DirectionalLight(0xc9dcf4, 1.15);
+  rim.position.set(4, 4, -5);
+  scene.add(sun, rim);
   const camera = new OrthographicCamera(-extent, extent, extent, -extent, 0.01, 30);
   const pitch = (50 * Math.PI) / 180;
   camera.position.set(0, 1 + 8 * Math.sin(pitch), 8 * Math.cos(pitch));
@@ -125,7 +133,91 @@ function renderModel(model: Object3D): SpriteFrames {
     offscreen.render(scene, camera);
     return bakeFrame(offscreen.domElement, mask);
   };
-  return { down: frame('down'), right: frame('right'), up: frame('up'), left: frame('left') };
+  const poseBones: Record<string, Object3D[]> = {};
+  const animatedBoneNames = [
+    'UpperLeg.L',
+    'UpperLeg.R',
+    'LowerLeg.L',
+    'LowerLeg.R',
+    'UpperArm.L',
+    'UpperArm.R',
+    'LowerArm.L',
+    'LowerArm.R',
+    'Chest',
+    'Hips',
+  ];
+  model.traverse((node) => {
+    if (animatedBoneNames.includes(node.name)) (poseBones[node.name] ??= []).push(node);
+  });
+  if (!Object.keys(poseBones).length) {
+    return {
+      down: frame('down'),
+      right: frame('right'),
+      up: frame('up'),
+      left: frame('left'),
+    };
+  }
+  const restPose = new Map(
+    Object.values(poseBones)
+      .flat()
+      .map((bone) => [
+        bone,
+        { quaternion: bone.quaternion.clone(), position: bone.position.clone() },
+      ])
+  );
+  const animatePose = (kind: SpriteAnimation, phase: number) => {
+    for (const [bone, rest] of restPose) {
+      bone.quaternion.copy(rest.quaternion);
+      bone.position.copy(rest.position);
+    }
+    if (kind === 'idle') {
+      const breath = Math.sin(phase) * 0.012;
+      for (const chest of poseBones.Chest ?? []) chest.rotation.x += breath;
+      for (const hips of poseBones.Hips ?? []) hips.position.y += Math.sin(phase * 2) * 0.012;
+      return;
+    }
+    const stride = Math.sin(phase);
+    for (const side of ['L', 'R'] as const) {
+      const sign = side === 'L' ? 1 : -1;
+      for (const bone of poseBones[`UpperLeg.${side}`] ?? [])
+        bone.rotation.x += stride * sign * 0.34;
+      for (const bone of poseBones[`LowerLeg.${side}`] ?? [])
+        bone.rotation.x += Math.max(0, -stride * sign) * 0.48;
+      for (const bone of poseBones[`UpperArm.${side}`] ?? [])
+        bone.rotation.x -= stride * sign * 0.2;
+      for (const bone of poseBones[`LowerArm.${side}`] ?? [])
+        bone.rotation.x -= Math.max(0, stride * sign) * 0.12;
+    }
+    for (const chest of poseBones.Chest ?? []) chest.rotation.z += Math.sin(phase * 2) * 0.025;
+    for (const hips of poseBones.Hips ?? [])
+      hips.position.y += Math.max(0, Math.cos(phase * 2)) * 0.035;
+  };
+  const directionsToAnimate: SpriteDirection[] = ['down', 'right', 'up', 'left'];
+  const animations = {
+    idle: {} as Record<SpriteDirection, HTMLCanvasElement[]>,
+    walk: {} as Record<SpriteDirection, HTMLCanvasElement[]>,
+  };
+  for (const direction of directionsToAnimate) {
+    animations.idle[direction] = [];
+    animations.walk[direction] = [];
+    pivot.rotation.y = directions[direction];
+    for (let i = 0; i < ANIMATION_FRAMES; i++) {
+      const phase = (i / ANIMATION_FRAMES) * Math.PI * 2;
+      animatePose('idle', phase);
+      offscreen.render(scene, camera);
+      animations.idle[direction].push(bakeFrame(offscreen.domElement, mask));
+      animatePose('walk', phase);
+      offscreen.render(scene, camera);
+      animations.walk[direction].push(bakeFrame(offscreen.domElement, mask));
+    }
+  }
+  const staticFrames = {
+    down: animations.idle.down[0],
+    right: animations.idle.right[0],
+    up: animations.idle.up[0],
+    left: animations.idle.left[0],
+  };
+  return { ...staticFrames, animations };
 }
 
 function collectBones(model: Object3D): Record<string, Object3D> {

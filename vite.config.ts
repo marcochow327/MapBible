@@ -93,6 +93,7 @@ export default defineConfig({
     },
   },
   server: {
+    allowedHosts: ['.trycloudflare.com'],
     open: true,
   },
   // Bundle analysis plugin
