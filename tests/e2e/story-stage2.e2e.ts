@@ -49,6 +49,11 @@ async function openExodus(page: Page, viewport: { width: number; height: number 
     await rotateContinue.click();
   }
   await expect(page.locator('#zionBattleGrid')).toBeVisible({ timeout: 15_000 });
+  await page.waitForFunction(
+    () => Boolean((window as Window & { __exodusTestHook?: unknown }).__exodusTestHook),
+    null,
+    { timeout: 10_000 }
+  );
   for (let i = 0; i < 4; i++) {
     const nextBtn = page.locator('.exodus-caocao-dialog button.exodus-primary');
     if (await nextBtn.isVisible().catch(() => false)) await nextBtn.click();
@@ -63,7 +68,7 @@ test('Stage 2 Desktop: OpenFX, Foil S-grade badge, Red Sea director + skip, and 
   await openExodus(page, { width: 1280, height: 720 });
 
   // 1. Foil S-grade badge & bg.png portrait backing on Moses follow card
-  await expect(page.locator('.exodus-unit-follow-card[data-foil-grade="S"]')).toBeVisible();
+  await expect(page.locator('.exodus-command-panel[data-foil-grade="S"]')).toBeVisible();
   await expect(page.locator('.exodus-foil-badge[data-foil-grade="S"]')).toHaveText('S 級');
   await expect(page.locator('.exodus-portrait-wrap')).toBeVisible();
   await page.screenshot({ path: shot('01-foil-s-grade-desktop.png') });
@@ -89,7 +94,14 @@ test('Stage 2 Desktop: OpenFX, Foil S-grade badge, Red Sea director + skip, and 
   await page.locator('#zionSplitSea').click();
   await expect(page.locator('.exodus-director-bar')).toBeVisible({ timeout: 3000 });
   await page.screenshot({ path: shot('02-redsea-director-desktop.png') });
-  await page.locator('.exodus-director-bar button').click();
+  const splitDialog = page.locator('dialog.exodus-dialog[open]');
+  if (await splitDialog.isVisible({ timeout: 1500 }).catch(() => false)) {
+    await splitDialog.getByRole('button', { name: '繼續戰役' }).click();
+  }
+  const skipBtn = page.locator('.exodus-director-bar button');
+  if (await skipBtn.isVisible().catch(() => false)) {
+    await skipBtn.click();
+  }
   await expect(page.locator('.exodus-director-bar')).toHaveCount(0);
 
   // 3. Outcome Geo Recap Card (Places by name, People, clickable Scripture link)

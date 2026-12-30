@@ -4,7 +4,38 @@ import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAnalyzerServer } from 'vite-bundle-analyzer'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
+
+function inferwayDevProxy(): Plugin {
+  return {
+    name: 'mapbible-inferway-dev-proxy',
+    apply: 'serve',
+    configureServer(server) {
+      const env = loadEnv(server.config.mode, projectRoot, '')
+      if (env.INFERWAY_API_KEY && !process.env.INFERWAY_API_KEY) {
+        process.env.INFERWAY_API_KEY = env.INFERWAY_API_KEY
+      }
+      if (env.INFERWAY_BASE_URL && !process.env.INFERWAY_BASE_URL) {
+        process.env.INFERWAY_BASE_URL = env.INFERWAY_BASE_URL
+      }
+      server.middlewares.use('/.netlify/functions/inferway-chat', async (req, res) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk as Buffer)
+        const body = Buffer.concat(chunks).toString('utf8')
+        const mod = await import('./netlify/functions/inferway-chat.mjs')
+        const request = new Request('http://localhost/.netlify/functions/inferway-chat', {
+          method: req.method || 'POST',
+          headers: req.headers as Record<string, string>,
+          body: req.method === 'POST' ? body : undefined,
+        })
+        const response: Response = await mod.default(request)
+        res.statusCode = response.status
+        response.headers.forEach((v, k) => res.setHeader(k, v))
+        res.end(await response.text())
+      })
+    },
+  }
+}
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url))
 
@@ -99,6 +130,7 @@ export default defineConfig({
   // Bundle analysis plugin
   // When ANALYZE=true is set, will analyze the bundle size
   plugins: [
+    inferwayDevProxy(),
     settingsVersion(),
     versionServiceWorker(),
     ...(process.env.ANALYZE === 'true' ? [createAnalyzerServer()] : []),

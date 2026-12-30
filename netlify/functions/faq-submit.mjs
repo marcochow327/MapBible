@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import Papa from 'papaparse';
 
 const MAX_BODY_BYTES = 40_000;
@@ -15,8 +16,23 @@ function sheetText(value) {
     return /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value;
 }
 
+function isAuthorized(request, expectedToken) {
+    const header = request.headers.get('authorization');
+    if (!header || !header.startsWith('Bearer ')) return false;
+    const provided = Buffer.from(header.slice('Bearer '.length), 'utf8');
+    const expected = Buffer.from(expectedToken, 'utf8');
+    return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
 export default async function handler(request) {
     if (request.method !== 'POST') return jsonResponse(405, { error: 'Method not allowed' });
+    const adminToken = process.env.MAPBIBLE_FAQ_SUBMIT_TOKEN;
+    if (!adminToken || adminToken.length < 16) {
+        return jsonResponse(503, { error: 'FAQ publishing is not configured' });
+    }
+    if (!isAuthorized(request, adminToken)) {
+        return jsonResponse(401, { error: 'Unauthorized' });
+    }
     const body = await request.text();
     if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
         return jsonResponse(413, { error: 'Request too large' });

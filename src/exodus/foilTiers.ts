@@ -37,7 +37,9 @@ const NORMAL_IDS = new Set([
 ]);
 
 export function getFoilGrade(idOrRole: string): FoilGrade {
-  const key = String(idOrRole ?? '').trim().toLowerCase();
+  const key = String(idOrRole ?? '')
+    .trim()
+    .toLowerCase();
   if (S_GRADE_IDS.has(key)) return 'S';
   if (A_GRADE_IDS.has(key)) return 'A';
   if (NORMAL_IDS.has(key)) return 'normal';

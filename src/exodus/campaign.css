@@ -1759,7 +1759,7 @@
 .exodus-confirm-backdrop {
     position: absolute;
     inset: 0;
-    z-index: 20;
+    z-index: 40;
     display: grid;
     place-items: center;
     padding: 1rem;
@@ -1964,4 +1964,350 @@
     gap: .5rem;
     justify-content: center;
     margin-top: .5rem;
+}
+
+
+/* === Mobile Portrait Optimization (<= 640px) === */
+@media (max-width: 640px) {
+    .exodus-turn-card {
+        left: .4rem !important;
+        right: auto !important;
+        top: calc(.4rem + env(safe-area-inset-top)) !important;
+        width: calc(55vw - .55rem) !important;
+        min-width: 0 !important;
+        max-width: 13.5rem !important;
+        transform: none !important;
+        padding: .35rem .45rem !important;
+        font-size: .68rem !important;
+    }
+    .exodus-turn-card strong { font-size: .92rem !important; }
+    .exodus-turn-actions { margin-top: .25rem; gap: .25rem; }
+    .exodus-turn-actions button,
+    .exodus-exit-btn {
+        min-height: 36px;
+        height: 36px !important;
+        padding: 0 .35rem !important;
+        font-size: .7rem !important;
+    }
+
+    .exodus-objective-card {
+        right: .4rem !important;
+        left: auto !important;
+        top: calc(.4rem + env(safe-area-inset-top)) !important;
+        width: calc(43vw - .55rem) !important;
+        min-width: 0 !important;
+        max-width: 10.5rem !important;
+        transform: none !important;
+        display: flex !important;
+        flex-direction: column !important;
+        gap: .22rem !important;
+        padding: .35rem .45rem !important;
+    }
+    .exodus-objective-heading strong { font-size: .78rem !important; }
+    .exodus-objective-footer { flex-wrap: wrap; gap: .25rem; }
+
+    .exodus-tutorial-pill {
+        top: calc(8.4rem + env(safe-area-inset-top)) !important;
+        left: .5rem !important;
+        right: .5rem !important;
+        transform: none !important;
+        max-width: none !important;
+        border-radius: .5rem !important;
+        padding: .4rem .6rem !important;
+        font-size: .74rem !important;
+        justify-content: space-between;
+    }
+
+    .exodus-floating-actions {
+        position: absolute !important;
+        left: .5rem !important;
+        right: 5rem !important;
+        bottom: calc(.65rem + env(safe-area-inset-bottom)) !important;
+        top: auto !important;
+        flex-direction: column-reverse !important;
+        align-items: stretch !important;
+        z-index: 8 !important;
+    }
+    .exodus-floating-actions .exodus-action-buttons {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: .3rem;
+        width: 100%;
+    }
+    .exodus-floating-actions .exodus-action-buttons button {
+        min-height: 44px;
+        padding: .3rem .2rem !important;
+        font-size: .74rem !important;
+        white-space: nowrap;
+    }
+    .exodus-floating-actions .exodus-skill-menu {
+        margin-bottom: .35rem;
+        width: 100%;
+    }
+    .exodus-floating-actions .exodus-skill-desc {
+        position: static !important;
+        width: 100% !important;
+        margin: 0 0 .3rem !important;
+    }
+
+    .exodus-end-turn-fab {
+        right: .55rem !important;
+        bottom: calc(.65rem + env(safe-area-inset-bottom)) !important;
+        width: 64px !important;
+        height: 64px !important;
+        z-index: 9 !important;
+    }
+    .exodus-end-turn-ring { width: 64px !important; height: 64px !important; }
+
+    .exodus-minimap {
+        left: .5rem !important;
+        right: auto !important;
+        bottom: calc(4.8rem + env(safe-area-inset-bottom)) !important;
+        width: 7.2rem !important;
+        transform: none !important;
+        z-index: 5 !important;
+    }
+
+    .exodus-unit-follow-card {
+        left: .5rem !important;
+        right: .5rem !important;
+        top: auto !important;
+        bottom: calc(10.6rem + env(safe-area-inset-bottom)) !important;
+        width: auto !important;
+    }
+
+    .exodus-director-bar {
+        bottom: calc(4.8rem + env(safe-area-inset-bottom)) !important;
+        max-width: calc(100vw - 1rem);
+        font-size: .78rem;
+    }
+}
+
+
+/* === Desktop & Mobile HUD Organization (Zero Overlap, No Clipping) === */
+.exodus-inspector-copy {
+    min-width: 0;
+    flex: 1;
+}
+.exodus-vital-row {
+    display: grid !important;
+    grid-template-columns: 2.2rem minmax(3.5rem, 1fr) auto !important;
+    align-items: center;
+    gap: .35rem;
+}
+.exodus-vital-row b {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.exodus-unit-follow-card {
+    width: max-content !important;
+    min-width: 17.5rem;
+    max-width: min(21rem, calc(100vw - 1rem));
+    overflow: hidden;
+}
+
+@media (min-width: 641px) {
+    .exodus-turn-card,
+    .exodus-objective-card {
+        transform: none !important;
+    }
+    .exodus-end-turn-fab {
+        right: calc(clamp(9.5rem, 26vw, 17rem) + 1.8rem) !important;
+        bottom: .85rem !important;
+    }
+    .exodus-floating-actions {
+        left: 50% !important;
+        right: auto !important;
+        bottom: .85rem !important;
+        top: auto !important;
+        transform: translateX(-50%) !important;
+        flex-direction: column-reverse !important;
+        align-items: center !important;
+    }
+    .exodus-floating-actions .exodus-action-buttons {
+        display: flex !important;
+        flex-direction: row !important;
+        gap: .4rem;
+    }
+    .exodus-floating-actions .exodus-action-buttons button {
+        min-height: 40px;
+        white-space: nowrap;
+    }
+    .exodus-floating-actions .exodus-skill-menu {
+        margin-bottom: .4rem;
+    }
+}
+
+/* ============================================================================
+   HUD Layout v2: End-Turn Top-Right, Minimap Bottom-Right, Compact Card Bottom-Left
+   ============================================================================ */
+@media (min-width: 641px) {
+  .exodus-end-turn-fab {
+    top: calc(7.6rem + env(safe-area-inset-top)) !important;
+    right: .85rem !important;
+    bottom: auto !important;
+  }
+  .exodus-command-panel {
+    left: .65rem;
+    bottom: .65rem;
+    top: auto;
+    min-width: 15.5rem;
+    max-width: min(18.5rem, calc(100vw - 1rem));
+    padding: .48rem .6rem;
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 640px) {
+  .exodus-end-turn-fab {
+    top: calc(8.3rem + env(safe-area-inset-top)) !important;
+    right: .5rem !important;
+    bottom: auto !important;
+    width: 60px !important;
+    height: 60px !important;
+    z-index: 9 !important;
+  }
+  .exodus-end-turn-ring {
+    width: 60px !important;
+    height: 60px !important;
+  }
+  .exodus-tutorial-pill {
+    top: calc(8.3rem + env(safe-area-inset-top)) !important;
+    left: .5rem !important;
+    right: 4.8rem !important;
+  }
+  .exodus-minimap {
+    right: .5rem !important;
+    left: auto !important;
+    bottom: calc(4.2rem + env(safe-area-inset-bottom)) !important;
+    width: 7.2rem !important;
+  }
+  .exodus-floating-actions {
+    left: .5rem !important;
+    right: .5rem !important;
+    bottom: calc(.55rem + env(safe-area-inset-bottom)) !important;
+  }
+  .exodus-command-panel {
+    left: .5rem !important;
+    right: auto !important;
+    top: auto !important;
+    bottom: calc(4.2rem + env(safe-area-inset-bottom)) !important;
+    width: calc(100vw - 8.6rem) !important;
+    min-width: 0 !important;
+    max-width: 15.8rem !important;
+    padding: .35rem .45rem !important;
+    overflow: hidden;
+  }
+  .exodus-command-panel .exodus-portrait-wrap {
+    width: 2.35rem !important;
+    height: 2.35rem !important;
+  }
+  .exodus-command-panel .exodus-inspector-head {
+    gap: .4rem !important;
+  }
+  .exodus-command-panel strong {
+    font-size: .78rem !important;
+  }
+  .exodus-command-panel small {
+    font-size: .62rem !important;
+  }
+  .exodus-command-panel .exodus-vital-row {
+    grid-template-columns: 1.85rem minmax(2.5rem, 1fr) auto !important;
+    gap: .25rem !important;
+    font-size: .64rem !important;
+  }
+  .exodus-command-panel .exodus-bar {
+    height: 5px !important;
+  }
+}
+
+/* ============================================================================
+   Stage 3: Knowledge Points Modals (Style A Locked)
+   ============================================================================ */
+
+.exodus-knowledge-modal,
+.exodus-jerusalem-modal {
+  width: min(26rem, calc(100vw - 1.5rem));
+  max-height: min(76vh, 34rem);
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+  padding: .9rem;
+  border: 2px solid #d6bc82;
+  border-radius: .5rem;
+  background: #202720;
+  color: #f3ebd4;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+}
+.exodus-knowledge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.exodus-knowledge-head h4 {
+  margin: 0;
+  font-size: .96rem;
+  color: #f6cf6b;
+}
+.exodus-knowledge-head h4 small {
+  font-weight: 500;
+  color: #cfc5ad;
+}
+.exodus-knowledge-siblings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+}
+.exodus-knowledge-siblings button {
+  min-height: 30px;
+  padding: .15rem .45rem;
+  font-size: .72rem;
+}
+.exodus-knowledge-siblings button.is-active {
+  border-color: #f6cf6b;
+  background: #523e1b;
+  color: #fff2cc;
+}
+.exodus-knowledge-history {
+  margin: 0;
+  font-size: .82rem;
+  line-height: 1.55;
+  overflow-y: auto;
+}
+.exodus-knowledge-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+.exodus-knowledge-empty {
+  font-size: .76rem;
+  color: #b7ad96;
+}
+.exodus-jerusalem-search {
+  width: 100%;
+  padding: .45rem .6rem;
+  border: 1px solid #968158;
+  border-radius: .35rem;
+  background: #141914;
+  color: #f4ebd4;
+  font-size: .82rem;
+}
+.exodus-jerusalem-list {
+  display: grid;
+  gap: .3rem;
+  overflow-y: auto;
+  max-height: 20rem;
+}
+.exodus-jerusalem-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  padding: .4rem .55rem;
+  text-align: left;
+  min-height: 38px;
+}
+.exodus-jerusalem-item small {
+  color: #c5baa0;
 }

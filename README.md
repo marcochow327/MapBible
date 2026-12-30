@@ -22,7 +22,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 - **生平模式**：依族譜人物查看簡介、生平內容、`Source` 資料來源及可點擊的經文索引，人物標題列右上角提供「📖 首次出現」按鈕，並可切換人物或使用左右滑動瀏覽。
 - **聖經研讀**：閱讀和合本、新譯本、KJV 與 BBE，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文中的人物／地點超連結優先套用 `exclusions` 排除詞檢查，並對所有人物執行 CUV ↔ KJV 雙向跨譯本確認；經文參照可返回對應章節。
 - **系統設定**：視窗標題為「系統」，提供「設定」與「鳴謝」分頁；可管理 Google 雲端進度同步、音效與背景琴聲、介面語言及預設首頁。
-- **聖經小幫手**：使用 Firebase AI Logic（`gemini-3.5-flash-lite`），搭配本機逐章摘要回答問題並提供可點擊章節參照；經文查找及介面指令仍在本機處理。使用者問題、最近對話及相關摘要會傳送至 Gemini，離線或無法連線時會自動回退至本機摘要搜尋。
+- **聖經小幫手**：排除介面指令與直接經文參照後，透過本機多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 檢索 `FAQ` CSV（無符合條目時回退至本機聖經摘要），並可於設定時透過 Inferway 代理進行對話；經文查找及介面指令仍在本機處理。
 
 ### 架構與離線支援
 
@@ -72,7 +72,7 @@ GitHub 原始碼、譯本與參照資料
 
 - `index.html`：網站頁面及目前的 JavaScript 載入入口。
 - `src/`：現行 JavaScript 功能（`main.js`、`zion-3d-loader.js`、`zion-3d-scene.js`、`reading-progress.js`、`bible-minigames.js`、`app-settings.js`、`firebase-progress-sync.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`Bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
-- `json/`：四種本地聖經譯本；建置前會同步至 `public/json/`。
+- `json/`：11 個本地 JSON 資料檔（包含 CUV、NCV、KJV、BBE、WEB 聖經譯本、WLC／OGNT 原文經文、Strong's 字典映射與介面翻譯資料）；建置前會同步至 `public/json/`。
 - `public/data/`：地點、旅程、族譜、地理勢力、聖經書卷信息與 FAQ CSV 快照，以及預先快取的 Natural Earth 離線國界資料。
 - `public/service-worker.js`：正式 Service Worker。
 - `scripts/`：同步執行檔案、參照資料快照及離線地圖資料的工具。
@@ -172,7 +172,7 @@ MapBible is a web application that supports Bible reading with an interactive ma
 - **Bio mode**: Read family members' biographies, `Source` citations, and linked Scripture references, jump directly via the top-right “📖 首次出現” button, and select people or swipe left and right to browse.
 - **Bible study**: Read CUV, NCV, KJV, and BBE, or switch to book information for background, outline, themes, and chapter summaries. In-verse person/location linking enforces `exclusions` precedence and bidirectional CUV ↔ KJV cross-version confirmation for all people; Scripture references link back to the relevant passage.
 - **Settings**: The dialog is titled “System” and has “Settings” and “Acknowledgements” tabs. Manage Google progress sync, audio, UI language (`zh-TW` / `en`), and the default landing page. The bottom-left version is `v1.0.<Git commit count>` for the deployed commit; redeploying the same commit keeps the same version.
-- **Bible helper**: Uses Firebase AI Logic (`gemini-3.5-flash-lite`) with local chapter summaries to answer questions and provide clickable chapter references. Scripture lookup and app-mode commands remain local, and offline or failed requests fall back to local summary search.
+- **Bible helper**: After filtering UI commands and direct Scripture references, ranks the `FAQ` CSV using the local multilingual semantic model `Xenova/paraphrase-multilingual-MiniLM-L12-v2` + IDF lexical scoring (falling back to local Bible summaries when no FAQ matches), with optional Inferway chat proxy support when configured; Scripture lookup and app-mode commands remain local.
 
 ### Architecture and Offline Support
 
@@ -212,7 +212,7 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
 
 - `index.html`: Website markup and current JavaScript loading entry.
 - `src/`: Active JavaScript features (`main.js`, `zion-3d-loader.js`, `zion-3d-scene.js`, `reading-progress.js`, `bible-minigames.js`, `app-settings.js`, `firebase-progress-sync.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `Bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
-- `json/`: The four local Bible translations, synchronized to `public/json/` before builds.
+- `json/`: 11 local JSON data files (Bible translations CUV, NCV, KJV, BBE, WEB; original-language texts WLC, OGNT; Strong's lexicon/mappings; and UI translation data), synchronized to `public/json/` before builds.
 - `public/data/`: Location, journey, family, geo-timeline, Bible-information, FAQ, and campaign Script/Map CSV snapshots, plus Natural Earth offline country boundaries.
 - `public/assets/maps/exodus_hand_map.jpg`: Exodus campaign's hand-drawn battle-map artwork; grid and movement data remain in `public/data/map.csv`.
 - `public/service-worker.js`: Production Service Worker.

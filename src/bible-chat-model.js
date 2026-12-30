@@ -1,5 +1,4 @@
 export const CHAT_SEMANTIC_MODEL_ID = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
-export const CHAT_SEMANTIC_MODEL_MOBILE_ID = 'Xenova/bge-small-zh-v1.5';
 
 const MAX_EMBEDDING_CACHE_SIZE = 2500;
 const TONE_ANCHORS = Object.freeze({
@@ -85,6 +84,7 @@ async function computeEmbeddings(texts) {
 
     if (missing.length > 0) {
         const extractor = await getExtractor();
+        if (!extractor) return cleanTexts.map(() => null);
         const output = await extractor(missing, { pooling: 'mean', normalize: true });
         const dims = output.dims || [];
         const hiddenSize = dims[dims.length - 1] || 384;

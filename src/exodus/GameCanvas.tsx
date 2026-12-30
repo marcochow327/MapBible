@@ -35,6 +35,8 @@ import {
 import { buildDecorLayer } from './decor.ts';
 import type { SpriteDirection, SpriteFrames } from '../utils/GlbSpriteBaker.ts';
 import { tiltOf, type ViewMode } from './projection.ts';
+import { STYLE_A } from './pixelStyle.ts';
+import { visibleClustersForZoom, type KnowledgeCluster } from './knowledgePoints.ts';
 import { OpenFxPlayer, type OpenFxKind } from './openfxPlayer.ts';
 import { playBattleSound } from './battleSound.ts';
 
@@ -52,6 +54,9 @@ type Props = {
   soundEnabled: boolean;
   activate: (p: Point) => void;
   viewMode: ViewMode;
+  showKnowledge: boolean;
+  knowledgeClusters: KnowledgeCluster[];
+  onSelectKnowledge?: (cluster: KnowledgeCluster) => void;
   onSelectedAnchor?: (pos: { x: number; y: number; visible: boolean } | null) => void;
 };
 
@@ -302,7 +307,7 @@ export function GameCanvas(props: Props) {
       const vh = Math.min(WORLD_H - topWorld, height / zoom / t + TILE);
       if (mapReady && vw > 0 && vh > 0) {
         const k = atlas.naturalWidth / WORLD_W;
-        ctx.filter = 'saturate(1.3) contrast(1.06)';
+        ctx.filter = STYLE_A.terrainFilter;
         ctx.drawImage(atlas, left * k, topWorld * k, vw * k, vh * k, left, topWorld, vw, vh);
         ctx.filter = 'none';
       }
@@ -663,6 +668,36 @@ export function GameCanvas(props: Props) {
             ctx.globalAlpha = 1;
           }
         }
+      }
+      if (data.showKnowledge && data.knowledgeClusters.length > 0) {
+        const visibleClusters = visibleClustersForZoom(data.knowledgeClusters, zoom);
+        ctx.save();
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const cluster of visibleClusters) {
+          const cx = cluster.x * TILE + TILE / 2;
+          const cy = cluster.y * TILE * t + TILE * t * 0.35;
+          if (cx < left - 32 || cx > left + width / zoom + 32) continue;
+          if (cy < top - 32 || cy > top + height / zoom + 32) continue;
+          ctx.fillStyle = cluster.isJerusalemHub ? '#f6cf6b' : '#4fa3d1';
+          ctx.strokeStyle = '#1b1812';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(cx, cy, cluster.isJerusalemHub ? 7 : 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          const label =
+            cluster.items.length > 1
+              ? `${cluster.primary.name} +${cluster.items.length - 1}`
+              : cluster.primary.name;
+          const tw = ctx.measureText(label).width + 8;
+          ctx.fillStyle = 'rgba(22, 24, 20, 0.84)';
+          ctx.fillRect(Math.round(cx - tw / 2), Math.round(cy - 18), tw, 13);
+          ctx.fillStyle = cluster.isJerusalemHub ? '#ffe599' : '#d8eefc';
+          ctx.fillText(label, cx, cy - 11.5);
+        }
+        ctx.restore();
       }
       for (const place of state.definition.map.landmarks.length
         ? state.definition.map.landmarks
@@ -1213,6 +1248,19 @@ export function GameCanvas(props: Props) {
       if (!drag.moved && !painter.current.painting && !drag.stroke) {
         const tile = tileAtPointer(event);
         if (inside(tile)) {
+          if (latest.current.showKnowledge && latest.current.onSelectKnowledge) {
+            const visibleClusters = visibleClustersForZoom(latest.current.knowledgeClusters, zoom);
+            const hit = visibleClusters.find((c) => c.x === tile.x && c.y === tile.y);
+            const unitOnTile = allUnits(latest.current.state).some(
+              (u) => u.x === tile.x && u.y === tile.y
+            );
+            const moveTarget = latest.current.paths.has(key(tile));
+            if (hit && !unitOnTile && !moveTarget) {
+              latest.current.onSelectKnowledge(hit);
+              drag = null;
+              return;
+            }
+          }
           cursor = tile;
           latest.current.activate(tile);
         }

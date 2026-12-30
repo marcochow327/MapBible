@@ -1,15 +1,73 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users/{userId}/progress
+// Document ID: current
+// Fields:
+//   - schemaVersion: int (required, must be 1) - payload schema version
+//   - progress: map (required, size <= 50) - serialized player progress state
+//   - updatedAt: timestamp (required, must equal request.time) - server timestamp
+//
+// Collection: users/{userId}/progressBackups
+// Document ID: {backupId}
+// Fields:
+//   - schemaVersion: int (required, must be 1) - payload schema version
+//   - progress: map (required, size <= 50) - serialized player progress backup
+//   - updatedAt: timestamp (required, must equal request.time) - server timestamp
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidProgressPayload(data) {
+      return data.keys().hasAll(['schemaVersion', 'progress', 'updatedAt']) &&
+        data.keys().hasOnly(['schemaVersion', 'progress', 'updatedAt']) &&
+        data.schemaVersion is int &&
+        data.schemaVersion == 1 &&
+        data.progress is map &&
+        data.progress.size() <= 50 &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
     match /users/{userId}/progress/{progressId} {
-      allow read, write: if request.auth != null &&
-        request.auth.uid == userId &&
-        progressId == 'current';
+      allow read: if isOwner(userId) && progressId == 'current';
+      allow create, update: if isOwner(userId) &&
+        progressId == 'current' &&
+        isValidProgressPayload(request.resource.data);
+      allow delete: if isOwner(userId) && progressId == 'current';
     }
 
     match /users/{userId}/progressBackups/{backupId} {
-      allow read, write: if request.auth != null &&
-        request.auth.uid == userId;
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) &&
+        isValidProgressPayload(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

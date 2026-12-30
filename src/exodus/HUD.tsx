@@ -15,6 +15,7 @@ import { affinity, unitStats, type Role, type Unit } from './units.ts';
 import type { StageEvent } from './scriptLoader.ts';
 import { DIFFICULTY_OPTIONS, type Difficulty } from './campaignMeta.ts';
 import { FOIL_GRADE_LABELS, getFoilGrade } from './foilTiers.ts';
+import type { KnowledgeCluster, KnowledgePoint } from './knowledgePoints.ts';
 import { portrait } from './art.ts';
 
 const PORTRAIT_PNGS: Partial<Record<Role, string>> = {
@@ -170,6 +171,14 @@ type HUDProps = {
   back: () => void;
   inspected: Point | null;
   split: boolean;
+  showKnowledge: boolean;
+  toggleKnowledge: () => void;
+  jerusalemInset: KnowledgePoint[];
+  activeKnowledge: KnowledgeCluster | null;
+  setActiveKnowledge: (cluster: KnowledgeCluster | null) => void;
+  jerusalemOpen: boolean;
+  setJerusalemOpen: (open: boolean) => void;
+  readVerse: (reference: string) => boolean;
   preview: (skill: Skill | null) => void;
   children: ReactNode;
 };
@@ -187,6 +196,7 @@ export function HUD(props: HUDProps) {
   const [confirmEndTurn, setConfirmEndTurn] = useState(false);
   const [directorCaption, setDirectorCaption] = useState('');
   const [introStep, setIntroStep] = useState<number>(0);
+  const [jerusalemQuery, setJerusalemQuery] = useState('');
 
   useEffect(() => {
     const onDirector = (e: Event) => {
@@ -273,13 +283,13 @@ export function HUD(props: HUDProps) {
   const tutorialText =
     !props.tutorialDone && state.turn <= 3 && !state.event && !state.outcome && !activeIntro
       ? selected?.moved || state.turn >= 2
-        ? '教學 3/3：摩西抵達紅海西岸可施放「分開紅海」；按右下圓形按鈕結束回合。'
+        ? '教學 3/3：摩西抵達紅海西岸可施放「分開紅海」；按右上圓形按鈕結束回合。'
         : selected
           ? '教學 2/3：點選藍色格子前進；注意沙漠與曠野會消耗糧水。'
           : '教學 1/3：點選摩西（或任意友軍）查看藍色移動範圍。'
       : null;
   return (
-    <div className="exodus-tactics">
+    <div className="exodus-tactics" data-pixel-style="A">
       {!rotateDismissed && (
         <div className="exodus-rotate-gate" role="alert" aria-live="assertive">
           <div className="exodus-rotate-phone" aria-hidden="true">
@@ -793,6 +803,18 @@ export function HUD(props: HUDProps) {
                 >
                   視角：{props.viewMode === 'tilt' ? '2.5D 斜俯視' : '俯視'}
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={props.showKnowledge}
+                  onClick={props.toggleKnowledge}
+                >
+                  知識點圖層：{props.showKnowledge ? '開' : '關'}
+                </button>
+                {props.jerusalemInset.length > 0 && (
+                  <button type="button" onClick={() => props.setJerusalemOpen(true)}>
+                    耶路撒冷詳圖 (+{props.jerusalemInset.length})
+                  </button>
+                )}
                 {selected && !selected.waited && !panel && (
                   <div className="exodus-floating-actions" aria-label={`${selected.name}指令`}>
                     <div className="exodus-action-buttons">
@@ -1190,6 +1212,131 @@ export function HUD(props: HUDProps) {
               </button>
             </div>
           </section>
+        )}
+        {props.activeKnowledge && (
+          <div
+            className="exodus-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={props.activeKnowledge.primary.name}
+          >
+            <div className="exodus-knowledge-modal">
+              <div className="exodus-knowledge-head">
+                <div>
+                  <h4>
+                    📍 {props.activeKnowledge.primary.name}
+                    <small> · {props.activeKnowledge.primary.en}</small>
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => props.setActiveKnowledge(null)}
+                  aria-label="關閉知識卡"
+                >
+                  ✕
+                </button>
+              </div>
+              {props.activeKnowledge.items.length > 1 && (
+                <div className="exodus-knowledge-siblings">
+                  {props.activeKnowledge.items.map((item) => (
+                    <button
+                      key={item.name}
+                      type="button"
+                      className={
+                        item.name === props.activeKnowledge?.primary.name ? 'is-active' : ''
+                      }
+                      onClick={() =>
+                        props.setActiveKnowledge({
+                          ...props.activeKnowledge!,
+                          primary: item,
+                        })
+                      }
+                    >
+                      {item.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="exodus-knowledge-history">{props.activeKnowledge.primary.history}</p>
+              <div className="exodus-knowledge-refs">
+                {props.activeKnowledge.primary.verseRefs.length > 0 ? (
+                  props.activeKnowledge.primary.verseRefs.map((ref) => (
+                    <button
+                      key={ref}
+                      type="button"
+                      className="exodus-recap-chip is-verse"
+                      onClick={() => props.readVerse(ref)}
+                    >
+                      📖 {ref}
+                    </button>
+                  ))
+                ) : (
+                  <span className="exodus-knowledge-empty">關鍵經文：資料待補</span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        {props.jerusalemOpen && (
+          <div
+            className="exodus-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="耶路撒冷詳圖"
+          >
+            <div className="exodus-jerusalem-modal">
+              <div className="exodus-knowledge-head">
+                <h4>🏛️ 耶路撒冷一帶詳圖（{props.jerusalemInset.length} 處）</h4>
+                <button
+                  type="button"
+                  onClick={() => props.setJerusalemOpen(false)}
+                  aria-label="關閉耶路撒冷詳圖"
+                >
+                  ✕
+                </button>
+              </div>
+              <input
+                type="search"
+                className="exodus-jerusalem-search"
+                placeholder="搜尋耶路撒冷地點名稱或英文…"
+                value={jerusalemQuery}
+                onChange={(e) => setJerusalemQuery(e.target.value)}
+              />
+              <div className="exodus-jerusalem-list">
+                {props.jerusalemInset
+                  .filter((pt) => {
+                    const q = jerusalemQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      pt.name.toLowerCase().includes(q) || pt.en.toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 60)
+                  .map((pt) => (
+                    <button
+                      key={`${pt.name}-${pt.lat}-${pt.lng}`}
+                      type="button"
+                      className="exodus-jerusalem-item"
+                      onClick={() => {
+                        props.setJerusalemOpen(false);
+                        props.setActiveKnowledge({
+                          id: `kp-jer-${pt.name}`,
+                          x: pt.x,
+                          y: pt.y,
+                          primary: pt,
+                          items: [pt],
+                          isJerusalemHub: false,
+                          tier: pt.tier,
+                        });
+                      }}
+                    >
+                      <strong>{pt.name}</strong>
+                      <small>{pt.en}</small>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          </div>
         )}
         <button
           type="button"

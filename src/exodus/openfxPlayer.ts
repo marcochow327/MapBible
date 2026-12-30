@@ -19,12 +19,60 @@ type SheetMeta = {
 };
 
 const SHEET_SPECS: Record<OpenFxKind, SheetMeta> = {
-  'fire-pillar': { file: 'fire-pillar.png', frameWidth: 64, frameHeight: 96, frames: 8, fps: 12, pivotX: 32, pivotY: 82 },
-  'water-splash': { file: 'water-splash.png', frameWidth: 96, frameHeight: 64, frames: 8, fps: 12, pivotX: 48, pivotY: 44 },
-  'blessing-light': { file: 'blessing-light.png', frameWidth: 64, frameHeight: 80, frames: 8, fps: 11, pivotX: 32, pivotY: 68 },
-  'slash-impact': { file: 'slash-impact.png', frameWidth: 64, frameHeight: 64, frames: 6, fps: 16, pivotX: 32, pivotY: 32 },
-  'heal-prayer': { file: 'heal-prayer.png', frameWidth: 64, frameHeight: 80, frames: 8, fps: 11, pivotX: 32, pivotY: 66 },
-  'level-rally': { file: 'level-rally.png', frameWidth: 64, frameHeight: 80, frames: 8, fps: 11, pivotX: 32, pivotY: 66 },
+  'fire-pillar': {
+    file: 'fire-pillar.png',
+    frameWidth: 64,
+    frameHeight: 96,
+    frames: 8,
+    fps: 12,
+    pivotX: 32,
+    pivotY: 82,
+  },
+  'water-splash': {
+    file: 'water-splash.png',
+    frameWidth: 96,
+    frameHeight: 64,
+    frames: 8,
+    fps: 12,
+    pivotX: 48,
+    pivotY: 44,
+  },
+  'blessing-light': {
+    file: 'blessing-light.png',
+    frameWidth: 64,
+    frameHeight: 80,
+    frames: 8,
+    fps: 11,
+    pivotX: 32,
+    pivotY: 68,
+  },
+  'slash-impact': {
+    file: 'slash-impact.png',
+    frameWidth: 64,
+    frameHeight: 64,
+    frames: 6,
+    fps: 16,
+    pivotX: 32,
+    pivotY: 32,
+  },
+  'heal-prayer': {
+    file: 'heal-prayer.png',
+    frameWidth: 64,
+    frameHeight: 80,
+    frames: 8,
+    fps: 11,
+    pivotX: 32,
+    pivotY: 66,
+  },
+  'level-rally': {
+    file: 'level-rally.png',
+    frameWidth: 64,
+    frameHeight: 80,
+    frames: 8,
+    fps: 11,
+    pivotX: 32,
+    pivotY: 66,
+  },
 };
 
 const imageCache = new Map<OpenFxKind, HTMLImageElement>();

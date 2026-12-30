@@ -48,6 +48,11 @@ import {
 } from './campaignMeta.ts';
 import './campaign.css';
 import type { ViewMode } from './projection.ts';
+import {
+  loadKnowledgePoints,
+  type KnowledgeCluster,
+  type KnowledgePoint,
+} from './knowledgePoints.ts';
 
 type Config = { back: () => void; readVerse: (reference: string) => boolean };
 
@@ -73,7 +78,7 @@ function CampaignRuntime({
     () => initialSave?.difficulty ?? initialDifficulty ?? loadDifficulty()
   );
   const [gridMode, setGridMode] = useState<'auto' | 'on' | 'off'>('auto');
-  const [cardMode, setCardMode] = useState<'follow' | 'fixed'>('follow');
+  const [cardMode, setCardMode] = useState<'follow' | 'fixed'>('fixed');
   const [unitAnchor, setUnitAnchor] = useState<{ x: number; y: number; visible: boolean } | null>(
     null
   );
@@ -83,6 +88,26 @@ function CampaignRuntime({
   const [showDanger, setShowDanger] = useState(true);
   const [autoMove, setAutoMove] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('tilt');
+  const [showKnowledge, setShowKnowledge] = useState(true);
+  const [knowledgeClusters, setKnowledgeClusters] = useState<KnowledgeCluster[]>([]);
+  const [jerusalemInset, setJerusalemInset] = useState<KnowledgePoint[]>([]);
+  const [activeKnowledge, setActiveKnowledge] = useState<KnowledgeCluster | null>(null);
+  const [jerusalemOpen, setJerusalemOpen] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    loadKnowledgePoints()
+      .then((dataset) => {
+        if (!alive) return;
+        setKnowledgeClusters(dataset.clusters);
+        setJerusalemInset(dataset.jerusalemInset);
+      })
+      .catch((err) => {
+        console.warn('載入知識點失敗:', err);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [inspected, setInspected] = useState<Point | null>(null);
   const [preview, setPreview] = useState<Skill | null>(null);
   const pendingWait = useRef('');
@@ -478,6 +503,14 @@ function CampaignRuntime({
         back={onSaveAndExit}
         inspected={inspected}
         split={state.split}
+        showKnowledge={showKnowledge}
+        toggleKnowledge={() => setShowKnowledge((v) => !v)}
+        jerusalemInset={jerusalemInset}
+        activeKnowledge={activeKnowledge}
+        setActiveKnowledge={setActiveKnowledge}
+        jerusalemOpen={jerusalemOpen}
+        setJerusalemOpen={setJerusalemOpen}
+        readVerse={readVerse}
       >
         <GameCanvas
           state={state}
@@ -490,6 +523,12 @@ function CampaignRuntime({
           soundEnabled={soundEnabled}
           activate={activate}
           viewMode={viewMode}
+          showKnowledge={showKnowledge}
+          knowledgeClusters={knowledgeClusters}
+          onSelectKnowledge={(cluster) => {
+            if (cluster.isJerusalemHub) setJerusalemOpen(true);
+            else setActiveKnowledge(cluster);
+          }}
           onSelectedAnchor={setUnitAnchor}
         />
         {!state.event && !state.outcome && (

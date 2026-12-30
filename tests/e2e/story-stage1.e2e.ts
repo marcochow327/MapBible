@@ -84,10 +84,41 @@ test('Stage 1 Desktop: Story Mode contrast, verse link, follow card, FAB guardra
 
   await enterExodus(page);
 
-  // 2. Follow unit card (only follow card, not fixed bottom-left) & tutorial pill
-  await expect(page.locator('.exodus-unit-follow-card')).toBeVisible();
-  await expect(page.locator('.exodus-command-panel')).toHaveCount(0);
+  // 2. Fixed bottom-left unit card (default) & tutorial pill
+  await expect(page.locator('.exodus-command-panel')).toBeVisible();
+  await expect(page.locator('.exodus-unit-follow-card')).toHaveCount(0);
   await expect(page.locator('.exodus-tutorial-pill')).toBeVisible();
+
+  // Verify Desktop HUD has zero overlaps & unit card has no horizontal text overflow
+  const desktopCheck = await page.evaluate(() => {
+    const rect = (sel: string) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    const card = document.querySelector('.exodus-command-panel');
+    return {
+      fab: rect('.exodus-end-turn-fab'),
+      objectiveCard: rect('.exodus-objective-card'),
+      minimap: rect('.exodus-minimap'),
+      actions: rect('.exodus-floating-actions'),
+      card: rect('.exodus-command-panel'),
+      cardOverflow: card ? card.scrollWidth - card.clientWidth : 0,
+    };
+  });
+  const desktopOverlaps = (
+    a: { left: number; top: number; right: number; bottom: number } | null,
+    b: { left: number; top: number; right: number; bottom: number } | null
+  ) => Boolean(a && b && !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom));
+  expect(desktopOverlaps(desktopCheck.fab, desktopCheck.objectiveCard)).toBe(false);
+  expect(desktopOverlaps(desktopCheck.fab, desktopCheck.minimap)).toBe(false);
+  expect(desktopOverlaps(desktopCheck.actions, desktopCheck.minimap)).toBe(false);
+  expect(desktopOverlaps(desktopCheck.actions, desktopCheck.fab)).toBe(false);
+  expect(desktopOverlaps(desktopCheck.card, desktopCheck.actions)).toBe(false);
+  expect(desktopOverlaps(desktopCheck.card, desktopCheck.minimap)).toBe(false);
+  expect(desktopCheck.cardOverflow).toBeLessThanOrEqual(2);
+
   await page.screenshot({ path: shot('02-follow-card-and-fab-desktop.png') });
 
   // Skip tutorial & verify persistence
@@ -126,6 +157,39 @@ test('Stage 1 Mobile: 390x844 full 1-turn flow with circular FAB and exit button
 
   await expect(page.locator('.exodus-exit-btn')).toBeVisible();
   await expect(page.locator('.exodus-end-turn-fab')).toBeVisible();
+
+  // Verify zero HUD overlaps on 390x844 mobile portrait
+  const boxes = await page.evaluate(() => {
+    const rect = (sel: string) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    const card = document.querySelector('.exodus-command-panel');
+    return {
+      tutorial: rect('.exodus-tutorial-pill'),
+      turnCard: rect('.exodus-turn-card'),
+      objectiveCard: rect('.exodus-objective-card'),
+      actions: rect('.exodus-floating-actions'),
+      fab: rect('.exodus-end-turn-fab'),
+      minimap: rect('.exodus-minimap'),
+      card: rect('.exodus-command-panel'),
+      cardOverflow: card ? card.scrollWidth - card.clientWidth : 0,
+    };
+  });
+  const overlaps = (
+    a: { left: number; top: number; right: number; bottom: number } | null,
+    b: { left: number; top: number; right: number; bottom: number } | null
+  ) => Boolean(a && b && !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom));
+  expect(overlaps(boxes.tutorial, boxes.turnCard)).toBe(false);
+  expect(overlaps(boxes.tutorial, boxes.fab)).toBe(false);
+  expect(overlaps(boxes.fab, boxes.objectiveCard)).toBe(false);
+  expect(overlaps(boxes.actions, boxes.minimap)).toBe(false);
+  expect(overlaps(boxes.actions, boxes.card)).toBe(false);
+  expect(overlaps(boxes.card, boxes.minimap)).toBe(false);
+  expect(overlaps(boxes.fab, boxes.minimap)).toBe(false);
+  expect(boxes.cardOverflow).toBeLessThanOrEqual(2);
 
   await page.locator('.exodus-end-turn-fab').click();
   await expect(page.getByRole('dialog', { name: '確認結束回合' })).toBeVisible();

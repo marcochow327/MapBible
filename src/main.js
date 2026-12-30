@@ -2653,18 +2653,24 @@ function restoreClustering() {
 }
 
 // 顯示地點資訊
-function showInfo(loc) {
+function showInfo(loc, context = null) {
     if (!loc) return;
     const verseRequestId = ++sidebarVerseRequestId;
 
     // 1. 更新內容：地點名稱、英文、歷史背景
     document.getElementById('locName').innerText = loc.name;
     document.getElementById('locEn').innerText = loc.en || ""; 
+    const ethnicNotice = document.getElementById('locEthnicNotice');
+    if (ethnicNotice) {
+        ethnicNotice.hidden = !context?.isEthnic;
+    }
     document.getElementById('locHistory').innerText = loc.history;
 
     const verse = loc.verse || {};
-    let verseText = typeof verse.text === 'string' ? verse.text.trim() : '';
-    const verseRef = typeof verse.ref === 'string' ? verse.ref.trim() : '';
+    const clickedRef = typeof context?.clickedRef === 'string' ? context.clickedRef.trim() : '';
+    const clickedVerseText = typeof context?.clickedVerseText === 'string' ? context.clickedVerseText.trim() : '';
+    let verseText = clickedRef ? clickedVerseText : (typeof verse.text === 'string' ? verse.text.trim() : '');
+    const verseRef = clickedRef || (typeof verse.ref === 'string' ? verse.ref.trim() : '');
     const needsCuvText = !verseText && Boolean(verseRef);
 
     if (needsCuvText) {

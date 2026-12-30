@@ -63,9 +63,7 @@ export type SavePayload = {
 };
 
 export type LoadSaveResult =
-  | { status: 'none' }
-  | { status: 'incompatible' }
-  | { status: 'ok'; payload: SavePayload };
+  { status: 'none' } | { status: 'incompatible' } | { status: 'ok'; payload: SavePayload };
 
 function getStorage(): Storage | null {
   try {
@@ -91,10 +89,7 @@ export function serializeBattle(state: Battle): SerializableBattle {
   };
 }
 
-export function deserializeBattle(
-  raw: SerializableBattle,
-  definition: StageDefinition
-): Battle {
+export function deserializeBattle(raw: SerializableBattle, definition: StageDefinition): Battle {
   const cloned = structuredClone(raw);
   return {
     ...cloned,
@@ -154,9 +149,7 @@ export function loadCampaignSave(
     }
     if (parsed.battleId !== battleId) return { status: 'none' };
     const difficulty: Difficulty =
-      parsed.difficulty && parsed.difficulty in DIFFICULTY_OPTIONS
-        ? parsed.difficulty
-        : 'standard';
+      parsed.difficulty && parsed.difficulty in DIFFICULTY_OPTIONS ? parsed.difficulty : 'standard';
     return {
       status: 'ok',
       payload: {
@@ -174,10 +167,7 @@ export function loadCampaignSave(
   }
 }
 
-export function clearCampaignSave(
-  battleId?: string,
-  storage: Storage | null = getStorage()
-): void {
+export function clearCampaignSave(battleId?: string, storage: Storage | null = getStorage()): void {
   if (!storage) return;
   if (!battleId) {
     storage.removeItem(SAVE_STORAGE_KEY);

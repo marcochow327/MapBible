@@ -2540,47 +2540,9 @@ function initializeBibleChatbot() {
         window.visualViewport.addEventListener('scroll', updateKeyboardInset);
     }
 
-    restoreChatTogglePosition(widget, toggle);
-    toggle.addEventListener('pointerdown', event => {
-        if (!event.isPrimary || (event.button !== undefined && event.button !== 0)) return;
-        const rect = toggle.getBoundingClientRect();
-        chatToggleDrag = {
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            left: rect.left,
-            top: rect.top,
-            moved: false
-        };
-        toggle.setPointerCapture(event.pointerId);
-    });
-    toggle.addEventListener('pointermove', event => {
-        if (!chatToggleDrag || event.pointerId !== chatToggleDrag.pointerId) return;
-        const deltaX = event.clientX - chatToggleDrag.startX;
-        const deltaY = event.clientY - chatToggleDrag.startY;
-        if (!chatToggleDrag.moved && Math.hypot(deltaX, deltaY) < 6) return;
-
-        chatToggleDrag.moved = true;
-        event.preventDefault();
-        widget.classList.add('is-dragging');
-        toggle.setAttribute('aria-grabbed', 'true');
-        applyChatTogglePosition(widget, toggle, chatToggleDrag.left + deltaX, chatToggleDrag.top + deltaY);
-        if (!panel.hidden) positionChatPanel(widget, toggle, panel);
-    });
-    const finishDrag = event => {
-        if (!chatToggleDrag || event.pointerId !== chatToggleDrag.pointerId) return;
-        if (chatToggleDrag.moved) {
-            const rect = toggle.getBoundingClientRect();
-            applyChatTogglePosition(widget, toggle, rect.left, rect.top, true);
-            suppressNextChatToggleClick = true;
-            window.setTimeout(() => { suppressNextChatToggleClick = false; }, 250);
-        }
-        chatToggleDrag = null;
-        widget.classList.remove('is-dragging');
-        toggle.removeAttribute('aria-grabbed');
-    };
-    toggle.addEventListener('pointerup', finishDrag);
-    toggle.addEventListener('pointercancel', finishDrag);
+    widget.classList.remove('is-positioned');
+    toggle.style.left = '';
+    toggle.style.top = '';
     window.addEventListener('resize', () => {
         if (widget.classList.contains('is-positioned')) {
             const rect = toggle.getBoundingClientRect();
@@ -2620,7 +2582,17 @@ function initializeBibleChatbot() {
         appendChatMessage('user', question);
         const removeTyping = appendChatTypingIndicator();
         input.value = '';
-        yieldChatWork().then(() => respondToChatQuestion(question, removeTyping)).catch(error => {
+        yieldChatWork()
+            .then(async () => {
+                const inferwayReply = await callInferwayChat(question);
+                if (inferwayReply) {
+                    removeTyping();
+                    appendChatMessage('assistant', inferwayReply);
+                    return;
+                }
+                return respondToChatQuestion(question, removeTyping);
+            })
+            .catch(error => {
             reportChatFailure('聖經小幫手處理問題失敗：', error);
         }).finally(() => {
             removeTyping();
@@ -2655,4 +2627,59 @@ function initializeBibleChatbot() {
     }, { passive: true });
 }
 
-document.addEventListener('DOMContentLoaded', initializeBibleChatbot);
+const INFERWAY_MODEL_KEY = 'mapbible_inferway_model';
+const INFERWAY_MODELS = [
+    { id: 'qwen/qwen4-35b-a3b', label: 'Qwen4 35B A3B' },
+    { id: 'deepseek/deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash' },
+];
+
+function getSelectedInferwayModel() {
+    const saved = localStorage.getItem(INFERWAY_MODEL_KEY);
+    return INFERWAY_MODELS.some(m => m.id === saved) ? saved : INFERWAY_MODELS[0].id;
+}
+
+async function callInferwayChat(question) {
+    try {
+        const res = await fetch('/.netlify/functions/inferway-chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                model: getSelectedInferwayModel(),
+                messages: [
+                    {
+                        role: 'system',
+                        content: '你是「聖經地理全集」的繁體中文聖經小幫手。請以準確、簡潔、溫和的繁體中文回答聖經經文、人物、地理與歷史背景問題，必要時附上經卷章節出處。',
+                    },
+                    { role: 'user', content: question },
+                ],
+            }),
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data?.reply || null;
+    } catch {
+        return null;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    initializeBibleChatbot();
+    const header = document.querySelector('#bibleChatPanel .bible-chat-header');
+    if (header && !document.getElementById('inferwayModelSelect')) {
+        const select = document.createElement('select');
+        select.id = 'inferwayModelSelect';
+        select.className = 'bible-chat-model-select';
+        select.setAttribute('aria-label', '選擇 AI 模型');
+        INFERWAY_MODELS.forEach(m => {
+            const opt = document.createElement('option');
+            opt.value = m.id;
+            opt.textContent = m.label;
+            select.appendChild(opt);
+        });
+        select.value = getSelectedInferwayModel();
+        select.addEventListener('change', () => {
+            localStorage.setItem(INFERWAY_MODEL_KEY, select.value);
+        });
+        header.appendChild(select);
+    }
+});

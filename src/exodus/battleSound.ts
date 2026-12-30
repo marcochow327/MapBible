@@ -1,14 +1,5 @@
 export type BattleSoundKind =
-  | 'fire'
-  | 'water'
-  | 'holy'
-  | 'heal'
-  | 'rally'
-  | 'impact'
-  | 'hit'
-  | 'turn'
-  | 'victory'
-  | 'defeat';
+  'fire' | 'water' | 'holy' | 'heal' | 'rally' | 'impact' | 'hit' | 'turn' | 'victory' | 'defeat';
 
 let audioContext: AudioContext | null = null;
 

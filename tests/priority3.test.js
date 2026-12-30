@@ -2652,13 +2652,17 @@ test('Questions use Google FAQ.csv first and fall back to Bible summaries withou
 test('FAQ submit validates headers and appends only safe FAQ rows', async t => {
     const oldUrl = process.env.MAPBIBLE_SHEETS_SCRIPT_URL;
     const oldToken = process.env.MAPBIBLE_SHEETS_TOKEN;
+    const oldAdminToken = process.env.MAPBIBLE_FAQ_SUBMIT_TOKEN;
     process.env.MAPBIBLE_SHEETS_SCRIPT_URL = 'https://script.google.com/macros/s/test/exec';
     process.env.MAPBIBLE_SHEETS_TOKEN = 'test-token';
+    process.env.MAPBIBLE_FAQ_SUBMIT_TOKEN = 'test-faq-submit-admin-token';
     t.after(() => {
         if (oldUrl === undefined) delete process.env.MAPBIBLE_SHEETS_SCRIPT_URL;
         else process.env.MAPBIBLE_SHEETS_SCRIPT_URL = oldUrl;
         if (oldToken === undefined) delete process.env.MAPBIBLE_SHEETS_TOKEN;
         else process.env.MAPBIBLE_SHEETS_TOKEN = oldToken;
+        if (oldAdminToken === undefined) delete process.env.MAPBIBLE_FAQ_SUBMIT_TOKEN;
+        else process.env.MAPBIBLE_FAQ_SUBMIT_TOKEN = oldAdminToken;
     });
     let headers = 'created_at,question,keywords,answer,model\n';
     let forwarded;
@@ -2667,10 +2671,12 @@ test('FAQ submit validates headers and appends only safe FAQ rows', async t => {
         forwarded = JSON.parse(options.body);
         return Response.json({ ok: true });
     });
-    const makeRequest = () => new Request('https://example.test/faq', {
+    const makeRequest = (withAuth = true) => new Request('https://example.test/faq', {
         method: 'POST',
+        headers: withAuth ? { Authorization: 'Bearer test-faq-submit-admin-token' } : {},
         body: JSON.stringify({ question: '=malicious', keywords: 'test', answer: 'Answer', model: 'gemini-test' })
     });
+    assert.equal((await faqSubmit(makeRequest(false))).status, 401);
     assert.equal((await faqSubmit(makeRequest())).status, 200);
     assert.equal(forwarded.sheetName, 'FAQ');
     assert.equal(forwarded.mode, 'append');
@@ -4779,6 +4785,8 @@ test('location exclusions suppress only matching verse occurrences', async () =>
     makeVerseRow(2, 'Sela');
 
     vm.createContext(sandbox);
+    sandbox.__rows = rows;
+    sandbox.__textSpans = textSpans;
     vm.runInContext(
         `${readProjectFile('src/bible.js')}
         bibleFamilyTree = [];
@@ -4863,6 +4871,8 @@ test('location verse_exclusion suppresses links only on explicitly excluded vers
     };
 
     vm.createContext(sandbox);
+    sandbox.__rows = rows;
+    sandbox.__textSpans = textSpans;
     vm.runInContext(
         `${readProjectFile('src/bible.js')}
         bibleFamilyTree = [];
@@ -4973,6 +4983,8 @@ test('location whitelist, blacklist, aliases, and Han substring boundaries follo
     });
 
     vm.createContext(sandbox);
+    sandbox.__rows = rows;
+    sandbox.__textSpans = textSpans;
     vm.runInContext(
         `${readProjectFile('src/bible.js')}
         bibleFamilyTree = [];
@@ -5068,6 +5080,8 @@ test('location names next to Han text link before punctuation and verse_ref does
     };
 
     vm.createContext(sandbox);
+    sandbox.__rows = rows;
+    sandbox.__textSpans = textSpans;
     vm.runInContext(
         `${readProjectFile('src/bible.js')}
         bibleFamilyTree = [];
@@ -5118,12 +5132,12 @@ test('Bible matcher enforces Han word boundaries and confirms ambiguous English 
         sandbox
     );
 
-    const makePerson = (personID, name, en) => ({
+    const makePerson = (personID, name, en, exclusions = '') => ({
         personID,
         name,
         en,
         Name_also: '',
-        exclusions: '',
+        exclusions,
         verse_ref: '',
         OT_NT: 'OT',
         children: [],
@@ -5133,7 +5147,7 @@ test('Bible matcher enforces Han word boundaries and confirms ambiguous English 
     const index = sandbox.testBuildBibleLinkSearchIndex([
         makePerson('Put001', '普特', 'Put'),
         makePerson('Dust001', '灰塵', 'Dust'),
-        makePerson('Rapha001', '拉法', 'Rapha')
+        makePerson('Rapha001', '拉法', 'Rapha', '阿拉法')
     ], []);
     const personAlias = index.people.find(alias => alias.name === '拉法');
     const ambiguousEnglishAlias = index.people.find(alias => alias.name === 'Put');
@@ -7590,7 +7604,6 @@ test('map story character introductions start hidden and can be toggled independ
 test('default map always offers the Holy City 3D button regardless of zoom', () => {
     const main = readProjectFile('src/main.js');
     const html = readProjectFile('index.html');
-    const publicHtml = readProjectFile('public/index.html');
     const styles = readProjectFile('src/styles/main.css');
     const functionStart = main.indexOf('window.updateMapEnterZionButton = () => {');
     const functionEnd = main.indexOf('\n                };', functionStart) + '\n                };'.length;
@@ -7620,11 +7633,9 @@ test('default map always offers the Holy City 3D button regardless of zoom', () 
     sandbox.testUpdateMapEnterZionButton();
     assert.equal(enterButton.hidden, true, 'the entry hides while transitioning into 3D');
 
-    for (const source of [html, publicHtml]) {
-        assert.match(source, /data-i18n="menu\.zion">聖城 3D<\/span>/);
-        assert.match(source, /id="mapEnterZion3DBtn"[^>]*><span aria-hidden="true">🏰<\/span><span data-i18n="menu\.zion">聖城 3D<\/span><\/button>/);
-        assert.match(source, /aria-label="聖城 3D"/);
-    }
+    assert.match(html, /data-i18n="menu\.zion">聖城 3D<\/span>/);
+    assert.match(html, /id="mapEnterZion3DBtn"[^>]*><span aria-hidden="true">🏰<\/span><span data-i18n="menu\.zion">聖城 3D<\/span><\/button>/);
+    assert.match(html, /aria-label="聖城 3D"/);
     assert.match(styles, /\.map-enter-zion-btn\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*24px;/s);
 });
 
@@ -7689,13 +7700,11 @@ test('mobile journey menu scrolls within the main menu panel and reopens at the 
 
 test('mobile biography and Bible controls share responsive styling', () => {
     const html = readProjectFile('index.html');
-    const publicHtml = readProjectFile('public/index.html');
     const main = readProjectFile('src/main.js');
     const styles = readProjectFile('src/styles/main.css');
     const mobileStyles = styles.slice(styles.indexOf('@media (max-width: 767px)'));
 
     assert.match(html, /bio-mode-link-toggles/);
-    assert.match(publicHtml, /bio-mode-link-toggles/);
     assert.match(main, /'bio':\s*\{[^\n]*bodyClass:\s*'bio-active'/);
     assert.match(
         mobileStyles,
@@ -7751,11 +7760,11 @@ test('Story Mode offers two Exodus campaigns and five locked illustrated preview
     const exodus2PreviewPath = path.join(projectRoot, 'public', 'assets', 'maps', 'exodus_2_preview.jpg');
     assert.ok(fs.existsSync(exodus2PreviewPath), 'the chapter 2 preview image should be published');
 
-    for (const file of ['index.html', 'public/index.html']) {
-        const html = readProjectFile(file);
+    {
+        const html = readProjectFile('index.html');
         const start = html.indexOf('<div id="zionStoryMode">');
         const end = html.indexOf('<section id="zionExodusCampaign"', start);
-        assert.ok(start >= 0 && end > start, `${file} should contain the Story Mode selector`);
+        assert.ok(start >= 0 && end > start, 'index.html should contain the Story Mode selector');
         const story = html.slice(start, end);
         const stages = [...story.matchAll(/data-story-stage="([^"]+)"/g)].map(match => match[1]);
         assert.deepEqual(stages, ['exodus', 'exodus-long', 'jericho', 'david-goliath', 'jonah', 'daniel', 'calming-storm']);
@@ -7782,22 +7791,19 @@ test('Story Mode offers two Exodus campaigns and five locked illustrated preview
 
 test('Story Mode fills the screen while keeping the original sidebar tabs', () => {
     const html = readProjectFile('index.html');
-    const publicHtml = readProjectFile('public/index.html');
     const settings = readProjectFile('src/app-settings.js');
     const game = readProjectFile('src/exodus/Campaign.tsx');
     const styles = readProjectFile('src/styles/main.css');
 
-    for (const source of [html, publicHtml]) {
-        const dockStart = source.indexOf('<nav class="zion-side-dock"');
-        const dockEnd = source.indexOf('</nav>', dockStart);
-        assert.ok(dockStart >= 0 && dockEnd > dockStart, 'the existing sidebar should remain present');
-        const dock = source.slice(dockStart, dockEnd);
-        assert.match(dock, /id="zionMissionObjectivesBtn"[^>]*aria-controls="zionMissionObjectives"/);
-        assert.match(source, /id="zionMissionObjectives"[^>]*aria-labelledby="zionMissionObjectivesTitle"/);
-        assert.match(source, /id="zionObjectiveSplitSea"/);
-        assert.match(source, /id="zionObjectiveReachSinai"/);
-        assert.match(source, /id="zionObjectiveFinish"/);
-    }
+    const dockStart = html.indexOf('<nav class="zion-side-dock"');
+    const dockEnd = html.indexOf('</nav>', dockStart);
+    assert.ok(dockStart >= 0 && dockEnd > dockStart, 'the existing sidebar should remain present');
+    const dock = html.slice(dockStart, dockEnd);
+    assert.match(dock, /id="zionMissionObjectivesBtn"[^>]*aria-controls="zionMissionObjectives"/);
+    assert.match(html, /id="zionMissionObjectives"[^>]*aria-labelledby="zionMissionObjectivesTitle"/);
+    assert.match(html, /id="zionObjectiveSplitSea"/);
+    assert.match(html, /id="zionObjectiveReachSinai"/);
+    assert.match(html, /id="zionObjectiveFinish"/);
 
     assert.match(settings, /panel\.classList\.toggle\('is-story-mode-active', panelKey === 'minigames'\)/);
     assert.match(settings, /backdrop\.hidden = panelKey === 'build' \|\| panelKey === 'minigames'/);
@@ -7813,12 +7819,10 @@ test('Story Mode fills the screen while keeping the original sidebar tabs', () =
 });
 
 test('Zion battle code is loaded only after the user requests the campaign', () => {
-    for (const htmlPath of ['index.html', 'public/index.html']) {
-        const html = readProjectFile(htmlPath);
-        assert.doesNotMatch(html, /<script[^>]+src="\/src\/turnbased-game\.js"/);
-        assert.match(html, /<script type="module" src="\/src\/turnbased-game-loader\.js"><\/script>/);
-        assert.match(html, /id="zionCampaignLoadStatus"[^>]*role="status"/);
-    }
+    const html = readProjectFile('index.html');
+    assert.doesNotMatch(html, /<script[^>]+src="\/src\/turnbased-game\.js"/);
+    assert.match(html, /<script type="module" src="\/src\/turnbased-game-loader\.js"><\/script>/);
+    assert.match(html, /id="zionCampaignLoadStatus"[^>]*role="status"/);
 
     const lazyLoader = readProjectFile('src/turnbased-game-loader.js');
     assert.match(lazyLoader, /launchButton\.addEventListener\('click'/);
@@ -9000,4 +9004,168 @@ test('auto weather celestial orbit moves continuously across the sky without hor
         globalThis.document = previousDocument;
     }
 });
+
+test('person hyperlink rules cover unique-candidate bypass, guards, word boundaries, ethnic links, longest match, and middle-dot/case normalization', async () => {
+    const rows = [];
+    const textSpans = [];
+    const sandbox = {
+        console: { warn() {}, error() {} },
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: { addEventListener() {} },
+        document: {
+            readyState: 'loading',
+            body: { appendChild() {} },
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll(selector) {
+                if (selector === '.verse-row') return rows;
+                if (selector === '.bible-hyperlink') return [];
+                return [];
+            },
+            createDocumentFragment() {
+                return {
+                    children: [],
+                    appendChild(child) { this.children.push(child); }
+                };
+            },
+            createElement() {
+                const classes = new Set();
+                return {
+                    dataset: {},
+                    classList: {
+                        add(...names) { names.forEach(name => classes.add(name)); },
+                        contains(name) { return classes.has(name); }
+                    },
+                    addEventListener() {}
+                };
+            },
+            createTextNode(textContent) { return { nodeType: 3, textContent }; }
+        }
+    };
+    const testVerses = [
+        // 0: Problem 1 unique bypass (Paul001 shares 掃羅 with Saul001)
+        { book: '使徒行傳', id: 'acts', ch: 13, v: 13, text: '保羅和他的同人從帕弗開船' },
+        // 1: Problem 1 unique bypass (Barnabas001 shares 約瑟)
+        { book: '使徒行傳', id: 'acts', ch: 11, v: 22, text: '就打發巴拿巴出去，走到安提阿為止。' },
+        // 2: Problem 1 guard: verse_confirm === '無' (Jesus001) -> Jesus002
+        { book: '馬太福音', id: 'mt', ch: 1, v: 16, text: '那稱為基督的耶穌是從馬利亞生的。' },
+        // 3: Problem 1 guard: single-Han '安' out of whitelist
+        { book: '腓立比書', id: 'ph', ch: 4, v: 7, text: '神所賜、出人意外的平安必在基督耶穌裡' },
+        // 4: Problem 1 guard: standalone common-noun whitelist (黑馬 Hermes001 vc=羅16:14)
+        { book: '啟示錄', id: 're', ch: 6, v: 5, text: '我就觀看，見有一匹黑馬' },
+        // 5: Problem 1 guard: 約西 vs 約西亞
+        { book: '馬太福音', id: 'mt', ch: 13, v: 55, text: '他的弟兄不是叫雅各、約西、西門、猶大嗎？' },
+        // 6: Problem 1 guard: 約西亞 does NOT link Joses001
+        { book: '列王紀下', id: '2kgs', ch: 22, v: 1, text: '約西亞登基的時候年八歲' },
+        // 7: Problem 2: Han people next to Han chars
+        { book: '啟示錄', id: 're', ch: 22, v: 8, text: '這些事是我約翰所聽見、所看見的。' },
+        // 8: Problem 2: 腓力
+        { book: '馬太福音', id: 'mt', ch: 14, v: 3, text: '為他兄弟腓力的妻子希羅底的緣故' },
+        // 9: Problem 2 & 4: 撒瑪利亞 (location) > 利亞 (person) + exclusions
+        { book: '使徒行傳', id: 'acts', ch: 8, v: 5, text: '腓利下撒瑪利亞城去，宣講基督。' },
+        // 10: Problem 2 & 4: 阿拉法 exclusions on 拉法
+        { book: '啟示錄', id: 're', ch: 1, v: 8, text: '主神說：我是阿拉法，我是俄梅戛' },
+        // 11: Problem 3: 創32:28 以色列 -> person
+        { book: '創世記', id: 'gn', ch: 32, v: 28, text: '你的名不要再叫雅各，要叫以色列' },
+        // 12: Problem 3: 出14:30 以色列人 -> ethnic
+        { book: '出埃及記', id: 'ex', ch: 14, v: 30, text: '當日，耶和華這樣拯救以色列人脫離埃及人的手' },
+        // 13: Problem 5: 以伯•米勒 middle-dot normalization
+        { book: '耶利米書', id: 'jr', ch: 38, v: 7, text: '王宮的太監古實人以伯•米勒聽見他們將耶利米下了牢獄' }
+    ];
+
+    vm.createContext(sandbox);
+    sandbox.__rows = rows;
+    sandbox.__textSpans = textSpans;
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        bibleFamilyTree = [
+            { personID: 'Paul001', name: '保羅', en: 'Paul', Name_also: '掃羅', verse_confirm: '使徒行傳7:58', OT_NT: 'NT', children: [] },
+            { personID: 'Saul001', name: '掃羅', en: 'Saul', Name_also: '', verse_confirm: '', OT_NT: 'OT', children: [] },
+            { personID: 'Barnabas001', name: '巴拿巴', en: 'Barnabas', Name_also: '約瑟', verse_confirm: '使徒行傳4:36', OT_NT: 'NT', children: [] },
+            { personID: 'Joseph001', name: '約瑟', en: 'Joseph', verse_confirm: '', OT_NT: 'OT', children: [] },
+            { personID: 'Baanah001', name: '巴拿', en: 'Baanah', exclusions: '巴拿巴', verse_confirm: '', OT_NT: 'OT', children: [] },
+            { personID: 'Jesus001', name: '耶穌', en: 'Jesus', verse_confirm: '無', OT_NT: 'NT', children: [] },
+            { personID: 'Jesus002', name: '耶穌', en: 'Jesus', Main: 'Y', verse_confirm: '', OT_NT: 'NT', children: [] },
+            { personID: 'On001', name: '安', en: 'On', exclusions: '平安', verse_confirm: '民數記16:1', OT_NT: 'OT', children: [] },
+            { personID: 'Hermes001', name: '黑馬', en: 'Hermes', verse_confirm: '羅馬書16:14', OT_NT: 'NT', children: [] },
+            { personID: 'Joses001', name: '約西', en: 'Joses', exclusions: '約西亞', verse_confirm: '馬太福音13:55', OT_NT: 'NT', children: [] },
+            { personID: 'Josias001', name: '約西亞', en: 'Josias', verse_confirm: '', OT_NT: 'OT', children: [] },
+            { personID: 'John001', name: '約翰', en: 'John', Main: 'Y', verse_confirm: '', OT_NT: 'NT', children: [] },
+            { personID: 'HerodPhilip001', name: '腓力', en: 'Philip', verse_confirm: '馬太福音14:3', OT_NT: 'NT', children: [] },
+            { personID: 'Leah001', name: '利亞', en: 'Leah', exclusions: '撒瑪利亞', verse_confirm: '', OT_NT: 'OT', children: [] },
+            { personID: 'Rapha001', name: '拉法', en: 'Rapha', exclusions: '阿拉法', verse_confirm: '', OT_NT: 'OT', children: [] },
+            { personID: 'Jacob001', name: '雅各', en: 'Jacob', Name_also: '以色列', Main: 'Y', verse_confirm: '創世記32:28', OT_NT: 'OT', children: [] },
+            { personID: 'Ebedmelech001', name: '以伯米勒', en: 'Ebed-melech', verse_confirm: '', OT_NT: 'OT', children: [] }
+        ];
+        bibleLocations = [
+            { id: 1, name: '撒瑪利亞', en: 'Samaria' }
+        ];
+        bibleHighlightModes = new Set(['people', 'locations']);
+        globalThis.testProcessBibleLinks = processBibleLinks;
+        globalThis.testSetRows = (v) => {
+            __rows.length = 0;
+            __textSpans.length = 0;
+            const span = { textContent: v.text, children: [], querySelector() { return null; }, replaceChildren(f) { this.children = f.children; } };
+            __textSpans.push(span);
+            __rows.push({
+                className: 'verse-row verse-line-' + v.v,
+                parentElement: { querySelectorAll: () => __rows },
+                querySelector(sel) { return sel === '.text-stone-800' ? span : null; }
+            });
+            bibleState.CNname = v.book;
+            bibleState.currentBook = v.id;
+            bibleState.currentChapter = v.ch;
+        };
+        globalThis.testCreateNameAliasRegex = createNameAliasRegex;`,
+        sandbox
+    );
+
+    const runVerse = async (v) => {
+        sandbox.testSetRows(v);
+        await sandbox.testProcessBibleLinks();
+        return textSpans[0].children.filter(c => c.classList?.contains('bible-hyperlink'));
+    };
+
+    const r0 = await runVerse(testVerses[0]);
+    assert.equal(r0[0].dataset.value, 'Paul001');
+    const r1 = await runVerse(testVerses[1]);
+    assert.equal(r1[0].dataset.value, 'Barnabas001');
+    const r2 = await runVerse(testVerses[2]);
+    assert.equal(r2.find(l => l.textContent === '耶穌').dataset.value, 'Jesus002');
+    const r3 = await runVerse(testVerses[3]);
+    assert.equal(r3.some(l => l.textContent === '安'), false);
+    const r4 = await runVerse(testVerses[4]);
+    assert.equal(r4.some(l => l.textContent === '黑馬'), false);
+    const r5 = await runVerse(testVerses[5]);
+    assert.equal(r5.find(l => l.textContent === '約西').dataset.value, 'Joses001');
+    const r6 = await runVerse(testVerses[6]);
+    assert.equal(r6.find(l => l.textContent === '約西亞').dataset.value, 'Josias001');
+    const r7 = await runVerse(testVerses[7]);
+    assert.equal(r7.find(l => l.textContent === '約翰').dataset.value, 'John001');
+    const r8 = await runVerse(testVerses[8]);
+    assert.equal(r8.find(l => l.textContent === '腓力').dataset.value, 'HerodPhilip001');
+    const r9 = await runVerse(testVerses[9]);
+    assert.equal(r9.some(l => l.dataset.value === 'Leah001'), false);
+    assert.equal(r9.some(l => l.dataset.value === '撒瑪利亞'), true);
+    const r10 = await runVerse(testVerses[10]);
+    assert.equal(r10.some(l => l.dataset.value === 'Rapha001'), false);
+    const r11 = await runVerse(testVerses[11]);
+    assert.equal(r11.find(l => l.textContent === '以色列').dataset.ethnic, undefined);
+    const r12 = await runVerse(testVerses[12]);
+    const israelEthnic = r12.find(l => l.textContent === '以色列');
+    assert.equal(israelEthnic.dataset.value, 'Jacob001');
+    assert.equal(israelEthnic.dataset.ethnic, 'true');
+    assert.equal(israelEthnic.classList.contains('ethnic-link'), true);
+    const r13 = await runVerse(testVerses[13]);
+    assert.equal(r13.find(l => l.textContent === '以伯•米勒').dataset.value, 'Ebedmelech001');
+
+    // Problem 5: case-sensitive short English confirmation
+    const onRegex = sandbox.testCreateNameAliasRegex('On', true);
+    assert.equal(onRegex.test('on the earth'), false);
+    onRegex.lastIndex = 0;
+    assert.equal(onRegex.test('On the son of Peleth'), true);
+});
+
 

@@ -470,8 +470,31 @@ function closeZionPanels() {
         btn.classList.remove('is-active');
         btn.setAttribute('aria-expanded', 'false');
     });
+    syncZionDockIndicator();
 }
 window.closeZionPanels = closeZionPanels;
+
+function syncZionDockIndicator() {
+    const dock = document.querySelector('.zion-side-dock');
+    if (!dock) return;
+    let indicator = dock.querySelector('.zion-dock-indicator');
+    if (!indicator) {
+        indicator = document.createElement('span');
+        indicator.className = 'zion-dock-indicator';
+        indicator.setAttribute('aria-hidden', 'true');
+        dock.prepend(indicator);
+    }
+    const activeBtn = dock.querySelector('.zion-dock-btn.is-active');
+    if (!activeBtn || activeBtn.offsetWidth === 0) {
+        indicator.classList.remove('is-visible');
+        return;
+    }
+    dock.classList.add('has-sliding-indicator');
+    indicator.style.width = `${activeBtn.offsetWidth}px`;
+    indicator.style.height = `${activeBtn.offsetHeight}px`;
+    indicator.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
+    indicator.classList.add('is-visible');
+}
 
 function openZionPanel(panelKey) {
     if (!ZION_PANELS[panelKey]) return;
@@ -493,6 +516,7 @@ function openZionPanel(panelKey) {
         btn.classList.add('is-active');
         btn.setAttribute('aria-expanded', 'true');
     });
+    syncZionDockIndicator();
     playSfx('click');
 }
 
@@ -579,6 +603,12 @@ function initializeAppSettings() {
     document.getElementById('zionHudSettingsBtn')?.addEventListener('click', openSettingsModal);
     document.getElementById('zionHudAiBtn')?.addEventListener('click', () => {
         document.getElementById('bibleChatToggle')?.click();
+    });
+    syncZionDockIndicator();
+    let dockResizeRaf = 0;
+    window.addEventListener('resize', () => {
+        if (dockResizeRaf) cancelAnimationFrame(dockResizeRaf);
+        dockResizeRaf = requestAnimationFrame(syncZionDockIndicator);
     });
     const closeSettingsDialog = () => {
         document.getElementById('appSettingsDialog')?.close();

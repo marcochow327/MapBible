@@ -6207,6 +6207,16 @@ ol.bible-chat-list {
     background-color: rgba(30, 64, 175, 0.08);
 }
 
+.ethnic-link {
+    color: #4b6584 !important;
+    background-color: rgba(75, 101, 132, 0.08);
+    text-decoration-style: dashed;
+}
+
+.ethnic-link:hover {
+    background-color: rgba(75, 101, 132, 0.16) !important;
+}
+
 .location-link {
     color: #0a7700 !important;        /* 紫色 - 地點 */
     background-color: rgba(107, 33, 168, 0.08);
@@ -6218,6 +6228,19 @@ ol.bible-chat-list {
 
 .location-link:hover {
     background-color: rgba(107, 33, 168, 0.15) !important;
+}
+
+.ethnic-link {
+    color: #4d7c0f !important;
+    background-color: rgba(77, 124, 15, 0.06);
+    text-decoration: underline dashed;
+    text-underline-offset: 2px;
+    opacity: 0.88;
+}
+
+.ethnic-link:hover {
+    background-color: rgba(77, 124, 15, 0.14) !important;
+    opacity: 1;
 }
 
 #bibleLinkModeGroup {
@@ -10446,4 +10469,73 @@ body:has(#zionPanelMinigames.is-story-mode-active.is-campaign-active) #bibleChat
 }
 .progress-figure-card[data-foil-grade="B"] .tcg-card-face {
     border-color: #38bdf8;
+}
+
+@media (max-width: 640px) {
+    .zion-story-grid {
+        grid-template-columns: 1fr;
+        gap: 0.75rem;
+    }
+    .zion-story-card-body {
+        padding: 0.85rem;
+    }
+    .zion-story-card .progress-minigame-next {
+        min-height: 44px;
+    }
+}
+
+/* === Stage 4: Navigation Micro-interactions === */
+.zion-dock-indicator {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    border-radius: 0.9rem;
+    background: #537b58;
+    opacity: 0;
+    pointer-events: none;
+    will-change: transform, width, height, opacity;
+    transition:
+        transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 160ms ease;
+}
+
+.zion-dock-indicator.is-visible {
+    opacity: 1;
+}
+
+.zion-side-dock .zion-dock-btn {
+    position: relative;
+    z-index: 1;
+}
+
+.zion-side-dock.has-sliding-indicator .zion-dock-btn.is-active {
+    background: transparent;
+    color: #fff;
+}
+
+@keyframes zionPanelFadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.zion-modal-panel:not([hidden]):not(.is-campaign-active),
+.zion-drawer-panel:not([hidden]) {
+    animation: zionPanelFadeIn 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .zion-dock-indicator,
+    .zion-dock-btn,
+    .zion-modal-panel,
+    .zion-drawer-panel {
+        transition: none !important;
+        animation: none !important;
+    }
 }

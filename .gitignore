@@ -27,3 +27,13 @@ brag-output-*/
 
 scratch/
 Game/scratch/
+
+
+# Generated static mirrors (re-synced by scripts/sync-static-assets.js)
+public/json/
+public/src/
+public/asset/
+
+# Local backups and Playwright test results
+backup/
+test-results/

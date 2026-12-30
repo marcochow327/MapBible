@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "method": "auto_verse_count_with_overrides",
+  "notes": "Keyed by location name (never numeric id). Edit pinnedTier1 to promote specific locations to top zoom tier.",
+  "pinnedTier1": [],
+  "stationAliases": {
+    "歌珊": "歌珊地",
+    "西奈山": "西乃山",
+    "訊曠野": "汛的曠野",
+    "尼羅河三角洲": "尼羅河",
+    "紅海渡海": "紅海渡海 (傳統說)",
+    "加低斯": "加低斯巴尼亞",
+    "疏割(埃及)": null
+  }
+}
