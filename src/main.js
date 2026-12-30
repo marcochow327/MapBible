@@ -2143,7 +2143,7 @@ function initSearchLogic() {
         const terms = reference ? [] : keyword.toLowerCase().split(/\s+/);
         const books = new Map();
         const bookNames = new Map(bookOrder.map(([name, id], index) => [id.toLowerCase(), { name, index }]));
-        const versions = ['cuv', 'ncv', 'kjv', 'bbe'];
+        const versions = ['cuv', 'kjv', 'bbe', 'web'];
         const verses = new Map();
         for (const version of versions) {
             for (const bookData of bibleCache[version] || []) {

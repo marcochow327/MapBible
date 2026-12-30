@@ -66,7 +66,7 @@ flowchart TD
 | 檔案 | 職責 |
 | --- | --- |
 | `src/main.js` | 主控制器：Leaflet 地圖初始化、地點標記與聚類、模式切換（地圖／旅程／勢力／族譜／生平／聖經／聖城）、全站搜尋、側邊欄與時間軸 |
-| `src/bible.js` | 聖經研讀器：多譯本對照（CUV/NCV/KJV/BBE/WEB）、原文 WLC/OGNT 與 Strong's 字典、書卷背景與章節摘要、經文人物／地點／族群超連結引擎（`processBibleLinks`、`linkBibleEntitiesInElement`） |
+| `src/bible.js` | 聖經研讀器：多譯本對照（CUV/KJV/BBE/WEB，採按書卷延遲載入 `public/json/books/<version>/<bookId>.json` 並回退全譯本）、原文 WLC/OGNT 與 Strong's 字典、書卷背景與章節摘要、經文人物／地點／族群超連結引擎（`processBibleLinks`、`linkBibleEntitiesInElement`） |
 | `src/family.js` | 路加／馬太雙家譜樹狀圖、時間軸與「在生年齡時間軸」、六大時代與角色群組雙向篩選、人物詳情彈窗 |
 | `src/Bio.js` | 人物生平檢視頁、經文索引連結、「📖 首次出現」跳轉與左右滑動切換 |
 | `src/Geo.js` | 歷史勢力範圍模式：時間軸階段切換、疆域多邊形繪製與來源署名彈窗 |
@@ -126,7 +126,7 @@ flowchart TD
 
 | 路徑 | 性質 | 同步來源／備註 |
 | --- | --- | --- |
-| `json/*.json`（11 檔，約 35 MB） | **權威來源**（聖經譯本 CUV/NCV/KJV/BBE/WEB、原文 WLC/OGNT、Strong's 與 UI 翻譯） | `scripts/sync-static-assets.js` 複製至 `public/json/`（後者由 `.gitignore` 忽略） |
+| `json/*.json`（10 檔，約 30 MB） | **權威來源**（聖經譯本 CUV/KJV/BBE/WEB、原文 WLC/OGNT、Strong's 與 UI 翻譯；已移除受版權保護之 `ncv.json`） | `scripts/sync-static-assets.js` 同步至 `public/json/` 並按書卷拆分為 `public/json/books/<version>/<bookId>.json`（由 `.gitignore` 忽略） |
 | `asset/`（favicon、og-image、map_bg、3 張 Leaflet marker） | **權威來源** | 3 張 marker PNG 複製至 `public/asset/`（僅此 3 檔由 `.gitignore` 忽略） |
 | `public/asset/`（140 個檔案：`audio/`、`zion3d/`、`chatbot-icon.png`、`bible-chatbot-icon.png`、`og-image.jpg`） | **權威來源（必須納入 Git！）** | 直接隨 Vite 輸出至 `dist/asset/`，亦為 `public/service-worker.js` jsDelivr CDN 的檔案來源 |
 | `public/assets/`（`images/`、`maps/`、`openfx/`） | **權威來源** | 戰役手繪底圖、知識點圖示與 OpenFX 特效圖集 |
@@ -198,6 +198,14 @@ flowchart TD
 ## 4. 關鍵變更紀錄與原因（Change Log & Why）
 
 > 依時間倒序記錄，方便未來每次改動前快速掌握歷史脈絡。
+
+### 2026-12-30 — `feat/remove-ncv-license-split-books`（移除 NCV、補上 MIT `LICENSE`、聖經譯本按書卷拆分）
+- **改了什麼**：
+  1. 自儲存庫移除受版權保護之 `json/ncv.json`（新譯本），並清理 `src/bible.js`、`src/main.js`、`public/service-worker.js`、`scripts/sync-static-assets.js`、單元／E2E 測試與文件內之 NCV 參照。
+  2. 新增根目錄 MIT `LICENSE`（涵蓋專案原始碼並附第三方資料與資產授權聲明），並於 `package.json` 標記 `"license": "MIT"`。
+  3. 擴充 `scripts/sync-static-assets.js` 於建置／同步時為 6 份聖經文本（`cuv`、`kjv`、`bbe`、`web`、`wlc`、`ognt`）自動產生按書卷拆分的精簡 JSON（`public/json/books/<version>/<bookId>.json`）；於 `src/bible.js` 新增 `loadBibleBookData(version, bookId)` 並接入 `loadBibleContent()`、`renderVerseList()` 與 `processBibleLinks()`（CUV↔KJV 跨譯本錨點驗證），單章載入量從 3.2–7.9 MB 降至約 60–120 KB，同時保留完整譯本供全經搜尋、題庫與離線回退。
+- **為什麼改**：消除公開儲存庫再散布受版權保護譯本的法律風險、明確專案開源授權，並大幅降低日常讀經的下載與 JSON 解析記憶體成本。
+- **防重蹈覆轍**：不要重新引入無授權譯本；修改 `src/bible.js` 載入邏輯時須保留 `loadBibleBookData` → CacheStorage 完整譯本 → `loadBibleVersionData` 的雙層離線回退順序。
 
 ### 2026-12-30 — `refactor/phase3-cleanup-and-wasm-opt`（Phase 3 死碼清除、建置瘦身與授權盤點）
 - **改了什麼**：

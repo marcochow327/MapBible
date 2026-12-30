@@ -253,17 +253,75 @@ test('security hardening: family.js lifespan modal escapes HTML, index.html guar
   assert.match(netlifyToml, /for = "\/service-worker\.js"[\s\S]*Cache-Control = "no-cache"/);
 });
 
-test('Phase 3 build hygiene: prunes unused ONNX WASM, keeps CDN fallback, and ships BOM-free ncv.json', async () => {
+test('Phase 3/4 hygiene: prunes ONNX WASM, removes NCV, ships MIT LICENSE, and generates per-book Bible JSONs', async () => {
   const fs = await import('node:fs');
+  const vm = await import('node:vm');
   const viteConfig = fs.readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
   const chatModel = fs.readFileSync(new URL('../src/bible-chat-model.js', import.meta.url), 'utf8');
-  const ncvRaw = fs.readFileSync(new URL('../json/ncv.json', import.meta.url), 'utf8');
+  const licenseText = fs.readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
 
   assert.match(viteConfig, /pruneRedundantOnnxWasm/);
   assert.match(viteConfig, /ort-wasm-/);
   assert.match(chatModel, /cdn\.jsdelivr\.net\/npm\/onnxruntime-web@/);
-  assert.notEqual(ncvRaw.charCodeAt(0), 0xfeff, 'json/ncv.json should not contain a UTF-8 BOM');
-  assert.doesNotThrow(() => JSON.parse(ncvRaw));
+  assert.equal(fs.existsSync(new URL('../json/ncv.json', import.meta.url)), false);
+  assert.equal(fs.existsSync(new URL('../public/json/ncv.json', import.meta.url)), false);
+  assert.match(licenseText, /MIT License/);
+
+  // Verify generated per-book split JSON files exist and match full sources
+  for (const [version, bookId] of [
+    ['cuv', 'gn'],
+    ['kjv', 'gn'],
+    ['bbe', 'gn'],
+    ['web', 'gn'],
+    ['wlc', 'gn'],
+    ['ognt', 'mt'],
+  ]) {
+    const splitBook = JSON.parse(
+      fs.readFileSync(new URL(`../public/json/books/${version}/${bookId}.json`, import.meta.url), 'utf8')
+    );
+    assert.equal(splitBook.id.toLowerCase(), bookId);
+    assert.ok(Array.isArray(splitBook.chapters) && splitBook.chapters.length > 0);
+  }
+
+  // Verify loadBibleBookData fetches the lightweight per-book JSON first and falls back cleanly
+  const bibleSource = fs.readFileSync(new URL('../src/bible.js', import.meta.url), 'utf8');
+  const fetchedUrls = [];
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    navigator: { userAgent: '' },
+    location: { href: 'https://mapbible.example/', origin: 'https://mapbible.example' },
+    localStorage: { getItem: () => null, setItem() {} },
+    window: { addEventListener() {} },
+    document: { baseURI: 'https://mapbible.example/', readyState: 'loading', addEventListener() {} },
+    fetch: async (url) => {
+      fetchedUrls.push(url);
+      if (url === './json/books/cuv/gn.json') {
+        return Response.json({ id: 'gn', chapters: [['起初，神創造天地。']] });
+      }
+      if (url === './json/books/kjv/gn.json') {
+        return new Response('Not Found', { status: 404 });
+      }
+      if (url === './json/kjv.json') {
+        return Response.json([{ id: 'gn', chapters: [['In the beginning God created the heaven and the earth.']] }]);
+      }
+      return new Response('Not Found', { status: 404 });
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    `${bibleSource}
+     globalThis.testLoadBibleBookData = loadBibleBookData;`,
+    sandbox
+  );
+
+  const cuvGn = await sandbox.testLoadBibleBookData('cuv', 'gn');
+  assert.equal(cuvGn.chapters[0][0], '起初，神創造天地。');
+  assert.deepEqual(fetchedUrls, ['./json/books/cuv/gn.json']);
+
+  const kjvGn = await sandbox.testLoadBibleBookData('kjv', 'gn');
+  assert.match(kjvGn.chapters[0][0], /^In the beginning/);
+  assert.deepEqual(fetchedUrls, ['./json/books/cuv/gn.json', './json/books/kjv/gn.json', './json/kjv.json']);
 });
-
-
