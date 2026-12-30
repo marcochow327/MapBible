@@ -22,7 +22,7 @@
     "sync:bible-word-data": "node scripts/sync-bible-word-data.js",
     "compress:zion-glb": "node scripts/compress-zion-glb.js",
     "pretest": "node scripts/sync-static-assets.js",
-    "test": "node --test tests/priority3.test.js tests/geo-data.test.js tests/turnbased-game.test.js tests/feedback-sync.test.js",
+    "test": "node --test tests/priority3.test.js tests/geo-data.test.js tests/turnbased-game.test.js tests/feedback-sync.test.js tests/inferway-chat.test.js",
     "test:e2e": "npm run build && playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"src/**/*.ts\"",

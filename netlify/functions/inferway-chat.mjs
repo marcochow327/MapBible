@@ -1,45 +1,279 @@
+import { timingSafeEqual } from 'node:crypto';
+
 const DEFAULT_MODEL = 'qwen/qwen4-35b-a3b';
 const ALLOWED_MODELS = new Set([
   'qwen/qwen4-35b-a3b',
   'deepseek/deepseek-v4.1-flash-1017',
 ]);
 
+const SYSTEM_PROMPT =
+  '你是「聖經地理全集」的繁體中文聖經小幫手。請以準確、簡潔、溫和的繁體中文回答聖經經文、人物、地理與歷史背景問題，必要時附上經卷章節出處。';
+
+const MAX_BODY_BYTES = 8_192;
+const MAX_MESSAGES = 6;
+const MAX_MESSAGE_CHARS = 1_000;
+const MAX_TOTAL_CHARS = 3_000;
+const UPSTREAM_TIMEOUT_MS = 20_000;
+const DEFAULT_RATE_LIMIT_MAX = 12;
+const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
+const MAX_RATE_LIMIT_BUCKETS = 1_000;
+
+const rateLimitBuckets = new Map();
+
+export function resetRateLimitForTests() {
+  rateLimitBuckets.clear();
+}
+
+function jsonResponse(status, body, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      ...extraHeaders,
+    },
+  });
+}
+
+function isLoopbackHost(hostname) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+}
+
+function parseOrigin(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function hasValidBearerToken(request, expectedToken) {
+  if (!expectedToken || expectedToken.length < 16) return false;
+  const header = request.headers.get('authorization');
+  if (!header || !header.startsWith('Bearer ')) return false;
+  const provided = Buffer.from(header.slice('Bearer '.length), 'utf8');
+  const expected = Buffer.from(expectedToken, 'utf8');
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
+function isRequestOriginAllowed(request) {
+  const configuredToken = process.env.INFERWAY_AUTH_TOKEN;
+  if (configuredToken && hasValidBearerToken(request, configuredToken)) {
+    return true;
+  }
+
+  let requestUrl;
+  try {
+    requestUrl = new URL(request.url);
+  } catch {
+    return false;
+  }
+
+  const allowedOrigins = new Set([requestUrl.origin]);
+  const extraOrigins = String(process.env.INFERWAY_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((entry) => parseOrigin(entry)?.origin)
+    .filter(Boolean);
+  for (const origin of extraOrigins) {
+    allowedOrigins.add(origin);
+  }
+
+  const originHeader = request.headers.get('origin');
+  const refererHeader = request.headers.get('referer');
+  const parsedOrigin = parseOrigin(originHeader) || parseOrigin(refererHeader);
+
+  if (parsedOrigin) {
+    if (allowedOrigins.has(parsedOrigin.origin)) return true;
+    if (isLoopbackHost(requestUrl.hostname) && isLoopbackHost(parsedOrigin.hostname)) {
+      return true;
+    }
+    return false;
+  }
+
+  if (isLoopbackHost(requestUrl.hostname)) {
+    return true;
+  }
+
+  const fetchSite = (request.headers.get('sec-fetch-site') || '').toLowerCase();
+  return fetchSite === 'same-origin';
+}
+
+function getClientIp(request) {
+  const netlifyIp = request.headers.get('x-nf-client-connection-ip');
+  if (netlifyIp && netlifyIp.trim()) return netlifyIp.trim().slice(0, 128);
+
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded && forwarded.trim()) {
+    return forwarded.split(',')[0].trim().slice(0, 128);
+  }
+
+  const realIp = request.headers.get('x-real-ip');
+  if (realIp && realIp.trim()) return realIp.trim().slice(0, 128);
+
+  return 'unknown';
+}
+
+function checkRateLimit(clientKey, now = Date.now()) {
+  const maxRequests = Math.max(
+    1,
+    Number.parseInt(process.env.INFERWAY_RATE_LIMIT_MAX || String(DEFAULT_RATE_LIMIT_MAX), 10) ||
+      DEFAULT_RATE_LIMIT_MAX
+  );
+  const windowMs = Math.max(
+    1_000,
+    Number.parseInt(
+      process.env.INFERWAY_RATE_LIMIT_WINDOW_MS || String(DEFAULT_RATE_LIMIT_WINDOW_MS),
+      10
+    ) || DEFAULT_RATE_LIMIT_WINDOW_MS
+  );
+
+  const cutoff = now - windowMs;
+  const existing = rateLimitBuckets.get(clientKey);
+  const recent = existing ? existing.filter((ts) => ts > cutoff) : [];
+
+  if (recent.length >= maxRequests) {
+    rateLimitBuckets.set(clientKey, recent);
+    const retryAfterSec = Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+
+  recent.push(now);
+  if (rateLimitBuckets.size >= MAX_RATE_LIMIT_BUCKETS && !rateLimitBuckets.has(clientKey)) {
+    const oldestKey = rateLimitBuckets.keys().next().value;
+    if (oldestKey !== undefined) rateLimitBuckets.delete(oldestKey);
+  }
+  rateLimitBuckets.set(clientKey, recent);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function normalizeClientMessages(body) {
+  if (!body || typeof body !== 'object') {
+    return { error: 'Invalid request payload' };
+  }
+
+  let rawMessages;
+  if (typeof body.question === 'string') {
+    rawMessages = [{ role: 'user', content: body.question }];
+  } else if (Array.isArray(body.messages)) {
+    rawMessages = body.messages;
+  } else {
+    return { error: 'Missing question or messages' };
+  }
+
+  const sanitized = [];
+  let totalChars = 0;
+
+  for (const entry of rawMessages) {
+    if (!entry || typeof entry !== 'object') {
+      return { error: 'Invalid message entry' };
+    }
+    const role = typeof entry.role === 'string' ? entry.role.trim().toLowerCase() : '';
+    if (role === 'system' || role === 'developer') {
+      // Never accept client-supplied system/developer prompts.
+      continue;
+    }
+    if (role !== 'user' && role !== 'assistant') {
+      return { error: 'Unsupported message role' };
+    }
+    if (typeof entry.content !== 'string') {
+      return { error: 'Message content must be a string' };
+    }
+    const content = entry.content.trim();
+    if (!content) {
+      return { error: 'Message content cannot be empty' };
+    }
+    if (content.length > MAX_MESSAGE_CHARS) {
+      return { error: `Message exceeds ${MAX_MESSAGE_CHARS} characters` };
+    }
+    totalChars += content.length;
+    if (totalChars > MAX_TOTAL_CHARS) {
+      return { error: `Conversation exceeds ${MAX_TOTAL_CHARS} characters` };
+    }
+    sanitized.push({ role, content });
+  }
+
+  if (!sanitized.length) {
+    return { error: 'Missing user message' };
+  }
+  if (sanitized.length > MAX_MESSAGES) {
+    return { error: `Too many messages (max ${MAX_MESSAGES})` };
+  }
+  if (sanitized[sanitized.length - 1].role !== 'user') {
+    return { error: 'Last message must come from user' };
+  }
+
+  return {
+    messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...sanitized],
+  };
+}
+
+function getValidatedBaseUrl() {
+  const raw = process.env.INFERWAY_BASE_URL || 'https://api.inferway.ai/v1/chat/completions';
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  return parsed.toString();
+}
+
 export default async (request) => {
   if (request.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-      status: 405,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(405, { error: 'Method not allowed' });
+  }
+
+  if (!isRequestOriginAllowed(request)) {
+    return jsonResponse(403, { error: 'Forbidden origin' });
   }
 
   const apiKey = process.env.INFERWAY_API_KEY;
   if (!apiKey) {
-    return new Response(JSON.stringify({ error: 'INFERWAY_API_KEY not configured' }), {
-      status: 503,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(503, { error: 'INFERWAY_API_KEY not configured' });
+  }
+
+  const baseUrl = getValidatedBaseUrl();
+  if (!baseUrl) {
+    return jsonResponse(503, { error: 'INFERWAY_BASE_URL is invalid' });
+  }
+
+  const rateLimit = checkRateLimit(getClientIp(request));
+  if (!rateLimit.allowed) {
+    return jsonResponse(
+      429,
+      { error: 'Too many requests, please try again later' },
+      { 'Retry-After': String(rateLimit.retryAfterSec) }
+    );
+  }
+
+  let rawBody;
+  try {
+    rawBody = await request.text();
+  } catch {
+    return jsonResponse(400, { error: 'Unable to read request body' });
+  }
+  if (new TextEncoder().encode(rawBody).length > MAX_BODY_BYTES) {
+    return jsonResponse(413, { error: 'Request too large' });
   }
 
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody);
   } catch {
-    return new Response(JSON.stringify({ error: 'Invalid JSON' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(400, { error: 'Invalid JSON' });
+  }
+
+  const normalized = normalizeClientMessages(body);
+  if (normalized.error) {
+    return jsonResponse(400, { error: normalized.error });
   }
 
   const model = ALLOWED_MODELS.has(body?.model) ? body.model : DEFAULT_MODEL;
-  const messages = Array.isArray(body?.messages) ? body.messages : [];
-  if (!messages.length) {
-    return new Response(JSON.stringify({ error: 'Missing messages' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
 
-  const baseUrl = process.env.INFERWAY_BASE_URL || 'https://api.inferway.ai/v1/chat/completions';
   try {
     const upstream = await fetch(baseUrl, {
       method: 'POST',
@@ -49,27 +283,23 @@ export default async (request) => {
       },
       body: JSON.stringify({
         model,
-        messages,
+        messages: normalized.messages,
         temperature: 0.4,
         max_tokens: 700,
       }),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    const data = await upstream.json();
+    const data = await upstream.json().catch(() => null);
     if (!upstream.ok) {
-      return new Response(JSON.stringify({ error: data?.error?.message || 'Upstream error' }), {
-        status: upstream.status,
-        headers: { 'Content-Type': 'application/json' },
+      return jsonResponse(upstream.status >= 500 ? 502 : upstream.status, {
+        error: 'Upstream chat service unavailable',
       });
     }
-    const reply = data?.choices?.[0]?.message?.content?.trim() || '';
-    return new Response(JSON.stringify({ reply, model }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  } catch (err) {
-    return new Response(JSON.stringify({ error: err?.message || 'Fetch failed' }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    const reply = typeof data?.choices?.[0]?.message?.content === 'string'
+      ? data.choices[0].message.content.trim()
+      : '';
+    return jsonResponse(200, { reply, model });
+  } catch {
+    return jsonResponse(502, { error: 'Upstream chat request failed' });
   }
 };

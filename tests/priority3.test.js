@@ -4994,7 +4994,7 @@ test('location whitelist, blacklist, aliases, and Han substring boundaries follo
             { id: 3, name: '重疊地', verse_confirm: '創世記1:5', verse_exclusion: '創世記1:5' },
             { id: 4, name: '自由地' },
             { id: 5, name: '主名稱', name_also: '阿斐' },
-            { id: 6, name: '幼發拉底河', name_also: '伯拉' }
+            { id: 6, name: '幼發拉底河', name_also: '伯拉', exclusions: '亞伯拉罕' }
         ];
         bibleHighlightModes = new Set(['locations']);
         globalThis.testProcessBibleLinks = processBibleLinks;
@@ -5347,7 +5347,8 @@ test('English aliases for single-Han people require matching CUV and KJV verses'
         );
 
     assert.equal(onAlias.requiresCrossVersionConfirmation, true);
-    assert.equal(onAlias.regex.test('the face of the deep; and the Spirit moved on the waters'), true);
+    assert.equal(onAlias.regex.test('the face of the deep; and the Spirit moved on the waters'), false);
+    assert.equal(onAlias.regex.test('On, the son of Peleth'), true);
     assert.equal(confirmVerse(cuvGenesis, kjvGenesis, 1), false);
     assert.match(cuvNumbers[0], /安/);
     assert.match(kjvNumbers[0], /\bOn\b/);
@@ -8006,8 +8007,9 @@ test('Bible chat launcher can be dragged, clamped to the viewport, and persisted
         JSON.parse(JSON.stringify(sandbox.testClampChatTogglePosition(200, 120, 56, 56))),
         { left: 256, top: 120 }
     );
-    assert.match(chatbot, /toggle\.addEventListener\('pointerdown'/);
-    assert.match(chatbot, /toggle\.addEventListener\('pointermove'/);
+    assert.match(chatbot, /widget\.classList\.remove\('is-positioned'\)/);
+    assert.match(chatbot, /toggle\.style\.left = ''/);
+    assert.match(chatbot, /toggle\.style\.top = ''/);
     assert.match(chatbot, /localStorage\.setItem\(getChatTogglePositionKey\(\)/);
     assert.match(chatbot, /CHAT_TOGGLE_POSITION_KEY_PREFIX = 'mapbible-chat-toggle-position'/);
     assert.match(chatbot, /window\.matchMedia\('\(max-width: 760px\)'\)\.matches \? 'mobile' : 'desktop'/);

@@ -32,7 +32,9 @@ Game/scratch/
 # Generated static mirrors (re-synced by scripts/sync-static-assets.js)
 public/json/
 public/src/
-public/asset/
+public/asset/marker-icon.png
+public/asset/marker-icon-2x.png
+public/asset/marker-shadow.png
 
 # Local backups and Playwright test results
 backup/

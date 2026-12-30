@@ -2639,19 +2639,15 @@ function getSelectedInferwayModel() {
 }
 
 async function callInferwayChat(question) {
+    const cleanQuestion = String(question || '').trim().slice(0, 1000);
+    if (!cleanQuestion) return null;
     try {
         const res = await fetch('/.netlify/functions/inferway-chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 model: getSelectedInferwayModel(),
-                messages: [
-                    {
-                        role: 'system',
-                        content: '你是「聖經地理全集」的繁體中文聖經小幫手。請以準確、簡潔、溫和的繁體中文回答聖經經文、人物、地理與歷史背景問題，必要時附上經卷章節出處。',
-                    },
-                    { role: 'user', content: question },
-                ],
+                question: cleanQuestion,
             }),
         });
         if (!res.ok) return null;

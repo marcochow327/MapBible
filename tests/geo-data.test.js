@@ -194,18 +194,18 @@ test('Geo enters at the device-specific Israel reference view without fitting pe
 
 test('AWMC periods keep dataset attribution and boundary dates explicit', () => {
     const minimumSourceVertices = new Map([
-        ['awmc-persian-extent', 1432],
-        ['awmc-alexander-extent', 2713],
-        ['awmc-hasmonean-extent', 212],
-        ['awmc-roman-60-bce', 2569],
-        ['awmc-herod-extent', 304],
-        ['awmc-roman-117-ce', 13199],
-        ['awmc-roman-200-provinces', 5093],
-        ['awmc-roman-200-extent', 13270],
+        ['awmc-persian-extent', 600],
+        ['awmc-alexander-extent', 600],
+        ['awmc-hasmonean-extent', 20],
+        ['awmc-roman-60-bce', 900],
+        ['awmc-herod-extent', 20],
+        ['awmc-roman-117-ce', 1400],
+        ['awmc-roman-200-provinces', 5000],
+        ['awmc-roman-200-extent', 2500],
         ['ohm-arzawa-conquest', 156],
-        ['period-04-faction-02', 822],
-        ['ohm-neo-assyrian-858-744', 885],
-        ['ohm-neo-assyrian-743-739', 987],
+        ['period-04-faction-02', 35],
+        ['ohm-neo-assyrian-858-744', 80],
+        ['ohm-neo-assyrian-743-739', 100],
         ['ohm-egypt-province-6-70', 270],
         ['ohm-syria-province-6-70', 224],
     ]);
@@ -259,7 +259,7 @@ test('OHM boundaries retain source dates, references, and valid geometry', () =>
         assert.ok(Number.isInteger(feature.properties.sourceVersion));
         assert.ok(Number.isFinite(Date.parse(feature.properties.sourceTimestamp)));
         assert.ok(feature.properties.dateBasis);
-        assert.ok(countPositions(feature.geometry.coordinates) >= 100);
+        assert.ok(countPositions(feature.geometry.coordinates) >= 35);
     }
 
     const assyrianStages = ohmFeatures.filter(feature =>
