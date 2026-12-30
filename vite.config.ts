@@ -11,14 +11,18 @@ function inferwayDevProxy(): Plugin {
     name: 'mapbible-inferway-dev-proxy',
     apply: 'serve',
     configureServer(server) {
-      const env = loadEnv(server.config.mode, projectRoot, '')
-      if (env.INFERWAY_API_KEY && !process.env.INFERWAY_API_KEY) {
-        process.env.INFERWAY_API_KEY = env.INFERWAY_API_KEY
+      const syncEnv = () => {
+        const env = loadEnv(server.config.mode, projectRoot, '')
+        if (env.INFERWAY_API_KEY && !process.env.INFERWAY_API_KEY) {
+          process.env.INFERWAY_API_KEY = env.INFERWAY_API_KEY
+        }
+        if (env.INFERWAY_BASE_URL && !process.env.INFERWAY_BASE_URL) {
+          process.env.INFERWAY_BASE_URL = env.INFERWAY_BASE_URL
+        }
       }
-      if (env.INFERWAY_BASE_URL && !process.env.INFERWAY_BASE_URL) {
-        process.env.INFERWAY_BASE_URL = env.INFERWAY_BASE_URL
-      }
+      syncEnv()
       server.middlewares.use('/.netlify/functions/inferway-chat', async (req, res) => {
+        if (!process.env.INFERWAY_API_KEY) syncEnv()
         const chunks: Buffer[] = []
         for await (const chunk of req) chunks.push(chunk as Buffer)
         const body = Buffer.concat(chunks).toString('utf8')
