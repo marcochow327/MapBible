@@ -1156,17 +1156,22 @@ document.addEventListener('mousedown', function(event) {
 });
     </script>
     <script>
-        if (new URLSearchParams(window.location.search).get('debug') === '1') {
-            const s = document.createElement('script');
-            s.src = 'https://cdn.jsdelivr.net/npm/eruda';
-            s.onload = () => {
-                if (window.eruda) {
-                    window.eruda.init();
-                    console.log('[MapBible Debug] Eruda initialized');
-                }
-            };
-            document.body.appendChild(s);
-        }
+        (function () {
+            const host = window.location.hostname;
+            const isLocalDev = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+            if (isLocalDev && new URLSearchParams(window.location.search).get('debug') === '1') {
+                const s = document.createElement('script');
+                s.src = 'https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js';
+                s.crossOrigin = 'anonymous';
+                s.onload = () => {
+                    if (window.eruda) {
+                        window.eruda.init();
+                        console.log('[MapBible Debug] Eruda initialized');
+                    }
+                };
+                document.body.appendChild(s);
+            }
+        })();
     </script>
 </body>
 </html>

@@ -271,13 +271,16 @@ export function GameCanvas(props: Props) {
       const farShore = map.anchors.shore_east ?? FAR_SHORE;
       const selectedUnit = state.units.find((unit) => unit.id === state.selected);
       const reduced = motionPreference.matches;
-      const directorElapsed = directorActive && !reduced ? time - directorStartAt : directorDuration;
+      const directorElapsed =
+        directorActive && !reduced ? time - directorStartAt : directorDuration;
       const directorProg = directorActive ? Math.min(1, directorElapsed / directorDuration) : 1;
       if (directorActive && directorProg >= 1) {
         directorActive = false;
         if (lastDirectorCaption) {
           lastDirectorCaption = '';
-          window.dispatchEvent(new CustomEvent('exodus-redsea-director', { detail: { active: false, caption: '' } }));
+          window.dispatchEvent(
+            new CustomEvent('exodus-redsea-director', { detail: { active: false, caption: '' } })
+          );
         }
       }
       const reveal = !state.split

@@ -169,3 +169,87 @@ test('inferway-chat enforces per-IP rate limiting and returns 429 with Retry-Aft
   // Separate client IP is unaffected
   assert.equal((await inferwayChat(makeReq('198.51.100.6'))).status, 200);
 });
+
+test('bible-chatbot runs local quick actions, UI commands, and verse refs before calling Inferway', async () => {
+  const fs = await import('node:fs');
+  const vm = await import('node:vm');
+  const chatbotSource = fs.readFileSync(new URL('../src/bible-chatbot.js', import.meta.url), 'utf8');
+
+  let inferwayCalls = 0;
+  let randomLocationCalled = 0;
+  let continueReadingCalled = 0;
+  const executedCommands = [];
+  const openedRefs = [];
+  const assistantMessages = [];
+
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    BIBLE_BOOKS: [{ name: '創世記' }],
+    window: {},
+    document: { addEventListener() {} },
+    fetch: async () => {
+      inferwayCalls += 1;
+      return Response.json({ reply: '雲端回覆：大衛是大能的勇士。' });
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    `${chatbotSource}
+     globalThis.testRespond = respondToChatQuestion;`,
+    sandbox
+  );
+
+  sandbox.openRandomBibleLocationFromChat = () => {
+    randomLocationCalled += 1;
+  };
+  sandbox.continueBibleReading = () => {
+    continueReadingCalled += 1;
+  };
+  sandbox.executeChatCommand = (cmd) => {
+    executedCommands.push(cmd);
+  };
+  sandbox.openChatBibleReference = async (ref) => {
+    openedRefs.push(ref);
+  };
+  sandbox.appendChatMessage = (_role, text) => {
+    assistantMessages.push(text);
+  };
+  sandbox.searchBibleSummaries = async () => [];
+  sandbox.showLocalFaqAnswer = async () => {};
+
+  await sandbox.testRespond('我又要飛啦~');
+  await sandbox.testRespond('繼續讀經');
+  await sandbox.testRespond('打開地圖');
+  await sandbox.testRespond('創世記 1:1');
+
+  assert.equal(inferwayCalls, 0, 'Local actions and verse lookups must not call Inferway');
+  assert.equal(randomLocationCalled, 1);
+  assert.equal(continueReadingCalled, 1);
+  assert.equal(executedCommands.length, 1);
+  assert.equal(openedRefs.length, 1);
+
+  await sandbox.testRespond('請問大衛是誰？');
+  assert.equal(inferwayCalls, 1, 'Free-form Bible questions should use Inferway when available');
+  assert.match(assistantMessages[assistantMessages.length - 1], /大衛/);
+});
+
+test('security hardening: family.js lifespan modal escapes HTML, index.html guards Eruda, netlify.toml sets headers', async () => {
+  const fs = await import('node:fs');
+  const familySource = fs.readFileSync(new URL('../src/family.js', import.meta.url), 'utf8');
+  const indexHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const netlifyToml = fs.readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8');
+
+  assert.match(familySource, /\$\{esc\(item\.name\)\}/);
+  assert.match(familySource, /\$\{esc\(descWithAge\)\}/);
+  assert.match(familySource, /title="\$\{esc\(item\.firstAppearanceRef\)\}"/);
+  assert.doesNotMatch(familySource, /<h4[^>]*>\$\{item\.name\}/);
+
+  assert.match(indexHtml, /const isLocalDev = host === 'localhost' \|\| host === '127\.0\.0\.1'/);
+  assert.match(indexHtml, /eruda@3\.4\.3\/eruda\.js/);
+
+  assert.match(netlifyToml, /X-Content-Type-Options = "nosniff"/);
+  assert.match(netlifyToml, /X-Frame-Options = "SAMEORIGIN"/);
+  assert.match(netlifyToml, /for = "\/service-worker\.js"[\s\S]*Cache-Control = "no-cache"/);
+});
+

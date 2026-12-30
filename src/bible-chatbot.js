@@ -2190,6 +2190,13 @@ async function respondToChatQuestion(input, removeTyping) {
         return;
     }
 
+    const inferwayReply = await callInferwayChat(input);
+    if (inferwayReply) {
+        if (typeof removeTyping === 'function') removeTyping();
+        appendChatMessage('assistant', inferwayReply);
+        return;
+    }
+
     let summaryResults = [];
     let summaryAvailable = true;
     try {
@@ -2583,15 +2590,7 @@ function initializeBibleChatbot() {
         const removeTyping = appendChatTypingIndicator();
         input.value = '';
         yieldChatWork()
-            .then(async () => {
-                const inferwayReply = await callInferwayChat(question);
-                if (inferwayReply) {
-                    removeTyping();
-                    appendChatMessage('assistant', inferwayReply);
-                    return;
-                }
-                return respondToChatQuestion(question, removeTyping);
-            })
+            .then(() => respondToChatQuestion(question, removeTyping))
             .catch(error => {
             reportChatFailure('聖經小幫手處理問題失敗：', error);
         }).finally(() => {

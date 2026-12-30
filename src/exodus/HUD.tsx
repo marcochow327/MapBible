@@ -465,11 +465,7 @@ export function HUD(props: HUDProps) {
             >
               ↩ 還原上步
             </button>
-            <button
-              type="button"
-              className="exodus-exit-btn"
-              onClick={handleExitClick}
-            >
+            <button type="button" className="exodus-exit-btn" onClick={handleExitClick}>
               🚪 退出
             </button>
           </div>
@@ -1120,7 +1116,7 @@ export function HUD(props: HUDProps) {
             {state.outcome === 'won' && <p>摩西與百姓已抵達{goalName}。</p>}
             <h3>{state.outcome === 'won' ? `三星任務 · ${earnedStars}/3` : '三星任務'}</h3>
             <ol className="exodus-star-results">
-              {starResults.map((star, index) => (
+              {starResults.map((star) => (
                 <li key={star.id} className={star.earned ? 'is-earned' : ''}>
                   <span className="exodus-star-mark" aria-hidden="true">
                     {star.earned ? '★' : '☆'}
@@ -1182,25 +1178,29 @@ export function HUD(props: HUDProps) {
               </div>
               <div className="exodus-recap-row">
                 <span>經文：</span>
-                {['出埃及記 12:37', '出埃及記 14:21', '出埃及記 15:23', '出埃及記 16:4', '出埃及記 19:20'].map(
-                  (ref) => (
-                    <button
-                      key={ref}
-                      type="button"
-                      className="exodus-recap-chip is-verse"
-                      onClick={() => {
-                        const win = window as Window & {
-                          closeZionPanels?: () => void;
-                          openBibleWithVerse?: (r: string) => void;
-                        };
-                        win.closeZionPanels?.();
-                        win.openBibleWithVerse?.(ref);
-                      }}
-                    >
-                      📖 {ref}
-                    </button>
-                  )
-                )}
+                {[
+                  '出埃及記 12:37',
+                  '出埃及記 14:21',
+                  '出埃及記 15:23',
+                  '出埃及記 16:4',
+                  '出埃及記 19:20',
+                ].map((ref) => (
+                  <button
+                    key={ref}
+                    type="button"
+                    className="exodus-recap-chip is-verse"
+                    onClick={() => {
+                      const win = window as Window & {
+                        closeZionPanels?: () => void;
+                        openBibleWithVerse?: (r: string) => void;
+                      };
+                      win.closeZionPanels?.();
+                      win.openBibleWithVerse?.(ref);
+                    }}
+                  >
+                    📖 {ref}
+                  </button>
+                ))}
               </div>
             </div>
             <div className="exodus-outcome-actions">
@@ -1307,9 +1307,7 @@ export function HUD(props: HUDProps) {
                   .filter((pt) => {
                     const q = jerusalemQuery.trim().toLowerCase();
                     if (!q) return true;
-                    return (
-                      pt.name.toLowerCase().includes(q) || pt.en.toLowerCase().includes(q)
-                    );
+                    return pt.name.toLowerCase().includes(q) || pt.en.toLowerCase().includes(q);
                   })
                   .slice(0, 60)
                   .map((pt) => (
@@ -1364,7 +1362,12 @@ export function HUD(props: HUDProps) {
           </span>
         </button>
         {confirmEndTurn && (
-          <div className="exodus-confirm-backdrop" role="dialog" aria-modal="true" aria-label="確認結束回合">
+          <div
+            className="exodus-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="確認結束回合"
+          >
             <div className="exodus-confirm-card">
               <h4>確認結束回合</h4>
               <p>尚有 {unactedCount} 支隊伍尚未行動，確定要結束本回合嗎？</p>
@@ -1387,7 +1390,12 @@ export function HUD(props: HUDProps) {
           </div>
         )}
         {confirmExit && (
-          <div className="exodus-confirm-backdrop" role="dialog" aria-modal="true" aria-label="確認退出戰役">
+          <div
+            className="exodus-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="確認退出戰役"
+          >
             <div className="exodus-confirm-card">
               <h4>離開戰役</h4>
               <p>目前戰役仍在進行中，是否先保存進度再返回章節選單？</p>

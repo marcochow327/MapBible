@@ -32,7 +32,7 @@ import {
   WIDTH,
   type Point,
 } from './mapData.ts';
-import { loadBattleScript, type StageDefinition } from './scriptLoader.ts';
+import type { StageDefinition } from './scriptLoader.ts';
 import {
   clearCampaignSave,
   deserializeBattle,
@@ -143,12 +143,7 @@ function CampaignRuntime({
   };
   const onSaveAndExit = () => {
     if (!state.outcome) {
-      saveCampaignState(
-        definition.rules.battleId,
-        state,
-        difficulty,
-        checkpointRef.current
-      );
+      saveCampaignState(definition.rules.battleId, state, difficulty, checkpointRef.current);
     }
     back();
   };
@@ -165,12 +160,7 @@ function CampaignRuntime({
     if (state.outcome === 'won') {
       clearCampaignSave(definition.rules.battleId);
     } else if (!state.outcome && visible) {
-      saveCampaignState(
-        definition.rules.battleId,
-        state,
-        difficulty,
-        checkpointRef.current
-      );
+      saveCampaignState(definition.rules.battleId, state, difficulty, checkpointRef.current);
     }
   }, [state, difficulty, visible, definition.rules.battleId]);
   const range = useMemo(() => movementRange(state, selected), [state, selected]);
