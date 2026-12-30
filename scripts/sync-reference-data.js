@@ -12,7 +12,13 @@ vm.runInNewContext(await readFile(configPath, 'utf8'), configSandbox, { filename
 
 const feeds = configSandbox.window.MAPBIBLE_REFERENCE_FEEDS;
 const outputDirectory = path.join(projectRoot, 'public', 'data');
-const selectedFeeds = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const allowOffline = rawArgs.includes('--allow-offline');
+const selectedFeeds = rawArgs.filter(arg => arg !== '--allow-offline');
+if (process.env.SKIP_DATA_SYNC === '1') {
+    console.log('SKIP_DATA_SYNC=1 set; skipping Google Sheets reference data sync.');
+    process.exit(0);
+}
 const unknownFeeds = selectedFeeds.filter(name => !Object.hasOwn(feeds, name));
 if (unknownFeeds.length > 0) {
     throw new Error(`Unknown reference feed(s): ${unknownFeeds.join(', ')}`);
@@ -45,31 +51,40 @@ function gvizJsonToCsv(body, name) {
 
 for (const [name, feed] of Object.entries(feeds)) {
     if (selectedFeedSet.size > 0 && !selectedFeedSet.has(name)) continue;
-    const response = await fetch(feed.syncUrl ?? feed.url);
-    if (!response.ok) {
-        throw new Error(`Unable to download ${name} reference data: HTTP ${response.status}`);
-    }
+    try {
+        const response = await fetch(feed.syncUrl ?? feed.url, {
+            signal: AbortSignal.timeout(20_000)
+        });
+        if (!response.ok) {
+            throw new Error(`Unable to download ${name} reference data: HTTP ${response.status}`);
+        }
 
-    const body = await response.text();
-    const csv = feed.syncFormat === 'gviz-json' ? gvizJsonToCsv(body, name) : body;
-    if (feed.allowEmpty && !csv.trim()) {
-        console.warn(`Skipping empty ${name} feed; retaining its bundled snapshot.`);
-        continue;
-    }
-    const parsed = Papa.parse(csv, { header: true, skipEmptyLines: 'greedy' });
-    if (parsed.errors.length > 0) {
-        throw new Error(`Invalid ${name} reference CSV: ${parsed.errors[0].message}`);
-    }
+        const body = await response.text();
+        const csv = feed.syncFormat === 'gviz-json' ? gvizJsonToCsv(body, name) : body;
+        if (feed.allowEmpty && !csv.trim()) {
+            console.warn(`Skipping empty ${name} feed; retaining its bundled snapshot.`);
+            continue;
+        }
+        const parsed = Papa.parse(csv, { header: true, skipEmptyLines: 'greedy' });
+        if (parsed.errors.length > 0) {
+            throw new Error(`Invalid ${name} reference CSV: ${parsed.errors[0].message}`);
+        }
 
-    const headers = parsed.meta.fields ?? [];
-    const missingHeaders = feed.requiredHeaders.filter(header => !headers.includes(header));
-    if ((!feed.allowEmpty && parsed.data.length === 0) || missingHeaders.length > 0) {
-        throw new Error(
-            `Invalid ${name} reference CSV; missing headers: ${missingHeaders.join(', ') || '(no records)'}`
+        const headers = parsed.meta.fields ?? [];
+        const missingHeaders = feed.requiredHeaders.filter(header => !headers.includes(header));
+        if ((!feed.allowEmpty && parsed.data.length === 0) || missingHeaders.length > 0) {
+            throw new Error(
+                `Invalid ${name} reference CSV; missing headers: ${missingHeaders.join(', ') || '(no records)'}`
+            );
+        }
+
+        const fileName = path.basename(feed.snapshotPath);
+        await writeFile(path.join(outputDirectory, fileName), csv, 'utf8');
+        console.log(`Updated ${name}: ${parsed.data.length} records -> public/data/${fileName}`);
+    } catch (error) {
+        if (!allowOffline) throw error;
+        console.warn(
+            `Warning: failed to sync ${name} (${error instanceof Error ? error.message : String(error)}); retaining bundled snapshot.`
         );
     }
-
-    const fileName = path.basename(feed.snapshotPath);
-    await writeFile(path.join(outputDirectory, fileName), csv, 'utf8');
-    console.log(`Updated ${name}: ${parsed.data.length} records -> public/data/${fileName}`);
 }

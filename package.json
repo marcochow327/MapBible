@@ -28,7 +28,7 @@
     "lint": "eslint \"src/**/*.ts\"",
     "format": "prettier \"src/**/*.ts\" --write",
     "format:check": "prettier \"src/**/*.ts\" --check",
-    "prebuild": "node scripts/sync-static-assets.js",
+    "prebuild": "node scripts/sync-reference-data.js --allow-offline && node scripts/sync-static-assets.js",
     "build": "vite build"
   },
   "repository": {
