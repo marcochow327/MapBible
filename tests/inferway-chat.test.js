@@ -253,3 +253,17 @@ test('security hardening: family.js lifespan modal escapes HTML, index.html guar
   assert.match(netlifyToml, /for = "\/service-worker\.js"[\s\S]*Cache-Control = "no-cache"/);
 });
 
+test('Phase 3 build hygiene: prunes unused ONNX WASM, keeps CDN fallback, and ships BOM-free ncv.json', async () => {
+  const fs = await import('node:fs');
+  const viteConfig = fs.readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
+  const chatModel = fs.readFileSync(new URL('../src/bible-chat-model.js', import.meta.url), 'utf8');
+  const ncvRaw = fs.readFileSync(new URL('../json/ncv.json', import.meta.url), 'utf8');
+
+  assert.match(viteConfig, /pruneRedundantOnnxWasm/);
+  assert.match(viteConfig, /ort-wasm-/);
+  assert.match(chatModel, /cdn\.jsdelivr\.net\/npm\/onnxruntime-web@/);
+  assert.notEqual(ncvRaw.charCodeAt(0), 0xfeff, 'json/ncv.json should not contain a UTF-8 BOM');
+  assert.doesNotThrow(() => JSON.parse(ncvRaw));
+});
+
+

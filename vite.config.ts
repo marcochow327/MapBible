@@ -115,6 +115,20 @@ function versionServiceWorker(): Plugin {
   }
 }
 
+function pruneRedundantOnnxWasm(): Plugin {
+  return {
+    name: 'mapbible-prune-redundant-onnx-wasm',
+    apply: 'build',
+    generateBundle(_outputOptions, bundle) {
+      for (const fileName of Object.keys(bundle)) {
+        if (/^assets\/ort-wasm-.*\.wasm$/i.test(fileName)) {
+          delete bundle[fileName]
+        }
+      }
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
@@ -133,6 +147,7 @@ export default defineConfig({
   plugins: [
     inferwayDevProxy(),
     settingsVersion(),
+    pruneRedundantOnnxWasm(),
     versionServiceWorker(),
     ...(process.env.ANALYZE === 'true' ? [createAnalyzerServer()] : []),
   ],

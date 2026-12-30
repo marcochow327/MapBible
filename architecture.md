@@ -49,11 +49,11 @@ flowchart TD
 | 檔案 | 職責 | 注意事項 |
 | --- | --- | --- |
 | `index.html` | 網站主入口、所有模式 DOM 容器、腳本載入順序與 `__APP_VERSION__` 佔位符 | 不可隨意打亂 `<script>` 與 `<script type="module">` 的載入順序；版本號由 `vite.config.ts` 依 Git commit 數注入 |
-| `vite.config.ts` | Vite 建置設定、`inferwayDevProxy()` 本機代理、`settingsVersion()`、`versionServiceWorker()`（注入 `__BUILD_ID__` 與 `__ZION_ASSET_COMMIT__`） | 本機 dev proxy 必須轉發真實 `req.headers.host` 以配合同源檢查 |
+| `vite.config.ts` | Vite 建置設定、`inferwayDevProxy()` 本機代理、`settingsVersion()`、`pruneRedundantOnnxWasm()`（移除 `dist/` 中未使用的 26.8 MB ONNX WASM，由 jsDelivr CDN 按需載入）、`versionServiceWorker()`（注入 `__BUILD_ID__` 與 `__ZION_ASSET_COMMIT__`） | 本機 dev proxy 必須轉發真實 `req.headers.host` 以配合同源檢查 |
 | `package.json` | 專案依賴與所有開發／同步／測試／建置指令 | `pretest` 與 `prebuild` 會自動執行 `scripts/sync-static-assets.js` |
 | `netlify.toml` | Netlify 建置指令（`npm run build`）、發佈目錄（`dist`）、Functions 目錄與安全／快取回應標頭 | 全站啟用 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`（保留麥克風供語音輸入）；`/service-worker.js` 與 `/index.html` 設 `Cache-Control: no-cache` |
 | `firestore.rules` | Firestore 安全規則：嚴格限制本人讀寫 `users/{uid}/progress/current` 與 `progressBackups/{id}` | 要求 `schemaVersion == 1`、`progress.size() <= 50`、`updatedAt == request.time`，其餘路徑預設拒絕 |
-| `.gitignore` | 忽略建置產物、依賴與「純鏡像」目錄（`public/json/`、`public/src/` 與 3 個 marker PNG） | **嚴禁**將整個 `public/asset/` 加入 `.gitignore`（詳見第 3 節護欄 #1） |
+| `.gitignore` | 忽略建置產物、依賴、生成報告（`reports/`）與「純鏡像」目錄（`public/json/`、`public/src/` 與 3 個 marker PNG） | **嚴禁**將整個 `public/asset/` 加入 `.gitignore`（詳見第 3 節護欄 #1） |
 | `tsconfig.json` / `eslint.config.js` | TypeScript 型別檢查與 ESLint/Prettier 設定 | `npm run lint` 與 `format:check` 涵蓋 `src/**/*.{ts,tsx}` |
 | `.github/workflows/ci.yml` | GitHub Actions CI（Node 24）：`npm ci` → `typecheck` → `lint` → `test` → `build` | 任何 PR 必須讓全部步驟綠燈 |
 
@@ -85,7 +85,7 @@ flowchart TD
 | `src/reading-progress.js` / `src/reading-progress-entry.js` | 讀經進度系統（1,189 章打卡、schema v5）、資源累積（上限 8 小時離線補算）、17+ 人物解鎖與圖鑑卡翻牌、成就系統與聖城建築升級 |
 | `src/bible-minigames.js` / `src/bible-quiz-bank.js` | 經文脈絡、地理尋蹤、人物猜謎三種小遊戲與每區 500 題題庫 |
 | `src/firebase-progress-sync.js` | Firebase Auth Google 登入、Firestore 進度同步、衝突偵測與 `progressBackups` 自動備份、App Check 初始化 |
-| `src/bible-chat-model.js` | 桌面端本機多語言語意模型（`Xenova/paraphrase-multilingual-MiniLM-L12-v2`）向量計算與快取；行動／低階裝置自動跳過 |
+| `src/bible-chat-model.js` | 桌面端本機多語言語意模型（`Xenova/paraphrase-multilingual-MiniLM-L12-v2`）向量計算與快取（ONNX WASM 由 jsDelivr CDN 按需載入）；行動／低階裝置自動跳過 |
 | `src/bible-chat-persona.js` | 聊天室情緒語氣判定、分段打字機與追問建議生成 |
 | `src/site-feedback.js` | 「改善建議」表單驗證、照片上限（5 MiB）檢查與 Netlify Forms 提交 |
 | `src/page-tour.js` | 各模式首次進入之分步功能導覽與完成狀態記錄 |
@@ -95,6 +95,7 @@ flowchart TD
 | `src/tcg-glb-preview.js` / `src/figure-share-media.js` / `src/components/ShareModal.tsx` | 角色圖鑑 3D 預覽、角色卡分享圖片生成與 React 分享視窗 |
 | `src/turnbased-game-loader.js` / `src/turnbased-game.js` | 故事模式入口與回合制戰役動態載入橋接層 |
 | `src/services/register-service-worker.js` | 正式環境 Service Worker 註冊、更新監聽與離線下載通訊橋接 |
+| `src/utils/GlbSpriteBaker.ts` | 戰役單位 3D GLB 烘培為多方向 2D 精靈圖之工具 |
 | `src/styles/main.css` | 全站主樣式表（Tailwind CSS v3 + 自訂元件與行動版安全區規則） |
 
 #### C. 回合制出埃及戰役（`src/exodus/` — React 19 + TypeScript + Zod）
@@ -111,15 +112,7 @@ flowchart TD
 | `src/exodus/campaignMeta.ts` / `foilTiers.ts` / `knowledgePoints.ts` | 戰役存檔序列化與版本相容、卡牌閃箔等級（S/A/B）、聖經地理知識點聚合 |
 | `src/exodus/openfxPlayer.ts` / `pixelfx.ts` / `pixelStyle.ts` / `battleSound.ts` / `campaign.css` | OpenFX 技能特效圖集播放、像素特效引擎、戰鬥音效與戰役專屬樣式 |
 
-#### D. ⚠️ 未接線的 TypeScript 重寫骨架（目前非執行期程式碼）
-
-> **警示**：下列檔案雖會參與 `npm run typecheck` 與 `npm run lint`，但**尚未被 `index.html` 或執行期入口載入**。修改線上功能時請勿誤改此區檔案：
-> - `src/main.ts`、`src/config.ts`、`src/event-bus.ts`、`src/lazy-loader.ts`
-> - `src/stores/app-store.ts`
-> - `src/services/data-service.ts`、`src/services/google-sheets.ts`
-> - `src/utils/validate-sheets.ts`、`src/utils/virtual-scroll.ts`
-> - `src/modes/*ModeController.ts`（5 個檔案）
-> - `src/components/*.ts`（`FamilyNode.ts`、`JourneyNav.ts`、`MapMarker.ts`、`SearchBox.ts`、`Sidebar.ts`、`Timeline.ts`、`VerseRow.ts`；唯獨 **`src/components/ShareModal.tsx`** 有被 `src/reading-progress.js` 實際使用）
+> **註**：先前存在於 `src/modes/`、`src/stores/`、`src/components/*.ts` 等未接線 TypeScript 死碼骨架已於 Phase 3 移除，目前 `src/` 下所有 `.ts`/`.tsx` 檔案皆為實際執行期程式。
 
 ### 2.3 無伺服器後端（`netlify/functions/`）
 
@@ -206,7 +199,16 @@ flowchart TD
 
 > 依時間倒序記錄，方便未來每次改動前快速掌握歷史脈絡。
 
-### 2026-12-30 — `fix/review-security-bugs-docs`（建立 `architecture.md` 與全站 Review 修復）
+### 2026-12-30 — `refactor/phase3-cleanup-and-wasm-opt`（Phase 3 死碼清除、建置瘦身與授權盤點）
+- **改了什麼**：
+  1. 刪除 22 個從未被執行期載入的 TypeScript 重寫死碼骨架（`src/main.ts`、`src/config.ts`、`src/event-bus.ts`、`src/lazy-loader.ts`、`src/stores/`、`src/modes/`、`src/services/{data-service,google-sheets}.ts`、`src/utils/{validate-sheets,virtual-scroll}.ts`、`src/components/*.ts`），保留實際執行期的 `ShareModal.tsx`、`register-service-worker.js` 與 `GlbSpriteBaker.ts`。
+  2. 將 24.2 MB 自動產生的 `reports/`（Playwright 階段截圖與地點連結審計 CSV）移出 Git 版控並納入 `.gitignore`。
+  3. 於 `vite.config.ts` 加入 `pruneRedundantOnnxWasm()` 插件移除建置產物 `dist/assets/` 中未使用的 26.86 MB `ort-wasm-*.wasm`（`dist/` 體積下降約 32%），並於 `src/bible-chat-model.js` 明確保留 jsDelivr CDN `wasmPaths` 回退。
+  4. 移除 `json/ncv.json` 開頭不合標準的 UTF-8 BOM，讓標準 `JSON.parse()` 可直接解析；於 `followup.md` 補上 11 份 `json/` 檔案的授權盤點表（標記 `ncv.json` 新譯本高風險待確認）。
+- **為什麼改**：消除「雙軌死碼」造成的維護與 AI 協作誤導，大幅瘦身儲存庫與 Netlify 部署產物，並將譯本法務風險盤點透明化。
+- **防重蹈覆轍**：不可將 `reports/` 截圖或 `ort-wasm-*.wasm` 重新納入版本／部署產物；`src/` 下所有 `.ts`/`.tsx` 應維持皆為執行期實際使用的程式碼。
+
+### 2026-12-30 — `982e5bb`（PR #7：建立 `architecture.md` 與全站 Review 修復）
 - **改了什麼**：
   1. 建立根目錄 `architecture.md` 並在 `.antigravityrules`、`README.md`、`docs/0. directory.md` 建立必讀指引。
   2. 修正 `src/bible-chatbot.js` 聊天流程：將 `callInferwayChat()` 移入 `respondToChatQuestion()` 內部（置於本機快捷動作、UI 指令、直接經文跳轉之後、本機 FAQ 回退之前），避免雲端 LLM 搶先攔截本機指令。
