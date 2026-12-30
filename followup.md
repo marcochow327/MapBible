@@ -12,23 +12,35 @@
 - [ ] 重新檢查目前公開網站的首頁、`/service-worker.js`、各份參照資料快照及 Service Worker 更新；先前的 HTTP 狀態可能已過時。
 - [ ] 決定 Google Sheets 更新是否需要觸發 Netlify 建置。現況可由執行中的網站線上同步；`npm run sync:data` 則需另行執行後重新發布。
 
-### 內容來源與授權
+### 內容來源與授權（2026-12-30 盤點清單）
 
-- [ ] 確認 CUV、NCV、KJV、BBE JSON 的實際來源及其複製、散布條件。
+| 檔案 | 內容 | 授權風險初步判斷 | 建議後續確認 |
+| --- | --- | --- | --- |
+| `json/kjv.json` | King James Version (1769) | 🟢 公有領域（美國／多數地區） | 確認來源儲存庫無額外附加條款 |
+| `json/bbe.json` | Bible in Basic English (1949/1965) | 🟢 公有領域 | 補上來源出處標示 |
+| `json/web.json` | World English Bible | 🟢 公有領域 | 補上官方出處（ebible.org） |
+| `json/cuv.json` | 和合本（1919） | 🟢 1919 傳統版屬公有領域 | 確認未混入 1988 新標點和合本受保護標點或註釋 |
+| `json/ncv.json` | **新譯本（NCV）** | 🔴 **受版權保護**（環球聖經公會） | **高優先**：取得授權或自公開儲存庫與網站移除 |
+| `json/wlc.json` / `wlc-strongs-map.json` | Westminster Leningrad Codex + Strong's | 🟡 依資料集版本（多為 CC BY 4.0 / 公有領域） | 確認來源專案與必要署名文字 |
+| `json/ognt.json` / `ognt-strongs-map.json` | OpenGNT + Strong's | 🟡 多為 CC BY-SA 4.0 | 確認版本並在「鳴謝」加上對應 CC BY-SA 署名 |
+| `json/strongs-lexicon.json` / `translation.json` | Strong's 字典與繁中詞彙 | 🟡 依來源專案授權 | 確認來源與再散布條款 |
+
+- [ ] 依上表確認各譯本（特別是 `ncv.json` 新譯本）之合法再散布條件；若無授權應自公開儲存庫移除。
 - [ ] 確認 Google Sheets 地點、旅程、族譜、地理勢力及聖經書卷信息資料的來源與使用授權。
-- [ ] 確認地圖圖磚服務的使用條款，並決定是否為專案加入 `LICENSE`。目前不應在未確認來源及權利前宣稱資料或專案採用特定授權。
+- [ ] 確認地圖圖磚服務的使用條款，並於釐清所有資料權利後為專案加入根目錄 `LICENSE`。目前不應在未確認來源及權利前宣稱資料或專案採用特定授權。
 
 ### 架構與效能改善
 
-- [ ] 評估是否逐步將現行 JavaScript 瀏覽器入口遷移至 TypeScript。現有 TypeScript 程式可通過型別檢查，但尚未整合成現行功能的替代執行路徑；遷移須以地圖、旅程、勢力、族譜和讀經功能回歸測試為前提。
+- [x] 清理未接線之 22 個 TypeScript 重寫死碼骨架（`src/modes/`、`src/stores/`、`src/components/*.ts` 等），保留實際執行期模組（`src/exodus/`、`ShareModal.tsx`、`GlbSpriteBaker.ts`）。
+- [x] 將 `reports/`（24 MB 截圖與審計報表）移出 Git 版控並納入 `.gitignore`，並移除建置產物 `dist/` 中未使用的 26.86 MB ONNX WASM（執行期改由 jsDelivr CDN 按需載入）。
 - [ ] 評估 3–5 MB 譯本 JSON 的下載及記憶體成本（目前安裝時預先快取已改為隨「離線存取」按需下載，詳見 [`docs/0. Optimization.md`](docs/0.%20Optimization.md)）；後續可比較伺服器壓縮與按書卷拆分，同時保留離線閱讀及版本更新行為。
 - [ ] 地圖目前已有簡化 Natural Earth 50m/10m 離線國界底圖，但詳細道路與地名圖磚仍依賴外部 OpenStreetMap 服務。若日後需要完整街道級離線圖磚，需另行評估儲存空間、資料更新與允許離線快取的圖磚來源條款。
 
 ## 最新驗證結果
 
-- 2026-12-07：`npm run build` 成功（`dist/`）；`npm run typecheck` 通過；`npm test` 共 112 項、112 項全數通過（0 項失敗）。
+- 2026-12-30：`npm run typecheck`、`npm run lint`（`.ts` + `.tsx`）、`npm run format:check`、`npm test`、`npm run build` 全數通過；PR #6 與 PR #7 皆已通過 GitHub Actions CI（Node 24）與 Netlify Deploy Preview。
 - `npm run test:e2e`、`npm run typecheck`、`npm run lint`、`npm run format:check`：部署或執行程式碼變更後再跑完整檢查。
-- `netlify.toml` 設定的發布目錄為 `dist/`；正式網站的部署狀態尚待重新確認。
+- `netlify.toml` 已設定建置指令、安全標頭與 Service Worker `no-cache`；正式網站的部署狀態可由 Netlify 主控台確認。
 
 ---
 

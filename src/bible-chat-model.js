@@ -54,7 +54,14 @@ async function getExtractor() {
         extractorPromise = (async () => {
             const { pipeline, env } = await import('@huggingface/transformers');
             env.allowLocalModels = false;
-            env.backends.onnx.wasm.proxy = true;
+            if (env.backends?.onnx?.wasm) {
+                env.backends.onnx.wasm.proxy = true;
+                const ortVersion = env.backends.onnx.versions?.web;
+                if (!env.backends.onnx.wasm.wasmPaths && ortVersion) {
+                    env.backends.onnx.wasm.wasmPaths =
+                        `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ortVersion}/dist/`;
+                }
+            }
             const extractor = await pipeline('feature-extraction', CHAT_SEMANTIC_MODEL_ID, {
                 dtype: 'q8'
             });
