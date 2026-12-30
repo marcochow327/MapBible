@@ -96,7 +96,12 @@ function classifyKind(name: string, en: string): KnowledgeKind {
   if (text.includes('山') || text.includes('mount') || text.includes('hill')) return 'mountain';
   if (text.includes('河') || text.includes('river') || text.includes('brook')) return 'river';
   if (text.includes('海') || text.includes('sea') || text.includes('gulf')) return 'sea';
-  if (text.includes('以琳') || text.includes('瑪拉') || text.includes('泉') || text.includes('井')) {
+  if (
+    text.includes('以琳') ||
+    text.includes('瑪拉') ||
+    text.includes('泉') ||
+    text.includes('井')
+  ) {
     return 'oasis';
   }
   if (text.includes('曠野') || text.includes('wilderness') || text.includes('desert')) {
@@ -171,11 +176,7 @@ export async function loadKnowledgePoints(): Promise<KnowledgeDataset> {
           .filter(Boolean)
       : [];
     const tier: 1 | 2 | 3 =
-      pinnedSet.has(name) || verseRefs.length >= 3
-        ? 1
-        : verseRefs.length >= 1
-          ? 2
-          : 3;
+      pinnedSet.has(name) || verseRefs.length >= 3 ? 1 : verseRefs.length >= 1 ? 2 : 3;
 
     const pt: KnowledgePoint = {
       name,

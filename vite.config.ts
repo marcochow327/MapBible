@@ -23,7 +23,8 @@ function inferwayDevProxy(): Plugin {
         for await (const chunk of req) chunks.push(chunk as Buffer)
         const body = Buffer.concat(chunks).toString('utf8')
         const mod = await import('./netlify/functions/inferway-chat.mjs')
-        const request = new Request('http://localhost/.netlify/functions/inferway-chat', {
+        const host = req.headers.host || 'localhost'
+        const request = new Request(`http://${host}/.netlify/functions/inferway-chat`, {
           method: req.method || 'POST',
           headers: req.headers as Record<string, string>,
           body: req.method === 'POST' ? body : undefined,
