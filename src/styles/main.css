@@ -5673,7 +5673,7 @@ ol.bible-chat-list {
     border-radius: 10px;
 }
 
-/* 頂部的譯本標題 (例如 CUV, NCV) */
+/* 頂部的譯本標題 (例如 CUV, KJV) */
 .bible-column > .sticky {
     background-color: rgba(231, 224, 201, 0.9) !important; /* 實色但帶點透明 */
     backdrop-filter: blur(5px); /* 磨砂玻璃效果 */

@@ -4,6 +4,8 @@ const repoName = 'MapBible';
 const branch = 'main';
 let isFirstTimeBible = true; // 新增這行
 const bibleCache = Object.create(null);
+const bibleBookCache = Object.create(null);
+const bibleBookPromises = Object.create(null);
 const bibleStrongDataCache = Object.create(null);
 const bibleStrongDataPromises = Object.create(null);
 let bibleHighlightMode = null; // 'people' | 'locations' | null
@@ -20,7 +22,6 @@ const fileMap = {
     'bbe': 'bbe.json',
     'cuv': 'cuv.json',
     'kjv': 'kjv.json',
-    'ncv': 'ncv.json',
     'web': 'web.json',
     'wlc': 'wlc.json',
     'ognt': 'ognt.json'
@@ -34,7 +35,6 @@ const BIBLE_STRONG_TRANSLATION_FILE = 'translation.json';
 const BIBLE_VERSION_OPTIONS = [
     { id: 'cuv', label: '和合本', testament: 'both', script: 'chinese' },
     { id: 'kjv', label: 'KJV', testament: 'both', script: 'latin' },
-    { id: 'ncv', label: '新譯本', testament: 'both', script: 'chinese' },
     { id: 'bbe', label: 'BBE', testament: 'both', script: 'latin' },
     { id: 'web', label: 'WEB', testament: 'both', script: 'latin' },
     { id: 'wlc', label: 'WLC 希伯來文', testament: 'OT', script: 'hebrew' },
@@ -48,13 +48,19 @@ let draggedBibleVersionTab = null;
 
 /**
  * 統一的路徑獲取函數
- * @param {string} version - 'cuv', 'ncv' 等
+ * @param {string} version - 'cuv', 'kjv', 'bbe', 'web' 等
  * @returns {string} 完整的 URL 或相對路徑
  */
 function getJsonUrl(version) {
     const fileName = fileMap[version];
     if (!fileName) throw new Error(`Unknown Bible version: ${version}`);
     return getJsonAssetUrl(fileName);
+}
+
+function getBookJsonUrl(version, bookId) {
+    if (!fileMap[version]) throw new Error(`Unknown Bible version: ${version}`);
+    const normalizedBookId = String(bookId || '').toLowerCase();
+    return getJsonAssetUrl(`books/${version}/${normalizedBookId}.json`);
 }
 
 function getJsonAssetUrl(fileName) {
@@ -283,7 +289,7 @@ function getBookId(input) {
 
 /**
  * 取得正確的 URL
- * @param {string} version - 傳入 'bbe', 'cuv', 'kjv' 或 'ncv'
+ * @param {string} version - 傳入 'bbe', 'cuv', 'kjv' 或 'web'
  */
 async function loadBibleVersionData(version) {
     if (bibleCache[version]) return bibleCache[version];
@@ -343,6 +349,74 @@ function isValidBibleVersionData(data) {
             Array.isArray(chapter) && chapter.every(verse => typeof verse === 'string')
         )
     );
+}
+
+function isValidBibleBookData(book) {
+    return Boolean(
+        book &&
+        typeof book.id === 'string' &&
+        Array.isArray(book.chapters) &&
+        book.chapters.every(chapter =>
+            Array.isArray(chapter) && chapter.every(verse => typeof verse === 'string')
+        )
+    );
+}
+
+async function loadBibleBookData(version, bookId) {
+    const normalizedBookId = String(bookId || '').toLowerCase();
+    if (!normalizedBookId || !fileMap[version]) {
+        throw new Error(`Unknown Bible version or book: ${version}/${bookId}`);
+    }
+
+    if (bibleCache[version]) {
+        const existing = bibleCache[version].find(item => item.id.toLowerCase() === normalizedBookId);
+        if (existing) return existing;
+    }
+
+    if (bibleBookCache[version]?.[normalizedBookId]) {
+        return bibleBookCache[version][normalizedBookId];
+    }
+
+    const requestKey = `${version}:${normalizedBookId}`;
+    if (bibleBookPromises[requestKey]) {
+        return bibleBookPromises[requestKey];
+    }
+
+    const task = (async () => {
+        const cachedFull = await getCachedBibleVersionResponse(version);
+        if (cachedFull) {
+            const fullData = await loadBibleVersionData(version);
+            const found = fullData.find(item => item.id.toLowerCase() === normalizedBookId);
+            if (found) return found;
+        }
+
+        const bookUrl = getBookJsonUrl(version, normalizedBookId);
+        try {
+            const response = await fetch(bookUrl);
+            if (response.ok) {
+                const bookData = await response.json();
+                if (isValidBibleBookData(bookData)) {
+                    if (!bibleBookCache[version]) bibleBookCache[version] = Object.create(null);
+                    bibleBookCache[version][normalizedBookId] = bookData;
+                    return bookData;
+                }
+            }
+        } catch {
+            // Fall back to full-version JSON (e.g. offline full cache or legacy test mock)
+        }
+
+        const fullData = await loadBibleVersionData(version);
+        return fullData.find(item => item.id.toLowerCase() === normalizedBookId) || null;
+    })();
+
+    bibleBookPromises[requestKey] = task;
+    try {
+        return await task;
+    } finally {
+        if (bibleBookPromises[requestKey] === task) {
+            delete bibleBookPromises[requestKey];
+        }
+    }
 }
 
 async function getCachedBibleVersionResponse(version) {
@@ -1470,11 +1544,8 @@ async function renderVerseList() {
 
     let verseCount = 0;
     try {
-        // 使用預載的 cuv.json 來計算節數
-        const data = await loadBibleVersionData('cuv');
-        
         const bookId = BIBLE_ID_MAP[bookName];
-        const bookData = data.find(b => b.id === bookId);
+        const bookData = await loadBibleBookData('cuv', bookId);
         
         if (bookData && bookData.chapters[chapterIdx]) {
             verseCount = bookData.chapters[chapterIdx].length;
@@ -1574,17 +1645,17 @@ async function loadBibleContent(targetVerse = null) {
             bibleState.activeVersions.map(async version => {
                 const versionInfo = BIBLE_VERSION_OPTIONS.find(option => option.id === version);
                 if (versionInfo?.testament !== 'both' && versionInfo?.testament !== activeBibleTestament) {
-                    return { version, data: null, unavailable: true };
+                    return { version, bookData: null, unavailable: true };
                 }
-                return { version, data: await loadBibleVersionData(version), unavailable: false };
+                return { version, bookData: await loadBibleBookData(version, bookId), unavailable: false };
             })
         );
 
         let renderedChapter = false;
-        for (const { version, data, unavailable } of responses) {
+        for (const { version, bookData, unavailable } of responses) {
             const col = document.getElementById(`col-${version}`);
             if (!col) continue;
-            if (!data) {
+            if (!bookData) {
                 const label = BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.label || version;
                 col.textContent = unavailable
                     ? `${label}只適用${BIBLE_VERSION_OPTIONS.find(option => option.id === version)?.testament === 'OT' ? '舊約' : '新約'}。`
@@ -1604,7 +1675,6 @@ async function loadBibleContent(targetVerse = null) {
                 }
             }
 
-            let bookData = data.find(item => item.id.toLowerCase() === bookId.toLowerCase());
             if (bookData && bookData.chapters[chapterIdx]) {
                 const verses = bookData.chapters[chapterIdx];
                 const fragment = document.createDocumentFragment();
@@ -3504,15 +3574,13 @@ async function processBibleLinks() {
     let anchorVerses;
     if (needsCrossVersionAnchor) {
         try {
-            const [cuvData, kjvData] = await Promise.all([
-                loadAnchorBibleData('cuv'),
-                loadAnchorBibleData('kjv')
-            ]);
             const bookId = String(currentBookId).toLowerCase();
-            const cuvChapter = cuvData.find(book => String(book.id).toLowerCase() === bookId)
-                ?.chapters?.[chapterIndex];
-            const kjvChapter = kjvData.find(book => String(book.id).toLowerCase() === bookId)
-                ?.chapters?.[chapterIndex];
+            const [cuvBook, kjvBook] = await Promise.all([
+                loadBibleBookData('cuv', bookId),
+                loadBibleBookData('kjv', bookId)
+            ]);
+            const cuvChapter = cuvBook?.chapters?.[chapterIndex];
+            const kjvChapter = kjvBook?.chapters?.[chapterIndex];
             if (Array.isArray(cuvChapter) && Array.isArray(kjvChapter)) {
                 cuvAnchorVerses = cuvChapter;
                 anchorVerses = kjvChapter;

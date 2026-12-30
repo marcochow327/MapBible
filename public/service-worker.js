@@ -115,8 +115,8 @@ const PRE_CACHED_OFFLINE_ASSETS = [
 ];
 const OFFLINE_ACCESS_ASSETS = [
   ...PRE_CACHED_OFFLINE_ASSETS,
-  '/json/ncv.json',
   '/json/bbe.json',
+  '/json/web.json',
 ];
 const PRE_CACHED_DATA = [...CORE_INSTALL_DATA];
 

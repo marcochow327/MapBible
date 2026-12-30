@@ -1,6 +1,7 @@
 {
   "name": "mapbible",
   "version": "1.0.0",
+  "license": "MIT",
   "description": "> 探索聖經世界，追蹤先祖與使徒的蹤跡。",
   "main": "index.js",
   "directories": {

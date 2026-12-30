@@ -20,20 +20,19 @@
 | `json/bbe.json` | Bible in Basic English (1949/1965) | 🟢 公有領域 | 補上來源出處標示 |
 | `json/web.json` | World English Bible | 🟢 公有領域 | 補上官方出處（ebible.org） |
 | `json/cuv.json` | 和合本（1919） | 🟢 1919 傳統版屬公有領域 | 確認未混入 1988 新標點和合本受保護標點或註釋 |
-| `json/ncv.json` | **新譯本（NCV）** | 🔴 **受版權保護**（環球聖經公會） | **高優先**：取得授權或自公開儲存庫與網站移除 |
 | `json/wlc.json` / `wlc-strongs-map.json` | Westminster Leningrad Codex + Strong's | 🟡 依資料集版本（多為 CC BY 4.0 / 公有領域） | 確認來源專案與必要署名文字 |
 | `json/ognt.json` / `ognt-strongs-map.json` | OpenGNT + Strong's | 🟡 多為 CC BY-SA 4.0 | 確認版本並在「鳴謝」加上對應 CC BY-SA 署名 |
 | `json/strongs-lexicon.json` / `translation.json` | Strong's 字典與繁中詞彙 | 🟡 依來源專案授權 | 確認來源與再散布條款 |
 
-- [ ] 依上表確認各譯本（特別是 `ncv.json` 新譯本）之合法再散布條件；若無授權應自公開儲存庫移除。
-- [ ] 確認 Google Sheets 地點、旅程、族譜、地理勢力及聖經書卷信息資料的來源與使用授權。
-- [ ] 確認地圖圖磚服務的使用條款，並於釐清所有資料權利後為專案加入根目錄 `LICENSE`。目前不應在未確認來源及權利前宣稱資料或專案採用特定授權。
+- [x] 已自公開儲存庫、建置腳本與前端譯本清單移除受版權保護之 `json/ncv.json`（新譯本），並於根目錄補上原始碼 MIT [`LICENSE`](./LICENSE)（附第三方資料／資產授權聲明）。
+- [ ] 確認 Google Sheets 地點、旅程、族譜、地理勢力及聖經書卷信息資料的來源與使用授權，以及 `wlc`／`ognt`／`strongs` 資料集之最終署名文字。
+- [ ] 確認地圖圖磚服務的使用條款。
 
 ### 架構與效能改善
 
 - [x] 清理未接線之 22 個 TypeScript 重寫死碼骨架（`src/modes/`、`src/stores/`、`src/components/*.ts` 等），保留實際執行期模組（`src/exodus/`、`ShareModal.tsx`、`GlbSpriteBaker.ts`）。
 - [x] 將 `reports/`（24 MB 截圖與審計報表）移出 Git 版控並納入 `.gitignore`，並移除建置產物 `dist/` 中未使用的 26.86 MB ONNX WASM（執行期改由 jsDelivr CDN 按需載入）。
-- [ ] 評估 3–5 MB 譯本 JSON 的下載及記憶體成本（目前安裝時預先快取已改為隨「離線存取」按需下載，詳見 [`docs/0. Optimization.md`](docs/0.%20Optimization.md)）；後續可比較伺服器壓縮與按書卷拆分，同時保留離線閱讀及版本更新行為。
+- [x] 於建置／同步階段將 6 份聖經譯本按書卷拆分為 `public/json/books/<version>/<bookId>.json`，讀經與 CUV↔KJV 錨點比對改為按單一書卷按需載入（約 60 KB／卷），同時保留完整譯本供全經搜尋、題庫與離線下載回退。
 - [ ] 地圖目前已有簡化 Natural Earth 50m/10m 離線國界底圖，但詳細道路與地名圖磚仍依賴外部 OpenStreetMap 服務。若日後需要完整街道級離線圖磚，需另行評估儲存空間、資料更新與允許離線快取的圖磚來源條款。
 
 ## 最新驗證結果
@@ -60,14 +59,15 @@ This checklist tracks only the remaining external deployment, licensing, and lon
 
 #### Content Sources and Licensing
 
-- [ ] Confirm the actual sources and redistribution terms for the CUV, NCV, KJV, and BBE JSON files.
+- [x] Removed copyrighted `json/ncv.json` (NCV) from the repository, build sync, and reader options, and added an MIT [`LICENSE`](./LICENSE) for project source code (with a third-party data/asset notice).
+- [ ] Confirm the actual sources and redistribution terms for the remaining public-domain / CC-BY translation and Strong's JSON files (see Chinese audit table above).
 - [ ] Confirm the source and usage terms for the Google Sheets location, journey, family, geo-timeline, and Bible-information datasets.
-- [ ] Confirm map-tile terms and decide whether to add a project `LICENSE`. Do not claim a particular license for the project or its content before verifying provenance and rights.
+- [ ] Confirm map-tile redistribution/offline caching terms (source code is MIT licensed under [`LICENSE`](./LICENSE); third-party datasets remain under their own licenses).
 
 #### Architecture and Performance
 
 - [ ] Decide whether to migrate the active JavaScript browser entry point to TypeScript incrementally. Existing TypeScript code passes type-checking but has not been integrated as a replacement runtime; migration should preserve map, journey, sphere, family, and Bible-reading behavior through regression tests.
-- [ ] Evaluate download and memory costs of the 3–5 MB translation JSON files (install-time precaching has already been moved to opt-in staged Offline Access download; see [`docs/0. Optimization.md`](docs/0.%20Optimization.md)). Compare server compression with splitting by book while preserving offline reading and update behavior.
+- [x] Split Bible text JSON files per book during build/sync (`public/json/books/<version>/<bookId>.json`) and load single books on demand in `src/bible.js` (`loadBibleBookData`) with full-version fallback for offline caches and whole-Bible search.
 - [ ] Simplified Natural Earth 50m/10m offline country-boundary basemaps are already bundled, while detailed road and place-label tiles still depend on the external OpenStreetMap service. Full street-level offline tiles remain an optional future evaluation covering storage, data updates, and a tile provider whose terms permit offline caching.
 
 ### Latest Validation
