@@ -9,3 +9,21 @@ directory = "netlify/functions"
 command = "npm run dev"
 targetPort = 5173
 port = 5500
+
+[[headers]]
+for = "/*"
+  [headers.values]
+  X-Content-Type-Options = "nosniff"
+  X-Frame-Options = "SAMEORIGIN"
+  Referrer-Policy = "strict-origin-when-cross-origin"
+  Permissions-Policy = "camera=(), geolocation=(), payment=()"
+
+[[headers]]
+for = "/service-worker.js"
+  [headers.values]
+  Cache-Control = "no-cache"
+
+[[headers]]
+for = "/index.html"
+  [headers.values]
+  Cache-Control = "no-cache"

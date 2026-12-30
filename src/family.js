@@ -411,8 +411,17 @@ function renderTimelineView(rows = familyDataRows) {
                 : item.kingdom?.type === 'united'
                     ? 'bg-amber-500'
                     : (item.sortYear < -2500 ? 'bg-sky-400' : item.sortYear < -1500 ? 'bg-emerald-400' : item.sortYear < -1000 ? 'bg-amber-400' : item.sortYear < -500 ? 'bg-rose-400' : 'bg-indigo-400');
+        const esc = (value) => (typeof window.escapeHTML === 'function'
+            ? window.escapeHTML(String(value ?? ''))
+            : String(value ?? '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[ch])));
         const kingdomBadge = item.kingdom
-            ? `<span class="inline-block text-xs font-bold px-2 py-0.5 rounded-full border ${item.kingdom.badgeClass}">${item.kingdom.label}</span>`
+            ? `<span class="inline-block text-xs font-bold px-2 py-0.5 rounded-full border ${esc(item.kingdom.badgeClass)}">${esc(item.kingdom.label)}</span>`
             : '';
         const cardHighlight = item.kingdom ? item.kingdom.cardClass : 'border-l-4 border-l-stone-300 bg-white';
         const hasBio = Boolean(String(item.Biography || '').trim());
@@ -420,17 +429,17 @@ function renderTimelineView(rows = familyDataRows) {
         return `
             <div class="relative pl-8 pb-5 border-l-2 border-stone-300 last:border-l-0 flex items-stretch gap-2">
                 <span class="absolute -left-[9px] top-2 w-4 h-4 rounded-full ${item.kingdom?.type === 'judah' ? 'bg-sky-600' : item.kingdom?.type === 'israel' ? 'bg-rose-600' : item.kingdom?.type === 'united' ? 'bg-amber-500' : 'bg-stone-500'} ring-4 ring-stone-50"></span>
-                <div class="w-1.5 shrink-0 rounded-full ${barColor} mt-1" style="height:${barHeight}px;" title="${age !== null ? `在世 ${age} 年` : yearText}"></div>
-                <div class="flex-1 rounded-lg border border-stone-200 shadow-sm p-3.5 ${cardHighlight}">
+                <div class="w-1.5 shrink-0 rounded-full ${barColor} mt-1" style="height:${barHeight}px;" title="${esc(age !== null ? `在世 ${age} 年` : yearText)}"></div>
+                <div class="flex-1 rounded-lg border border-stone-200 shadow-sm p-3.5 ${esc(cardHighlight)}">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
-                        <span class="text-xs font-semibold text-stone-500">${yearText}</span>
+                        <span class="text-xs font-semibold text-stone-500">${esc(yearText)}</span>
                         ${kingdomBadge}
                     </div>
                     <div class="flex items-center justify-between gap-2">
-                        <h4 class="text-base font-bold text-stone-800">${item.name}${item.en ? ` <span class="text-xs font-normal text-stone-500">${item.en}</span>` : ''}</h4>
-                        ${hasBio ? `<button type="button" class="timeline-bio-btn text-xs px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100" data-person-id="${item.personID}">📜 生平</button>` : ''}
+                        <h4 class="text-base font-bold text-stone-800">${esc(item.name)}${item.en ? ` <span class="text-xs font-normal text-stone-500">${esc(item.en)}</span>` : ''}</h4>
+                        ${hasBio ? `<button type="button" class="timeline-bio-btn text-xs px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100" data-person-id="${esc(item.personID)}">📜 生平</button>` : ''}
                     </div>
-                    ${descWithAge ? `<p class="text-xs text-stone-600 mt-1.5 leading-relaxed">${descWithAge}</p>` : ''}
+                    ${descWithAge ? `<p class="text-xs text-stone-600 mt-1.5 leading-relaxed">${esc(descWithAge)}</p>` : ''}
                 </div>
             </div>
         `;
@@ -710,6 +719,15 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
         <div class="absolute top-0 left-0 right-0 h-6 bg-stone-200/80 border-b border-stone-300 z-10 pointer-events-none"></div>
     `;
 
+    const escRow = (value) => (typeof window.escapeHTML === 'function'
+        ? window.escapeHTML(String(value ?? ''))
+        : String(value ?? '').replace(/[&<>"']/g, ch => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        }[ch])));
     const rowsHtml = placedEntries.map((item) => {
         const top = topRulerHeight + item.rowIndex * rowHeight;
         const left = leftPad + (item.start - minYear) * pxPerYear;
@@ -720,14 +738,14 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
         return `
             <div class="lifespan-row absolute left-0 right-0 flex items-center z-20" data-start="${item.start}" data-end="${item.end}" style="top:${top}px; height:${rowHeight}px;">
                 <button type="button" class="lifespan-person-name lifespan-person-trigger absolute text-[11px] font-bold text-stone-800 hover:text-amber-700 hover:underline whitespace-nowrap text-right pr-1.5 cursor-pointer bg-transparent border-0 leading-none pointer-events-auto"
-                      data-person-id="${item.personID}"
+                      data-person-id="${escRow(item.personID)}"
                       style="right:calc(100% - ${left}px);">
-                    ${item.name}
+                    ${escRow(item.name)}
                 </button>
                 <div class="lifespan-person-trigger lifespan-bar-item absolute h-3.5 rounded border shadow-sm select-none cursor-pointer pointer-events-auto ${colorCls}"
-                     data-person-id="${item.personID}"
+                     data-person-id="${escRow(item.personID)}"
                      style="left:${left}px; width:${width}px;"
-                     title="${title}">
+                     title="${escRow(title)}">
                 </div>
                 <span class="lifespan-person-age absolute text-[10px] text-stone-500 whitespace-nowrap pl-1 leading-none pointer-events-none"
                       style="left:${left + width}px;">
@@ -1111,6 +1129,16 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
             document.body.appendChild(modal);
         }
 
+        const esc = (value) => (typeof window.escapeHTML === 'function'
+            ? window.escapeHTML(String(value ?? ''))
+            : String(value ?? '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[ch])));
+
         const yearText = `${formatTimelineYear(item.start)} － ${formatTimelineYear(item.end)}`;
         const cleanDesc = item.desc
             .replace(/^(?:(?:BC|AD|主前|主後)\s*\d+\s*(?:[-–—~]?\s*(?:BC|AD|主前|主後)?\s*\d+)?\s*[|｜:：]\s*)/i, '')
@@ -1119,7 +1147,7 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
             ? `${cleanDesc}（${item.age}歲）`
             : `（${item.age}歲）`;
         const kingdomBadge = item.kingdom
-            ? `<span class="inline-block text-xs font-bold px-2 py-0.5 rounded-full border ${item.kingdom.badgeClass}">${item.kingdom.label}</span>`
+            ? `<span class="inline-block text-xs font-bold px-2 py-0.5 rounded-full border ${esc(item.kingdom.badgeClass)}">${esc(item.kingdom.label)}</span>`
             : '';
         const rawCardHighlight = item.kingdom ? item.kingdom.cardClass : 'border-l-4 border-l-stone-300';
         const cardHighlight = rawCardHighlight.replace(/\bbg-\S+/g, '').trim();
@@ -1132,23 +1160,23 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
 
         modal.className = 'fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-4 transition-opacity duration-250 ease-out opacity-0';
         modal.innerHTML = `
-            <div id="lifespanModalCard" class="w-full max-w-lg rounded-xl border border-stone-200 bg-white shadow-2xl p-4 ${cardHighlight}"
+            <div id="lifespanModalCard" class="w-full max-w-lg rounded-xl border border-stone-200 bg-white shadow-2xl p-4 ${esc(cardHighlight)}"
                  style="background-color: #ffffff; transform: translate(${dx}px, ${dy}px) scale(0.25); opacity: 0; transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out;">
                 <div class="flex items-center justify-between gap-2 mb-1">
-                    <span class="text-xs font-semibold text-stone-500">${yearText}</span>
+                    <span class="text-xs font-semibold text-stone-500">${esc(yearText)}</span>
                     <div class="flex items-center gap-2">
                         ${kingdomBadge}
                         <button type="button" id="closeLifespanPersonModal" class="text-stone-400 hover:text-stone-700 text-lg leading-none px-1">✕</button>
                     </div>
                 </div>
                 <div class="flex items-center justify-between gap-2">
-                    <h4 class="text-base font-bold text-stone-800">${item.name}${item.en ? ` <span class="text-xs font-normal text-stone-500">${item.en}</span>` : ''}</h4>
+                    <h4 class="text-base font-bold text-stone-800">${esc(item.name)}${item.en ? ` <span class="text-xs font-normal text-stone-500">${esc(item.en)}</span>` : ''}</h4>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        ${item.firstAppearanceRef ? `<button type="button" id="lifespanModalFirstRefBtn" class="text-xs px-2.5 py-1 rounded bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 cursor-pointer" title="${item.firstAppearanceRef}">📖 首次出現</button>` : ''}
+                        ${item.firstAppearanceRef ? `<button type="button" id="lifespanModalFirstRefBtn" class="text-xs px-2.5 py-1 rounded bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 cursor-pointer" title="${esc(item.firstAppearanceRef)}">📖 首次出現</button>` : ''}
                         ${item.hasBio ? `<button type="button" id="lifespanModalBioBtn" class="text-xs px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer">📜 生平</button>` : ''}
                     </div>
                 </div>
-                <p class="text-xs text-stone-600 mt-2 leading-relaxed">${descWithAge}</p>
+                <p class="text-xs text-stone-600 mt-2 leading-relaxed">${esc(descWithAge)}</p>
             </div>
         `;
 

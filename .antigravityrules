@@ -7,3 +7,7 @@ Invoke-RestMethod -Uri "http://localhost:3456/api/status" -Method Post -ContentT
 - id 固定為 "antigravity"
 - status 只能是："working"、"waiting"、"done"
 - progress 為 0~100 整數，完成時設為 100
+
+## 架構參考與防回歸規則
+- 每次修改程式碼前，**必須先閱讀根目錄的 [`architecture.md`](architecture.md)**，確認目標檔案是否為實際執行期檔案（勿誤改未接線的 TS 骨架或自動產生的 `public/src/`、`public/json/` 鏡像）、以及第 3 節「禁止回歸護欄」與第 4 節「關鍵變更紀錄」。
+- 完成架構調整、新增／刪除檔案、改變安全邊界或刻意變更既有產品行為後，**必須同步更新 `architecture.md`**（補上變更原因與護欄），並在交付前執行 `npm run typecheck`、`npm run lint`、`npm test`、`npm run build` 驗證。

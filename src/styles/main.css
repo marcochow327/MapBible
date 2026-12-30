@@ -6207,16 +6207,6 @@ ol.bible-chat-list {
     background-color: rgba(30, 64, 175, 0.08);
 }
 
-.ethnic-link {
-    color: #4b6584 !important;
-    background-color: rgba(75, 101, 132, 0.08);
-    text-decoration-style: dashed;
-}
-
-.ethnic-link:hover {
-    background-color: rgba(75, 101, 132, 0.16) !important;
-}
-
 .location-link {
     color: #0a7700 !important;        /* 紫色 - 地點 */
     background-color: rgba(107, 33, 168, 0.08);

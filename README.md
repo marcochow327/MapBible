@@ -14,7 +14,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 - **首次使用導覽**：首次進入全地圖、聖城 3D、旅程、勢力、族譜、人物生平或聖經研讀時，逐步標示該頁主要功能。每個模式各自記住完成或跳過的狀態，亦可從系統設定重看。詳見[快速入門](docs/0.%20guide.md)。
 - **聖城 3D（地圖優先首頁）**：全螢幕 Three.js 互動場景；所有裝置預設先顯示 2D 地圖，地圖啟動後延遲至瀏覽器閒置時，才透過 [`src/zion-3d-loader.js`](src/zion-3d-loader.js) 背景載入 3D，使用者也可隨時切換。以耶路撒冷經緯度與海拔比例建構，設有 10 座可點擊查看資訊的城門（9 座開放通行、金門封閉）、連續城牆、7 座可升級建築及獨立的村民招募設施；僅按需串流已解鎖的聖經人物 3D 模型。鏡頭內有已解鎖人物時至少顯示一則語錄氣泡；聚焦人物後語錄輪替更頻繁，並優先由該人物發言。支援旋轉、縮放、點擊建築或人物聚焦，以及與 2D 耶路撒冷地圖平滑切換。手機單指從畫布上方 60% 開始拖曳可向任意方向平移；從下方 40% 開始拖曳時會平移，水平滑動也會旋轉場景；雙指縮放／旋轉維持不變。
 - **我的進度與聖經小遊戲**：在讀經畫面按章勾選完成狀態；進度頁整合完成百分比、陪伴時間、最近完成書卷及近期章節。首次完成章節可領取一次性資源，並依閱讀里程碑升級聖殿、解鎖 17 位聖經人物及六座城市設施；新角色以可翻開的角色卡依序揭示。食物與活水會隨線上停留時間累積，離線最多補算 8 小時；點擊資源列可查看每小時產量。三種小遊戲、經文大綱成就、人物移動與城內對話讓閱讀進度反映在聖城中。詳細規則見[我的進度指南](docs/1.%20progress.md)。
-- **故事模式與回合制戰役**：在聖城子介面遊玩以聖經事件為背景的戰役；目前「過紅海」關卡使用手繪地圖底圖與 CSV 格線邏輯，Script／Map 工作表分別管理劇情規則及地圖結構。關卡目標可用三星任務評估。載入戰場時仍停留在故事頁，按鈕顯示「加載戰場中」。詳見[回合制戰役指南](docs/Turnbase.md)、[Script 指南](docs/1.%20Script.md)與[Map 指南](docs/1.%20Map.md)。
+- **故事模式與回合制戰役**：在聖城子介面遊玩以聖經事件為背景的戰役；目前「過紅海」關卡使用手繪地圖底圖與 CSV 格線邏輯，Script／Map 工作表分別管理劇情規則及地圖結構。關卡目標可用三星任務評估。載入戰場時仍停留在故事頁，按鈕顯示「加載戰場中」。詳見[回合制戰役指南](docs/1.%20Turnbase.md)、[Script 指南](docs/1.%20Script.md)與[Map 指南](docs/1.%20Map.md)。
 - **地圖模式**：探索聖經地點、歷史背景及經文參照；地圖底部常駐「🏰 聖城 3D」按鈕，不論目前縮放位置都可進入 3D 場景。
 - **旅程模式**：瀏覽聖經人物或事件相關路線與站點。
 - **勢力模式**：配合時間軸查看不同時期的歷史疆域。
@@ -82,9 +82,10 @@ GitHub 原始碼、譯本與參照資料
 
 #### 文件索引（依層級分類：先看 `0. directory.md` 再轉向各 `.md` 與程式碼）
 
-> AI 快速路由入口：[`docs/0. directory.md`](docs/0.%20directory.md)｜專案待辦追蹤：[`followup.md`](./followup.md)
+> AI 快速路由入口：[`architecture.md`](./architecture.md)｜[`docs/0. directory.md`](docs/0.%20directory.md)｜專案待辦追蹤：[`followup.md`](./followup.md)
 
 - **Level `0.`（全專案總覽）**
+  - [`architecture.md`](./architecture.md)：系統架構、檔案職責、防回歸護欄與關鍵變更紀錄（修改前必讀）
   - [`docs/0. directory.md`](docs/0.%20directory.md)：文件導覽總樞（任務 → `.md` → `.js` / `.json` / `.csv` / 腳本 / 測試）
   - [`docs/0. Optimization.md`](docs/0.%20Optimization.md)：效能、RAM 與 4 階段載入 SOP（[`src/app-settings.js`](src/app-settings.js)、[`src/zion-3d-loader.js`](src/zion-3d-loader.js)、[`public/service-worker.js`](public/service-worker.js)）
   - [`docs/0. reference-data-progress.md`](docs/0.%20reference-data-progress.md)：Google Sheets 參照資料與離線快照（[`scripts/sync-reference-data.js`](scripts/sync-reference-data.js)、[`src/offline-data.json`](src/offline-data.json)）
@@ -92,7 +93,7 @@ GitHub 原始碼、譯本與參照資料
 - **Level `1.`（單一子單元／頁面）**
   - [`docs/1. bible.md`](docs/1.%20bible.md)：聖經書卷與譯本（[`src/bible.js`](src/bible.js)、[`public/data/bible.csv`](public/data/bible.csv)、`json/*.json`）
   - [`docs/1. character.md`](docs/1.%20character.md)：人物傳記、3D 角色與聖城語錄氣泡（[`src/Bio.js`](src/Bio.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/reading-progress.js`](src/reading-progress.js)）
-  - [`docs/1. family.md`](docs/1.%20family.md)：耶穌家譜樹（[`src/family.js`](src/family.js)、[`public/data/family.csv`](public/data/family.csv)、[`docs/family-planning.json`](docs/family-planning.json)）
+  - [`docs/1. family.md`](docs/1.%20family.md)：耶穌家譜樹（[`src/family.js`](src/family.js)、[`public/data/family.csv`](public/data/family.csv)）
   - [`docs/1. FAQ.md`](docs/1.%20FAQ.md)：FAQ 與本機語意聊天（[`src/bible-chatbot.js`](src/bible-chatbot.js)、[`src/bible-chat-model.js`](src/bible-chat-model.js)、[`src/bible-chat-persona.js`](src/bible-chat-persona.js)、[`public/data/faq.csv`](public/data/faq.csv)）
   - [`docs/1. geo.md`](docs/1.%20geo.md)：地理勢力與時期疆界（[`src/Geo.js`](src/Geo.js)、[`public/data/geo.csv`](public/data/geo.csv)、[`public/data/geo-coordinates.csv`](public/data/geo-coordinates.csv)）
   - [`docs/1. journey.md`](docs/1.%20journey.md)：聖經旅程與路線（[`src/journey.js`](src/journey.js)、[`public/data/journeys.csv`](public/data/journeys.csv)）
@@ -100,7 +101,7 @@ GitHub 原始碼、譯本與參照資料
   - [`docs/1. progress.md`](docs/1.%20progress.md)：讀經進度、人物解鎖與小遊戲（[`src/reading-progress.js`](src/reading-progress.js)、[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/bible-minigames.js`](src/bible-minigames.js)）
   - [`docs/1. Script.md`](docs/1.%20Script.md)：戰役劇情、規則、事件、任務與線上發布（[`src/exodus/scriptLoader.ts`](src/exodus/scriptLoader.ts)、[`public/data/script.csv`](public/data/script.csv)）
   - [`docs/1. Map.md`](docs/1.%20Map.md)：戰役格線、地形、地標與底圖資產（[`src/exodus/GameCanvas.tsx`](src/exodus/GameCanvas.tsx)、[`public/data/map.csv`](public/data/map.csv)、[`public/assets/maps/exodus_hand_map.jpg`](public/assets/maps/exodus_hand_map.jpg)）
-  - [`docs/Turnbase.md`](docs/Turnbase.md)：故事模式載入流程、戰役架構、藝術底圖與格線邏輯（[`src/turnbased-game-loader.js`](src/turnbased-game-loader.js)、[`src/exodus/Campaign.tsx`](src/exodus/Campaign.tsx)）
+  - [`docs/1.%20Turnbase.md`](docs/1.%20Turnbase.md)：故事模式載入流程、戰役架構、藝術底圖與格線邏輯（[`src/turnbased-game-loader.js`](src/turnbased-game-loader.js)、[`src/exodus/Campaign.tsx`](src/exodus/Campaign.tsx)）
   - [`docs/1. terrain.md`](docs/1.%20terrain.md)：3D 錫安聖城地形與建築（[`src/zion-3d-scene.js`](src/zion-3d-scene.js)、[`src/zion-3d-loader.js`](src/zion-3d-loader.js)）
   - [`docs/1. timeline.md`](docs/1.%20timeline.md)：聖經事件時間軸（[`src/main.js`](src/main.js)、[`src/utils.js`](src/utils.js)）
 - **Level `2.`（支援功能／雲端／交接）**
@@ -164,7 +165,7 @@ MapBible is a web application that supports Bible reading with an interactive ma
 
 - **Holy City 3D (map-first landing page)**: All devices open in the 2D Map by default. After the map has been visible for a few seconds, the Three.js scene is preloaded during browser idle time via `src/zion-3d-loader.js`; users can switch to 3D anytime. Projected to Jerusalem coordinates and elevation, featuring 10 clickable gates, continuous city walls, seven upgradeable buildings, villager recruitment, and unlocked-only streaming 3D biblical figures. On touch devices, single-finger drags starting in the upper 60% pan in any direction; drags starting in the lower 40% pan, with horizontal movement also rotating the scene. Two-finger dolly/rotation is unchanged.
 - **My Progress & Bible Mini-Games**: Check off chapters in the Bible reader and track all 1,189 chapters. The progress page combines completion, companion time, the latest completed book, and recent chapters. First-time chapter rewards, chapter milestones, 17 unlockable biblical figures, six upgradeable city landmarks, capped offline food/water production, and hourly resource-rate notices connect reading to the city. Three mini-games and Scripture-outline achievements provide additional goals. See the [progress guide](docs/1.%20progress.md) for exact rules.
-- **Story Mode & Turn-Based Campaigns**: Play Bible stories from the Zion sub-interface. The current “Crossing the Red Sea” campaign uses hand-drawn map artwork with CSV-defined grid and terrain logic; Script and Map sheets manage narrative/rules and map structure separately. Mission objectives can award up to three stars. While the battlefield loads, Story Mode remains visible and the launch button reads **加載戰場中**. See the [turn-based story guide](docs/Turnbase.md), [Script guide](docs/1.%20Script.md), and [Map guide](docs/1.%20Map.md).
+- **Story Mode & Turn-Based Campaigns**: Play Bible stories from the Zion sub-interface. The current “Crossing the Red Sea” campaign uses hand-drawn map artwork with CSV-defined grid and terrain logic; Script and Map sheets manage narrative/rules and map structure separately. Mission objectives can award up to three stars. While the battlefield loads, Story Mode remains visible and the launch button reads **加載戰場中**. See the [turn-based story guide](docs/1.%20Turnbase.md), [Script guide](docs/1.%20Script.md), and [Map guide](docs/1.%20Map.md).
 - **Map mode**: Explore biblical locations, historical context, and Scripture references; a persistent **Holy City 3D** button stays at the bottom of the map, regardless of zoom.
 - **Journey mode**: Browse routes and stops associated with biblical people and events.
 - **Sphere mode**: View historical territories across periods using a timeline.
@@ -223,9 +224,10 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
 
 #### Documentation Index (By Level: Start at `0. directory.md`)
 
-> AI routing hub: [`docs/0. directory.md`](docs/0.%20directory.md) | Project follow-up backlog: [`followup.md`](./followup.md)
+> AI routing hub: [`architecture.md`](./architecture.md) | [`docs/0. directory.md`](docs/0.%20directory.md) | Project follow-up backlog: [`followup.md`](./followup.md)
 
 - **Level `0.` (Whole-Project & Architecture)**
+  - [`architecture.md`](./architecture.md): System architecture, file responsibilities, regression guardrails & change log (read before editing)
   - [`docs/0. directory.md`](docs/0.%20directory.md): Master documentation routing hub (task -> `.md` -> `.js` / `.json` / `.csv` / scripts / tests)
   - [`docs/0. Optimization.md`](docs/0.%20Optimization.md): Performance, RAM & 4-stage loading SOP ([`src/app-settings.js`](src/app-settings.js), [`src/zion-3d-loader.js`](src/zion-3d-loader.js), [`public/service-worker.js`](public/service-worker.js))
   - [`docs/0. reference-data-progress.md`](docs/0.%20reference-data-progress.md): Google Sheets reference sync & offline snapshots ([`scripts/sync-reference-data.js`](scripts/sync-reference-data.js), [`src/offline-data.json`](src/offline-data.json))
@@ -233,7 +235,7 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
 - **Level `1.` (Single Sub-Unit / Page)**
   - [`docs/1. bible.md`](docs/1.%20bible.md): Bible books & translations ([`src/bible.js`](src/bible.js), [`public/data/bible.csv`](public/data/bible.csv), `json/*.json`)
   - [`docs/1. character.md`](docs/1.%20character.md): Character bios, 3D avatars & Zion murmurs ([`src/Bio.js`](src/Bio.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/reading-progress.js`](src/reading-progress.js))
-  - [`docs/1. family.md`](docs/1.%20family.md): Genealogy & family tree ([`src/family.js`](src/family.js), [`public/data/family.csv`](public/data/family.csv), [`docs/family-planning.json`](docs/family-planning.json))
+  - [`docs/1. family.md`](docs/1.%20family.md): Genealogy & family tree ([`src/family.js`](src/family.js), [`public/data/family.csv`](public/data/family.csv))
   - [`docs/1. FAQ.md`](docs/1.%20FAQ.md): FAQ & local semantic chatbot ([`src/bible-chatbot.js`](src/bible-chatbot.js), [`src/bible-chat-model.js`](src/bible-chat-model.js), [`src/bible-chat-persona.js`](src/bible-chat-persona.js), [`public/data/faq.csv`](public/data/faq.csv))
   - [`docs/1. geo.md`](docs/1.%20geo.md): Historical geo boundaries & periods ([`src/Geo.js`](src/Geo.js), [`public/data/geo.csv`](public/data/geo.csv), [`public/data/geo-coordinates.csv`](public/data/geo-coordinates.csv))
   - [`docs/1. journey.md`](docs/1.%20journey.md): Biblical journeys & routes ([`src/journey.js`](src/journey.js), [`public/data/journeys.csv`](public/data/journeys.csv))
@@ -241,7 +243,7 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
   - [`docs/1. progress.md`](docs/1.%20progress.md): Reading progress, figure unlocks & minigames ([`src/reading-progress.js`](src/reading-progress.js), [`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/bible-minigames.js`](src/bible-minigames.js))
   - [`docs/1. Script.md`](docs/1.%20Script.md): Campaign scripts, rules, events, objectives & online publishing ([`src/exodus/scriptLoader.ts`](src/exodus/scriptLoader.ts), [`public/data/script.csv`](public/data/script.csv))
   - [`docs/1. Map.md`](docs/1.%20Map.md): Campaign grid, terrain, landmarks & background artwork ([`src/exodus/GameCanvas.tsx`](src/exodus/GameCanvas.tsx), [`public/data/map.csv`](public/data/map.csv), [`public/assets/maps/exodus_hand_map.jpg`](public/assets/maps/exodus_hand_map.jpg))
-  - [`docs/Turnbase.md`](docs/Turnbase.md): Story Mode loading, campaign architecture, artwork and grid logic ([`src/turnbased-game-loader.js`](src/turnbased-game-loader.js), [`src/exodus/Campaign.tsx`](src/exodus/Campaign.tsx))
+  - [`docs/1.%20Turnbase.md`](docs/1.%20Turnbase.md): Story Mode loading, campaign architecture, artwork and grid logic ([`src/turnbased-game-loader.js`](src/turnbased-game-loader.js), [`src/exodus/Campaign.tsx`](src/exodus/Campaign.tsx))
   - [`docs/1. terrain.md`](docs/1.%20terrain.md): Zion 3D terrain & architecture ([`src/zion-3d-scene.js`](src/zion-3d-scene.js), [`src/zion-3d-loader.js`](src/zion-3d-loader.js))
   - [`docs/1. timeline.md`](docs/1.%20timeline.md): Biblical events timeline ([`src/main.js`](src/main.js), [`src/utils.js`](src/utils.js))
 - **Level `2.` (Supporting Features, Services & Handoff)**
