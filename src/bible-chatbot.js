@@ -1337,18 +1337,67 @@ async function maybePublishBibleChatFaq(share, question, result) {
     }
 }
 
-function appendFormattedInlineText(container, text) {
-    const parts = String(text).split(/(\*\*[^*]+\*\*)/g);
-    for (const part of parts) {
-        if (!part) continue;
-        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-            const strong = document.createElement('strong');
-            strong.textContent = part.slice(2, -2);
-            container.appendChild(strong);
+function splitMarkdownTableRow(line) {
+    let row = String(line || '').trim();
+    if (!row.includes('|')) return null;
+    if (row.startsWith('|')) row = row.slice(1);
+    if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1);
+
+    const cells = [];
+    let cell = '';
+    for (let index = 0; index < row.length; index += 1) {
+        if (row[index] === '\\' && row[index + 1] === '|') {
+            cell += '|';
+            index += 1;
+        } else if (row[index] === '|') {
+            cells.push(cell.trim());
+            cell = '';
         } else {
-            container.appendChild(document.createTextNode(part));
+            cell += row[index];
         }
     }
+    cells.push(cell.trim());
+    return cells.length > 1 ? cells : null;
+}
+
+function isMarkdownTableDivider(cells) {
+    return Array.isArray(cells) && cells.every(cell => /^:?-{3,}:?$/.test(cell));
+}
+
+function appendMarkdownTable(container, rows, appendCellContent) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'bible-chat-table-wrap';
+    const table = document.createElement('table');
+    table.className = 'bible-chat-table';
+    const head = document.createElement('thead');
+    const headRow = document.createElement('tr');
+
+    rows[0].forEach(text => {
+        const cell = document.createElement('th');
+        cell.setAttribute('scope', 'col');
+        appendCellContent(cell, text);
+        headRow.appendChild(cell);
+    });
+    head.appendChild(headRow);
+    table.appendChild(head);
+
+    if (rows.length > 1) {
+        const body = document.createElement('tbody');
+        rows.slice(1).forEach(row => {
+            const tableRow = document.createElement('tr');
+            row.forEach(text => {
+                const cell = document.createElement('td');
+                appendCellContent(cell, text);
+                tableRow.appendChild(cell);
+            });
+            body.appendChild(tableRow);
+        });
+        table.appendChild(body);
+    }
+
+    wrapper.appendChild(table);
+    container.appendChild(wrapper);
+    return wrapper;
 }
 
 function appendFormattedAssistantMessage(container, text) {
@@ -1364,10 +1413,43 @@ function appendFormattedAssistantMessage(container, text) {
         }
     };
 
-    for (const rawLine of lines) {
+    for (let index = 0; index < lines.length; index += 1) {
+        const rawLine = lines[index];
         const line = rawLine.trim();
         if (!line) {
             flushList();
+            continue;
+        }
+
+        const headerCells = splitMarkdownTableRow(line);
+        const dividerCells = index + 1 < lines.length
+            ? splitMarkdownTableRow(lines[index + 1])
+            : null;
+        if (headerCells &&
+            dividerCells?.length === headerCells.length &&
+            isMarkdownTableDivider(dividerCells)) {
+            flushList();
+            const rows = [headerCells];
+            let nextIndex = index + 2;
+            while (nextIndex < lines.length) {
+                const row = splitMarkdownTableRow(lines[nextIndex]);
+                if (!row || row.length !== headerCells.length) break;
+                rows.push(row);
+                nextIndex += 1;
+            }
+            appendMarkdownTable(container, rows, (cell, cellText) => {
+                appendFormattedAiLine(cell, cellText, 0);
+            });
+            index = nextIndex - 1;
+            continue;
+        }
+
+        const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
+        if (headingMatch) {
+            flushList();
+            const heading = document.createElement(`h${headingMatch[1].length}`);
+            appendFormattedAiLine(heading, headingMatch[2], 0);
+            container.appendChild(heading);
             continue;
         }
 
@@ -1384,12 +1466,12 @@ function appendFormattedAssistantMessage(container, text) {
                 currentListTag = tag;
             }
             const li = document.createElement('li');
-            appendFormattedInlineText(li, content);
+            appendFormattedAiLine(li, content, 0);
             currentList.appendChild(li);
         } else {
             flushList();
             const p = document.createElement('p');
-            appendFormattedInlineText(p, line);
+            appendFormattedAiLine(p, line, 0);
             container.appendChild(p);
         }
     }
@@ -1567,6 +1649,8 @@ function appendChatMessage(role, text, referenceAction = null, options = {}) {
         for (const child of message.children || []) {
             if (child.tagName === 'P' || child.tagName === 'p') {
                 segments.push(child);
+            } else if (/^h[1-6]$/i.test(child.tagName || '')) {
+                segments.push(child);
             } else if (child.children) {
                 segments.push(...child.children);
             }
@@ -1657,24 +1741,46 @@ function findFirstChatVerseReference(text) {
     let firstMatch = null;
     for (const [candidate, canonicalBook] of getChatBibleBookCandidates()) {
         const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const englishBoundary = /^[a-z0-9]/i.test(candidate);
+        const prefix = englishBoundary ? '(^|[^a-z0-9])' : '';
+        const suffix = englishBoundary ? '(?![a-z0-9])' : '';
         const match = new RegExp(
-            `${escaped}\\s*(?:(\\d{1,3})\\s*[:：]\\s*(\\d{1,3})(?:\\s*[-–—]\\s*\\d{1,3})?|第\\s*(\\d{1,3})\\s*章(?:\\s*第?\\s*(\\d{1,3})\\s*節)?)`,
+            `${prefix}${escaped}(?:\\s*(?:(\\d{1,3})\\s*[:：]\\s*(\\d{1,3})(?:\\s*[-–—]\\s*\\d{1,3})?|第\\s*(\\d{1,3})\\s*章(?:\\s*第?\\s*(\\d{1,3})\\s*節)?))?${suffix}`,
             'i'
         ).exec(text);
-        if (match && (!firstMatch || match.index < firstMatch.index)) {
-            const chapter = Number(match[1] || match[3]);
-            const verse = Number(match[2] || match[4] || 1);
+        const prefixLength = match && englishBoundary ? match[1].length : 0;
+        const index = match ? match.index + prefixLength : -1;
+        if (match && (!firstMatch || index < firstMatch.index)) {
+            const chapter = Number(match[englishBoundary ? 2 : 1] || match[englishBoundary ? 4 : 3] || 1);
+            const verse = Number(match[englishBoundary ? 3 : 2] || match[englishBoundary ? 5 : 4] || 1);
             firstMatch = {
                 book: canonicalBook,
                 chapter,
                 verse,
-                raw: match[0],
-                index: match.index,
-                end: match.index + match[0].length
+                raw: match[0].slice(prefixLength),
+                index,
+                end: index + match[0].length - prefixLength
             };
         }
     }
     return firstMatch;
+}
+
+function findChatVerseReferences(text) {
+    const content = String(text || '');
+    const references = [];
+    let offset = 0;
+    while (offset < content.length) {
+        const reference = findFirstChatVerseReference(content.slice(offset));
+        if (!reference) break;
+        references.push({
+            ...reference,
+            index: reference.index + offset,
+            end: reference.end + offset
+        });
+        offset += reference.end;
+    }
+    return references;
 }
 
 function isDirectChatBibleReference(input, reference) {
@@ -1959,68 +2065,73 @@ async function requestBibleChatAnswer(question, summaryResults) {
     }
 }
 
-function appendChatTextWithVerseLink(parent, text, segmentStart, reference) {
-    if (!reference || reference.index < segmentStart || reference.end > segmentStart + text.length) {
-        parent.appendChild(document.createTextNode(text));
-        return;
+function appendChatTextWithVerseLinks(parent, text, segmentStart, references) {
+    let position = 0;
+    for (const reference of references) {
+        const start = reference.index - segmentStart;
+        const end = reference.end - segmentStart;
+        if (start < position || start < 0 || end > text.length) continue;
+        if (start > position) {
+            parent.appendChild(document.createTextNode(text.slice(position, start)));
+        }
+
+        const link = document.createElement('a');
+        link.className = 'bible-chat-inline-reference';
+        link.href = '#bible-reader';
+        link.textContent = reference.raw;
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            closeChatPanelForLink();
+            return openChatBibleReference(reference, false);
+        });
+        parent.appendChild(link);
+        position = end;
     }
-
-    const referenceStart = reference.index - segmentStart;
-    const referenceEnd = reference.end - segmentStart;
-    if (referenceStart > 0) {
-        parent.appendChild(document.createTextNode(text.slice(0, referenceStart)));
-    }
-
-    const link = document.createElement('a');
-    link.className = 'bible-chat-inline-reference';
-    link.href = '#bible-reader';
-    link.textContent = reference.raw;
-    link.addEventListener('click', event => {
-        event.preventDefault();
-        closeChatPanelForLink();
-        return openChatBibleReference(reference, false);
-    });
-    parent.appendChild(link);
-
-    if (referenceEnd < text.length) {
-        parent.appendChild(document.createTextNode(text.slice(referenceEnd)));
+    if (position < text.length) {
+        parent.appendChild(document.createTextNode(text.slice(position)));
     }
 }
 
-function appendFormattedAiLine(container, lineText, baseOffset, reference) {
+function appendFormattedAiLine(container, lineText, baseOffset) {
+    const references = findChatVerseReferences(lineText).map(reference => ({
+        ...reference,
+        index: reference.index + baseOffset,
+        end: reference.end + baseOffset
+    }));
     const boldPattern = /\*\*([\s\S]+?)\*\*/g;
     let position = 0;
     let match;
 
     while ((match = boldPattern.exec(lineText))) {
-        appendChatTextWithVerseLink(
+        appendChatTextWithVerseLinks(
             container,
             lineText.slice(position, match.index),
             baseOffset + position,
-            reference
+            references
         );
         const bold = document.createElement('strong');
-        appendChatTextWithVerseLink(bold, match[1], baseOffset + match.index + 2, reference);
+        appendChatTextWithVerseLinks(
+            bold,
+            match[1],
+            baseOffset + match.index + 2,
+            references
+        );
         container.appendChild(bold);
         position = match.index + match[0].length;
     }
 
-    appendChatTextWithVerseLink(container, lineText.slice(position), baseOffset + position, reference);
+    appendChatTextWithVerseLinks(
+        container,
+        lineText.slice(position),
+        baseOffset + position,
+        references
+    );
 }
 
 function appendFormattedAiChatMessage(text, options = {}) {
     const messages = document.getElementById('bibleChatMessages');
     const message = document.createElement('div');
     message.className = 'bible-chat-message assistant';
-    const makeLineReference = (segmentText, startOffset) => {
-        const ref = findFirstChatVerseReference(segmentText);
-        if (!ref) return null;
-        return {
-            ...ref,
-            index: ref.index + startOffset,
-            end: ref.end + startOffset
-        };
-    };
     const lines = String(text || '').split(/\r?\n/);
     const segments = [];
     let currentList = null;
@@ -2035,11 +2146,52 @@ function appendFormattedAiChatMessage(text, options = {}) {
         }
     };
 
-    for (const rawLine of lines) {
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+        const rawLine = lines[lineIndex];
         const line = rawLine.trim();
         const leadingSpaces = rawLine.length - rawLine.trimStart().length;
         if (!line) {
             flushList();
+            offset += rawLine.length + 1;
+            continue;
+        }
+
+        const headerCells = splitMarkdownTableRow(line);
+        const dividerCells = lineIndex + 1 < lines.length
+            ? splitMarkdownTableRow(lines[lineIndex + 1])
+            : null;
+        if (headerCells &&
+            dividerCells?.length === headerCells.length &&
+            isMarkdownTableDivider(dividerCells)) {
+            flushList();
+            const rows = [headerCells];
+            let nextIndex = lineIndex + 2;
+            while (nextIndex < lines.length) {
+                const row = splitMarkdownTableRow(lines[nextIndex]);
+                if (!row || row.length !== headerCells.length) break;
+                rows.push(row);
+                nextIndex += 1;
+            }
+            const table = appendMarkdownTable(message, rows, (cell, cellText) => {
+                appendFormattedAiLine(cell, cellText, 0);
+            });
+            segments.push(table);
+            for (let consumed = lineIndex; consumed < nextIndex; consumed += 1) {
+                offset += lines[consumed].length + 1;
+            }
+            lineIndex = nextIndex - 1;
+            continue;
+        }
+
+        const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
+        if (headingMatch) {
+            flushList();
+            const heading = document.createElement(`h${headingMatch[1].length}`);
+            const headingText = headingMatch[2];
+            const headingOffset = offset + leadingSpaces + headingMatch[1].length + 1;
+            appendFormattedAiLine(heading, headingText, headingOffset);
+            message.appendChild(heading);
+            segments.push(heading);
             offset += rawLine.length + 1;
             continue;
         }
@@ -2059,14 +2211,14 @@ function appendFormattedAiChatMessage(text, options = {}) {
             }
             const li = document.createElement('li');
             const lineStartOffset = offset + leadingSpaces + prefixLen;
-            appendFormattedAiLine(li, content, lineStartOffset, makeLineReference(content, lineStartOffset));
+            appendFormattedAiLine(li, content, lineStartOffset);
             currentList.appendChild(li);
             segments.push(li);
         } else {
             flushList();
             const p = document.createElement('p');
             const lineStartOffset = offset + leadingSpaces;
-            appendFormattedAiLine(p, line, lineStartOffset, makeLineReference(line, lineStartOffset));
+            appendFormattedAiLine(p, line, lineStartOffset);
             message.appendChild(p);
             segments.push(p);
         }
@@ -2197,6 +2349,7 @@ async function respondToChatQuestion(input, removeTyping) {
         return;
     }
 
+    void preloadChatReferenceData();
     let summaryResults = [];
     let summaryAvailable = true;
     try {
@@ -2221,7 +2374,6 @@ function setChatPanelOpen(isOpen) {
     toggle.setAttribute('aria-expanded', String(isOpen));
     toggle.setAttribute('aria-label', isOpen ? '關閉聖經小幫手' : '開啟聖經小幫手');
     if (isOpen) {
-        void preloadChatReferenceData();
         if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
             window.dispatchEvent(new CustomEvent('mapbible:chat-opened'));
         }
@@ -2626,16 +2778,7 @@ function initializeBibleChatbot() {
     }, { passive: true });
 }
 
-const INFERWAY_MODEL_KEY = 'mapbible_inferway_model';
-const INFERWAY_MODELS = [
-    { id: 'qwen/qwen4-35b-a3b', label: 'Qwen4 35B A3B' },
-    { id: 'deepseek/deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash' },
-];
-
-function getSelectedInferwayModel() {
-    const saved = localStorage.getItem(INFERWAY_MODEL_KEY);
-    return INFERWAY_MODELS.some(m => m.id === saved) ? saved : INFERWAY_MODELS[0].id;
-}
+const INFERWAY_MODEL = 'qwen/qwen4-35b-a3b-uncensored';
 
 async function callInferwayChat(question) {
     const cleanQuestion = String(question || '').trim().slice(0, 1000);
@@ -2645,36 +2788,26 @@ async function callInferwayChat(question) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                model: getSelectedInferwayModel(),
+                model: INFERWAY_MODEL,
                 question: cleanQuestion,
             }),
         });
-        if (!res.ok) return null;
+        if (!res.ok) {
+            const details = await res.json().catch(() => null);
+            console.warn('Inferway chat request failed.', {
+                status: res.status,
+                upstreamStatus: details?.upstreamStatus
+            });
+            return null;
+        }
         const data = await res.json();
         return data?.reply || null;
-    } catch {
+    } catch (error) {
+        console.warn('Inferway chat request failed.', error instanceof Error ? error.name : 'UnknownError');
         return null;
     }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
     initializeBibleChatbot();
-    const header = document.querySelector('#bibleChatPanel .bible-chat-header');
-    if (header && !document.getElementById('inferwayModelSelect')) {
-        const select = document.createElement('select');
-        select.id = 'inferwayModelSelect';
-        select.className = 'bible-chat-model-select';
-        select.setAttribute('aria-label', '選擇 AI 模型');
-        INFERWAY_MODELS.forEach(m => {
-            const opt = document.createElement('option');
-            opt.value = m.id;
-            opt.textContent = m.label;
-            select.appendChild(opt);
-        });
-        select.value = getSelectedInferwayModel();
-        select.addEventListener('change', () => {
-            localStorage.setItem(INFERWAY_MODEL_KEY, select.value);
-        });
-        header.appendChild(select);
-    }
 });

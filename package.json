@@ -68,6 +68,7 @@
     "firebase": "^13.4.0",
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^1.5.3",
+    "opencc-js": "^1.4.2",
     "papaparse": "^5.7.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

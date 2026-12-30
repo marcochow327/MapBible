@@ -1,24 +1,59 @@
 import { timingSafeEqual } from 'node:crypto';
 
-const DEFAULT_MODEL = 'qwen/qwen4-35b-a3b';
-const ALLOWED_MODELS = new Set([
-  'qwen/qwen4-35b-a3b',
-  'deepseek/deepseek-v4.1-flash-1017',
-]);
+const DEFAULT_MODEL = 'qwen/qwen4-35b-a3b-uncensored';
+const ALLOWED_MODELS = new Set([DEFAULT_MODEL]);
 
 const SYSTEM_PROMPT =
-  '你是「聖經地理全集」的繁體中文聖經小幫手。請以準確、簡潔、溫和的繁體中文回答聖經經文、人物、地理與歷史背景問題，必要時附上經卷章節出處。';
+  '你是「聖經地理全集」的繁體中文聖經小幫手。請以準確、簡潔、溫和的臺灣繁體中文回答聖經經文、人物、地理與歷史背景問題，禁止使用簡體字或中國大陸用語，必要時附上經卷章節出處。預設回答不得超過 100 字（含標點），先給直接答案，最多補充 3 個重點；只有使用者明確要求完整名單、詳細說明或表格時才可超過 100 字，且不可遺漏要求的內容。使用 Markdown 表格時，必須輸出完整的表頭、分隔列及所有資料列。';
 
 const MAX_BODY_BYTES = 8_192;
 const MAX_MESSAGES = 6;
 const MAX_MESSAGE_CHARS = 1_000;
 const MAX_TOTAL_CHARS = 3_000;
+const MAX_CONCISE_COMPLETION_TOKENS = 320;
+const MAX_COMPLETION_TOKENS = 1_400;
+const MAX_CONCISE_REPLY_CHARS = 100;
 const UPSTREAM_TIMEOUT_MS = 20_000;
 const DEFAULT_RATE_LIMIT_MAX = 12;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_RATE_LIMIT_BUCKETS = 1_000;
 
 const rateLimitBuckets = new Map();
+let traditionalChineseConverterPromise;
+
+async function convertToTraditionalChinese(text) {
+  if (!traditionalChineseConverterPromise) {
+    traditionalChineseConverterPromise = import('opencc-js')
+      .then(({ default: OpenCC }) => OpenCC.Converter({ from: 'cn', to: 'twp' }))
+      .catch((error) => {
+        traditionalChineseConverterPromise = null;
+        throw error;
+      });
+  }
+  const convert = await traditionalChineseConverterPromise;
+  return convert(text);
+}
+
+function allowsExtendedReply(messages) {
+  const lastUserMessage = [...messages].reverse().find((message) => message.role === 'user');
+  return /列出|名單|清單|完整|詳細|詳盡|所有|全部|逐項|逐一|表格|比較表|\blist\b|\ball\b|\bevery\b|\bcomplete\b|\bfull\b|\bdetailed\b|\btable\b|\bcompare\b/i.test(
+    lastUserMessage?.content || ''
+  );
+}
+
+function limitReplyLength(reply, maxChars = MAX_CONCISE_REPLY_CHARS) {
+  const characters = Array.from(String(reply || '').trim());
+  if (characters.length <= maxChars) return characters.join('');
+
+  const prefix = characters.slice(0, maxChars).join('');
+  const sentenceEnd = Math.max(
+    ...['。', '！', '？', '!', '?'].map((punctuation) => prefix.lastIndexOf(punctuation))
+  );
+  if (sentenceEnd >= Math.floor(maxChars * 0.6)) {
+    return Array.from(prefix).slice(0, sentenceEnd + 1).join('').trimEnd();
+  }
+  return `${characters.slice(0, maxChars - 1).join('').trimEnd()}…`;
+}
 
 export function resetRateLimitForTests() {
   rateLimitBuckets.clear();
@@ -272,6 +307,7 @@ export default async (request) => {
     return jsonResponse(400, { error: normalized.error });
   }
 
+  const allowExtendedReply = allowsExtendedReply(normalized.messages);
   const model = ALLOWED_MODELS.has(body?.model) ? body.model : DEFAULT_MODEL;
 
   try {
@@ -285,7 +321,7 @@ export default async (request) => {
         model,
         messages: normalized.messages,
         temperature: 0.4,
-        max_tokens: 700,
+        max_tokens: allowExtendedReply ? MAX_COMPLETION_TOKENS : MAX_CONCISE_COMPLETION_TOKENS,
       }),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
@@ -293,13 +329,22 @@ export default async (request) => {
     if (!upstream.ok) {
       return jsonResponse(upstream.status >= 500 ? 502 : upstream.status, {
         error: 'Upstream chat service unavailable',
+        upstreamStatus: upstream.status,
       });
     }
     const reply = typeof data?.choices?.[0]?.message?.content === 'string'
       ? data.choices[0].message.content.trim()
       : '';
-    return jsonResponse(200, { reply, model });
-  } catch {
+    const traditionalReply = reply ? await convertToTraditionalChinese(reply) : '';
+    return jsonResponse(200, {
+      reply: allowExtendedReply ? traditionalReply : limitReplyLength(traditionalReply),
+      model,
+    });
+  } catch (error) {
+    console.error('Inferway upstream request failed', {
+      model,
+      error: error instanceof Error ? error.name : 'UnknownError',
+    });
     return jsonResponse(502, { error: 'Upstream chat request failed' });
   }
 };

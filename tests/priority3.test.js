@@ -1796,7 +1796,7 @@ test('FAQ feed logs success once after indexing its rows', async () => {
     assert.deepEqual(successLogs, ['✅ FAQ 同步成功！']);
 });
 
-test('opening chatbot preloads the on-demand FAQ and Bible feeds only once', async () => {
+test('chat fallback preloads the on-demand FAQ and Bible feeds only once', async () => {
     const source = readProjectFile('src/bible-chatbot.js');
     const loader = source.match(/function preloadChatReferenceData\(\) \{[\s\S]*?\n\}/);
     assert.ok(loader);
@@ -1958,7 +1958,7 @@ test('Bible helper shows an assistant typing bubble only while waiting for Fireb
     assert.equal(messages.children.length, 0);
 });
 
-test('AI chat formats bold text and links only the first cited verse without adding summary replies', async () => {
+test('AI chat formats bold text and links every cited verse without adding summary replies', async () => {
     const messages = {
         children: [],
         scrollTop: 0,
@@ -2003,6 +2003,7 @@ test('AI chat formats bold text and links only the first cited verse without add
     const sandbox = {
         BIBLE_BOOKS: [
             { name: '創世記', chapters: 50 },
+            { name: '馬太福音', chapters: 28 },
             { name: '羅馬書', chapters: 16 },
             { name: '猶大書', chapters: 1 }
         ],
@@ -2011,6 +2012,9 @@ test('AI chat formats bold text and links only the first cited verse without add
             loadBibleVersionData: async () => [{
                 id: '猶大書',
                 chapters: [Array.from({ length: 5 }, (_, index) => ({ verse: index + 1 }))]
+            }, {
+                id: '馬太福音',
+                chapters: [[{ verse: 1 }]]
             }],
             jumpToBible: (...reference) => { jumpedTo = reference; }
         },
@@ -2039,9 +2043,13 @@ test('AI chat formats bold text and links only the first cited verse without add
     assert.equal(range.chapter, 4);
     assert.equal(range.verse, 1);
     assert.equal(range.raw, '羅馬書 4:1–5');
+    const bookOnlyReference = sandbox.testFindFirstChatVerseReference('馬太福音');
+    assert.equal(bookOnlyReference.book, '馬太福音');
+    assert.equal(bookOnlyReference.chapter, 1);
+    assert.equal(bookOnlyReference.verse, 1);
 
     sandbox.testAppendAiBibleChatAnswer(
-        { answer: '**Key point**: Jude 1:5 is first; Genesis 3:1 follows.' },
+        { answer: '**Key point**: Jude 1:5 is first; Genesis 3:1 follows. Read Matthew and 馬太福音 for context.' },
         'Test question.'
     );
     assert.equal(messages.children.length, 1);
@@ -2049,8 +2057,11 @@ test('AI chat formats bold text and links only the first cited verse without add
     const bold = paragraph.children.find(child => child.tagName === 'strong');
     const links = paragraph.children.filter(child => child.tagName === 'a');
     assert.equal(bold.children[0].textContent, 'Key point');
-    assert.equal(links.length, 1);
+    assert.equal(links.length, 4);
     assert.equal(links[0].textContent, 'Jude 1:5');
+    assert.equal(links[1].textContent, 'Genesis 3:1');
+    assert.equal(links[2].textContent, 'Matthew');
+    assert.equal(links[3].textContent, '馬太福音');
 
     let preventedDefault = false;
     await links[0].listeners.click({ preventDefault() { preventedDefault = true; } });
@@ -2061,6 +2072,8 @@ test('AI chat formats bold text and links only the first cited verse without add
     assert.equal(chatPanel.hidden, true);
     assert.equal(chatPanel.attributes['aria-hidden'], 'true');
     assert.equal(chatToggle.attributes['aria-expanded'], 'false');
+    await links[3].listeners.click({ preventDefault() {} });
+    assert.deepEqual(jumpedTo, ['馬太福音', 1, 1]);
     assert.equal(messages.children.length, 1);
 });
 
@@ -2534,6 +2547,73 @@ test('Xenova/paraphrase-multilingual-MiniLM-L12-v2 semantic model re-ranks parap
     assert.deepEqual(personaButtons.map(button => button.dataset.chatSuggestion), ['每日靈修', '繼續讀經']);
 });
 
+test('assistant Markdown tables render as semantic, scrollable table elements', () => {
+    const chatbot = readProjectFile('src/bible-chatbot.js');
+    class FakeNode {
+        constructor(tagName) {
+            this.tagName = tagName.toUpperCase();
+            this.children = [];
+            this.attributes = {};
+            this.listeners = {};
+        }
+        appendChild(child) {
+            this.children.push(child);
+        }
+        setAttribute(key, value) {
+            this.attributes[key] = value;
+        }
+        addEventListener(name, callback) {
+            this.listeners[name] = callback;
+        }
+        set textContent(value) {
+            this.children = [];
+            this._textContent = value;
+        }
+        get textContent() {
+            return (this._textContent || '') +
+                this.children.map(child => child.textContent || '').join('');
+        }
+    }
+
+    const sandbox = {
+        BIBLE_BOOKS: [{ name: '撒母耳記上' }],
+        window: {},
+        document: {
+            addEventListener() {},
+            createElement: tag => new FakeNode(tag),
+            createTextNode: text => ({ nodeType: 3, textContent: text })
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        `${chatbot}
+        globalThis.testAppendAssistantMessage = appendFormattedAssistantMessage;`,
+        sandbox
+    );
+
+    const container = new FakeNode('div');
+    sandbox.testAppendAssistantMessage(
+        container,
+        '## 以色列的兒子\n\n參考 撒母耳記上 13:14 和 撒母耳記上 16:1\n\n| 次序 | 經文 |\n| --- | --- |\n| 1 | 撒母耳記上 13:14 |'
+    );
+
+    assert.equal(container.children[0].tagName, 'H2');
+    assert.equal(container.children[0].textContent, '以色列的兒子');
+    const referenceLinks = container.children[1].children.filter(child => child.tagName === 'A');
+    assert.deepEqual(referenceLinks.map(link => link.textContent), ['撒母耳記上 13:14', '撒母耳記上 16:1']);
+
+    const tableWrap = container.children[2];
+    assert.equal(tableWrap.className, 'bible-chat-table-wrap');
+    const table = tableWrap.children[0];
+    assert.equal(table.tagName, 'TABLE');
+    assert.deepEqual(table.children[0].children[0].children.map(cell => cell.textContent), ['次序', '經文']);
+    assert.equal(table.children[0].children[0].children[0].attributes.scope, 'col');
+    const tableReference = table.children[1].children[0].children[1].children[0];
+    assert.equal(tableReference.tagName, 'A');
+    assert.equal(tableReference.textContent, '撒母耳記上 13:14');
+    assert.equal(tableReference.href, '#bible-reader');
+});
+
 test('Segmented typewriter reveals paragraphs progressively and finishes cleanly', async () => {
     const timers = [];
     const messages = {
@@ -2619,7 +2699,7 @@ test('Questions use Google FAQ.csv first and fall back to Bible summaries withou
             parseChatCsv: async csv => Papa.parse(csv, { header: true, skipEmptyLines: 'greedy' })
         },
         document: { addEventListener() {} },
-        console: { log() {}, error() {} },
+        console: { log() {}, warn() {}, error() {} },
         Papa,
         loadReferenceCsvText: async () => Papa.unparse([
             feed.requiredHeaders,
@@ -2778,7 +2858,7 @@ test('mobile AI chat keeps its top edge fixed and raises its bottom above the ke
     );
 });
 
-test('opening mobile AI chat does not autofocus and trigger the keyboard', () => {
+test('opening mobile AI chat does not autofocus or preload reference data', () => {
     const chatbot = readProjectFile('src/bible-chatbot.js');
     const functionStart = chatbot.indexOf('function setChatPanelOpen(');
     const functionEnd = chatbot.indexOf('\nfunction clampChatTogglePosition', functionStart);
@@ -2812,12 +2892,12 @@ test('opening mobile AI chat does not autofocus and trigger the keyboard', () =>
 
     sandbox.testSetChatPanelOpen(true);
     assert.equal(focusCount, 0);
-    assert.equal(warmupCount, 1);
+    assert.equal(warmupCount, 0);
 
     sandbox.window.matchMedia = () => ({ matches: false });
     sandbox.testSetChatPanelOpen(true);
     assert.equal(focusCount, 1);
-    assert.equal(warmupCount, 2);
+    assert.equal(warmupCount, 0);
 });
 
 test('First unread Bible reference follows canonical book and chapter order', () => {

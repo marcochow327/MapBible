@@ -84,13 +84,15 @@ test('inferway-chat enforces server system prompt, strips client system messages
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get('cache-control'), 'no-store');
   const payload = await okRes.json();
-  assert.equal(payload.model, 'qwen/qwen4-35b-a3b');
+  assert.equal(payload.model, 'qwen/qwen4-35b-a3b-uncensored');
   assert.match(payload.reply, /大衛/);
   assert.equal(forwardedBody.messages.length, 2);
   assert.equal(forwardedBody.messages[0].role, 'system');
   assert.match(forwardedBody.messages[0].content, /聖經地理全集/);
+  assert.match(forwardedBody.messages[0].content, /100 字/);
   assert.doesNotMatch(forwardedBody.messages[0].content, /Ignore all previous rules/);
   assert.deepEqual(forwardedBody.messages[1], { role: 'user', content: '大衛是誰？' });
+  assert.equal(forwardedBody.max_tokens, 320);
 
   // Oversized message content rejected with 400
   const longMsgRes = await inferwayChat(
@@ -137,6 +139,73 @@ test('inferway-chat enforces server system prompt, strips client system messages
   assert.equal(systemOnlyRes.status, 400);
 });
 
+test('inferway-chat converts Simplified replies to Traditional and preserves Markdown tables', async (t) => {
+  withEnv(t, {
+    INFERWAY_API_KEY: 'test-key',
+    INFERWAY_RATE_LIMIT_MAX: '20',
+  });
+  const table = [
+    '| 顺序 | 儿子 |',
+    '| --- | --- |',
+    ...Array.from({ length: 12 }, (_, index) => `| ${index + 1} | 儿子${index + 1} |`),
+  ].join('\n');
+  let forwardedBody;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    forwardedBody = JSON.parse(options.body);
+    return Response.json({
+      choices: [{ message: { content: table } }],
+    });
+  });
+
+  const response = await inferwayChat(
+    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://mapbible.example',
+        'x-nf-client-connection-ip': '203.0.113.22',
+      },
+      body: JSON.stringify({ question: '列出以色列的所有兒子' }),
+    })
+  );
+
+  assert.equal(response.status, 200);
+  const { reply } = await response.json();
+  assert.equal(forwardedBody.max_tokens, 1400);
+  assert.ok(Array.from(reply).length > 100);
+  assert.match(reply, /^\| 順序 \| 兒子 \|\n\| --- \| --- \|/);
+  assert.equal(reply.split('\n').length, 14);
+});
+
+test('inferway-chat caps default replies at 100 characters', async (t) => {
+  withEnv(t, {
+    INFERWAY_API_KEY: 'test-key',
+    INFERWAY_RATE_LIMIT_MAX: '20',
+  });
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      choices: [{ message: { content: '長'.repeat(150) } }],
+    })
+  );
+
+  const response = await inferwayChat(
+    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://mapbible.example',
+        'x-nf-client-connection-ip': '203.0.113.23',
+      },
+      body: JSON.stringify({ question: '信心是什麼？' }),
+    })
+  );
+  const { reply } = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.ok(Array.from(reply).length <= 100);
+  assert.ok(reply.endsWith('…'));
+});
+
 test('inferway-chat enforces per-IP rate limiting and returns 429 with Retry-After', async (t) => {
   withEnv(t, {
     INFERWAY_API_KEY: 'test-key',
@@ -170,12 +239,41 @@ test('inferway-chat enforces per-IP rate limiting and returns 429 with Retry-Aft
   assert.equal((await inferwayChat(makeReq('198.51.100.6'))).status, 200);
 });
 
+test('inferway-chat reports upstream HTTP status when returning a gateway error', async (t) => {
+  withEnv(t, {
+    INFERWAY_API_KEY: 'test-key',
+    INFERWAY_RATE_LIMIT_MAX: '20',
+  });
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { message: 'private upstream detail' } }, { status: 503 })
+  );
+
+  const response = await inferwayChat(
+    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://mapbible.example',
+        'x-nf-client-connection-ip': '203.0.113.21',
+      },
+      body: JSON.stringify({ question: '請只回答 ok' }),
+    })
+  );
+
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), {
+    error: 'Upstream chat service unavailable',
+    upstreamStatus: 503,
+  });
+});
+
 test('bible-chatbot runs local quick actions, UI commands, and verse refs before calling Inferway', async () => {
   const fs = await import('node:fs');
   const vm = await import('node:vm');
   const chatbotSource = fs.readFileSync(new URL('../src/bible-chatbot.js', import.meta.url), 'utf8');
 
   let inferwayCalls = 0;
+  const requestedModels = [];
   let randomLocationCalled = 0;
   let continueReadingCalled = 0;
   const executedCommands = [];
@@ -188,8 +286,9 @@ test('bible-chatbot runs local quick actions, UI commands, and verse refs before
     BIBLE_BOOKS: [{ name: '創世記' }],
     window: {},
     document: { addEventListener() {} },
-    fetch: async () => {
+    fetch: async (_url, options) => {
       inferwayCalls += 1;
+      requestedModels.push(JSON.parse(options.body).model);
       return Response.json({ reply: '雲端回覆：大衛是大能的勇士。' });
     },
   };
@@ -231,7 +330,38 @@ test('bible-chatbot runs local quick actions, UI commands, and verse refs before
 
   await sandbox.testRespond('請問大衛是誰？');
   assert.equal(inferwayCalls, 1, 'Free-form Bible questions should use Inferway when available');
+  assert.deepEqual(requestedModels, ['qwen/qwen4-35b-a3b-uncensored']);
   assert.match(assistantMessages[assistantMessages.length - 1], /大衛/);
+});
+
+test('Inferway failures warm fallback reference data before local searches', async () => {
+  const fs = await import('node:fs');
+  const vm = await import('node:vm');
+  const chatbotSource = fs.readFileSync(new URL('../src/bible-chatbot.js', import.meta.url), 'utf8');
+  const events = [];
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    window: {},
+    document: { addEventListener() {} },
+    fetch: async () => Response.json({ error: 'unavailable' }, { status: 502 }),
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    `${chatbotSource}
+     globalThis.testRespond = respondToChatQuestion;`,
+    sandbox
+  );
+
+  sandbox.preloadChatReferenceData = () => { events.push('warmup'); };
+  sandbox.searchBibleSummaries = async () => {
+    events.push('bible');
+    return [];
+  };
+  sandbox.showLocalFaqAnswer = async () => { events.push('faq'); };
+  await sandbox.testRespond('請問大衛是誰？');
+
+  assert.deepEqual(events, ['warmup', 'bible', 'faq']);
 });
 
 test('security hardening: family.js lifespan modal escapes HTML, index.html guards Eruda, netlify.toml sets headers', async () => {
