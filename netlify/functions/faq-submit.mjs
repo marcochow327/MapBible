@@ -24,6 +24,35 @@ function isAuthorized(request, expectedToken) {
     return provided.length === expected.length && timingSafeEqual(provided, expected);
 }
 
+async function readFirstCsvLine(response, maxBytes = 4096) {
+    if (!response.body || typeof response.body.getReader !== 'function') {
+        const text = await response.text();
+        const nl = text.search(/\r?\n/);
+        return nl >= 0 ? text.slice(0, nl) : text.slice(0, maxBytes);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    let bytesRead = 0;
+    try {
+        while (bytesRead < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytesRead += value.byteLength;
+            text += decoder.decode(value, { stream: true });
+            const nl = text.search(/\r?\n/);
+            if (nl >= 0) {
+                return text.slice(0, nl);
+            }
+        }
+        text += decoder.decode();
+        const nl = text.search(/\r?\n/);
+        return nl >= 0 ? text.slice(0, nl) : text;
+    } finally {
+        await reader.cancel().catch(() => {});
+    }
+}
+
 export default async function handler(request) {
     if (request.method !== 'POST') return jsonResponse(405, { error: 'Method not allowed' });
     const adminToken = process.env.MAPBIBLE_FAQ_SUBMIT_TOKEN;
@@ -73,9 +102,13 @@ export default async function handler(request) {
         payload.model
     ].map(sheetText);
     try {
-        const csvResponse = await fetch(FAQ_CSV_URL, { signal: AbortSignal.timeout(15000) });
+        const csvResponse = await fetch(FAQ_CSV_URL, {
+            headers: { Range: 'bytes=0-1023' },
+            signal: AbortSignal.timeout(15000)
+        });
         if (!csvResponse.ok) throw new Error('Unable to verify FAQ headers');
-        const parsed = Papa.parse(await csvResponse.text(), { preview: 1 });
+        const headerLine = await readFirstCsvLine(csvResponse);
+        const parsed = Papa.parse(headerLine, { preview: 1 });
         if (parsed.errors.length || JSON.stringify(parsed.data[0]) !== JSON.stringify(FAQ_HEADERS)) {
             return jsonResponse(503, { error: 'FAQ sheet headers are not configured' });
         }

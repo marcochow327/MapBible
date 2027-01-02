@@ -47,4 +47,45 @@ export default [
       'prettier/prettier': 'error',
     },
   },
+  {
+    files: ['netlify/functions/**/*.mjs', 'scripts/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+    },
+    rules: {
+      'no-dupe-keys': 'error',
+      'no-duplicate-case': 'error',
+      'no-unreachable': 'error',
+      'no-debugger': 'error',
+      'use-isnan': 'error',
+      'valid-typeof': 'error',
+      'no-constant-binary-expression': 'error',
+      'no-var': 'error',
+      'no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/**/*.js', 'public/service-worker.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+    },
+    rules: {
+      'no-dupe-keys': 'error',
+      'no-duplicate-case': 'error',
+      'no-unreachable': 'error',
+      'no-debugger': 'error',
+      'use-isnan': 'error',
+      'valid-typeof': 'error',
+      'no-constant-binary-expression': 'error',
+    },
+  },
 ];

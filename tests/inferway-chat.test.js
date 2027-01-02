@@ -383,17 +383,167 @@ test('security hardening: family.js lifespan modal escapes HTML, index.html guar
   assert.match(netlifyToml, /for = "\/service-worker\.js"[\s\S]*Cache-Control = "no-cache"/);
 });
 
-test('Phase 3 build hygiene: prunes unused ONNX WASM, keeps CDN fallback, and ships BOM-free ncv.json', async () => {
+test('Phase 3/4 hygiene: prunes ONNX WASM, removes NCV, ships MIT LICENSE, and generates per-book Bible JSONs', async () => {
   const fs = await import('node:fs');
+  const vm = await import('node:vm');
   const viteConfig = fs.readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
   const chatModel = fs.readFileSync(new URL('../src/bible-chat-model.js', import.meta.url), 'utf8');
-  const ncvRaw = fs.readFileSync(new URL('../json/ncv.json', import.meta.url), 'utf8');
+  const licenseText = fs.readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
 
   assert.match(viteConfig, /pruneRedundantOnnxWasm/);
   assert.match(viteConfig, /ort-wasm-/);
   assert.match(chatModel, /cdn\.jsdelivr\.net\/npm\/onnxruntime-web@/);
-  assert.notEqual(ncvRaw.charCodeAt(0), 0xfeff, 'json/ncv.json should not contain a UTF-8 BOM');
-  assert.doesNotThrow(() => JSON.parse(ncvRaw));
+  assert.equal(fs.existsSync(new URL('../json/ncv.json', import.meta.url)), false);
+  assert.equal(fs.existsSync(new URL('../public/json/ncv.json', import.meta.url)), false);
+  assert.match(licenseText, /MIT License/);
+
+  // Verify generated per-book split JSON files exist and match full sources
+  for (const [version, bookId] of [
+    ['cuv', 'gn'],
+    ['kjv', 'gn'],
+    ['bbe', 'gn'],
+    ['web', 'gn'],
+    ['wlc', 'gn'],
+    ['ognt', 'mt'],
+  ]) {
+    const splitBook = JSON.parse(
+      fs.readFileSync(new URL(`../public/json/books/${version}/${bookId}.json`, import.meta.url), 'utf8')
+    );
+    assert.equal(splitBook.id.toLowerCase(), bookId);
+    assert.ok(Array.isArray(splitBook.chapters) && splitBook.chapters.length > 0);
+  }
+
+  // Verify loadBibleBookData fetches the lightweight per-book JSON first and falls back cleanly
+  const bibleSource = fs.readFileSync(new URL('../src/bible.js', import.meta.url), 'utf8');
+  const fetchedUrls = [];
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    navigator: { userAgent: '' },
+    location: { href: 'https://mapbible.example/', origin: 'https://mapbible.example' },
+    localStorage: { getItem: () => null, setItem() {} },
+    window: { addEventListener() {} },
+    document: { baseURI: 'https://mapbible.example/', readyState: 'loading', addEventListener() {} },
+    fetch: async (url) => {
+      fetchedUrls.push(url);
+      if (url === './json/books/cuv/gn.json') {
+        return Response.json({ id: 'gn', chapters: [['起初，神創造天地。']] });
+      }
+      if (url === './json/books/kjv/gn.json') {
+        return new Response('Not Found', { status: 404 });
+      }
+      if (url === './json/kjv.json') {
+        return Response.json([{ id: 'gn', chapters: [['In the beginning God created the heaven and the earth.']] }]);
+      }
+      return new Response('Not Found', { status: 404 });
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    `${bibleSource}
+     globalThis.testLoadBibleBookData = loadBibleBookData;`,
+    sandbox
+  );
+
+  const cuvGn = await sandbox.testLoadBibleBookData('cuv', 'gn');
+  assert.equal(cuvGn.chapters[0][0], '起初，神創造天地。');
+  assert.deepEqual(fetchedUrls, ['./json/books/cuv/gn.json']);
+
+  const kjvGn = await sandbox.testLoadBibleBookData('kjv', 'gn');
+  assert.match(kjvGn.chapters[0][0], /^In the beginning/);
+  assert.deepEqual(fetchedUrls, ['./json/books/cuv/gn.json', './json/books/kjv/gn.json', './json/kjv.json']);
 });
 
+test('P1/P2/P3 hardening: faq-submit streams header only, submission-created escapes formulas, zion-3d avoids innerHTML, netlify.toml sets HSTS & CSP-Report-Only', async (t) => {
+  const fs = await import('node:fs');
+  const { default: faqSubmit } = await import('../netlify/functions/faq-submit.mjs');
+  const { default: submissionCreated } = await import('../netlify/functions/submission-created.mjs');
+
+  // 1. Verify faq-submit streams only the first CSV line and cancels the rest
+  withEnv(t, {
+    MAPBIBLE_FAQ_SUBMIT_TOKEN: 'test-faq-submit-admin-token',
+    MAPBIBLE_SHEETS_SCRIPT_URL: 'https://script.google.com/macros/s/test/exec',
+    MAPBIBLE_SHEETS_TOKEN: 'test-sheets-token',
+    MAPBIBLE_FEEDBACK_SCRIPT_URL: 'https://script.google.com/macros/s/feedback-test/exec',
+    MAPBIBLE_FEEDBACK_TOKEN: 'test-only-feedback-token-with-32-chars',
+  });
+
+  let pullCount = 0;
+  let streamCancelled = false;
+  let submittedRow = null;
+
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (String(url).startsWith('https://docs.google.com/')) {
+      assert.equal(options.headers?.Range, 'bytes=0-1023');
+      const encoder = new TextEncoder();
+      const body = new ReadableStream(
+        {
+          pull(controller) {
+            pullCount += 1;
+            if (pullCount === 1) {
+              controller.enqueue(encoder.encode('created_at,question,keywords,answer,model\n'));
+            } else {
+              controller.enqueue(encoder.encode('should-not-be-read,'.repeat(1000) + '\n'));
+            }
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 })
+      );
+      return new Response(body, { status: 200 });
+    }
+    if (String(url).includes('/feedback-test/exec')) {
+      submittedRow = JSON.parse(options.body).row;
+      return Response.json({ ok: true });
+    }
+    return Response.json({ ok: true });
+  });
+
+  const faqRes = await faqSubmit(
+    new Request('https://mapbible.example/.netlify/functions/faq-submit', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-faq-submit-admin-token' },
+      body: JSON.stringify({
+        question: 'Q',
+        keywords: 'k',
+        answer: 'A',
+        model: 'gemini-test',
+      }),
+    })
+  );
+  assert.equal(faqRes.status, 200);
+  assert.equal(pullCount, 1);
+  assert.equal(streamCancelled, true);
+
+  // 2. Verify submission-created escapes spreadsheet formulas before forwarding
+  const fbRes = await submissionCreated(
+    new Request('https://mapbible.example/.netlify/functions/submission-created', {
+      method: 'POST',
+      body: JSON.stringify({
+        payload: {
+          form_name: 'site-feedback',
+          id: 'fb-formula-test',
+          created_at: '2026-12-30T00:00:00Z',
+          data: { message: '=SUM(A1)' },
+        },
+      }),
+    })
+  );
+  assert.equal(fbRes.status, 204);
+  assert.equal(submittedRow[1], "'=SUM(A1)");
+
+  // 3. Verify zion-3d-scene.js no longer assigns innerHTML for murmur bubbles or headers
+  const zionSource = fs.readFileSync(new URL('../src/zion-3d-scene.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(zionSource, /bubbleEl\.innerHTML/);
+  assert.doesNotMatch(zionSource, /header\.innerHTML/);
+
+  // 4. Verify netlify.toml configures HSTS and CSP Report-Only
+  const netlifyToml = fs.readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8');
+  assert.match(netlifyToml, /Strict-Transport-Security\s*=\s*"max-age=31536000; includeSubDomains"/);
+  assert.match(netlifyToml, /Content-Security-Policy-Report-Only\s*=\s*"default-src 'self'/);
+});
 

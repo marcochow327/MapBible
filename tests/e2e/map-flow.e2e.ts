@@ -258,7 +258,7 @@ test('Bible search refreshes and lists books and verses in Bible order', async (
 
   await page.evaluate(() => {
     bibleCache.cuv = [{ id: 'gn', chapters: [['', '', 'orderfixture'], ['orderfixture']] }];
-    bibleCache.ncv = [
+    bibleCache.web = [
       { id: 'ex', chapters: [['orderfixture']] },
       { id: 'gn', chapters: [['orderfixture', '', 'orderfixture']] },
     ];
@@ -275,7 +275,7 @@ test('Bible search refreshes and lists books and verses in Bible order', async (
   await page.evaluate(() => {
     bibleCache.cuv = [{ id: 'gn', chapters: [['天', '其他']] }];
     bibleCache.kjv = [{ id: 'gn', chapters: [['In the beginning', 'beginning']] }];
-    bibleCache.ncv = [{ id: 'gn', chapters: [['智慧', '其他']] }];
+    bibleCache.web = [{ id: 'gn', chapters: [['wisdom', 'other']] }];
     bibleCache.bbe = [{ id: 'gn', chapters: [['stone', 'other']] }];
   });
   await search.fill('天 beginning');
@@ -284,12 +284,12 @@ test('Bible search refreshes and lists books and verses in Bible order', async (
   await expect(results.first()).toContainText('CUV: 天');
   await expect(results.first()).toContainText('KJV: In the beginning');
   await expect(results.first()).toContainText('CUV + KJV');
-  await search.fill('智慧 stone');
+  await search.fill('stone wisdom');
   await expect(results).toHaveCount(1);
-  await expect(results.first()).toHaveAttribute('data-version', 'ncv + bbe');
-  await expect(results.first()).toContainText('NCV: 智慧');
+  await expect(results.first()).toHaveAttribute('data-version', 'bbe + web');
   await expect(results.first()).toContainText('BBE: stone');
-  await expect(results.first()).toContainText('NCV + BBE');
+  await expect(results.first()).toContainText('WEB: wisdom');
+  await expect(results.first()).toContainText('BBE + WEB');
 });
 
 test('desktop map search shares the taller dropdown height', async ({ page }) => {
@@ -2237,9 +2237,9 @@ test('mobile biography search matches Bible reader width', async ({ page }) => {
   expect(addButtonStyle.borderWidth).toBe('0px');
   expect(addButtonStyle.translateY).toBe(2);
   await addVersionButton.click();
-  const downloadButton = page.locator('#bibleVersionAddMenu [data-download-bible-version="ncv"]');
+  const downloadButton = page.locator('#bibleVersionAddMenu [data-download-bible-version="bbe"]');
   await expect(downloadButton.locator('xpath=..').locator('.bible-version-name')).toHaveText(
-    '新譯本'
+    'BBE'
   );
   await expect(downloadButton).toHaveText('下載');
   const downloadButtonHeight = await downloadButton.evaluate(
@@ -3527,7 +3527,7 @@ test('opens Hebrew and Greek Strong entries from downloaded original texts', asy
   await expect(page.locator('#addBibleVersionTab')).toBeVisible();
   await page.locator('#addBibleVersionTab').click();
   await expect(
-    page.locator('#bibleVersionAddMenu').getByRole('button', { name: '新譯本', exact: true })
+    page.locator('#bibleVersionAddMenu').getByRole('button', { name: 'BBE', exact: true })
   ).toBeDisabled();
   await expect(page.locator('#col-ognt .verse-line-1 .verse-text')).toContainText('Βίβλος');
   const greekDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="ognt"]');
@@ -3580,13 +3580,13 @@ test('copies one or all open translations from a long-pressed verse', async ({ p
   await expect(page.locator('#bibleReadingArea .bible-column')).toHaveCount(2);
   await expect(page.locator('#bibleVersionMobilePrimary')).toHaveValue('cuv');
   await expect(page.locator('#bibleVersionMobileCompare')).toHaveValue('kjv');
-  await page.locator('#bibleVersionMobileCompare').selectOption('ncv');
+  await page.locator('#bibleVersionMobileCompare').selectOption('bbe');
   await expect(page.locator('#bibleReadingArea .bible-column')).toHaveCount(2);
-  await expect(page.locator('#col-ncv .verse-line-1 .verse-text')).toBeVisible();
-  await expect(page.locator('#col-ncv')).not.toContainText('尚未下載');
+  await expect(page.locator('#col-bbe .verse-line-1 .verse-text')).toBeVisible();
+  await expect(page.locator('#col-bbe')).not.toContainText('尚未下載');
   expect(
     await page.evaluate(async () =>
-      Boolean(await caches.match(new URL('./json/ncv.json', document.baseURI).href))
+      Boolean(await caches.match(new URL('./json/bbe.json', document.baseURI).href))
     )
   ).toBe(false);
 
@@ -3594,17 +3594,17 @@ test('copies one or all open translations from a long-pressed verse', async ({ p
   await page.locator('#menuBtn').click();
   await page.locator('#biblemode').click();
   await expect(page.locator('#bibleVersionMobileCompare')).toHaveValue('kjv');
-  await page.locator('#bibleVersionMobileCompare').selectOption('ncv');
-  await expect(page.locator('#col-ncv .verse-line-1 .verse-text')).toBeVisible();
+  await page.locator('#bibleVersionMobileCompare').selectOption('bbe');
+  await expect(page.locator('#col-bbe .verse-line-1 .verse-text')).toBeVisible();
 
   await page.locator('#addBibleVersionTab').click();
-  const ncvDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="ncv"]');
-  await ncvDownload.click();
+  const bbeDownload = page.locator('#bibleVersionAddMenu [data-download-bible-version="bbe"]');
+  await bbeDownload.click();
   await page.locator('#addBibleVersionTab').click();
-  await expect(ncvDownload).toHaveText('已下載');
+  await expect(bbeDownload).toHaveText('已下載');
   expect(
     await page.evaluate(async () =>
-      Boolean(await caches.match(new URL('./json/ncv.json', document.baseURI).href))
+      Boolean(await caches.match(new URL('./json/bbe.json', document.baseURI).href))
     )
   ).toBe(true);
 
@@ -3613,19 +3613,19 @@ test('copies one or all open translations from a long-pressed verse', async ({ p
   await page.locator('#biblemode').click();
   await expect(page.locator('#bibleVersionMobileCompare')).toHaveValue('kjv');
   await page.context().setOffline(true);
-  await page.locator('#bibleVersionMobileCompare').selectOption('ncv');
-  await expect(page.locator('#col-ncv .verse-line-1 .verse-text')).toBeVisible();
+  await page.locator('#bibleVersionMobileCompare').selectOption('bbe');
+  await expect(page.locator('#col-bbe .verse-line-1 .verse-text')).toBeVisible();
   await page.locator('#addBibleVersionTab').click();
-  await expect(page.locator('#bibleVersionAddMenu [data-download-bible-version="ncv"]')).toHaveText(
+  await expect(page.locator('#bibleVersionAddMenu [data-download-bible-version="bbe"]')).toHaveText(
     '已下載'
   );
   await page.context().setOffline(false);
 
   await page.locator('#addBibleVersionTab').click();
-  await expect(page.locator('#col-ncv .verse-line-1')).toBeVisible();
+  await expect(page.locator('#col-bbe .verse-line-1')).toBeVisible();
 
   const cuvVerse = await page.locator('#col-cuv .verse-line-1 .verse-text').textContent();
-  const ncvVerse = await page.locator('#col-ncv .verse-line-1 .verse-text').textContent();
+  const bbeVerse = await page.locator('#col-bbe .verse-line-1 .verse-text').textContent();
   const verseRow = page.locator('#col-cuv .verse-line-1');
   const triggerLongPress = async () => {
     await verseRow.evaluate((element) => {
@@ -3666,7 +3666,7 @@ test('copies one or all open translations from a long-pressed verse', async ({ p
   await page.getByRole('button', { name: '複製所有已開啟譯本', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('copied-verse')))
-    .toBe(`創世記 1:1（和合本）\n${cuvVerse}\n\n創世記 1:1（新譯本）\n${ncvVerse}`);
+    .toBe(`創世記 1:1（和合本）\n${cuvVerse}\n\n創世記 1:1（BBE）\n${bbeVerse}`);
 });
 
 test('uses the last successful spreadsheet responses after going offline', async ({ page }) => {

@@ -17,6 +17,8 @@ for = "/*"
   X-Frame-Options = "SAMEORIGIN"
   Referrer-Policy = "strict-origin-when-cross-origin"
   Permissions-Policy = "camera=(), geolocation=(), payment=()"
+  Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+  Content-Security-Policy-Report-Only = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://apis.google.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https://server.arcgisonline.com https://gibs.earthdata.nasa.gov https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://cdn.jsdelivr.net https://lh3.googleusercontent.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://cdn.jsdelivr.net https://server.arcgisonline.com https://gibs.earthdata.nasa.gov https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://huggingface.co https://*.hf.co https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://www.google.com; worker-src 'self' blob:; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.google.com; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 
 [[headers]]
 for = "/service-worker.js"

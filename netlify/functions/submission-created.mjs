@@ -1,3 +1,7 @@
+function sheetText(value) {
+    return /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value;
+}
+
 const CATEGORIES = new Set(['', 'zion', 'map', 'journey', 'geo', 'family', 'bio', 'bible']);
 
 function getPhotoUrl(photo) {
@@ -71,7 +75,7 @@ export default async function handler(request) {
         response = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token, row: [createdAt, message, photoUrl, category, id] }),
+            body: JSON.stringify({ token, row: [createdAt, sheetText(message), photoUrl, category, id] }),
             signal: AbortSignal.timeout(15000)
         });
     } catch {

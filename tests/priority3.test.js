@@ -486,7 +486,7 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(preCachedZion3DAssets.includes('/asset/zion3d/nature/sheep.glb'));
     assert.ok(!optionalOfflineAssets.some(asset => asset.startsWith('/asset/zion3d/props/')),
         'prop GLBs must stream on demand rather than flood PRE_CACHED_OFFLINE_ASSETS');
-    assert.ok(worker.includes('const OFFLINE_CACHE_BASE_BUDGET = 35 * 1024 * 1024;'));
+    assert.ok(worker.includes('const OFFLINE_CACHE_BASE_BUDGET = 40 * 1024 * 1024;'));
     assert.ok(worker.includes('...PRE_CACHED_MAP_DATA'));
     assert.ok(!requiredAssets.includes('/json/cuv.json'));
     assert.ok(!requiredAssets.includes('/json/kjv.json'));
@@ -1636,7 +1636,7 @@ test('stale-while-revalidate falls back to cached assets quietly when the networ
 });
 
 test('all packaged Bible translations parse and contain 66 books', () => {
-    for (const version of ['bbe', 'cuv', 'kjv', 'ncv', 'web']) {
+    for (const version of ['bbe', 'cuv', 'kjv', 'web']) {
         const books = JSON.parse(readProjectFile(`json/${version}.json`).replace(/^\uFEFF/, ''));
         assert.equal(books.length, 66, `${version} should contain 66 books`);
         assert.ok(books.every(book => Array.isArray(book.chapters)), `${version} chapters should be arrays`);
@@ -4516,7 +4516,7 @@ test('production runtime and Bible files stay synchronized from canonical source
     }
 
     for (const file of [
-        'bbe.json', 'cuv.json', 'kjv.json', 'ncv.json', 'web.json', 'wlc.json', 'ognt.json',
+        'bbe.json', 'cuv.json', 'kjv.json', 'web.json', 'wlc.json', 'ognt.json',
         'wlc-strongs-map.json', 'ognt-strongs-map.json', 'strongs-lexicon.json', 'translation.json'
     ]) {
         assert.equal(

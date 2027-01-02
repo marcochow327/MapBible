@@ -4632,7 +4632,11 @@ class Zion3DSceneController {
             const murmurs = Array.isArray(figure.murmurs) && figure.murmurs.length > 0
                 ? figure.murmurs
                 : [`「${figure.quote}」`];
-            bubbleEl.innerHTML = `<strong>${figure.icon} ${figure.name}</strong><span>${murmurs[0]}</span>`;
+            const titleEl = document.createElement('strong');
+            titleEl.textContent = `${figure.icon} ${figure.name}`;
+            const textEl = document.createElement('span');
+            textEl.textContent = murmurs[0];
+            bubbleEl.replaceChildren(titleEl, textEl);
             bubbleEl.addEventListener('click', (event) => {
                 event.stopPropagation();
                 window.mapBibleAudio?.playSfx?.('click');
@@ -5535,7 +5539,9 @@ class Zion3DSceneController {
         this.inspectorEl.replaceChildren();
         const header = document.createElement('div');
         header.className = 'zion-inspector-header';
-        header.innerHTML = `<strong>${figure.icon} ${figure.name} · ${figure.title}</strong>`;
+        const titleEl = document.createElement('strong');
+        titleEl.textContent = `${figure.icon} ${figure.name} · ${figure.title}`;
+        header.appendChild(titleEl);
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'zion-inspector-close';
@@ -5664,7 +5670,9 @@ class Zion3DSceneController {
 
         const header = document.createElement('div');
         header.className = 'zion-inspector-header';
-        header.innerHTML = `<strong>${landmark.icon} ${landmark.name}</strong>`;
+        const titleEl = document.createElement('strong');
+        titleEl.textContent = `${landmark.icon} ${landmark.name}`;
+        header.appendChild(titleEl);
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'zion-inspector-close';
