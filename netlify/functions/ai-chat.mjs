@@ -11,7 +11,7 @@ const MAX_BODY_BYTES = 8_192;
 const MAX_MESSAGES = 6;
 const MAX_MESSAGE_CHARS = 1_000;
 const MAX_TOTAL_CHARS = 3_000;
-const MAX_CONCISE_COMPLETION_TOKENS = 320;
+const MAX_CONCISE_COMPLETION_TOKENS = 1_024;
 const MAX_COMPLETION_TOKENS = 1_400;
 const MAX_CONCISE_REPLY_CHARS = 100;
 const UPSTREAM_TIMEOUT_MS = 20_000;
@@ -54,6 +54,17 @@ function limitReplyLength(reply, maxChars = MAX_CONCISE_REPLY_CHARS) {
     return Array.from(prefix).slice(0, sentenceEnd + 1).join('').trimEnd();
   }
   return `${characters.slice(0, maxChars - 1).join('').trimEnd()}…`;
+}
+
+function extractReplyText(data) {
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content === 'string') return content.trim();
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter((part) => part && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('')
+    .trim();
 }
 
 export function resetRateLimitForTests() {
@@ -293,38 +304,64 @@ export default async (request) => {
 
   const allowExtendedReply = allowsExtendedReply(normalized.messages);
   try {
-    const upstream = await fetch(OPENROUTER_CHAT_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': new URL(request.url).origin,
-        'X-OpenRouter-Title': 'MapBible',
-      },
-      body: JSON.stringify({
-        models: [DEFAULT_MODEL, FALLBACK_MODEL],
-        messages: normalized.messages,
-        provider: { sort: 'latency' },
-        temperature: 0.4,
-        max_tokens: allowExtendedReply ? MAX_COMPLETION_TOKENS : MAX_CONCISE_COMPLETION_TOKENS,
-      }),
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    const data = await upstream.json().catch(() => null);
-    if (!upstream.ok) {
-      return jsonResponse(upstream.status >= 500 ? 502 : upstream.status, {
-        error: 'Upstream chat service unavailable',
-        upstreamStatus: upstream.status,
+    const attempts = [
+      { models: [DEFAULT_MODEL, FALLBACK_MODEL] },
+      { model: FALLBACK_MODEL },
+    ];
+    const timeoutSignal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+
+    for (const [index, modelRequest] of attempts.entries()) {
+      const upstream = await fetch(OPENROUTER_CHAT_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'HTTP-Referer': new URL(request.url).origin,
+          'X-OpenRouter-Title': 'MapBible',
+        },
+        body: JSON.stringify({
+          ...modelRequest,
+          messages: normalized.messages,
+          provider: { sort: 'latency' },
+          reasoning: { effort: 'none' },
+          temperature: 0.4,
+          max_tokens: allowExtendedReply ? MAX_COMPLETION_TOKENS : MAX_CONCISE_COMPLETION_TOKENS,
+        }),
+        signal: timeoutSignal,
+      });
+      const data = await upstream.json().catch(() => null);
+      if (!upstream.ok) {
+        if (index === 0 && [408, 429, 500, 502, 503, 504, 529].includes(upstream.status)) {
+          continue;
+        }
+        return jsonResponse(upstream.status >= 500 ? 502 : upstream.status, {
+          error: 'Upstream chat service unavailable',
+          upstreamStatus: upstream.status,
+        });
+      }
+
+      const reply = extractReplyText(data);
+      if (!reply) {
+        console.warn('OpenRouter returned an empty chat completion', {
+          model: typeof data?.model === 'string' ? data.model : modelRequest.model || DEFAULT_MODEL,
+          finishReason: data?.choices?.[0]?.finish_reason || 'unknown',
+          hasReasoning: typeof data?.choices?.[0]?.message?.reasoning === 'string',
+        });
+        if (index === 0) continue;
+        return jsonResponse(502, {
+          error: 'Upstream chat service returned an empty reply',
+          upstreamStatus: 502,
+        });
+      }
+
+      const traditionalReply = await convertToTraditionalChinese(reply);
+      return jsonResponse(200, {
+        reply: allowExtendedReply ? traditionalReply : limitReplyLength(traditionalReply),
+        model: typeof data?.model === 'string' ? data.model : modelRequest.model || DEFAULT_MODEL,
       });
     }
-    const reply = typeof data?.choices?.[0]?.message?.content === 'string'
-      ? data.choices[0].message.content.trim()
-      : '';
-    const traditionalReply = reply ? await convertToTraditionalChinese(reply) : '';
-    return jsonResponse(200, {
-      reply: allowExtendedReply ? traditionalReply : limitReplyLength(traditionalReply),
-      model: typeof data?.model === 'string' ? data.model : DEFAULT_MODEL,
-    });
+
+    return jsonResponse(502, { error: 'Upstream chat service unavailable' });
   } catch (error) {
     console.error('OpenRouter chat request failed', {
       error: error instanceof Error ? error.name : 'UnknownError',

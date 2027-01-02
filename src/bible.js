@@ -2836,8 +2836,8 @@ function setupVerseBoxTouchHandler() {
 // 安全的覆寫 showInfo（避免 "showInfo is not defined" 錯誤）
 if (typeof showInfo === 'function') {
     const originalShowInfo = showInfo;
-    showInfo = function(loc) {
-        originalShowInfo.call(this, loc);   // 先執行原本的 showInfo
+    showInfo = function(loc, context) {
+        originalShowInfo.call(this, loc, context); // 先執行原本的 showInfo
 
         // 短暫延遲讓 DOM 更新後再綁定觸控事件
         setTimeout(() => {
@@ -2849,8 +2849,8 @@ if (typeof showInfo === 'function') {
     window.addEventListener('load', () => {
         if (typeof showInfo === 'function') {
             const originalShowInfo = showInfo;
-            showInfo = function(loc) {
-                originalShowInfo.call(this, loc);
+            showInfo = function(loc, context) {
+                originalShowInfo.call(this, loc, context);
                 setTimeout(() => {
                     setupVerseBoxTouchHandler();
                 }, 100);

@@ -2143,19 +2143,41 @@ test('wraps ethnic-link explanation above the action buttons on mobile', async (
   const layout = await page.evaluate(() => {
     const popupRect = document.getElementById('dualMatchPopup').getBoundingClientRect();
     const noticeRect = document.getElementById('dualEthnicNotice').getBoundingClientRect();
-    const buttonsRect = document.getElementById('btnDualPerson').parentElement.getBoundingClientRect();
+    const buttonRowRect = document.getElementById('btnDualPerson').parentElement.getBoundingClientRect();
     return {
       popupRight: popupRect.right,
       popupBottom: popupRect.bottom,
+      noticeWidth: noticeRect.width,
+      buttonRowWidth: buttonRowRect.width,
       noticeBottom: noticeRect.bottom,
-      buttonsTop: buttonsRect.top,
+      buttonsTop: buttonRowRect.top,
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
     };
   });
   expect(layout.popupRight).toBeLessThanOrEqual(layout.viewportWidth);
   expect(layout.popupBottom).toBeLessThanOrEqual(layout.viewportHeight);
+  expect(layout.noticeWidth).toBeGreaterThanOrEqual(layout.buttonRowWidth - 1);
   expect(layout.buttonsTop).toBeGreaterThanOrEqual(layout.noticeBottom);
+});
+
+test('shows the ethnic-place notice only for an ethnic location link', async ({ page }) => {
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await expect(page.locator('#startupLoader')).toBeHidden();
+
+  const notice = page.locator('#locEthnicNotice');
+  await page.evaluate(() => {
+    window.eval("showInfo({ name: '約但河', en: 'Jordan River', history: '', pos: [31.8, 35.5] })");
+  });
+  await expect(page.locator('#locName')).toHaveText('約但河');
+  await expect(notice).toBeHidden();
+
+  await page.evaluate(() => {
+    window.eval("showInfo({ name: '以東', en: 'Edom', history: '', pos: [30.5, 35.5] }, { isEthnic: true })");
+  });
+  await expect(page.locator('#locName')).toHaveText('以東');
+  await expect(notice).toBeVisible();
 });
 
 test('reads cached CUV Bible text after an offline reload', async ({ page }) => {

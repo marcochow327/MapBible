@@ -6286,6 +6286,10 @@ ol.bible-chat-list {
     opacity: 1;
 }
 
+#locEthnicNotice[hidden] {
+    display: none !important;
+}
+
 .dual-ethnic-link {
     color: #92400e !important;
     background-color: rgba(217, 119, 6, 0.09);
@@ -6438,7 +6442,6 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
 }
 
 .dual-ethnic-notice {
-    max-width: 10em;
     white-space: pre-line;
 }
 

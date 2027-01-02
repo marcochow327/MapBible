@@ -105,7 +105,8 @@ test('OpenRouter proxy enforces server prompt, free model routing, and payload b
     'z-ai/glm-5.3:free',
   ]);
   assert.equal(forwardedBody.provider.sort, 'latency');
-  assert.equal(forwardedBody.max_tokens, 320);
+  assert.deepEqual(forwardedBody.reasoning, { effort: 'none' });
+  assert.equal(forwardedBody.max_tokens, 1_024);
 
   // Oversized message content rejected with 400
   const longMsgRes = await aiChat(
@@ -150,6 +151,66 @@ test('OpenRouter proxy enforces server prompt, free model routing, and payload b
     })
   );
   assert.equal(systemOnlyRes.status, 400);
+});
+
+test('OpenRouter proxy retries empty completions on the Chinese free model and rejects empty fallback replies', async (t) => {
+  withEnv(t, {
+    OPENROUTER_API_KEY: 'test-key',
+    INFERWAY_RATE_LIMIT_MAX: '20',
+  });
+
+  const forwardedBodies = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    forwardedBodies.push(JSON.parse(options.body));
+    if (forwardedBodies.length === 1) {
+      return Response.json({
+        model: 'nvidia/nemotron-3.5-lightning:free',
+        choices: [{
+          message: { content: '', reasoning: 'internal reasoning only' },
+          finish_reason: 'length',
+        }],
+      });
+    }
+    if (forwardedBodies.length === 2) {
+      return Response.json({
+        model: 'z-ai/glm-5.3:free',
+        choices: [{ message: { content: [{ type: 'text', text: '大衛是以色列的君王。' }] } }],
+      });
+    }
+    return Response.json({
+      model: 'z-ai/glm-5.3:free',
+      choices: [{ message: { content: null }, finish_reason: 'length' }],
+    });
+  });
+
+  const makeRequest = (ip) => new Request(
+    'https://mapbible.example/.netlify/functions/ai-chat',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://mapbible.example',
+        'x-nf-client-connection-ip': ip,
+      },
+      body: JSON.stringify({ question: '大衛是誰？' }),
+    }
+  );
+
+  const retried = await aiChat(makeRequest('203.0.113.31'));
+  assert.equal(retried.status, 200);
+  assert.deepEqual(await retried.json(), {
+    reply: '大衛是以色列的君王。',
+    model: 'z-ai/glm-5.3:free',
+  });
+  assert.deepEqual(forwardedBodies[1].model, 'z-ai/glm-5.3:free');
+  assert.deepEqual(forwardedBodies[1].reasoning, { effort: 'none' });
+
+  const emptyFallback = await aiChat(makeRequest('203.0.113.32'));
+  assert.equal(emptyFallback.status, 502);
+  assert.deepEqual(await emptyFallback.json(), {
+    error: 'Upstream chat service returned an empty reply',
+    upstreamStatus: 502,
+  });
 });
 
 test('OpenRouter proxy converts Simplified replies to Traditional and preserves Markdown tables', async (t) => {
