@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 
-const DEFAULT_MODEL = 'qwen/qwen4-35b-a3b-uncensored';
+const DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
 const ALLOWED_MODELS = new Set([DEFAULT_MODEL]);
 
 const SYSTEM_PROMPT =

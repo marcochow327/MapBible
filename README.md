@@ -20,7 +20,11 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 - **勢力模式**：配合時間軸查看不同時期的歷史疆域。
 - **族譜與時間軸模式**：切換路加與馬太家譜瀏覽人物及世代關係（路加家譜以亞當為主軸起點，馬太家譜以亞伯拉罕為起點）；亦可切換至「時間軸」與「在生年齡時間軸」，支援依螢幕寬度動態計算時間刻度、點擊篩選後 1 秒平滑縮放過渡、六大歷史時代與人物群組（彌賽亞主軸、亞倫的後裔、士師、君王、先知、門徒／使徒）雙向篩選，以及白色不透明人物詳情卡（含「首次出現」與「生平」跳轉按鈕）。詳見[時間軸說明](docs/1.%20timeline.md)。
 - **生平模式**：依族譜人物查看簡介、生平內容、`Source` 資料來源及可點擊的經文索引，人物標題列右上角提供「📖 首次出現」按鈕，並可切換人物或使用左右滑動瀏覽。
+<<<<<<< Updated upstream
 - **聖經研讀**：閱讀和合本（CUV）、KJV、BBE、WEB 及 WLC／OpenGNT 原文，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；單章閱讀與跨譯本錨點驗證改為按書卷載入拆分後的 `public/json/books/<version>/<bookId>.json`，經文中的人物／地點超連結優先套用 `exclusions` 排除詞檢查，並對所有人物執行 CUV ↔ KJV 雙向跨譯本確認；經文參照可返回對應章節。
+=======
+- **聖經研讀**：閱讀和合本、KJV、BBE 與 WEB，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文中的人物／地點超連結優先套用 `exclusions` 排除詞檢查，並對所有人物執行 CUV ↔ KJV 雙向跨譯本確認；經文參照可返回對應章節。
+>>>>>>> Stashed changes
 - **系統設定**：視窗標題為「系統」，提供「設定」與「鳴謝」分頁；可管理 Google 雲端進度同步、音效與背景琴聲、介面語言及預設首頁。
 - **聖經小幫手**：排除介面指令與直接經文參照後，透過本機多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 檢索 `FAQ` CSV（無符合條目時回退至本機聖經摘要），並可於設定時透過 Inferway 代理進行對話；經文查找及介面指令仍在本機處理。
 
@@ -36,7 +40,11 @@ Vite 將 `index.html` 建置為靜態網站。`src/` 是執行程式的來源，
 
 執行 `npm run sync:data` 可更新這些 CSV 快照；此命令會下載並驗證已設定的試算表資料。建置本身不會自動下載快照。Service Worker 版本更新會保留參照資料快取；若更新安裝失敗，現有版本仍可繼續使用。重新連線後，瀏覽器才能取得新版網站及快取。
 
+<<<<<<< Updated upstream
 系統設定內的「離線存取」在桌機寬頻環境預設啟用，在手機、低階或省流量網路預設由使用者按需手動開啟。啟用時，Service Worker 會檢查剩餘儲存空間並下載和合本、KJV、簡化後之離線底圖、其餘參照資料與 3D 基礎景觀貼圖／樹木／毛驢；BBE、WEB 與已解鎖的 3D 人物 `.glb` 則在使用時於執行期自動快取。取消勾選會刪除離線快取內容。效能預算與資產製作規範請見[效能與資產 SOP](docs/0.%20Optimization.md)。
+=======
+系統設定內的「離線存取」在桌機寬頻環境預設啟用，在手機、低階或省流量網路預設由使用者按需手動開啟。啟用時，Service Worker 會檢查剩餘儲存空間並下載和合本、KJV、簡化後之離線底圖、其餘參照資料、45 個解鎖角色卡 `.glb` 模型與 3D 基礎景觀貼圖／樹木／毛驢；BBE、WEB 與手持道具 `.glb` 則在使用時於執行期自動快取。取消勾選會刪除離線快取內容。效能預算與資產製作規範請見[效能與資產 SOP](docs/0.%20Optimization.md)。
+>>>>>>> Stashed changes
 
 讀經進度與資源會儲存在同源瀏覽器的 `localStorage`（固定鍵 `mapbible-reading-progress`，資料含 schema 版本），而非 Service Worker 的 CacheStorage，因此一般推送新版或更新 Service Worker 不會清除它。設定 Firebase 後，玩家可選擇使用 Google 登入，並以 Firestore 同步進度；未登入時仍可用訪客模式。兩端進度不一致時會要求選擇並備份另一份。Firebase 設定步驟見 [Google 登入與進度同步](docs/2.%20firebase-setup.md)。本機資料仍只屬於目前瀏覽器設定檔及網站來源；清除網站資料、換瀏覽器／裝置或更改網域時，可使用已登入的雲端進度延續。
 
@@ -72,7 +80,11 @@ GitHub 原始碼、譯本與參照資料
 
 - `index.html`：網站頁面及目前的 JavaScript 載入入口。
 - `src/`：現行 JavaScript 功能（`main.js`、`zion-3d-loader.js`、`zion-3d-scene.js`、`reading-progress.js`、`bible-minigames.js`、`app-settings.js`、`firebase-progress-sync.js`、`bible.js`、`journey.js`、`Geo.js`、`family.js`、`Bio.js`）、樣式、已型別檢查的 TypeScript 模組及本地前端依賴入口。
+<<<<<<< Updated upstream
 - `json/`：10 個本地 JSON 資料檔（包含 CUV、KJV、BBE、WEB 聖經譯本、WLC／OGNT 原文經文、Strong's 字典映射與介面翻譯資料）；建置前會同步至 `public/json/` 並按書卷拆分產生 `public/json/books/<version>/<bookId>.json`。
+=======
+- `json/`：10 個本地 JSON 資料檔（包含 CUV、KJV、BBE、WEB 聖經譯本、WLC／OGNT 原文經文、Strong's 字典映射與介面翻譯資料）；建置前會同步至 `public/json/`。
+>>>>>>> Stashed changes
 - `public/data/`：地點、旅程、族譜、地理勢力、聖經書卷信息與 FAQ CSV 快照，以及預先快取的 Natural Earth 離線國界資料。
 - `public/service-worker.js`：正式 Service Worker。
 - `scripts/`：同步執行檔案、參照資料快照及離線地圖資料的工具。
@@ -187,7 +199,11 @@ The production Service Worker is `public/service-worker.js`, using staged cachin
 
 Run `npm run sync:data` to refresh the CSV snapshots. The command downloads and validates the configured spreadsheet data; the build does not download new snapshots automatically. Service Worker updates preserve the reference-data cache. If an update installation fails, the existing version remains available. The browser must reconnect to receive a new site version and refresh its caches.
 
+<<<<<<< Updated upstream
 The **Offline Access** checkbox defaults on for desktop broadband and opt-in on mobile/constrained networks. When enabled, the Service Worker checks storage quota and downloads CUV, KJV, Natural Earth basemaps, 3,244 NASA GIBS offline satellite fallback tiles for the biblical region (zoom 0–8; about 37 MiB budgeted), remaining CSVs, and 3D world textures/nature models; BBE, WEB, and unlocked 3D character `.glb` files cache automatically when opened. Online satellite imagery uses Esri World Imagery; the offline fallback uses a pinned NASA GIBS snapshot dated 2026-11-20. See the [offline resource loading plan](docs/0.%20offline.md) for estimated file sizes and staged-loading priorities, and [Performance & Asset SOP](docs/0.%20Optimization.md) for asset budgets and export standards.
+=======
+The **Offline Access** checkbox defaults on for desktop broadband and opt-in on mobile/constrained networks. When enabled, the Service Worker checks storage quota and downloads CUV, KJV, Natural Earth basemaps, 3,244 NASA GIBS offline satellite fallback tiles for the biblical region (zoom 0–8; about 37 MiB budgeted), remaining CSVs, 45 character `.glb` models for offline unlock reveals, and 3D world textures/nature models; BBE, WEB, and prop `.glb` files cache automatically when opened. Online satellite imagery uses Esri World Imagery; the offline fallback uses a pinned NASA GIBS snapshot dated 2026-11-20. See the [offline resource loading plan](docs/0.%20offline.md) for estimated file sizes and staged-loading priorities, and [Performance & Asset SOP](docs/0.%20Optimization.md) for asset budgets and export standards.
+>>>>>>> Stashed changes
 
 To test Offline Access locally, run `npm run build`, then `npm run preview`. Vite development mode (`npm run dev`) does not register the Service Worker. On the preview origin, wait for the offline-ready status before disconnecting; the download and cache are specific to that browser origin and port.
 
@@ -213,7 +229,11 @@ Chat questions do not currently call Gemini: after filtering UI commands and dir
 
 - `index.html`: Website markup and current JavaScript loading entry.
 - `src/`: Active JavaScript features (`main.js`, `zion-3d-loader.js`, `zion-3d-scene.js`, `reading-progress.js`, `bible-minigames.js`, `app-settings.js`, `firebase-progress-sync.js`, `bible.js`, `journey.js`, `Geo.js`, `family.js`, and `Bio.js`), styles, type-checked TypeScript modules, and local front-end dependency entry.
+<<<<<<< Updated upstream
 - `json/`: 10 local JSON data files (Bible translations CUV, KJV, BBE, WEB; original-language texts WLC, OGNT; Strong's lexicon/mappings; and UI translation data), synchronized to `public/json/` and split per book into `public/json/books/<version>/<bookId>.json` before builds.
+=======
+- `json/`: 10 local JSON data files (Bible translations CUV, KJV, BBE, WEB; original-language texts WLC, OGNT; Strong's lexicon/mappings; and UI translation data), synchronized to `public/json/` before builds.
+>>>>>>> Stashed changes
 - `public/data/`: Location, journey, family, geo-timeline, Bible-information, FAQ, and campaign Script/Map CSV snapshots, plus Natural Earth offline country boundaries.
 - `public/assets/maps/exodus_hand_map.jpg`: Exodus campaign's hand-drawn battle-map artwork; grid and movement data remain in `public/data/map.csv`.
 - `public/service-worker.js`: Production Service Worker.

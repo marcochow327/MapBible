@@ -284,12 +284,21 @@ test('Bible search refreshes and lists books and verses in Bible order', async (
   await expect(results.first()).toContainText('CUV: 天');
   await expect(results.first()).toContainText('KJV: In the beginning');
   await expect(results.first()).toContainText('CUV + KJV');
+<<<<<<< Updated upstream
   await search.fill('stone wisdom');
   await expect(results).toHaveCount(1);
   await expect(results.first()).toHaveAttribute('data-version', 'bbe + web');
   await expect(results.first()).toContainText('BBE: stone');
   await expect(results.first()).toContainText('WEB: wisdom');
   await expect(results.first()).toContainText('BBE + WEB');
+=======
+  await search.fill('wisdom stone');
+  await expect(results).toHaveCount(1);
+  await expect(results.first()).toHaveAttribute('data-version', 'web + bbe');
+  await expect(results.first()).toContainText('WEB: wisdom');
+  await expect(results.first()).toContainText('BBE: stone');
+  await expect(results.first()).toContainText('WEB + BBE');
+>>>>>>> Stashed changes
 });
 
 test('desktop map search shares the taller dropdown height', async ({ page }) => {

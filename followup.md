@@ -20,13 +20,23 @@
 | `json/bbe.json` | Bible in Basic English (1949/1965) | 🟢 公有領域 | 補上來源出處標示 |
 | `json/web.json` | World English Bible | 🟢 公有領域 | 補上官方出處（ebible.org） |
 | `json/cuv.json` | 和合本（1919） | 🟢 1919 傳統版屬公有領域 | 確認未混入 1988 新標點和合本受保護標點或註釋 |
+<<<<<<< Updated upstream
+=======
+| `json/ncv.json` | **新譯本（NCV）** | 🟢 **已移除**（2027-01-02） | 已自儲存庫與執行期資產移除 |
+>>>>>>> Stashed changes
 | `json/wlc.json` / `wlc-strongs-map.json` | Westminster Leningrad Codex + Strong's | 🟡 依資料集版本（多為 CC BY 4.0 / 公有領域） | 確認來源專案與必要署名文字 |
 | `json/ognt.json` / `ognt-strongs-map.json` | OpenGNT + Strong's | 🟡 多為 CC BY-SA 4.0 | 確認版本並在「鳴謝」加上對應 CC BY-SA 署名 |
 | `json/strongs-lexicon.json` / `translation.json` | Strong's 字典與繁中詞彙 | 🟡 依來源專案授權 | 確認來源與再散布條款 |
 
+<<<<<<< Updated upstream
 - [x] 已自公開儲存庫、建置腳本與前端譯本清單移除受版權保護之 `json/ncv.json`（新譯本），並於根目錄補上原始碼 MIT [`LICENSE`](./LICENSE)（附第三方資料／資產授權聲明）。
 - [ ] 確認 Google Sheets 地點、旅程、族譜、地理勢力及聖經書卷信息資料的來源與使用授權，以及 `wlc`／`ognt`／`strongs` 資料集之最終署名文字。
 - [ ] 確認地圖圖磚服務的使用條款。
+=======
+- [x] 已於 2027-01-02 自公開儲存庫與執行期資產移除受版權保護之 `json/ncv.json`（新譯本）；其餘譯本（CUV / KJV / BBE / WEB）仍待補齊來源出處標示。
+- [ ] 確認 Google Sheets 地點、旅程、族譜、地理勢力及聖經書卷信息資料的來源與使用授權。
+- [ ] 確認地圖圖磚服務的使用條款，並於釐清所有資料權利後為專案加入根目錄 `LICENSE`。目前不應在未確認來源及權利前宣稱資料或專案採用特定授權。
+>>>>>>> Stashed changes
 
 ### 架構與效能改善
 

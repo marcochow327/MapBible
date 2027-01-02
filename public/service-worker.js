@@ -149,6 +149,7 @@ function getOfflineSatelliteTileUrls() {
 const REQUIRED_ASSETS = [
   '/',
   '/index.html',
+  '/manifest.webmanifest',
   '/asset/bible-chatbot-icon.png',
   '/asset/marker-icon.png',
   '/asset/marker-icon-2x.png',

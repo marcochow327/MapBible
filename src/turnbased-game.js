@@ -76,6 +76,18 @@ export async function launchZionBattle(battleId = 'exodus_1', options = {}) {
                 console.error('無法開啟經文：聖經閱讀器未就緒。', reference);
                 return false;
             }
+            window.setBibleReturnContext?.({
+                label: '↩ 返回戰役',
+                onReturn: () => {
+                    window.changeMode?.('progress');
+                    const minigamesBtn = document.querySelector('[data-zion-panel="minigames"]');
+                    if (panel.hidden) minigamesBtn?.click();
+                    story.hidden = true;
+                    campaign.hidden = false;
+                    panel.classList.add('is-campaign-active');
+                    campaignRefresh();
+                }
+            });
             window.closeZionPanels?.();
             window.openBibleWithVerse(reference);
             return true;

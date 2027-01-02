@@ -38,15 +38,23 @@ import {
   deserializeBattle,
   isTutorialDone,
   loadDifficulty,
+  loadPixelStyle,
+  loadShowRanking,
+  loadSpBalanceMode,
   markTutorialDone,
   saveCampaignState,
   saveDifficulty,
+  savePixelStyle,
+  saveShowRanking,
+  saveSpBalanceMode,
   serializeBattle,
   type Difficulty,
   type SavePayload,
   type SerializableBattle,
+  type SpBalanceMode,
 } from './campaignMeta.ts';
 import './campaign.css';
+import { PIXEL_STYLE_ORDER, type PixelStyleId } from './pixelStyle.ts';
 import type { ViewMode } from './projection.ts';
 import {
   loadKnowledgePoints,
@@ -88,6 +96,9 @@ function CampaignRuntime({
   const [showDanger, setShowDanger] = useState(true);
   const [autoMove, setAutoMove] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('tilt');
+  const [pixelStyle, setPixelStyle] = useState<PixelStyleId>(() => loadPixelStyle());
+  const [spBalanceMode, setSpBalanceMode] = useState<SpBalanceMode>(() => loadSpBalanceMode());
+  const [showRanking, setShowRanking] = useState<boolean>(() => loadShowRanking());
   const [showKnowledge, setShowKnowledge] = useState(true);
   const [knowledgeClusters, setKnowledgeClusters] = useState<KnowledgeCluster[]>([]);
   const [jerusalemInset, setJerusalemInset] = useState<KnowledgePoint[]>([]);
@@ -132,6 +143,28 @@ function CampaignRuntime({
   };
   const cycleGridMode = () =>
     setGridMode((m) => (m === 'auto' ? 'on' : m === 'on' ? 'off' : 'auto'));
+  const cyclePixelStyle = () => {
+    setPixelStyle((cur) => {
+      const next =
+        PIXEL_STYLE_ORDER[(PIXEL_STYLE_ORDER.indexOf(cur) + 1) % PIXEL_STYLE_ORDER.length];
+      savePixelStyle(next);
+      return next;
+    });
+  };
+  const toggleSpBalanceMode = () => {
+    setSpBalanceMode((cur) => {
+      const next = cur === 'classic' ? 'relaxed' : 'classic';
+      saveSpBalanceMode(next);
+      return next;
+    });
+  };
+  const toggleShowRanking = () => {
+    setShowRanking((cur) => {
+      const next = !cur;
+      saveShowRanking(next);
+      return next;
+    });
+  };
   const toggleCardMode = () => setCardMode((m) => (m === 'follow' ? 'fixed' : 'follow'));
   const dismissTutorial = () => {
     markTutorialDone();
@@ -384,8 +417,9 @@ function CampaignRuntime({
       const friend = next.units.find((unit) => same(unit, p));
       const enemy = next.enemies.find((unit) => same(unit, p));
       if (friend) {
+        setInspected(null);
         if (friend.moved && !friend.waited) {
-          if (!wait(next, friend.id)) next.status = '目前無法待命。';
+          if (!wait(next, friend.id, true, spBalanceMode)) next.status = '目前無法待命。';
           return;
         }
         next.selected = friend.id;
@@ -444,13 +478,20 @@ function CampaignRuntime({
         toggleDanger={() => setShowDanger((value) => !value)}
         viewMode={viewMode}
         toggleView={() => setViewMode((v) => (v === 'tilt' ? 'top' : 'tilt'))}
+        pixelStyle={pixelStyle}
+        cyclePixelStyle={cyclePixelStyle}
+        spBalanceMode={spBalanceMode}
+        toggleSpBalanceMode={toggleSpBalanceMode}
+        showRanking={showRanking}
+        toggleShowRanking={toggleShowRanking}
         preview={setPreview}
-        select={(id) =>
+        select={(id) => {
+          setInspected(null);
           update((next) => {
             next.selected = id;
             next.opponent = '';
-          })
-        }
+          });
+        }}
         inspect={(id) =>
           update((next) => {
             next.opponent = id;
@@ -458,17 +499,17 @@ function CampaignRuntime({
         }
         skill={(skill) =>
           update((next) => {
-            if (!useSkill(next, skill)) next.status = '目前無法使用這項技能。';
+            if (!useSkill(next, skill, spBalanceMode)) next.status = '目前無法使用這項技能。';
           })
         }
         roleSkill={(id) =>
           update((next) => {
-            if (!useRoleSkill(next, id)) next.status = '目前無法使用這項技能。';
+            if (!useRoleSkill(next, id, spBalanceMode)) next.status = '目前無法使用這項技能。';
           })
         }
         wait={(id, defend) =>
           update((next) => {
-            if (!wait(next, id, defend)) next.status = '目前無法待命。';
+            if (!wait(next, id, defend, spBalanceMode)) next.status = '目前無法待命。';
           })
         }
         endTurn={() => {
@@ -513,6 +554,7 @@ function CampaignRuntime({
           soundEnabled={soundEnabled}
           activate={activate}
           viewMode={viewMode}
+          pixelStyle={pixelStyle}
           showKnowledge={showKnowledge}
           knowledgeClusters={knowledgeClusters}
           onSelectKnowledge={(cluster) => {

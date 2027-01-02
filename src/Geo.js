@@ -300,14 +300,78 @@ function findGeoPopupLocation(name) {
     }) || null;
 }
 
+const GEO_CAPITAL_STOPWORDS = new Set([
+    '無固定首都', '首都', '城邦', '五城', '一帶', '行宮', '營地'
+]);
+
+function linkifyGeoCapitalValue(value) {
+    const text = String(value ?? '');
+    const locations = Array.isArray(window.bibleLocations) ? window.bibleLocations : [];
+    if (!text || locations.length === 0) return escapeGeoHTML(text);
+
+    const candidates = [];
+    const seen = new Set();
+    locations.forEach(location => {
+        const canonicalName = String(location?.name ?? '').trim();
+        if (!canonicalName) return;
+        const aliases = [
+            canonicalName,
+            location.en,
+            ...String(location.name_also ?? '').split(/[,，、/／\s()（）]+/u),
+        ];
+        aliases.forEach(rawAlias => {
+            const alias = String(rawAlias ?? '').trim();
+            if (!alias || GEO_CAPITAL_STOPWORDS.has(alias)) return;
+            const isLatin = /^[A-Za-z]/.test(alias);
+            if (isLatin ? alias.length < 3 : Array.from(alias).length < 2) return;
+            const key = `${alias.toLowerCase()}\u0000${canonicalName}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            candidates.push({ alias, canonicalName, isLatin });
+        });
+    });
+    if (candidates.length === 0) return escapeGeoHTML(text);
+
+    candidates.sort((a, b) => b.alias.length - a.alias.length);
+    const matches = [];
+    candidates.forEach(candidate => {
+        const escaped = candidate.alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = candidate.isLatin
+            ? new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'giu')
+            : new RegExp(escaped, 'giu');
+        let m;
+        while ((m = regex.exec(text)) !== null) {
+            const start = m.index;
+            const end = start + m[0].length;
+            if (!matches.some(existing => start < existing.end && end > existing.start)) {
+                matches.push({ start, end, text: m[0], canonicalName: candidate.canonicalName });
+            }
+            if (m[0].length === 0) regex.lastIndex++;
+        }
+    });
+    if (matches.length === 0) return escapeGeoHTML(text);
+
+    matches.sort((a, b) => a.start - b.start);
+    let html = '';
+    let cursor = 0;
+    matches.forEach(m => {
+        html += escapeGeoHTML(text.slice(cursor, m.start));
+        html += `<a class="geo-feature-popup-link" href="#" data-geo-location-name="${escapeGeoHTML(m.canonicalName)}">${escapeGeoHTML(m.text)}</a>`;
+        cursor = m.end;
+    });
+    return html + escapeGeoHTML(text.slice(cursor));
+}
+
 function geoPopupFieldValueHTML(field) {
     if (/https?:\/\//i.test(field.value)) return linkifyGeoPopupValue(field.value);
 
     let href = '';
     if (field.label === '首都') {
         const location = findGeoPopupLocation(field.value);
-        if (!location) return escapeGeoHTML(field.value);
-        return `<a class="geo-feature-popup-link" href="#" data-geo-location-name="${escapeGeoHTML(location.name)}">${escapeGeoHTML(field.value)}</a>`;
+        if (location) {
+            return `<a class="geo-feature-popup-link" href="#" data-geo-location-name="${escapeGeoHTML(location.name)}">${escapeGeoHTML(field.value)}</a>`;
+        }
+        return linkifyGeoCapitalValue(field.value);
     } else if (field.label === '經文') {
         href = `https://www.biblegateway.com/passage/?search=${encodeURIComponent(field.value)}&version=CUVMPT`;
     }
@@ -363,14 +427,16 @@ function getGeoStageLayer(stage) {
                         autoPanPaddingBottomRight: [40, 145],
                     });
                     featureLayer.on('popupopen', event => {
-                        const locationLink = event.popup.getElement()
-                            ?.querySelector('[data-geo-location-name]');
-                        if (!locationLink || typeof window.focusLocationByName !== 'function') return;
-                        locationLink.addEventListener('click', clickEvent => {
-                            clickEvent.preventDefault();
-                            clickEvent.stopPropagation();
-                            window.focusLocationByName(locationLink.dataset.geoLocationName);
-                        }, { once: true });
+                        const locationLinks = event.popup.getElement()
+                            ?.querySelectorAll('[data-geo-location-name]');
+                        if (!locationLinks?.length || typeof window.focusLocationByName !== 'function') return;
+                        locationLinks.forEach(locationLink => {
+                            locationLink.addEventListener('click', clickEvent => {
+                                clickEvent.preventDefault();
+                                clickEvent.stopPropagation();
+                                window.focusLocationByName(locationLink.dataset.geoLocationName);
+                            }, { once: true });
+                        });
                     });
                 }
             },

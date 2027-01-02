@@ -35,7 +35,7 @@ import {
 import { buildDecorLayer } from './decor.ts';
 import type { SpriteDirection, SpriteFrames } from '../utils/GlbSpriteBaker.ts';
 import { tiltOf, type ViewMode } from './projection.ts';
-import { STYLE_A } from './pixelStyle.ts';
+import { DEFAULT_PIXEL_STYLE, PIXEL_STYLES, type PixelStyleId } from './pixelStyle.ts';
 import { visibleClustersForZoom, type KnowledgeCluster } from './knowledgePoints.ts';
 import { OpenFxPlayer, type OpenFxKind } from './openfxPlayer.ts';
 import { playBattleSound } from './battleSound.ts';
@@ -55,6 +55,7 @@ type Props = {
   activate: (p: Point) => void;
   viewMode: ViewMode;
   showKnowledge: boolean;
+  pixelStyle?: PixelStyleId;
   knowledgeClusters: KnowledgeCluster[];
   onSelectKnowledge?: (cluster: KnowledgeCluster) => void;
   onSelectedAnchor?: (pos: { x: number; y: number; visible: boolean } | null) => void;
@@ -210,7 +211,12 @@ export function GameCanvas(props: Props) {
       const first = width === 0;
       width = bounds.width;
       height = bounds.height;
-      dpr = window.devicePixelRatio || 1;
+      const rawDpr = window.devicePixelRatio || 1;
+      const lowDevice =
+        width < 640 ||
+        (typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4) ||
+        (window as Window & { mapbibleDeviceTier?: string }).mapbibleDeviceTier === 'low';
+      dpr = lowDevice ? Math.min(rawDpr, 1.5) : rawDpr;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       if (first) {
@@ -305,14 +311,22 @@ export function GameCanvas(props: Props) {
       } else ctx.fillStyle = '#1b292b';
       ctx.fillRect(0, 0, width, height);
       // 地面層：世界座標繪製，y 經投影壓縮
+      const isMobileDegraded =
+        width < 640 ||
+        (typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4) ||
+        (window as Window & { mapbibleDeviceTier?: string }).mapbibleDeviceTier === 'low';
+      const activeStyle = PIXEL_STYLES[data.pixelStyle ?? DEFAULT_PIXEL_STYLE] ?? PIXEL_STYLES.A;
       ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom * t, -left * dpr * zoom, -top * dpr * zoom);
       const vw = Math.min(WORLD_W - left, width / zoom + TILE);
       const vh = Math.min(WORLD_H - topWorld, height / zoom / t + TILE);
       if (mapReady && vw > 0 && vh > 0) {
         const k = atlas.naturalWidth / WORLD_W;
-        ctx.filter = STYLE_A.terrainFilter;
+        const prevSmoothing = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = !activeStyle.crisp;
+        ctx.filter = isMobileDegraded ? 'none' : activeStyle.terrainFilter;
         ctx.drawImage(atlas, left * k, topWorld * k, vw * k, vh * k, left, topWorld, vw, vh);
         ctx.filter = 'none';
+        ctx.imageSmoothingEnabled = prevSmoothing;
       }
       if (!mapReady && vw > 0 && vh > 0) {
         ctx.drawImage(decor, left * 2, topWorld * 2, vw * 2, vh * 2, left, topWorld, vw, vh);
@@ -672,6 +686,11 @@ export function GameCanvas(props: Props) {
           }
         }
       }
+      // 確保地點標籤與單位名牌永遠在銳利層繪製（不進入景深模糊）
+      ctx.filter = 'none';
+      const usedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      const collides = (x1: number, y1: number, x2: number, y2: number) =>
+        usedRects.some((r) => !(x2 < r.x1 || x1 > r.x2 || y2 < r.y1 || y1 > r.y2));
       if (data.showKnowledge && data.knowledgeClusters.length > 0) {
         const visibleClusters = visibleClustersForZoom(data.knowledgeClusters, zoom);
         ctx.save();
@@ -699,6 +718,12 @@ export function GameCanvas(props: Props) {
           ctx.fillRect(Math.round(cx - tw / 2), Math.round(cy - 18), tw, 13);
           ctx.fillStyle = cluster.isJerusalemHub ? '#ffe599' : '#d8eefc';
           ctx.fillText(label, cx, cy - 11.5);
+          usedRects.push({
+            x1: cx - tw / 2 - 1,
+            y1: cy - 22,
+            x2: cx + tw / 2 + 1,
+            y2: cy - 7,
+          });
         }
         ctx.restore();
       }
@@ -718,6 +743,12 @@ export function GameCanvas(props: Props) {
         ctx.fillRect(Math.round(x - w / 2), y - 14, w, 18);
         ctx.fillStyle = '#f3dfb1';
         ctx.fillText(place.name, x, y);
+        usedRects.push({
+          x1: Math.round(x - w / 2) - 1,
+          y1: y - 15,
+          x2: Math.round(x - w / 2) + w + 1,
+          y2: y + 5,
+        });
       }
       ctx.globalAlpha = 1;
       const pendingLabels: Array<{
@@ -867,22 +898,21 @@ export function GameCanvas(props: Props) {
       ctx.font = `bold ${labelFontPx}px "Microsoft JhengHei", sans-serif`;
       ctx.textAlign = 'center';
       pendingLabels.sort((a, b) => a.priority - b.priority);
-      const usedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-      const collides = (x1: number, y1: number, x2: number, y2: number) =>
-        usedRects.some((r) => !(x2 < r.x1 || x1 > r.x2 || y2 < r.y1 || y1 > r.y2));
       for (const item of pendingLabels) {
         const lw = Math.ceil(ctx.measureText(item.label).width) + 8;
         const x1 = item.cx - lw / 2;
         const x2 = x1 + lw;
-        let topY = item.y - 36;
-        if (collides(x1, topY, x2, topY + labelH)) {
-          const staggeredY = topY - (labelH + 2);
-          if (!collides(x1, staggeredY, x2, staggeredY + labelH)) {
-            topY = staggeredY;
-          } else if (!item.selected) {
-            continue;
-          }
+        const candidateTops = [
+          item.y - 36,
+          item.y - 36 - (labelH + 2),
+          item.y + 35,
+          item.y - 36 - 2 * (labelH + 2),
+        ];
+        const freeTop = candidateTops.find((candY) => !collides(x1, candY, x2, candY + labelH));
+        if (freeTop === undefined && !item.selected) {
+          continue;
         }
+        const topY = freeTop ?? candidateTops[0];
         usedRects.push({ x1: x1 - 1, y1: topY - 1, x2: x2 + 1, y2: topY + labelH + 1 });
         ctx.fillStyle = item.enemy ? '#4a1f18dd' : '#1d3049dd';
         ctx.fillRect(x1, topY, lw, labelH);
@@ -907,6 +937,7 @@ export function GameCanvas(props: Props) {
       else openFx.updateAndDraw(ctx, deltaSeconds, data.fast, TILE, t);
       dissolves = dissolves.filter((d) => time - d.at < 450);
       if (!reduced) {
+        const particleCount = isMobileDegraded ? 3 : 6;
         for (const d of dissolves) {
           const age = (time - d.at) / 450;
           const dx = d.x * TILE + 16;
@@ -914,7 +945,7 @@ export function GameCanvas(props: Props) {
           ctx.save();
           ctx.globalAlpha = 1 - age;
           ctx.fillStyle = '#e7d7b9';
-          for (let i = 0; i < 6; i++) {
+          for (let i = 0; i < particleCount; i++) {
             const ox = Math.sin(i * 1.9 + age * 4) * (4 + age * 10);
             const oy = -age * 24 - (i % 3) * 4;
             ctx.fillRect(Math.round(dx + ox), Math.round(dy + oy), 2, 2);

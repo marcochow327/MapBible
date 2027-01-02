@@ -81,7 +81,21 @@ const I18N_DICTIONARY = {
         'settings.graphicsQuality': '3D 聖城畫質設定',
         'settings.graphicsFps': '3D 聖城 FPS 上限',
         'settings.close': '完成',
-        'settings.closeLabel': '關閉系統設定'
+        'settings.closeLabel': '關閉系統設定',
+        'search.placeholder': '搜尋地點...',
+        'sidebar.history': '📜 歷史背景',
+        'sidebar.openBible': '→ 點擊開啟聖經',
+        'sidebar.ethnicNotice': '此處指族群，非地點本身',
+        'family.title': '聖經家族譜系',
+        'bio.title': '人物生平',
+        'bible.oldTestament': '舊約',
+        'bible.newTestament': '新約',
+        'bible.returnToStory': '↩ 返回故事模式',
+        'bible.scriptureMode': '經文',
+        'bible.infoMode': '資料',
+        'bible.bookInfoTab': '全書',
+        'bible.chapterInfoTab': '本章',
+        'bible.strongLexiconTitle': '原文字典'
     },
     en: {
         'menu.title': '📖 MapBible Navigation',
@@ -145,7 +159,21 @@ const I18N_DICTIONARY = {
         'settings.graphicsQuality': '3D Zion Graphics Quality',
         'settings.graphicsFps': '3D Zion FPS Limit',
         'settings.close': 'Done',
-        'settings.closeLabel': 'Close settings'
+        'settings.closeLabel': 'Close settings',
+        'search.placeholder': 'Search places...',
+        'sidebar.history': '📜 Historical Background',
+        'sidebar.openBible': '→ Open in Bible',
+        'sidebar.ethnicNotice': 'Refers to the people group, not the place itself',
+        'family.title': 'Biblical Genealogy',
+        'bio.title': 'Biographies',
+        'bible.oldTestament': 'OT',
+        'bible.newTestament': 'NT',
+        'bible.returnToStory': '↩ Back to Story',
+        'bible.scriptureMode': 'Scripture',
+        'bible.infoMode': 'Info',
+        'bible.bookInfoTab': 'Book',
+        'bible.chapterInfoTab': 'Chapter',
+        'bible.strongLexiconTitle': 'Original Lexicon'
     }
 };
 
@@ -433,6 +461,12 @@ function applyLanguage(lang = currentSettings.language) {
         const key = el.getAttribute('data-i18n-aria-label');
         if (key && dict[key]) {
             el.setAttribute('aria-label', dict[key]);
+        }
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        const key = el.getAttribute('data-i18n-placeholder');
+        if (key && dict[key]) {
+            el.setAttribute('placeholder', dict[key]);
         }
     });
 }

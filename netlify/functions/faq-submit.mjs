@@ -76,7 +76,7 @@ export default async function handler(request) {
         typeof payload.question !== 'string' || !payload.question.trim() || payload.question.length > 2000 ||
         typeof payload.answer !== 'string' || !payload.answer.trim() || payload.answer.length > 8000 ||
         typeof payload.keywords !== 'string' || payload.keywords.length > 1000 ||
-        typeof payload.model !== 'string' || !/^gemini-[a-z0-9.-]{1,100}$/i.test(payload.model)) {
+        typeof payload.model !== 'string' || !/^(?:gemini-|deepseek\/|qwen\/|minimax\/|moonshotai\/|z-ai\/|xiaomi\/|local-)[a-z0-9._/-]{1,100}$/i.test(payload.model)) {
         return jsonResponse(400, { error: 'Invalid FAQ entry' });
     }
 

@@ -1,0 +1,19 @@
+{
+  "name": "聖經地理全集 / MapBible",
+  "short_name": "聖經地理",
+  "description": "探索聖經世界，透過地圖、旅程與人物關係理解經文脈絡。",
+  "lang": "zh-TW",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fdfbf7",
+  "theme_color": "#78350f",
+  "icons": [
+    {
+      "src": "./asset/favicon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

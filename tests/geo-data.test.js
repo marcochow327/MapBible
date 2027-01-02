@@ -552,3 +552,30 @@ test('legacy hand-drawn GeoJSON boundaries are marked for phase-out', () => {
     assert.equal(legacyFeatures.length, 29);
     assert.ok(legacyFeatures.every(feature => feature.properties.replacementStatus === 'phase-out'));
 });
+
+
+test('Geo compound capital descriptions link multiple matching locations', () => {
+    geoRuntime.window.bibleLocations = [
+        { name: '希伯崙', name_also: '', en: 'Hebron' },
+        { name: '耶路撒冷', name_also: '撒冷', en: 'Jerusalem' },
+        { name: '推羅', name_also: '', en: 'Tyre' },
+        { name: '西頓', name_also: '', en: 'Sidon' }
+    ];
+    const compoundPopup = geoRuntime.testCreateGeoFeaturePopup({
+        properties: {
+            name: '士師時期',
+            Description: '首都：希伯崙（後耶路撒冷）。簡介：推羅、西頓。'
+        }
+    });
+    assert.match(compoundPopup, /data-geo-location-name="希伯崙"/);
+    assert.match(compoundPopup, /data-geo-location-name="耶路撒冷"/);
+
+    const multiPopup = geoRuntime.testCreateGeoFeaturePopup({
+        properties: {
+            name: '腓尼基',
+            Description: '首都：推羅、西頓。'
+        }
+    });
+    assert.match(multiPopup, /data-geo-location-name="推羅"/);
+    assert.match(multiPopup, /data-geo-location-name="西頓"/);
+});

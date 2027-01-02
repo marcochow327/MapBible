@@ -70,13 +70,31 @@ export const EXODUS_STAR_MISSIONS = [
 const statsFor = (state: Battle, role: Role) => unitStats(state.definition, role);
 const rulesFor = (state: Battle) => state.definition.rules;
 const mapFor = (state: Battle) => state.definition.map;
-export const skillSpCost = (state: Battle, skill: Skill) =>
-  ({
-    split: rulesFor(state).skillSpSplit,
-    fire: rulesFor(state).skillSpFire,
-    close: rulesFor(state).skillSpClose,
-    encourage: rulesFor(state).skillSpEncourage,
-  })[skill];
+export type SpBalanceMode = 'classic' | 'relaxed';
+
+export function getEffectiveSpCost(baseCost: number, mode: SpBalanceMode = 'classic'): number {
+  if (mode === 'relaxed') return Math.max(5, Math.round(baseCost * 0.8));
+  return baseCost;
+}
+
+export const skillSpCost = (state: Battle, skill: Skill, spMode: SpBalanceMode = 'classic') =>
+  getEffectiveSpCost(
+    {
+      split: rulesFor(state).skillSpSplit,
+      fire: rulesFor(state).skillSpFire,
+      close: rulesFor(state).skillSpClose,
+      encourage: rulesFor(state).skillSpEncourage,
+    }[skill],
+    spMode
+  );
+
+export function computeBattleRank(state: Battle): 'S' | 'A' | 'B' | 'C' {
+  const earned = getExodusStarResults(state).filter((s) => s.earned).length;
+  if (earned >= 3 && state.turn <= 20) return 'S';
+  if (earned >= 2) return 'A';
+  if (earned >= 1) return 'B';
+  return 'C';
+}
 export type StarResult = {
   id: string;
   title: string;
@@ -305,10 +323,14 @@ export function attack(state: Battle, id: string, targetId: string) {
   return true;
 }
 
-export function canUseRoleSkill(state: Battle, id: string): boolean {
+export function canUseRoleSkill(
+  state: Battle,
+  id: string,
+  spMode: SpBalanceMode = 'classic'
+): boolean {
   const unit = state.units.find((candidate) => candidate.id === id);
   if (!unit || !active(state) || unit.waited || unit.actionUsed) return false;
-  if (unit.sp < rulesFor(state).roleSkillSp) return false;
+  if (unit.sp < getEffectiveSpCost(rulesFor(state).roleSkillSp, spMode)) return false;
   if (unit.role === 'aaron') {
     return state.units.some(
       (ally) =>
@@ -326,10 +348,14 @@ export function canUseRoleSkill(state: Battle, id: string): boolean {
   return false;
 }
 
-export function useRoleSkill(state: Battle, id: string): RoleSkill | null {
-  if (!canUseRoleSkill(state, id)) return null;
+export function useRoleSkill(
+  state: Battle,
+  id: string,
+  spMode: SpBalanceMode = 'classic'
+): RoleSkill | null {
+  if (!canUseRoleSkill(state, id, spMode)) return null;
   const unit = state.units.find((candidate) => candidate.id === id)!;
-  unit.sp -= rulesFor(state).roleSkillSp;
+  unit.sp -= getEffectiveSpCost(rulesFor(state).roleSkillSp, spMode);
   if (unit.role === 'aaron') {
     state.units
       .filter((ally) => Math.abs(ally.x - unit.x) <= 1 && Math.abs(ally.y - unit.y) <= 1)
@@ -501,14 +527,14 @@ export function move(state: Battle, id: string, destination: Point) {
   return true;
 }
 
-export function canUse(state: Battle, skill: Skill) {
+export function canUse(state: Battle, skill: Skill, spMode: SpBalanceMode = 'classic') {
   if (
     !active(state) ||
     state.skillUsed ||
     state.selected !== 'moses' ||
     state.units[0].waited ||
     state.units[0].actionUsed ||
-    state.units[0].sp < skillSpCost(state, skill)
+    state.units[0].sp < skillSpCost(state, skill, spMode)
   )
     return false;
   const moses = state.units[0];
@@ -544,9 +570,9 @@ export function hasAvailableAction(state: Battle, unit: Unit) {
   return canUseRoleSkill(state, unit.id);
 }
 
-export function useSkill(state: Battle, skill: Skill) {
-  if (!canUse(state, skill)) return false;
-  state.units[0].sp -= skillSpCost(state, skill);
+export function useSkill(state: Battle, skill: Skill, spMode: SpBalanceMode = 'classic') {
+  if (!canUse(state, skill, spMode)) return false;
+  state.units[0].sp -= skillSpCost(state, skill, spMode);
   state.skillUsed = true;
   state.units[0].actionUsed = true;
   if (skill === 'split') {
@@ -583,21 +609,20 @@ function closeSea(state: Battle) {
   triggerSignal(state, 'skill:close');
 }
 
-export function wait(state: Battle, id: string, defend = true) {
+export function wait(state: Battle, id: string, defend = true, spMode: SpBalanceMode = 'classic') {
   const unit = state.units.find((candidate) => candidate.id === id);
+  const defendCost = getEffectiveSpCost(rulesFor(state).defendSpCost, spMode);
   if (!unit || !active(state) || unit.waited) return false;
-  if (defend && unit.sp < rulesFor(state).defendSpCost) {
-    state.status = `${unit.name}靈力不足，無法防禦（需要 SP 10）。`;
+  if (defend && unit.sp < defendCost) {
+    state.status = `${unit.name}靈力不足，無法防禦（需要 SP ${defendCost}）。`;
     return false;
   }
   if (state.autoWaitPending === id) state.autoWaitPending = '';
   unit.waited = true;
   unit.defending = defend;
-  unit.sp = defend
-    ? unit.sp - rulesFor(state).defendSpCost
-    : Math.min(statsFor(state, unit.role).sp, unit.sp + 5);
+  unit.sp = defend ? unit.sp - defendCost : Math.min(statsFor(state, unit.role).sp, unit.sp + 5);
   state.status = defend
-    ? `${unit.name}防禦，受到的傷害降低 ${Math.round((1 - rulesFor(state).defendDamageFactor) * 100)}%，靈力消耗 ${rulesFor(state).defendSpCost}。`
+    ? `${unit.name}防禦，受到的傷害降低 ${Math.round((1 - rulesFor(state).defendDamageFactor) * 100)}%，靈力消耗 ${defendCost}。`
     : `${unit.name}待命，靈力恢復 5。`;
   if (state.units.every((ally) => ally.hp <= 0 || ally.waited)) beginEnemyPhase(state);
   return true;

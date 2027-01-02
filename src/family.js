@@ -1152,6 +1152,15 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
         const rawCardHighlight = item.kingdom ? item.kingdom.cardClass : 'border-l-4 border-l-stone-300';
         const cardHighlight = rawCardHighlight.replace(/\bbg-\S+/g, '').trim();
 
+        const rawPersonRow = familyDataRows.find(row => String(row.PersonID || '').trim() === item.personID);
+        let sameTarget = null;
+        if (rawPersonRow) {
+            try {
+                sameTarget = getSamePersonLinkTarget(rawPersonRow);
+            } catch {
+                sameTarget = null;
+            }
+        }
         const originRect = el.getBoundingClientRect();
         const originCenterX = originRect.left + originRect.width / 2;
         const originCenterY = originRect.top + originRect.height / 2;
@@ -1172,6 +1181,7 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
                 <div class="flex items-center justify-between gap-2">
                     <h4 class="text-base font-bold text-stone-800">${esc(item.name)}${item.en ? ` <span class="text-xs font-normal text-stone-500">${esc(item.en)}</span>` : ''}</h4>
                     <div class="flex items-center gap-1.5 shrink-0">
+                        ${sameTarget ? `<button type="button" id="lifespanSamePersonBtn" class="text-xs px-2.5 py-1 rounded bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 cursor-pointer" title="${esc(`跳轉到${sameTarget.genealogy === 'matthew' ? '馬太' : '路加'}家譜：${sameTarget.name}`)}">🔗 同一人</button>` : ''}
                         ${item.firstAppearanceRef ? `<button type="button" id="lifespanModalFirstRefBtn" class="text-xs px-2.5 py-1 rounded bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 cursor-pointer" title="${esc(item.firstAppearanceRef)}">📖 首次出現</button>` : ''}
                         ${item.hasBio ? `<button type="button" id="lifespanModalBioBtn" class="text-xs px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer">📜 生平</button>` : ''}
                     </div>
@@ -1195,6 +1205,12 @@ function renderLifespanTimelineView(rows = familyDataRows, options = {}) {
             if (ev.target === modal) closeModal();
         });
         document.getElementById('closeLifespanPersonModal')?.addEventListener('click', closeModal);
+        document.getElementById('lifespanSamePersonBtn')?.addEventListener('click', () => {
+            if (!sameTarget) return;
+            closeModal();
+            setFamilyGenealogy(sameTarget.genealogy);
+            window.requestAnimationFrame(() => resetToAdam(sameTarget.personID));
+        });
         document.getElementById('lifespanModalFirstRefBtn')?.addEventListener('click', () => {
             closeModal();
             if (typeof window.openBibleWithVerse === 'function') {

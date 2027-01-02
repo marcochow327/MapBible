@@ -1,11 +1,17 @@
 import type { Battle } from './battle.ts';
 import type { EventId } from './events.ts';
+import type { PixelStyleId } from './pixelStyle.ts';
 import type { StageDefinition } from './scriptLoader.ts';
 
 export const SAVE_SCHEMA_VERSION = 1;
 export const SAVE_STORAGE_KEY = 'mapbible-exodus-save-v1';
 export const DIFFICULTY_STORAGE_KEY = 'mapbible-exodus-difficulty';
 export const TUTORIAL_STORAGE_KEY = 'mapbible-exodus-tutorial-done';
+export const PIXEL_STYLE_STORAGE_KEY = 'mapbible-exodus-pixel-style';
+export const SP_BALANCE_STORAGE_KEY = 'mapbible-exodus-sp-balance';
+export const SHOW_RANKING_STORAGE_KEY = 'mapbible-exodus-show-ranking';
+
+export type SpBalanceMode = 'classic' | 'relaxed';
 
 export type Difficulty = 'story' | 'standard' | 'challenge';
 
@@ -218,9 +224,51 @@ export function markTutorialDone(storage: Storage | null = getStorage()): void {
 }
 
 export function resetTutorialDone(storage: Storage | null = getStorage()): void {
-  if (!storage) return;
   try {
-    storage.removeItem(TUTORIAL_STORAGE_KEY);
+    storage?.removeItem(TUTORIAL_STORAGE_KEY);
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function loadPixelStyle(storage: Storage | null = getStorage()): PixelStyleId {
+  if (!storage) return 'A';
+  const raw = storage.getItem(PIXEL_STYLE_STORAGE_KEY);
+  return raw === 'A' || raw === 'B' || raw === 'C' || raw === 'D' || raw === 'E' ? raw : 'A';
+}
+
+export function savePixelStyle(style: PixelStyleId, storage: Storage | null = getStorage()): void {
+  try {
+    storage?.setItem(PIXEL_STYLE_STORAGE_KEY, style);
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function loadSpBalanceMode(storage: Storage | null = getStorage()): SpBalanceMode {
+  if (!storage) return 'classic';
+  return storage.getItem(SP_BALANCE_STORAGE_KEY) === 'relaxed' ? 'relaxed' : 'classic';
+}
+
+export function saveSpBalanceMode(
+  mode: SpBalanceMode,
+  storage: Storage | null = getStorage()
+): void {
+  try {
+    storage?.setItem(SP_BALANCE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function loadShowRanking(storage: Storage | null = getStorage()): boolean {
+  if (!storage) return false;
+  return storage.getItem(SHOW_RANKING_STORAGE_KEY) === '1';
+}
+
+export function saveShowRanking(show: boolean, storage: Storage | null = getStorage()): void {
+  try {
+    storage?.setItem(SHOW_RANKING_STORAGE_KEY, show ? '1' : '0');
   } catch {
     // Ignore quota errors
   }

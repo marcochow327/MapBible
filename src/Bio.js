@@ -181,6 +181,14 @@ function renderBioPersonDetails(person) {
         return;
     }
 
+    const samePersonId = String(person.SamePersonID || '').trim();
+    const samePersonPartner = samePersonId
+        ? bioAllPeople.find(
+            candidate =>
+                String(candidate.PersonID || '').trim() === samePersonId &&
+                String(candidate.SamePersonID || '').trim() === String(person.PersonID || '').trim()
+        )
+        : null;
     const reference = getBioReference(person);
     const firstRefMatch = reference.match(/^([\u3400-\u9FFF]{1,8})\s*(\d+:\d+)(?:-\d+)?/u);
     const firstAppearanceTarget = firstRefMatch
@@ -191,12 +199,6 @@ function renderBioPersonDetails(person) {
     const source = String(person.Source || '').trim();
     const biographySections = parseBiographySections(biography);
     const yearRange = getBioYearRange(person);
-    const sourceLinks = [
-        reference ? `<a class="bio-source-link" href="https://www.biblegateway.com/passage/?search=${encodeURIComponent(reference)}&version=CUVMPT" target="_blank" rel="noopener noreferrer">BibleGateway：${escapeBioHTML(reference)}</a>` : '',
-        `<a class="bio-source-link" href="https://www.bibleodyssey.org/" target="_blank" rel="noopener noreferrer">Bible Odyssey：學術聖經背景</a>`,
-        `<a class="bio-source-link" href="https://www.britannica.com/search?query=${encodeURIComponent(person.en || person.Name || '')}" target="_blank" rel="noopener noreferrer">Encyclopaedia Britannica：歷史背景</a>`,
-        `<a class="bio-source-link" href="https://bibleproject.com/" target="_blank" rel="noopener noreferrer">BibleProject：經文脈絡</a>`
-    ].filter(Boolean);
 
     details.innerHTML = `
         <article class="bio-person-card">
@@ -205,7 +207,10 @@ function renderBioPersonDetails(person) {
                     <h3>${escapeBioHTML(person.Name || person.en || '未命名人物')}</h3>
                     <p>${escapeBioHTML(person.en || '')}</p>
                 </div>
-                ${reference ? `<button type="button" class="bio-first-appearance-btn shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer" data-bio-reference="${escapeBioHTML(firstAppearanceTarget)}" title="前往首次出現經文">📖 首次出現：${escapeBioHTML(reference)}</button>` : ''}
+                <div class="flex flex-wrap items-center gap-2">
+                    ${samePersonPartner ? `<button type="button" class="bio-same-person-btn shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border border-blue-300 bg-blue-50 text-blue-900 hover:bg-blue-100 transition-colors cursor-pointer" data-same-person-id="${escapeBioHTML(samePersonPartner.PersonID)}" title="切換至另一家譜紀錄">🔗 同一人（${escapeBioHTML(samePersonPartner.SourceView === 'Matthew' ? '馬太家譜' : '路加家譜')}）</button>` : ''}
+                    ${reference ? `<button type="button" class="bio-first-appearance-btn shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer" data-bio-reference="${escapeBioHTML(firstAppearanceTarget)}" title="前往首次出現經文">📖 首次出現：${escapeBioHTML(reference)}</button>` : ''}
+                </div>
             </header>
             <dl class="bio-metadata">
                 ${person.Generation ? `<div><dt>世代</dt><dd>第 ${escapeBioHTML(person.Generation)} 代</dd></div>` : ''}
@@ -340,6 +345,11 @@ function initBioMode(people = window.familyDataRows || []) {
     }
     select.onchange = () => selectBioPerson(select.value);
     details.onclick = event => {
+        const sameBtn = event.target.closest('[data-same-person-id]');
+        if (sameBtn) {
+            selectBioPerson(sameBtn.dataset.samePersonId);
+            return;
+        }
         const verseButton = event.target.closest('[data-bio-reference]');
         if (verseButton && typeof window.openBibleWithVerse === 'function') {
             window.openBibleWithVerse(verseButton.dataset.bioReference);

@@ -5,12 +5,16 @@ import {
   budget,
   canUse,
   canUseRoleSkill,
+  computeBattleRank,
+  getEffectiveSpCost,
   getExodusStarResults,
   getZionMissionObjectiveProgress,
   skillSpCost,
   type Battle,
   type Skill,
+  type SpBalanceMode,
 } from './battle.ts';
+import { PIXEL_STYLES, type PixelStyleId } from './pixelStyle.ts';
 import { affinity, unitStats, type Role, type Unit } from './units.ts';
 import type { StageEvent } from './scriptLoader.ts';
 import { DIFFICULTY_OPTIONS, type Difficulty } from './campaignMeta.ts';
@@ -159,6 +163,12 @@ type HUDProps = {
   toggleDanger: () => void;
   viewMode: 'tilt' | 'top';
   toggleView: () => void;
+  pixelStyle: PixelStyleId;
+  cyclePixelStyle: () => void;
+  spBalanceMode: SpBalanceMode;
+  toggleSpBalanceMode: () => void;
+  showRanking: boolean;
+  toggleShowRanking: () => void;
   select: (id: string) => void;
   inspect: (id: string) => void;
   skill: (skill: Skill) => void;
@@ -289,7 +299,7 @@ export function HUD(props: HUDProps) {
           : '教學 1/3：點選摩西（或任意友軍）查看藍色移動範圍。'
       : null;
   return (
-    <div className="exodus-tactics" data-pixel-style="A">
+    <div className="exodus-tactics" data-pixel-style={props.pixelStyle}>
       {!rotateDismissed && (
         <div className="exodus-rotate-gate" role="alert" aria-live="assertive">
           <div className="exodus-rotate-phone" aria-hidden="true">
@@ -626,136 +636,6 @@ export function HUD(props: HUDProps) {
                     </li>
                   ))}
                 </ol>
-                {selected && !selected.waited && !panel && (
-                  <div className="exodus-floating-actions" aria-label={`${selected.name}指令`}>
-                    <div className="exodus-action-buttons">
-                      <button
-                        type="button"
-                        aria-expanded={skillsOpen}
-                        disabled={locked || selected.waited || selected.role === 'civilian'}
-                        onClick={() => setSkillsOpen((v) => !v)}
-                      >
-                        ✦ 技能
-                      </button>
-                      <button
-                        type="button"
-                        className="exodus-primary"
-                        disabled={locked || selected.waited || selected.sp < 10}
-                        onClick={() => props.wait(selected.id, true)}
-                      >
-                        🛡 防禦 SP−10
-                      </button>
-                      <button
-                        type="button"
-                        disabled={locked || selected.waited}
-                        onClick={() => props.wait(selected.id, false)}
-                      >
-                        待命
-                      </button>
-                    </div>
-                    {skillsOpen && (
-                      <div className="exodus-skill-menu">
-                        {selected.role === 'moses' &&
-                          (
-                            [
-                              ['split', '分開紅海', '摩西站在西岸標記地點時使用'],
-                              ['fire', '火柱阻敵', '分海後摩西可使用，封鎖西岸入口兩次敵軍階段'],
-                              ['close', '合起紅海', '摩西站在東岸指定格，且全隊越海後使用'],
-                              ['encourage', '安撫百姓', '恢復附近友軍的士氣'],
-                            ] as const
-                          )
-                            .filter(([skill]) => hasSeaCrossing || skill === 'encourage')
-                            .map(([skill, label, hint]) => (
-                              <button
-                                key={skill}
-                                id={
-                                  skill === 'split'
-                                    ? 'zionSplitSea'
-                                    : skill === 'close'
-                                      ? 'zionCloseSea'
-                                      : undefined
-                                }
-                                type="button"
-                                title={hint}
-                                disabled={locked || !canUse(state, skill)}
-                                onClick={() => props.skill(skill)}
-                                onPointerEnter={() => {
-                                  props.preview(skill);
-                                  setSkillDesc(hint);
-                                }}
-                                onPointerLeave={() => props.preview(null)}
-                                onFocus={() => {
-                                  props.preview(skill);
-                                  setSkillDesc(hint);
-                                }}
-                                onBlur={() => props.preview(null)}
-                              >
-                                <span>{label}</span>
-                                <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
-                              </button>
-                            ))}
-                        {selected.role === 'aaron' && (
-                          <button
-                            type="button"
-                            disabled={locked || !canUseRoleSkill(state, selected.id)}
-                            onClick={() => props.roleSkill(selected.id)}
-                            onPointerEnter={() =>
-                              setSkillDesc(
-                                '九宮格恢復友軍體力與士氣（需範圍內有友軍體力未滿或士氣低於 100）'
-                              )
-                            }
-                            onFocus={() =>
-                              setSkillDesc(
-                                '九宮格恢復友軍體力與士氣（需範圍內有友軍體力未滿或士氣低於 100）'
-                              )
-                            }
-                          >
-                            <span>祭司祝禱</span>
-                            <em className="exodus-sp-cost">
-                              SP {state.definition.rules.roleSkillSp}
-                            </em>
-                          </button>
-                        )}
-                        {selected.role === 'miriam' && (
-                          <button
-                            type="button"
-                            disabled={locked || !canUseRoleSkill(state, selected.id)}
-                            onClick={() => props.roleSkill(selected.id)}
-                            onPointerEnter={() =>
-                              setSkillDesc('九宮格鼓舞友軍提升士氣（需範圍內有友軍士氣低於 100）')
-                            }
-                            onFocus={() =>
-                              setSkillDesc('九宮格鼓舞友軍提升士氣（需範圍內有友軍士氣低於 100）')
-                            }
-                          >
-                            <span>先知之歌</span>
-                            <em className="exodus-sp-cost">
-                              SP {state.definition.rules.roleSkillSp}
-                            </em>
-                          </button>
-                        )}
-                        {selected.role === 'civilian' && (
-                          <p>百姓沒有技能，只能以十字格普通攻擊。</p>
-                        )}
-                      </div>
-                    )}
-                    {skillsOpen && skillDesc && (
-                      <div className="exodus-skill-desc">{skillDesc}</div>
-                    )}
-                  </div>
-                )}
-                {activeIntro && (
-                  <section className="exodus-caocao-dialog" aria-label="戰前對話">
-                    <Portrait role={activeIntro.role} />
-                    <div className="exodus-caocao-copy">
-                      <strong>{activeIntro.speaker}</strong>
-                      <p>{activeIntro.text}</p>
-                    </div>
-                    <button type="button" className="exodus-primary" onClick={advanceIntro}>
-                      {introStep + 1 < introBeats.length ? '繼續 ▶' : '開始行軍'}
-                    </button>
-                  </section>
-                )}
                 {state.outcome && (
                   <strong role="status">{state.outcome === 'won' ? '任務完成' : '任務失敗'}</strong>
                 )}
@@ -811,136 +691,24 @@ export function HUD(props: HUDProps) {
                     耶路撒冷詳圖 (+{props.jerusalemInset.length})
                   </button>
                 )}
-                {selected && !selected.waited && !panel && (
-                  <div className="exodus-floating-actions" aria-label={`${selected.name}指令`}>
-                    <div className="exodus-action-buttons">
-                      <button
-                        type="button"
-                        aria-expanded={skillsOpen}
-                        disabled={locked || selected.waited || selected.role === 'civilian'}
-                        onClick={() => setSkillsOpen((v) => !v)}
-                      >
-                        ✦ 技能
-                      </button>
-                      <button
-                        type="button"
-                        className="exodus-primary"
-                        disabled={locked || selected.waited || selected.sp < 10}
-                        onClick={() => props.wait(selected.id, true)}
-                      >
-                        🛡 防禦 SP−10
-                      </button>
-                      <button
-                        type="button"
-                        disabled={locked || selected.waited}
-                        onClick={() => props.wait(selected.id, false)}
-                      >
-                        待命
-                      </button>
-                    </div>
-                    {skillsOpen && (
-                      <div className="exodus-skill-menu">
-                        {selected.role === 'moses' &&
-                          (
-                            [
-                              ['split', '分開紅海', '摩西站在西岸標記地點時使用'],
-                              ['fire', '火柱阻敵', '分海後摩西可使用，封鎖西岸入口兩次敵軍階段'],
-                              ['close', '合起紅海', '摩西站在東岸指定格，且全隊越海後使用'],
-                              ['encourage', '安撫百姓', '恢復附近友軍的士氣'],
-                            ] as const
-                          )
-                            .filter(([skill]) => hasSeaCrossing || skill === 'encourage')
-                            .map(([skill, label, hint]) => (
-                              <button
-                                key={skill}
-                                id={
-                                  skill === 'split'
-                                    ? 'zionSplitSea'
-                                    : skill === 'close'
-                                      ? 'zionCloseSea'
-                                      : undefined
-                                }
-                                type="button"
-                                title={hint}
-                                disabled={locked || !canUse(state, skill)}
-                                onClick={() => props.skill(skill)}
-                                onPointerEnter={() => {
-                                  props.preview(skill);
-                                  setSkillDesc(hint);
-                                }}
-                                onPointerLeave={() => props.preview(null)}
-                                onFocus={() => {
-                                  props.preview(skill);
-                                  setSkillDesc(hint);
-                                }}
-                                onBlur={() => props.preview(null)}
-                              >
-                                <span>{label}</span>
-                                <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
-                              </button>
-                            ))}
-                        {selected.role === 'aaron' && (
-                          <button
-                            type="button"
-                            disabled={locked || !canUseRoleSkill(state, selected.id)}
-                            onClick={() => props.roleSkill(selected.id)}
-                            onPointerEnter={() =>
-                              setSkillDesc(
-                                '九宮格恢復友軍體力與士氣（需範圍內有友軍體力未滿或士氣低於 100）'
-                              )
-                            }
-                            onFocus={() =>
-                              setSkillDesc(
-                                '九宮格恢復友軍體力與士氣（需範圍內有友軍體力未滿或士氣低於 100）'
-                              )
-                            }
-                          >
-                            <span>祭司祝禱</span>
-                            <em className="exodus-sp-cost">
-                              SP {state.definition.rules.roleSkillSp}
-                            </em>
-                          </button>
-                        )}
-                        {selected.role === 'miriam' && (
-                          <button
-                            type="button"
-                            disabled={locked || !canUseRoleSkill(state, selected.id)}
-                            onClick={() => props.roleSkill(selected.id)}
-                            onPointerEnter={() =>
-                              setSkillDesc('九宮格鼓舞友軍提升士氣（需範圍內有友軍士氣低於 100）')
-                            }
-                            onFocus={() =>
-                              setSkillDesc('九宮格鼓舞友軍提升士氣（需範圍內有友軍士氣低於 100）')
-                            }
-                          >
-                            <span>先知之歌</span>
-                            <em className="exodus-sp-cost">
-                              SP {state.definition.rules.roleSkillSp}
-                            </em>
-                          </button>
-                        )}
-                        {selected.role === 'civilian' && (
-                          <p>百姓沒有技能，只能以十字格普通攻擊。</p>
-                        )}
-                      </div>
-                    )}
-                    {skillsOpen && skillDesc && (
-                      <div className="exodus-skill-desc">{skillDesc}</div>
-                    )}
-                  </div>
-                )}
-                {activeIntro && (
-                  <section className="exodus-caocao-dialog" aria-label="戰前對話">
-                    <Portrait role={activeIntro.role} />
-                    <div className="exodus-caocao-copy">
-                      <strong>{activeIntro.speaker}</strong>
-                      <p>{activeIntro.text}</p>
-                    </div>
-                    <button type="button" className="exodus-primary" onClick={advanceIntro}>
-                      {introStep + 1 < introBeats.length ? '繼續 ▶' : '開始行軍'}
-                    </button>
-                  </section>
-                )}
+                <button type="button" onClick={props.cyclePixelStyle}>
+                  畫面風格：{PIXEL_STYLES[props.pixelStyle].id}{' '}
+                  {PIXEL_STYLES[props.pixelStyle].label}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={props.spBalanceMode === 'relaxed'}
+                  onClick={props.toggleSpBalanceMode}
+                >
+                  SP 平衡：{props.spBalanceMode === 'classic' ? '標準（預設）' : '寬鬆實驗'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={props.showRanking}
+                  onClick={props.toggleShowRanking}
+                >
+                  戰役評級預覽：{props.showRanking ? '開' : '關（待定）'}
+                </button>
                 {state.outcome && (
                   <button
                     id="zionBattleRestart"
@@ -975,129 +743,153 @@ export function HUD(props: HUDProps) {
             <Inspector unit={selected} state={state} />
           </section>
         )}
-        {selected && props.cardMode === 'follow' && props.unitAnchor?.visible && (
-          <section
-            className={`exodus-unit-follow-card${props.unitAnchor.x > (typeof window !== 'undefined' ? window.innerWidth * 0.55 : 640) ? ' is-left' : ' is-right'}${props.unitAnchor.y < 200 ? ' is-below' : ' is-above'}`}
-            data-foil-grade={getFoilGrade(selected.role)}
-            style={{
-              left: `${Math.max(12, Math.min((typeof window !== 'undefined' ? window.innerWidth : 1280) - 248, props.unitAnchor.x > (typeof window !== 'undefined' ? window.innerWidth * 0.55 : 640) ? props.unitAnchor.x - 244 : props.unitAnchor.x + 28))}px`,
-              top: `${Math.max(68, Math.min((typeof window !== 'undefined' ? window.innerHeight : 720) - 180, props.unitAnchor.y < 200 ? props.unitAnchor.y + 32 : props.unitAnchor.y - 110))}px`,
-            }}
-            aria-label={`${selected.name}跟隨資料卡`}
-          >
-            <Inspector unit={selected} state={state} />
-          </section>
-        )}
-        {selected && !selected.waited && !panel && (
-          <div className="exodus-floating-actions" aria-label={`${selected.name}指令`}>
-            <div className="exodus-action-buttons">
-              <button
-                type="button"
-                aria-expanded={skillsOpen}
-                disabled={locked || selected.waited || selected.role === 'civilian'}
-                onClick={() => setSkillsOpen((v) => !v)}
-              >
-                ✦ 技能
-              </button>
-              <button
-                type="button"
-                className="exodus-primary"
-                disabled={locked || selected.waited || selected.sp < 10}
-                onClick={() => props.wait(selected.id, true)}
-              >
-                🛡 防禦 SP−10
-              </button>
-              <button
-                type="button"
-                disabled={locked || selected.waited}
-                onClick={() => props.wait(selected.id, false)}
-              >
-                待命
-              </button>
-            </div>
-            {skillsOpen && (
-              <div className="exodus-skill-menu">
-                {selected.role === 'moses' &&
-                  (
-                    [
-                      ['split', '分開紅海', '摩西站在西岸標記地點時使用'],
-                      ['fire', '火柱阻敵', '分海後摩西可使用，封鎖西岸入口兩次敵軍階段'],
-                      ['close', '合起紅海', '摩西站在東岸指定格，且全隊越海後使用'],
-                      ['encourage', '安撫百姓', '恢復附近友軍的士氣'],
-                    ] as const
-                  )
-                    .filter(([skill]) => hasSeaCrossing || skill === 'encourage')
-                    .map(([skill, label, hint]) => (
+        {selected &&
+          props.cardMode === 'follow' &&
+          props.unitAnchor?.visible &&
+          !panel &&
+          !activeIntro &&
+          !skillsOpen && (
+            <section
+              className={`exodus-unit-follow-card${props.unitAnchor.x > (typeof window !== 'undefined' ? window.innerWidth * 0.55 : 640) ? ' is-left' : ' is-right'}${props.unitAnchor.y < 200 ? ' is-below' : ' is-above'}`}
+              data-foil-grade={getFoilGrade(selected.role)}
+              style={{
+                left: `${Math.max(84, Math.min((typeof window !== 'undefined' ? window.innerWidth : 1280) - 280, props.unitAnchor.x > (typeof window !== 'undefined' ? window.innerWidth * 0.55 : 640) ? props.unitAnchor.x - 244 : props.unitAnchor.x + 28))}px`,
+                top: `${Math.max(116, Math.min((typeof window !== 'undefined' ? window.innerHeight : 720) - 188, props.unitAnchor.y < 200 ? props.unitAnchor.y + 32 : props.unitAnchor.y - 110))}px`,
+              }}
+              aria-label={`${selected.name}跟隨資料卡`}
+            >
+              <Inspector unit={selected} state={state} />
+            </section>
+          )}
+        {selected &&
+          !selected.waited &&
+          !panel &&
+          (() => {
+            const defendSp = getEffectiveSpCost(
+              state.definition.rules.defendSpCost,
+              props.spBalanceMode
+            );
+            const roleSkillSp = getEffectiveSpCost(
+              state.definition.rules.roleSkillSp,
+              props.spBalanceMode
+            );
+            return (
+              <div className="exodus-floating-actions" aria-label={`${selected.name}指令`}>
+                <div className="exodus-action-buttons">
+                  <button
+                    type="button"
+                    aria-expanded={skillsOpen}
+                    disabled={locked || selected.waited || selected.role === 'civilian'}
+                    onClick={() => setSkillsOpen((v) => !v)}
+                  >
+                    ✦ 技能
+                  </button>
+                  <button
+                    type="button"
+                    className="exodus-primary"
+                    disabled={locked || selected.waited || selected.sp < defendSp}
+                    onClick={() => props.wait(selected.id, true)}
+                  >
+                    🛡 防禦 SP−{defendSp}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={locked || selected.waited}
+                    onClick={() => props.wait(selected.id, false)}
+                  >
+                    待命
+                  </button>
+                </div>
+                {skillsOpen && (
+                  <div className="exodus-skill-menu">
+                    {selected.role === 'moses' &&
+                      (
+                        [
+                          ['split', '分開紅海', '摩西站在西岸標記地點時使用'],
+                          ['fire', '火柱阻敵', '分海後摩西可使用，封鎖西岸入口兩次敵軍階段'],
+                          ['close', '合起紅海', '摩西站在東岸指定格，且全隊越海後使用'],
+                          ['encourage', '安撫百姓', '恢復附近友軍的士氣'],
+                        ] as const
+                      )
+                        .filter(([skill]) => hasSeaCrossing || skill === 'encourage')
+                        .map(([skill, label, hint]) => (
+                          <button
+                            key={skill}
+                            id={
+                              skill === 'split'
+                                ? 'zionSplitSea'
+                                : skill === 'close'
+                                  ? 'zionCloseSea'
+                                  : undefined
+                            }
+                            type="button"
+                            title={hint}
+                            disabled={locked || !canUse(state, skill, props.spBalanceMode)}
+                            onClick={() => props.skill(skill)}
+                            onPointerEnter={() => {
+                              props.preview(skill);
+                              setSkillDesc(hint);
+                            }}
+                            onPointerLeave={() => props.preview(null)}
+                            onFocus={() => {
+                              props.preview(skill);
+                              setSkillDesc(hint);
+                            }}
+                            onBlur={() => props.preview(null)}
+                          >
+                            <span>{label}</span>
+                            <em className="exodus-sp-cost">
+                              SP {skillSpCost(state, skill, props.spBalanceMode)}
+                            </em>
+                          </button>
+                        ))}
+                    {selected.role === 'aaron' && (
                       <button
-                        key={skill}
-                        id={
-                          skill === 'split'
-                            ? 'zionSplitSea'
-                            : skill === 'close'
-                              ? 'zionCloseSea'
-                              : undefined
-                        }
                         type="button"
-                        title={hint}
-                        disabled={locked || !canUse(state, skill)}
-                        onClick={() => props.skill(skill)}
-                        onPointerEnter={() => {
-                          props.preview(skill);
-                          setSkillDesc(hint);
-                        }}
-                        onPointerLeave={() => props.preview(null)}
-                        onFocus={() => {
-                          props.preview(skill);
-                          setSkillDesc(hint);
-                        }}
-                        onBlur={() => props.preview(null)}
+                        disabled={
+                          locked || !canUseRoleSkill(state, selected.id, props.spBalanceMode)
+                        }
+                        onClick={() => props.roleSkill(selected.id)}
+                        onPointerEnter={() =>
+                          setSkillDesc(
+                            '九宮格恢復友軍體力與士氣（需範圍內有友軍體力未滿或士氣低於 100）'
+                          )
+                        }
+                        onFocus={() =>
+                          setSkillDesc(
+                            '九宮格恢復友軍體力與士氣（需範圍內有友軍體力未滿或士氣低於 100）'
+                          )
+                        }
                       >
-                        <span>{label}</span>
-                        <em className="exodus-sp-cost">SP {skillSpCost(state, skill)}</em>
+                        <span>祭司祝禱</span>
+                        <em className="exodus-sp-cost">SP {roleSkillSp}</em>
                       </button>
-                    ))}
-                {selected.role === 'aaron' && (
-                  <button
-                    type="button"
-                    disabled={locked || !canUseRoleSkill(state, selected.id)}
-                    onClick={() => props.roleSkill(selected.id)}
-                    onPointerEnter={() =>
-                      setSkillDesc(
-                        '九宮格恢復友軍體力與士氣（需範圍內有友軍體力未滿或士氣低於 100）'
-                      )
-                    }
-                    onFocus={() =>
-                      setSkillDesc(
-                        '九宮格恢復友軍體力與士氣（需範圍內有友軍體力未滿或士氣低於 100）'
-                      )
-                    }
-                  >
-                    <span>祭司祝禱</span>
-                    <em className="exodus-sp-cost">SP {state.definition.rules.roleSkillSp}</em>
-                  </button>
+                    )}
+                    {selected.role === 'miriam' && (
+                      <button
+                        type="button"
+                        disabled={
+                          locked || !canUseRoleSkill(state, selected.id, props.spBalanceMode)
+                        }
+                        onClick={() => props.roleSkill(selected.id)}
+                        onPointerEnter={() =>
+                          setSkillDesc('九宮格鼓舞友軍提升士氣（需範圍內有友軍士氣低於 100）')
+                        }
+                        onFocus={() =>
+                          setSkillDesc('九宮格鼓舞友軍提升士氣（需範圍內有友軍士氣低於 100）')
+                        }
+                      >
+                        <span>先知之歌</span>
+                        <em className="exodus-sp-cost">SP {roleSkillSp}</em>
+                      </button>
+                    )}
+                    {selected.role === 'civilian' && <p>百姓沒有技能，只能以十字格普通攻擊。</p>}
+                  </div>
                 )}
-                {selected.role === 'miriam' && (
-                  <button
-                    type="button"
-                    disabled={locked || !canUseRoleSkill(state, selected.id)}
-                    onClick={() => props.roleSkill(selected.id)}
-                    onPointerEnter={() =>
-                      setSkillDesc('九宮格鼓舞友軍提升士氣（需範圍內有友軍士氣低於 100）')
-                    }
-                    onFocus={() =>
-                      setSkillDesc('九宮格鼓舞友軍提升士氣（需範圍內有友軍士氣低於 100）')
-                    }
-                  >
-                    <span>先知之歌</span>
-                    <em className="exodus-sp-cost">SP {state.definition.rules.roleSkillSp}</em>
-                  </button>
-                )}
-                {selected.role === 'civilian' && <p>百姓沒有技能，只能以十字格普通攻擊。</p>}
+                {skillsOpen && skillDesc && <div className="exodus-skill-desc">{skillDesc}</div>}
               </div>
-            )}
-            {skillsOpen && skillDesc && <div className="exodus-skill-desc">{skillDesc}</div>}
-          </div>
-        )}
+            );
+          })()}
         {activeIntro && (
           <section className="exodus-caocao-dialog" aria-label="戰前對話">
             <Portrait role={activeIntro.role} />
@@ -1113,6 +905,11 @@ export function HUD(props: HUDProps) {
         {state.outcome && (
           <section className="exodus-outcome" role="status">
             <strong>{state.outcome === 'won' ? '戰役勝利' : '戰役失敗'}</strong>
+            {props.showRanking && (
+              <span className="exodus-rank-preview">
+                評級預覽：{computeBattleRank(state)}（待定方案）
+              </span>
+            )}
             {state.outcome === 'won' && <p>摩西與百姓已抵達{goalName}。</p>}
             <h3>{state.outcome === 'won' ? `三星任務 · ${earnedStars}/3` : '三星任務'}</h3>
             <ol className="exodus-star-results">
@@ -1190,12 +987,7 @@ export function HUD(props: HUDProps) {
                     type="button"
                     className="exodus-recap-chip is-verse"
                     onClick={() => {
-                      const win = window as Window & {
-                        closeZionPanels?: () => void;
-                        openBibleWithVerse?: (r: string) => void;
-                      };
-                      win.closeZionPanels?.();
-                      win.openBibleWithVerse?.(ref);
+                      props.readVerse(ref);
                     }}
                   >
                     📖 {ref}

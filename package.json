@@ -26,7 +26,11 @@
     "test": "node --test tests/priority3.test.js tests/geo-data.test.js tests/turnbased-game.test.js tests/feedback-sync.test.js tests/inferway-chat.test.js",
     "test:e2e": "npm run build && playwright test",
     "typecheck": "tsc --noEmit",
+<<<<<<< Updated upstream
     "lint": "eslint \"src/**/*.{ts,tsx,js}\" \"netlify/functions/**/*.mjs\" \"scripts/**/*.js\" \"public/service-worker.js\"",
+=======
+    "lint": "eslint \"src/**/*.{ts,tsx,js}\" \"netlify/functions/*.mjs\"",
+>>>>>>> Stashed changes
     "format": "prettier \"src/**/*.{ts,tsx}\" --write",
     "format:check": "prettier \"src/**/*.{ts,tsx}\" --check",
     "prebuild": "node scripts/sync-reference-data.js --allow-offline && node scripts/sync-static-assets.js",

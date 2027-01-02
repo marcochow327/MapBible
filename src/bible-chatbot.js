@@ -2778,7 +2778,7 @@ function initializeBibleChatbot() {
     }, { passive: true });
 }
 
-const INFERWAY_MODEL = 'qwen/qwen4-35b-a3b-uncensored';
+const INFERWAY_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
 
 async function callInferwayChat(question) {
     const cleanQuestion = String(question || '').trim().slice(0, 1000);

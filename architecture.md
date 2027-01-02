@@ -66,7 +66,11 @@ flowchart TD
 | 檔案 | 職責 |
 | --- | --- |
 | `src/main.js` | 主控制器：Leaflet 地圖初始化、地點標記與聚類、模式切換（地圖／旅程／勢力／族譜／生平／聖經／聖城）、全站搜尋、側邊欄與時間軸 |
+<<<<<<< Updated upstream
 | `src/bible.js` | 聖經研讀器：多譯本對照（CUV/KJV/BBE/WEB，採按書卷延遲載入 `public/json/books/<version>/<bookId>.json` 並回退全譯本）、原文 WLC/OGNT 與 Strong's 字典、書卷背景與章節摘要、經文人物／地點／族群超連結引擎（`processBibleLinks`、`linkBibleEntitiesInElement`） |
+=======
+| `src/bible.js` | 聖經研讀器：多譯本對照（CUV/KJV/BBE/WEB）、原文 WLC/OGNT 與 Strong's 字典、書卷背景與章節摘要、經文人物／地點／族群超連結引擎（`processBibleLinks`、`linkBibleEntitiesInElement`） |
+>>>>>>> Stashed changes
 | `src/family.js` | 路加／馬太雙家譜樹狀圖、時間軸與「在生年齡時間軸」、六大時代與角色群組雙向篩選、人物詳情彈窗 |
 | `src/Bio.js` | 人物生平檢視頁、經文索引連結、「📖 首次出現」跳轉與左右滑動切換 |
 | `src/Geo.js` | 歷史勢力範圍模式：時間軸階段切換、疆域多邊形繪製與來源署名彈窗 |
@@ -126,7 +130,11 @@ flowchart TD
 
 | 路徑 | 性質 | 同步來源／備註 |
 | --- | --- | --- |
+<<<<<<< Updated upstream
 | `json/*.json`（10 檔，約 30 MB） | **權威來源**（聖經譯本 CUV/KJV/BBE/WEB、原文 WLC/OGNT、Strong's 與 UI 翻譯；已移除受版權保護之 `ncv.json`） | `scripts/sync-static-assets.js` 同步至 `public/json/` 並按書卷拆分為 `public/json/books/<version>/<bookId>.json`（由 `.gitignore` 忽略） |
+=======
+| `json/*.json`（10 檔，約 32 MB） | **權威來源**（聖經譯本 CUV/KJV/BBE/WEB、原文 WLC/OGNT、Strong's 與 UI 翻譯） | `scripts/sync-static-assets.js` 複製至 `public/json/`（後者由 `.gitignore` 忽略） |
+>>>>>>> Stashed changes
 | `asset/`（favicon、og-image、map_bg、3 張 Leaflet marker） | **權威來源** | 3 張 marker PNG 複製至 `public/asset/`（僅此 3 檔由 `.gitignore` 忽略） |
 | `public/asset/`（140 個檔案：`audio/`、`zion3d/`、`chatbot-icon.png`、`bible-chatbot-icon.png`、`og-image.jpg`） | **權威來源（必須納入 Git！）** | 直接隨 Vite 輸出至 `dist/asset/`，亦為 `public/service-worker.js` jsDelivr CDN 的檔案來源 |
 | `public/assets/`（`images/`、`maps/`、`openfx/`） | **權威來源** | 戰役手繪底圖、知識點圖示與 OpenFX 特效圖集 |
@@ -199,6 +207,7 @@ flowchart TD
 
 > 依時間倒序記錄，方便未來每次改動前快速掌握歷史脈絡。
 
+<<<<<<< Updated upstream
 ### 2027-01-01 — `feat/p0-p3-realign-hardening-ci`（重新對齊 PR #9 至 `main` ＋ P1/P2/P3 安全、離線配額與 CI 強化）
 - **改了什麼**：
   1. **P0 對齊**：將先前誤合入舊分支的 PR #9（`3130f97`：移除 `json/ncv.json`、補上 MIT `LICENSE`、330 檔聖經單卷 JSON 拆分）cherry-pick 至最新 `main`（`a2293cf`），完整保留 `508dc16` 與 `a2293cf` 的修改。
@@ -223,6 +232,27 @@ flowchart TD
   3. 擴充 `scripts/sync-static-assets.js` 於建置／同步時為 6 份聖經文本（`cuv`、`kjv`、`bbe`、`web`、`wlc`、`ognt`）自動產生按書卷拆分的精簡 JSON（`public/json/books/<version>/<bookId>.json`）；於 `src/bible.js` 新增 `loadBibleBookData(version, bookId)` 並接入 `loadBibleContent()`、`renderVerseList()` 與 `processBibleLinks()`（CUV↔KJV 跨譯本錨點驗證），單章載入量從 3.2–7.9 MB 降至約 60–120 KB，同時保留完整譯本供全經搜尋、題庫與離線回退。
 - **為什麼改**：消除公開儲存庫再散布受版權保護譯本的法律風險、明確專案開源授權，並大幅降低日常讀經的下載與 JSON 解析記憶體成本。
 - **防重蹈覆轍**：不要重新引入無授權譯本；修改 `src/bible.js` 載入邏輯時須保留 `loadBibleBookData` → CacheStorage 完整譯本 → `loadBibleVersionData` 的雙層離線回退順序。
+=======
+### 2027-01-03 — P0–P3 專案健檢優化（安全標頭、PWA、繁中字體／搜尋容錯、i18n 與 JS Lint）
+- **改了什麼**：
+  1. **P0（無障礙與安全標頭）**：移除 `index.html` 的 `user-scalable=no` 與假 `fb:app_id`，更新 `AD 2027`；於 `netlify.toml` 加入 `Strict-Transport-Security`、`Content-Security-Policy-Report-Only` 與 `/assets/*` 長效快取；更新 `netlify/functions/faq-submit.mjs` 模型白名單；對齊 `README.md` 與 `docs/0. offline.md`。
+  2. **P1（PWA）**：新增 `public/manifest.webmanifest` 並納入 `public/service-worker.js` 的 `REQUIRED_ASSETS`。
+  3. **P2（繁中體驗與 i18n）**：於 `src/styles/main.css` 補齊跨平台繁體中文字體回退鏈與 `#map { touch-action: none }`；於 `src/utils.js` 新增 `normalizeChineseSearchText` 並在 `src/main.js` 搜尋流程套用繁簡／異體字容錯；擴充 `src/app-settings.js` 與 `index.html` 雙語 `data-i18n` 覆蓋率。
+  4. **P3（程式碼品質）**：移除 `src/Bio.js` 未使用變數 `sourceLinks`，並於 `eslint.config.js`／`package.json` 擴大 ESLint 檢查至 `src/*.js` 與 `netlify/functions/*.mjs`。
+
+### 2027-01-02 — 移除 `ncv.json` 與切換 Inferway 至 DeepSeek Flash
+- **改了什麼**：
+  1. **移除受版權保護的新譯本（`json/ncv.json`）**：刪除 `json/ncv.json`、`public/json/ncv.json` 及 `src/bible.js`、`src/main.js`、`public/service-worker.js`、`scripts/sync-static-assets.js`、測試與文件中的 NCV 參照（`json/` 由 11 檔減為 10 檔）。
+  2. **切換 Inferway 聊天模型**：將 `netlify/functions/inferway-chat.mjs`（`DEFAULT_MODEL`）與 `src/bible-chatbot.js`（`INFERWAY_MODEL`）由 `qwen/qwen4-35b-a3b-uncensored` 切換為 `deepseek/deepseek-v4.1-flash-1214`，提升繁體中文聖經問答回應速度與品質。
+
+### 2027-01-02 — 超連結剩餘修正、故事模式整合（Phase 0 + v1.0.97 + B–E／SP／評級開關）與 v1.0.94 修復
+- **改了什麼**：
+  1. **超連結（`src/bible.js`、`src/styles/main.css`）**：同步 `family.csv`（1,083 人）與 `locations.csv`（946 地點，尼希蘭 `31.7400, 35.2400`）；實作人物 AC 欄 `verse_exclusion` 40 節回歸名單黑名單、創49／民26 邊界雙重個人＋民族連結（`.dual-ethnic-link`）、創14:2「比拉」occurrence 層消歧、全本 69 節「有古卷」變體註釋（含 12 處跨節開括號）不連結、撒上17:4「迦特」改回 `location-link`。
+  2. **故事模式（`src/exodus/*`、`src/turnbased-game*.js`、`index.html`）**：補齊 Phase 0 稽核報告（[`docs/2. story-mode-phase0-report.md`](docs/2.%20story-mode-phase0-report.md)）；修復 v1.0.97 名牌與地標重疊、卡片／按鈕遮擋及經文按鈕跳出無得返（`#btnReturnToStory`）；新增像素風格 B–E 切換（A 預設）、SP 平衡與評級預覽開關（預設維持原數值／關閉）、手機降級模式；保留現有 4 個 `pixelfx` 與 `0.72` 格水牆，Sheets 零改動。
+  3. **Strong's `json/translation.json`**：驗證 16,274 / 16,274 筆 `translated` 且 `gloss` 與 `strongs-lexicon.json` 100% 一致。
+  4. **v1.0.94 修復隊列（`src/bible.js`、`src/main.js`、`src/Bio.js`、`src/family.js`、`src/Geo.js`）**：修正 `openBibleWithVerse` 雙重載入與非同步競態、補齊 `Bio.js` 與 `family.js` 在生年齡彈窗 `SamePersonID` 雙向跳轉、支援 `Geo.js` 複合首都多地點連結。
+- **刻意不改**：Idle game（角色卡掛機）暫緩不動工；Google Sheets 零寫入；`locations.csv` K 欄 `verse_text` 維持清空；不生成耶穌肖像。
+>>>>>>> Stashed changes
 
 ### 2026-12-30 — `refactor/phase3-cleanup-and-wasm-opt`（Phase 3 死碼清除、建置瘦身與授權盤點）
 - **改了什麼**：

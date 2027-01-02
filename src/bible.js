@@ -48,7 +48,11 @@ let draggedBibleVersionTab = null;
 
 /**
  * 統一的路徑獲取函數
+<<<<<<< Updated upstream
  * @param {string} version - 'cuv', 'kjv', 'bbe', 'web' 等
+=======
+ * @param {string} version - 'cuv', 'kjv' 等
+>>>>>>> Stashed changes
  * @returns {string} 完整的 URL 或相對路徑
  */
 function getJsonUrl(version) {
@@ -1583,7 +1587,46 @@ function selectVerse(verse) {
  * 載入聖經內容
  * @param {number|null} targetVerse - 若有傳入值則跳轉該節，若為 null 則沿用快取或初始值
  */
-async function loadBibleContent(targetVerse = null) {
+let bibleContentLoadRevision = 0;
+let bibleReturnContext = null;
+
+function clearBibleReturnContext() {
+    bibleReturnContext = null;
+    const btn = document.getElementById('btnReturnToStory');
+    if (btn) {
+        btn.hidden = true;
+        btn.classList.add('hidden');
+        btn.onclick = null;
+    }
+}
+
+function setBibleReturnContext(context) {
+    if (!context || typeof context.onReturn !== 'function') {
+        clearBibleReturnContext();
+        return;
+    }
+    bibleReturnContext = context;
+    const btn = document.getElementById('btnReturnToStory');
+    if (btn) {
+        btn.textContent = context.label || '↩ 返回故事模式';
+        btn.hidden = false;
+        btn.classList.remove('hidden');
+        btn.onclick = (event) => {
+            event.preventDefault();
+            const handler = bibleReturnContext?.onReturn;
+            clearBibleReturnContext();
+            handler?.();
+        };
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.setBibleReturnContext = setBibleReturnContext;
+    window.clearBibleReturnContext = clearBibleReturnContext;
+}
+
+async function loadBibleContent(targetVerse = null, options = {}) {
+    const loadRevision = ++bibleContentLoadRevision;
     closeBibleSearchResults();
     // --- 核心記憶邏輯 ---
     if (targetVerse !== null) {
@@ -1650,6 +1693,7 @@ async function loadBibleContent(targetVerse = null) {
                 return { version, bookData: await loadBibleBookData(version, bookId), unavailable: false };
             })
         );
+        if (loadRevision !== bibleContentLoadRevision) return;
 
         let renderedChapter = false;
         for (const { version, bookData, unavailable } of responses) {
@@ -1669,6 +1713,7 @@ async function loadBibleContent(targetVerse = null) {
             if (BIBLE_STRONG_MAP_FILES[version]) {
                 try {
                     strongData = await loadBibleStrongData(version);
+                    if (loadRevision !== bibleContentLoadRevision) return;
                 } catch (error) {
                     strongDataError = error;
                     console.error(`無法載入 ${version} Strong 詞典資料`, error);
@@ -1743,16 +1788,24 @@ async function loadBibleContent(targetVerse = null) {
         if (document.getElementById('btnSelectChapter')) document.getElementById('btnSelectChapter').innerText = `第 ${bibleState.currentChapter} 章 ▼`;
         if (typeof window.updateBibleChapterProgress === 'function') window.updateBibleChapterProgress();
         // --- 滾動到記憶的位置 ---
-        setTimeout(async () => {
+        const scheduleScroll = typeof requestAnimationFrame === 'function'
+            ? (cb) => requestAnimationFrame(() => requestAnimationFrame(cb))
+            : (cb) => setTimeout(cb, 0);
+        scheduleScroll(async () => {
+            if (loadRevision !== bibleContentLoadRevision) return;
             scrollToVerse(finalScrollVerse);
+            if (options?.highlight && finalScrollVerse > 0) {
+                temporaryHighlightVerse(finalScrollVerse);
+            }
             enableSyncScroll();
             enableVerseHoverSync();
             await linksReady;
+            if (loadRevision !== bibleContentLoadRevision) return;
             if (renderedChapter && bibleViewMode === 'scripture'
                 && bookId === bibleState.currentBook && chapterIdx + 1 === bibleState.currentChapter) {
                 notifyBibleChapterOpened();
             }
-        }, 500);
+        });
 
     } catch (err) {
         area.innerHTML = `<div class="p-10 text-red-600">載入失敗</div>`;
@@ -2559,6 +2612,7 @@ function scrollToVerse(vNum) {
 function closeBibleMode() {
     const container = document.getElementById('bibleReaderContainer');
     if (container) container.classList.remove('active');
+    clearBibleReturnContext();
 }
 
 // ====================== 同步譯本捲動 ======================
@@ -2641,7 +2695,7 @@ function prepareVerseScrollPadding(container) {
 }
 
 function centerVerseInContainer(container, verseNum, behavior = 'instant') {
-    const anchorAtChapterStart = verseNum <= 4;
+    const anchorAtChapterStart = verseNum <= 1;
     const target = container.querySelector(anchorAtChapterStart ? '.verse-line-1' : `.verse-line-${verseNum}`);
     if (!target) return;
 
@@ -2735,21 +2789,23 @@ function openBibleWithVerse(reference = '') {
         bibleState.CNname = bookName;
         bibleState.currentBook = getBookId(bookName);
         bibleState.currentChapter = chapter;
+        bibleState.currentVerse = verse;
+        isFirstTimeBible = false;
         syncBibleTestamentForBook(bookName);
+        if (typeof bibleViewMode !== 'undefined' && bibleViewMode !== 'scripture') {
+            bibleViewMode = 'scripture';
+            document.getElementById('btnBibleScriptureMode')?.classList.add('active');
+            document.getElementById('btnBibleScriptureMode')?.setAttribute('aria-pressed', 'true');
+            document.getElementById('btnBibleInformationMode')?.classList.remove('active');
+            document.getElementById('btnBibleInformationMode')?.setAttribute('aria-pressed', 'false');
+        }
 
-        // 先切換模式（這會呼叫 loadBibleContent(1)）
-        changeMode('bible');
-
-        // 關鍵：等待模式完全切換 + 經文載入完成後，再執行高亮
-
-            loadBibleContent(verse);           // 重新載入正確章節 + 節數
-            setTimeout(() => {
-                temporaryHighlightVerse(verse); // 再延遲一點確保 DOM 渲染完成
-            }, 800);
+        changeMode('bible', undefined, { skipBibleReload: true });
+        loadBibleContent(verse, { highlight: true });
 
     } else {
-        changeMode('bible');
-        setTimeout(() => loadBibleContent(1), 800);
+        changeMode('bible', undefined, { skipBibleReload: true });
+        loadBibleContent(1);
     }
 }
 
@@ -2931,6 +2987,7 @@ function flattenTree(nodes) {
             exclusions: n.exclusions || '',
             verse_refs: n.verse_ref || n.Verse_ref || '',
             verse_confirm: n.verse_confirm || n.Verse_confirm || '',
+            verse_exclusion: n.verse_exclusion || n.Verse_exclusion || '',
             OT_NT: (n.OT_NT || '').toUpperCase()
         });
 
@@ -2995,7 +3052,29 @@ const COMMON_ENGLISH_LOCATION_BLOCKLIST = new Set([
 const ETHNIC_PERSON_FORMS = new Set([
     '以色列', '猶大', '利未', '以法蓮', '摩押', '亞捫', '便雅憫',
     '瑪拿西', '迦得', '西緬', '流便', '亞設', '拿弗他利',
-    '以薩迦', '西布倫', '迦南', '以東', '約瑟'
+    '以薩迦', '西布倫', '迦南', '以東', '約瑟', '但'
+]);
+const ETHNIC_PERSON_ENGLISH_FORMS = new Set([
+    'israel', 'judah', 'levi', 'ephraim', 'moab', 'ammon', 'benjamin',
+    'manasseh', 'gad', 'simeon', 'reuben', 'asher', 'naphtali',
+    'issachar', 'zebulun', 'canaan', 'edom', 'joseph', 'dan'
+]);
+const DUAL_PERSON_ETHNIC_BOUNDARY_VERSES = new Map([
+    ['Jacob001', new Set(['創世記49:7', '創世記49:16', '創世記49:28', '民數記26:5'])],
+    ['Reuben001', new Set(['創世記49:3', '民數記26:5', '民數記26:7'])],
+    ['Simeon001', new Set(['創世記49:5', '民數記26:12', '民數記26:14'])],
+    ['Levi001', new Set(['創世記49:5', '民數記26:57', '民數記26:58', '民數記26:59'])],
+    ['Judah001', new Set(['創世記49:8', '創世記49:9', '創世記49:10', '創世記49:11', '民數記26:19', '民數記26:20', '民數記26:22'])],
+    ['Dan001', new Set(['創世記49:16', '創世記49:17', '民數記26:42'])],
+    ['Naphtali001', new Set(['創世記49:21', '民數記26:48', '民數記26:50'])],
+    ['Gad001', new Set(['創世記49:19', '民數記26:15', '民數記26:18'])],
+    ['Asher001', new Set(['創世記49:20', '民數記26:44', '民數記26:46', '民數記26:47'])],
+    ['Issachar001', new Set(['創世記49:14', '民數記26:23', '民數記26:25'])],
+    ['Zebulun001', new Set(['創世記49:13', '民數記26:26', '民數記26:27'])],
+    ['Joseph001', new Set(['創世記49:22', '創世記49:26', '民數記26:28', '民數記26:37'])],
+    ['Benjamin001', new Set(['創世記49:27', '民數記26:38', '民數記26:41'])],
+    ['Manasseh001', new Set(['民數記26:28', '民數記26:29', '民數記26:34'])],
+    ['Ephraim001', new Set(['民數記26:28', '民數記26:35', '民數記26:37'])]
 ]);
 const HAN_ETHNIC_SUFFIXES = /^(人|族|支派|家|國|地|王)/;
 
@@ -3073,75 +3152,94 @@ function isAliasConfirmedAcrossTranslations(alias, cuvText, kjvText, verseCounts
 }
 
 function selectPersonEntryForVerse(personAlias, currentReference, testament, isEntryConfirmed) {
-    const verseConfirmedEntries = personAlias.entries.filter(entry =>
+    const activeEntries = personAlias.entries.filter(entry =>
+        !entry.excludedVerses?.has(currentReference)
+    );
+    if (activeEntries.length === 0) {
+        return { entry: null, ambiguousEntries: [], isEthnic: false, isDualPersonEthnic: false };
+    }
+
+    const verseConfirmedEntries = activeEntries.filter(entry =>
         !entry.isExplicitlyUnlinked &&
         entry.confirmedVerses.has(currentReference) &&
         isEntryConfirmed(entry)
     );
     if (verseConfirmedEntries.length > 1) {
-        return { entry: null, ambiguousEntries: verseConfirmedEntries, isEthnic: false };
+        return { entry: null, ambiguousEntries: verseConfirmedEntries, isEthnic: false, isDualPersonEthnic: false, verseConfirmed: true };
     }
     if (verseConfirmedEntries.length === 1) {
-        return { entry: verseConfirmedEntries[0], ambiguousEntries: [], isEthnic: false };
+        const isEthnicAlias = personAlias.isEthnicForm ||
+            (personAlias.isEnglish && ETHNIC_PERSON_ENGLISH_FORMS.has(personAlias.name.toLowerCase()));
+        const isDualPersonEthnic = Boolean(
+            isEthnicAlias &&
+            DUAL_PERSON_ETHNIC_BOUNDARY_VERSES.get(verseConfirmedEntries[0].personID)?.has(currentReference)
+        );
+        return {
+            entry: verseConfirmedEntries[0],
+            ambiguousEntries: [],
+            isEthnic: false,
+            isDualPersonEthnic,
+            verseConfirmed: true
+        };
     }
 
     if (personAlias.entries.length === 1) {
-        const onlyEntry = personAlias.entries[0];
-        if (onlyEntry.isExplicitlyUnlinked) {
-            return { entry: null, ambiguousEntries: [], isEthnic: false };
+        const onlyEntry = activeEntries[0];
+        if (!onlyEntry || onlyEntry.isExplicitlyUnlinked) {
+            return { entry: null, ambiguousEntries: [], isEthnic: false, isDualPersonEthnic: false };
         }
         if (personAlias.isEthnicForm && onlyEntry.hasVerseConfirmation) {
             if (isEntryConfirmed(onlyEntry)) {
-                return { entry: onlyEntry, ambiguousEntries: [], isEthnic: true };
+                return { entry: onlyEntry, ambiguousEntries: [], isEthnic: true, isDualPersonEthnic: false };
             }
-            return { entry: null, ambiguousEntries: [], isEthnic: false };
+            return { entry: null, ambiguousEntries: [], isEthnic: false, isDualPersonEthnic: false };
         }
         if (onlyEntry.hasVerseConfirmation) {
             const canBypass = !isSingleHanCharacter(personAlias.name) &&
                 !personAlias.isEthnicForm &&
                 onlyEntry.hasSharedOtherAlias;
             if (canBypass && isEntryConfirmed(onlyEntry)) {
-                return { entry: onlyEntry, ambiguousEntries: [], isEthnic: false };
+                return { entry: onlyEntry, ambiguousEntries: [], isEthnic: false, isDualPersonEthnic: false };
             }
-            return { entry: null, ambiguousEntries: [], isEthnic: false };
+            return { entry: null, ambiguousEntries: [], isEthnic: false, isDualPersonEthnic: false };
         }
     }
 
-    const primaryEntries = personAlias.entries.filter(entry => entry.isPrimary && !entry.isExplicitlyUnlinked);
+    const primaryEntries = activeEntries.filter(entry => entry.isPrimary && !entry.isExplicitlyUnlinked);
     const blankPrimaryEntries = primaryEntries.filter(entry => !entry.hasVerseConfirmation);
     const blankPrimaryEntry = blankPrimaryEntries.find(entry => entry.isDefault) ||
         blankPrimaryEntries[0] ||
-        (primaryEntries.length ? null : personAlias.entries.find(entry =>
+        (primaryEntries.length ? null : activeEntries.find(entry =>
             entry.isDefault && !entry.hasVerseConfirmation && !entry.isExplicitlyUnlinked
         ));
     if (blankPrimaryEntry && isEntryConfirmed(blankPrimaryEntry)) {
-        return { entry: blankPrimaryEntry, ambiguousEntries: [], isEthnic: false };
+        return { entry: blankPrimaryEntry, ambiguousEntries: [], isEthnic: false, isDualPersonEthnic: false };
     }
 
-    const referenceEntries = personAlias.entries.filter(entry =>
+    const referenceEntries = activeEntries.filter(entry =>
         !entry.hasVerseConfirmation &&
         !entry.isExplicitlyUnlinked &&
         entry.refs.some(ref => ref.replace(/\s+/g, '') === currentReference)
     );
-    const testamentEntries = personAlias.entries.filter(entry =>
+    const testamentEntries = activeEntries.filter(entry =>
         !entry.hasVerseConfirmation && !entry.isExplicitlyUnlinked && entry.otNtType === testament
     );
-    const fallbackEntry = personAlias.entries.find(entry =>
+    const fallbackEntry = activeEntries.find(entry =>
         entry.isDefault && !entry.hasVerseConfirmation && !entry.isExplicitlyUnlinked
-    ) || personAlias.entries.find(entry => !entry.hasVerseConfirmation && !entry.isExplicitlyUnlinked);
+    ) || activeEntries.find(entry => !entry.hasVerseConfirmation && !entry.isExplicitlyUnlinked);
     let candidates = referenceEntries.length ? referenceEntries : testamentEntries;
     if (!candidates.length && fallbackEntry) candidates = [fallbackEntry];
 
     const confirmedEntries = candidates.filter(isEntryConfirmed);
     if (confirmedEntries.length > 1) {
-        return { entry: null, ambiguousEntries: confirmedEntries, isEthnic: false };
+        return { entry: null, ambiguousEntries: confirmedEntries, isEthnic: false, isDualPersonEthnic: false };
     }
     if (confirmedEntries[0]) {
-        return { entry: confirmedEntries[0], ambiguousEntries: [], isEthnic: false };
+        return { entry: confirmedEntries[0], ambiguousEntries: [], isEthnic: false, isDualPersonEthnic: false };
     }
 
     if (personAlias.isEthnicForm) {
-        const eligibleEthnic = personAlias.entries.filter(entry =>
+        const eligibleEthnic = activeEntries.filter(entry =>
             !entry.isExplicitlyUnlinked && isEntryConfirmed(entry)
         );
         const ancestorEntry = eligibleEthnic.find(entry => entry.isPrimary && entry.otNtType === 'OT') ||
@@ -3150,11 +3248,11 @@ function selectPersonEntryForVerse(personAlias, currentReference, testament, isE
             eligibleEthnic[0] ||
             null;
         if (ancestorEntry) {
-            return { entry: ancestorEntry, ambiguousEntries: [], isEthnic: true };
+            return { entry: ancestorEntry, ambiguousEntries: [], isEthnic: true, isDualPersonEthnic: false };
         }
     }
 
-    return { entry: null, ambiguousEntries: [], isEthnic: false };
+    return { entry: null, ambiguousEntries: [], isEthnic: false, isDualPersonEthnic: false };
 }
 
 function buildBibleLinkSearchIndex(familyTree, locations) {
@@ -3178,15 +3276,21 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                 exclusions: row.exclusions || '',
                 verse_refs: row.verse_ref || row.Verse_ref || '',
                 verse_confirm: row.verse_confirm || row.Verse_confirm || '',
+                verse_exclusion: row.verse_exclusion || row.Verse_exclusion || '',
                 OT_NT: String(row.OT_NT || '').toUpperCase()
             }))
         : [];
     const rowsByPersonId = new Map();
+    const verseExclusionByPersonId = new Map();
     if (typeof window !== 'undefined' && Array.isArray(window.familyDataRows)) {
         window.familyDataRows.forEach(row => {
             const pid = String(row?.PersonID || '').trim();
             if (pid && row?.exclusions) {
                 rowsByPersonId.set(pid, String(row.exclusions).trim());
+            }
+            const ve = String(row?.verse_exclusion || row?.Verse_exclusion || '').trim();
+            if (pid && ve) {
+                verseExclusionByPersonId.set(pid, ve);
             }
         });
     }
@@ -3241,6 +3345,9 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
             const group = peopleByName.get(name);
             if (!group.entries.some(entry => entry.personID === person.personID)) {
                 const rawVerseConfirm = String(person.verse_confirm || '').trim();
+                const rawVerseExclusion = String(
+                    person.verse_exclusion || verseExclusionByPersonId.get(person.personID) || ''
+                ).trim();
                 group.entries.push({
                     personID: person.personID,
                     displayName: person.name,
@@ -3257,6 +3364,11 @@ function buildBibleLinkSearchIndex(familyTree, locations) {
                     confirmedVerses: getConfirmedVerseReferences(
                         person.verse_confirm,
                         person.name || person.personID
+                    ),
+                    excludedVerses: getConfirmedVerseReferences(
+                        rawVerseExclusion,
+                        person.name || person.personID,
+                        'verse_exclusion'
                     ),
                     otNtType: (person.OT_NT || '').trim().toUpperCase(),
                     isDefault: group.entries.length === 0,
@@ -3517,15 +3629,91 @@ async function findFirstPersonBibleReference(person) {
  * 處理聖經經文中的人物與地點連結
  * 支援「雙重身份」(既是地點也是人物)的高亮與彈出選擇
  */
-function isEthnicLocationMatch(verseText, start, end, matchedText, isEnglish) {
+function isEthnicLocationMatch(verseText, start, end, matchedText, isEnglish, context = {}) {
     if (isEnglish) {
-        if (/(?:ites?|ians?|ish|eans?|tes)$/i.test(matchedText)) return true;
+        if (/(?:ites?|ians?|ish|eans?|tes|philistines?)$/i.test(matchedText)) return true;
         const following = verseText.slice(end);
         return /^\s+(?:camp|army|host|people|men|soldiers)\b/i.test(following);
+    }
+    if (context.cleanRef === '撒母耳記上17:4' && context.mainName === '迦特') {
+        return false;
     }
     if (/[人族民]$/u.test(matchedText)) return true;
     const following = verseText.slice(end);
     return /^(?:人|族|民|營|軍|兵|眾|防營)/u.test(following);
+}
+
+function computeVariantNoteRangesByRow(rowInfos) {
+    const rangesByRow = new Map();
+    const rowsByColumn = new Map();
+    rowInfos.forEach(info => {
+        const col = info.row?.parentElement || null;
+        if (!rowsByColumn.has(col)) rowsByColumn.set(col, []);
+        rowsByColumn.get(col).push(info);
+    });
+
+    rowsByColumn.forEach(colRows => {
+        colRows.sort((a, b) => a.verseIndex - b.verseIndex);
+        let inOpenVariantNote = false;
+        let prevVerseIndex = -2;
+
+        colRows.forEach(info => {
+            const text = String(info.verseText || '');
+            const excludedRanges = [];
+            if (info.verseIndex !== prevVerseIndex + 1) {
+                inOpenVariantNote = false;
+            }
+            prevVerseIndex = info.verseIndex;
+
+            if (inOpenVariantNote) {
+                const closeMatch = text.match(/^[^（(]*[）)]/u);
+                if (closeMatch) {
+                    excludedRanges.push([0, closeMatch[0].length]);
+                    inOpenVariantNote = false;
+                } else {
+                    inOpenVariantNote = false;
+                }
+            }
+
+            const closedRegex = /[（(][^）)]*有古卷[^）)]*[）)]/gu;
+            let m;
+            while ((m = closedRegex.exec(text)) !== null) {
+                excludedRanges.push([m.index, m.index + m[0].length]);
+            }
+
+            const unclosedMatch = text.match(/[（(][^）)]*有古卷[^）)]*$/u);
+            if (unclosedMatch && typeof unclosedMatch.index === 'number') {
+                excludedRanges.push([unclosedMatch.index, text.length]);
+                inOpenVariantNote = true;
+            }
+
+            if (excludedRanges.length > 0) {
+                rangesByRow.set(info, excludedRanges);
+            }
+        });
+    });
+
+    return rangesByRow;
+}
+
+function isRangeOverlapping(start, end, ranges) {
+    if (!ranges || ranges.length === 0) return false;
+    return ranges.some(([rStart, rEnd]) => start < rEnd && end > rStart);
+}
+
+function applyOccurrenceDisambiguation(cleanRef, verseText, matches) {
+    if (cleanRef !== '創世記14:2' && cleanRef !== '創世記14:8') {
+        return matches;
+    }
+    return matches.filter(m => {
+        if (m.text !== '比拉') return true;
+        const isPrecededByKingOfSodom =
+            verseText.slice(Math.max(0, m.start - 4), m.start) === '所多瑪王';
+        if (isPrecededByKingOfSodom) {
+            return m.type === 'person' || m.type === 'ambiguous-person';
+        }
+        return m.type === 'location' || m.type === 'ethnic';
+    });
 }
 
 async function processBibleLinks() {
@@ -3614,10 +3802,12 @@ async function processBibleLinks() {
     };
 
     // --- 3. 執行匹配 ---
+    const variantNoteRangesByRow = computeVariantNoteRangesByRow(rowInfos);
     rowInfos.forEach(rowInfo => {
         const { row, textSpan, verseIndex, verseText } = rowInfo;
         const vNum = verseIndex + 1;
         const cleanRef = `${currentBookName}${currentChapter}:${vNum}`.replace(/\s+/g, '');
+        const variantExcludedRanges = variantNoteRangesByRow.get(rowInfo);
         
         let allMatches = []; // 統一存放所有匹配
 
@@ -3628,6 +3818,7 @@ async function processBibleLinks() {
                 regex.lastIndex = 0;
                 let m;
                 while ((m = regex.exec(verseText)) !== null) {
+                    if (isRangeOverlapping(m.index, m.index + m[0].length, variantExcludedRanges)) continue;
                     const selection = selectPersonEntryForVerse(
                         p,
                         cleanRef,
@@ -3653,7 +3844,8 @@ async function processBibleLinks() {
                                 englishName: entry.englishName,
                                 description: entry.description
                             })),
-                            type: 'ambiguous-person'
+                            type: 'ambiguous-person',
+                            verseConfirmed: Boolean(selection.verseConfirmed)
                         });
                         continue;
                     }
@@ -3670,7 +3862,10 @@ async function processBibleLinks() {
                         end: m.index + m[0].length,
                         text: m[0],
                         value: selectedEntry.personID,
-                        type: isPersonEthnic ? 'person-ethnic' : 'person'
+                        type: selection.isDualPersonEthnic
+                            ? 'person-dual-ethnic'
+                            : (isPersonEthnic ? 'person-ethnic' : 'person'),
+                        verseConfirmed: Boolean(selection.verseConfirmed)
                     });
                 }
             });
@@ -3689,6 +3884,7 @@ async function processBibleLinks() {
                 let m;
 
                 while ((m = regex.exec(verseText)) !== null) {
+                    if (isRangeOverlapping(m.index, m.index + m[0].length, variantExcludedRanges)) continue;
                     if (isMatchExcluded(verseText, m.index, m.index + m[0].length, loc.exclusions)) continue;
                     if (!isAliasConfirmedForRow(loc, rowInfo)) continue;
 
@@ -3697,7 +3893,8 @@ async function processBibleLinks() {
                         m.index,
                         m.index + m[0].length,
                         m[0],
-                        loc.isEnglish
+                        loc.isEnglish,
+                        { cleanRef, mainName: loc.mainName }
                     );
                     allMatches.push({
                         start: m.index,
@@ -3712,6 +3909,8 @@ async function processBibleLinks() {
             });
         }
 
+        allMatches = applyOccurrenceDisambiguation(cleanRef, verseText, allMatches);
+
         // --- 4. 偵測重疊與雙重身份 (Dual Matches) ---
         const exactGroups = {};
         allMatches.forEach(m => {
@@ -3723,12 +3922,13 @@ async function processBibleLinks() {
         const deduplicatedMatches = [];
         for (const key in exactGroups) {
             const group = exactGroups[key];
-            const confirmedLocation = group.find(m => m.verseConfirmed);
-            if (confirmedLocation) {
+            const confirmedLocation = group.find(m => m.verseConfirmed && (m.type === 'location' || m.type === 'ethnic'));
+            const confirmedPerson = group.find(m => m.verseConfirmed && (m.type === 'person' || m.type === 'person-ethnic' || m.type === 'person-dual-ethnic' || m.type === 'ambiguous-person'));
+            if (confirmedLocation && !confirmedPerson) {
                 deduplicatedMatches.push(confirmedLocation);
                 continue;
             }
-            const personMatch = group.find(m => m.type === 'person' || m.type === 'person-ethnic' || m.type === 'ambiguous-person');
+            const personMatch = group.find(m => m.type === 'person' || m.type === 'person-ethnic' || m.type === 'person-dual-ethnic' || m.type === 'ambiguous-person');
             const locationMatch = group.find(m => m.type === 'location' || m.type === 'ethnic');
 
             // 如果同一個範圍既有地點又有人物，合併為雙重屬性
@@ -3742,6 +3942,8 @@ async function processBibleLinks() {
                     locationValue: locationMatch.value,
                     locationIsEthnic: Boolean(locationMatch.isEthnic),
                     isEthnic: personMatch.type === 'person-ethnic',
+                    isDualPersonEthnic: personMatch.type === 'person-dual-ethnic',
+                    verseConfirmed: Boolean(personMatch.verseConfirmed || locationMatch.verseConfirmed),
                     type: personMatch.type === 'ambiguous-person' ? 'ambiguous-dual' : 'dual'
                 });
             } else {
@@ -3776,9 +3978,14 @@ async function processBibleLinks() {
                 link.dataset.location = match.locationValue;
                 if (match.locationIsEthnic) link.dataset.locationEthnic = 'true';
                 if (match.isEthnic) link.dataset.ethnic = 'true';
+                if (match.isDualPersonEthnic) link.dataset.dualEthnic = 'true';
                 if (match.personCandidates) {
                     link.dataset.people = JSON.stringify(match.personCandidates);
                 }
+            } else if (match.type === 'person-dual-ethnic') {
+                link.classList.add('people-link', 'dual-ethnic-link');
+                link.dataset.value = match.value;
+                link.dataset.dualEthnic = 'true';
             } else if (match.type === 'person-ethnic') {
                 link.classList.add('people-link', 'ethnic-link');
                 link.dataset.value = match.value;
@@ -3982,15 +4189,21 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
                 }
             }
             
-            const showActionPopup = (targetEl, { personId, locationValue, isEthnic = false }) => {
+            const showActionPopup = (targetEl, { personId, locationValue, isEthnic = false, isDualEthnic = false }) => {
                 const btnP = document.getElementById('btnDualPerson');
                 const btnB = document.getElementById('btnDualBio');
                 const btnT = document.getElementById('btnDualTimeline');
                 const btnL = document.getElementById('btnDualLocation');
                 const ethnicNotice = document.getElementById('dualEthnicNotice');
                 if (ethnicNotice) {
-                    ethnicNotice.style.display = isEthnic ? 'block' : 'none';
-                    ethnicNotice.classList.toggle('hidden', !isEthnic);
+                    const showNotice = isDualEthnic || isEthnic;
+                    if (isDualEthnic) {
+                        ethnicNotice.textContent = '此處兼指個人（先祖）與民族／支派';
+                    } else if (isEthnic) {
+                        ethnicNotice.textContent = '此處指民族/支派，非本人';
+                    }
+                    ethnicNotice.style.display = showNotice ? 'block' : 'none';
+                    ethnicNotice.classList.toggle('hidden', !showNotice);
                 }
                 const choiceList = document.getElementById('dualPersonChoiceList');
                 if (choiceList) {
@@ -4140,7 +4353,8 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
                 showActionPopup(this, {
                     personId: this.dataset.person,
                     locationValue: this.dataset.location,
-                    isEthnic: this.dataset.ethnic === 'true'
+                    isEthnic: this.dataset.ethnic === 'true',
+                    isDualEthnic: this.dataset.dualEthnic === 'true'
                 });
                 return;
             }
@@ -4155,7 +4369,8 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
                 showActionPopup(this, {
                     personId: value,
                     locationValue: null,
-                    isEthnic: this.dataset.ethnic === 'true'
+                    isEthnic: this.dataset.ethnic === 'true',
+                    isDualEthnic: this.dataset.dualEthnic === 'true'
                 });
                 return;
             }
@@ -4294,8 +4509,10 @@ if (typeof window !== 'undefined') {
 
 function executePersonLink(value) {
     console.log(`[Link] 準備跳轉人物族譜: ${value}`);
+    const row = findFamilyRowByPersonId(value);
+    const genealogy = String(row?.SourceView || '').trim().toLowerCase() === 'matthew' ? 'matthew' : 'luke';
     if (typeof changeMode === 'function') {
-        changeMode('family', undefined, { familyGenealogy: 'luke' });
+        changeMode('family', undefined, { familyGenealogy: genealogy });
     }
     setTimeout(() => {
         if (typeof window.forceExpandToNode === 'function') {

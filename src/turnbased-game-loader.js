@@ -76,6 +76,16 @@ function initStoryModeControls() {
         verseBtn.addEventListener('click', () => {
             const ref = verseBtn.getAttribute('data-story-verse-ref');
             if (!ref || typeof window.openBibleWithVerse !== 'function') return;
+            window.setBibleReturnContext?.({
+                label: '↩ 返回故事模式',
+                onReturn: () => {
+                    window.changeMode?.('progress');
+                    const panel = document.getElementById('zionPanelMinigames');
+                    if (panel?.hidden) {
+                        document.querySelector('[data-zion-panel="minigames"]')?.click();
+                    }
+                }
+            });
             window.closeZionPanels?.();
             window.openBibleWithVerse(ref);
         });

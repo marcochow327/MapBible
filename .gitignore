@@ -35,6 +35,7 @@ public/src/
 public/asset/marker-icon.png
 public/asset/marker-icon-2x.png
 public/asset/marker-shadow.png
+public/asset/favicon.png
 
 # Local backups, generated reports, and Playwright test results
 backup/

@@ -6646,7 +6646,7 @@ test('family genealogy views select separate Luke and Matthew lines and reset Ma
     assert.match(familySetup, /options\.familyGenealogy === 'luke'/);
 
     const bibleSource = readProjectFile('src/bible.js');
-    assert.match(bibleSource, /changeMode\('family', undefined, \{ familyGenealogy: 'luke' \}\)/);
+    assert.match(bibleSource, /changeMode\('family', undefined, \{ familyGenealogy: genealogy \}\)/);
 });
 
 test('Matthew genealogy ordering and generation labels use Matthew_Generation', () => {
@@ -9251,3 +9251,184 @@ test('person hyperlink rules cover unique-candidate bypass, guards, word boundar
 });
 
 
+
+
+test('Item 1: person verse_exclusion, Gen49/Num26 dualEthnic, Gen14:2 比拉, 有古卷 exclusion, and 1Sam17:4 迦特', async () => {
+    const rows = [];
+    const textSpans = [];
+    const colEl = { querySelectorAll: () => rows };
+    const sandbox = {
+        console: { warn() {}, error() {}, log() {} },
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+        window: {
+            familyDataRows: [
+                { PersonID: 'Jonathan001', Name: '約拿單', en: 'Jonathan', OT_NT: 'OT', verse_exclusion: '以斯拉記8:6' },
+                { PersonID: 'Dan001', Name: '但', en: 'Dan', OT_NT: 'OT', verse_confirm: '創世記49:16,創世記49:17,民數記26:42' },
+                { PersonID: 'Judah001', Name: '猶大', en: 'Judah', OT_NT: 'OT', verse_confirm: '創世記49:8' },
+                { PersonID: 'Jacob001', Name: '雅各', Name_also: '以色列', en: 'Jacob', Main: 'Y', OT_NT: 'OT', verse_confirm: '創世記32:28' },
+                { PersonID: 'Bera001', Name: '比拉', en: 'Bera', OT_NT: 'OT', verse_confirm: '創世記14:2,創世記14:8' },
+                { PersonID: 'Joses001', Name: '約西', en: 'Joses', exclusions: '約西亞', OT_NT: 'NT', verse_confirm: '馬太福音13:55' },
+                { PersonID: 'Joseph001', Name: '約瑟', en: 'Joseph', OT_NT: 'OT' },
+                { PersonID: 'Philip002', Name: '腓利', en: 'Philip', OT_NT: 'NT' },
+                { PersonID: 'Jesus002', Name: '耶穌', en: 'Jesus', Main: 'Y', OT_NT: 'NT' },
+                { PersonID: 'Goliath001', Name: '歌利亞', en: 'Goliath', OT_NT: 'OT' }
+            ],
+            addEventListener() {}
+        },
+        document: {
+            readyState: 'loading',
+            body: { appendChild() {} },
+            addEventListener() {},
+            getElementById() { return null; },
+            querySelectorAll(sel) { return sel === '.verse-row' ? rows : []; },
+            createDocumentFragment() { return { children: [], appendChild(c) { this.children.push(c); } }; },
+            createElement() {
+                const classes = new Set();
+                return {
+                    dataset: {},
+                    classList: {
+                        add(...n) { n.forEach(x => classes.add(x)); },
+                        contains(n) { return classes.has(n); }
+                    },
+                    addEventListener() {}
+                };
+            },
+            createTextNode(textContent) { return { nodeType: 3, textContent }; }
+        }
+    };
+    vm.createContext(sandbox);
+    sandbox.__rows = rows;
+    sandbox.__textSpans = textSpans;
+    sandbox.__colEl = colEl;
+    vm.runInContext(
+        `${readProjectFile('src/bible.js')}
+        bibleFamilyTree = [];
+        bibleLocations = [
+            { id: 52, name: '瑣珥', name_also: '比拉', en: 'Zoar', verse_confirm: '創世記14:2,創世記14:8' },
+            { id: 235, name: '迦特', en: 'Gath' },
+            { id: 86, name: '非利士', en: 'Philistines' },
+            { id: 426, name: '但', en: 'Dan', verse_confirm: '創世記49:16,創世記49:17' }
+        ];
+        bibleCache['cuv'] = [
+            { id: 'ezr', chapters: { 7: { 5: '屬亞丁的子孫有約拿單的兒子以別' } } },
+            { id: 'gn', chapters: {
+                13: { 1: '他們都攻打所多瑪王比拉、蛾摩拉王比沙、押瑪王示納、洗扁王善以別，和比拉王；比拉就是瑣珥。' },
+                31: { 27: '你的名不要再叫雅各，要叫以色列' },
+                48: { 7: '猶大阿，你弟兄們必讚美你', 15: '但必判斷他的民，作以色列支派之一。' }
+            } },
+            { id: '1sm', chapters: { 16: { 3: '從非利士營中出來一個討戰的人，名叫歌利亞，是迦特人' } } },
+            { id: 'mt', chapters: { 12: { 54: '他弟兄們不是叫雅各、約西（有古卷：約瑟）、西門、猶大麼？' } } },
+            { id: 'lk', chapters: { 7: { 44: '眾人擁擁擠擠緊靠著你。（有古卷在此有：你還問摸我的是誰麼？', 45: '耶穌說：總有人摸我' } } },
+            { id: 'act', chapters: { 7: { 35: '我信耶穌有甚麼妨礙呢？（有古卷在此有：', 36: '腓利說：你若是一心相信，就可以。他回答說：我信耶穌基督是神的兒子。）' } } }
+        ];
+        bibleCache['kjv'] = [
+            { id: 'gn', chapters: { 48: { 15: 'Dan shall judge his people, as one of the tribes of Israel.' } } }
+        ];
+        // Convert sparse chapter objects to arrays
+        for (const ver of ['cuv', 'kjv']) {
+            for (const b of bibleCache[ver]) {
+                const maxCh = Math.max(...Object.keys(b.chapters).map(Number));
+                const chArr = Array.from({ length: maxCh + 1 }, () => []);
+                for (const [ci, vObj] of Object.entries(b.chapters)) {
+                    const maxV = Math.max(...Object.keys(vObj).map(Number));
+                    chArr[ci] = Array.from({ length: maxV + 1 }, (_, vi) => vObj[vi] || '');
+                }
+                b.chapters = chArr;
+            }
+        }
+        bibleHighlightModes = new Set(['people', 'locations']);
+        globalThis.runChapter = async (book, id, ch, verses) => {
+            __rows.length = 0;
+            __textSpans.length = 0;
+            const colEl = { querySelectorAll: () => Array.from({ length: bibleCache['cuv'].find(b => b.id === id)?.chapters?.[ch - 1]?.length || verses.length }) };
+            verses.forEach(item => {
+                const span = { textContent: item.text, children: [], querySelector() { return null; }, replaceChildren(f) { this.children = f.children; } };
+                __textSpans.push(span);
+                __rows.push({
+                    className: 'verse-row verse-line-' + item.v,
+                    parentElement: colEl,
+                    querySelector(sel) { return sel === '.text-stone-800' ? span : null; }
+                });
+            });
+            bibleState.CNname = book;
+            bibleState.currentBook = id;
+            bibleState.currentChapter = ch;
+            await processBibleLinks();
+            return __textSpans.map(sp => sp.children.filter(c => c.classList?.contains('bible-hyperlink')));
+        };`,
+        sandbox
+    );
+
+    const [ezr8] = await sandbox.runChapter('以斯拉記', 'ezr', 8, [{ v: 6, text: '屬亞丁的子孫有約拿單的兒子以別' }]);
+    assert.equal(ezr8.some(l => l.textContent === '約拿單'), false);
+
+    const [gn14] = await sandbox.runChapter('創世記', 'gn', 14, [{ v: 2, text: '他們都攻打所多瑪王比拉、蛾摩拉王比沙、押瑪王示納、洗扁王善以別，和比拉王；比拉就是瑣珥。' }]);
+    const beraLinks = gn14.filter(l => l.textContent === '比拉');
+    assert.equal(beraLinks.length, 3);
+    assert.equal(beraLinks[0].dataset.value, 'Bera001');
+    assert.equal(beraLinks[1].dataset.value, '瑣珥');
+    assert.equal(beraLinks[2].dataset.value, '瑣珥');
+
+    const [gn49_8, gn49_16] = await sandbox.runChapter('創世記', 'gn', 49, [
+        { v: 8, text: '猶大阿，你弟兄們必讚美你' },
+        { v: 16, text: '但必判斷他的民，作以色列支派之一。' }
+    ]);
+    assert.equal(gn49_8.find(l => l.textContent === '猶大').dataset.dualEthnic, 'true');
+    const danLink = gn49_16.find(l => l.textContent === '但');
+    assert.equal(danLink.dataset.person, 'Dan001');
+    assert.equal(danLink.dataset.location, '但');
+    assert.equal(danLink.dataset.dualEthnic, 'true');
+
+    const [gn32] = await sandbox.runChapter('創世記', 'gn', 32, [{ v: 28, text: '你的名不要再叫雅各，要叫以色列' }]);
+    assert.equal(gn32.find(l => l.textContent === '以色列').dataset.dualEthnic, undefined);
+
+    const [mt13] = await sandbox.runChapter('馬太福音', 'mt', 13, [{ v: 55, text: '他弟兄們不是叫雅各、約西（有古卷：約瑟）、西門、猶大麼？' }]);
+    assert.equal(mt13.find(l => l.textContent === '約西').dataset.value, 'Joses001');
+    assert.equal(mt13.some(l => l.textContent === '約瑟'), false);
+
+    const [, act37] = await sandbox.runChapter('使徒行傳', 'act', 8, [
+        { v: 36, text: '我信耶穌有甚麼妨礙呢？（有古卷在此有：' },
+        { v: 37, text: '腓利說：你若是一心相信，就可以。他回答說：我信耶穌基督是神的兒子。）' }
+    ]);
+    assert.equal(act37.length, 0);
+
+    const [, lk46] = await sandbox.runChapter('路加福音', 'lk', 8, [
+        { v: 45, text: '眾人擁擁擠擠緊靠著你。（有古卷在此有：你還問摸我的是誰麼？' },
+        { v: 46, text: '耶穌說：總有人摸我' }
+    ]);
+    assert.equal(lk46.find(l => l.textContent === '耶穌').dataset.value, 'Jesus002');
+
+    const [sm17] = await sandbox.runChapter('撒母耳記上', '1sm', 17, [{ v: 4, text: '從非利士營中出來一個討戰的人，名叫歌利亞，是迦特人' }]);
+    assert.equal(sm17.find(l => l.textContent === '非利士').classList.contains('ethnic-link'), true);
+    const gath = sm17.find(l => l.textContent === '迦特');
+    assert.equal(gath.classList.contains('location-link'), true);
+    assert.equal(gath.classList.contains('ethnic-link'), false);
+});
+
+test('Item 3: Strongs translation.json has 16,274 translated entries with exact lexicon gloss parity', () => {
+    const lex = JSON.parse(readProjectFile('json/strongs-lexicon.json'));
+    const tr = JSON.parse(readProjectFile('json/translation.json'));
+    const lexEntries = lex.entries || lex;
+    const trEntries = tr.entries || tr;
+    const lexKeys = Object.keys(lexEntries);
+    assert.equal(lexKeys.length, 16274);
+    assert.equal(Object.keys(trEntries).length, 16274);
+    for (const k of lexKeys) {
+        assert.ok(trEntries[k], `Missing Strongs key ${k}`);
+        assert.equal(trEntries[k].status, 'translated');
+        assert.ok(String(trEntries[k].zhHant || '').trim().length > 0, `Empty zhHant for ${k}`);
+        assert.equal(trEntries[k].gloss, lexEntries[k].gloss, `Gloss mismatch for ${k}`);
+    }
+});
+
+test('Item 4: openBibleWithVerse switches to scripture with skipBibleReload, executePersonLink picks Matthew, and Bio SamePersonID links', () => {
+    const bibleSrc = readProjectFile('src/bible.js');
+    assert.match(bibleSrc, /let bibleContentLoadRevision = 0;/);
+    assert.match(bibleSrc, /changeMode\('bible',\s*undefined,\s*\{\s*skipBibleReload:\s*true\s*\}\)/);
+    assert.match(bibleSrc, /const genealogy = String\(row\?\.SourceView \|\| ''\)\.trim\(\)\.toLowerCase\(\) === 'matthew' \? 'matthew' : 'luke';/);
+    const bioSrc = readProjectFile('src/Bio.js');
+    assert.match(bioSrc, /data-same-person-id=/);
+    assert.match(bioSrc, /selectBioPerson\(sameBtn\.dataset\.samePersonId\)/);
+});

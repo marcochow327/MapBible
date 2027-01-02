@@ -2,7 +2,9 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#78350f">
+    <link rel="manifest" href="manifest.webmanifest">
     <title>聖經地理全集</title>
 	<meta name="description" content="探索聖經世界，追蹤先祖與使徒的蹤跡。">
 	
@@ -20,7 +22,6 @@
 	<meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-	<meta property="fb:app_id" content="123456789" />
 
 	<!-- Twitter Meta Tags -->
 	<meta name="twitter:card" content="summary_large_image">
@@ -72,7 +73,7 @@
 			
 			<div class="w-full flex justify-between items-center -translate-y-2 text-[10px] md:text-sm opacity-70 font-medium tracking-normal mb-1">
 				<span>BC 4004</span>
-				<span>AD 2026</span>
+				<span id="timelineEndYear">AD 2027</span>
 			</div>
 
 			<div class="w-full h-1.5 bg-white/20 rounded-full relative border border-white/10 mb-5" aria-readonly="true">
@@ -154,7 +155,7 @@
     <div id="searchContainer" class="fixed top-4 left-[80px] md:left-[100px] z-[3000] w-[calc(90%-80px)] max-w-sm">
         <div class="flex items-center gap-2">
             <div id="searchInputShell" class="relative flex-1 min-w-0 bg-white/95 backdrop-blur-md rounded-full shadow-lg border border-stone-200 flex items-center p-1">
-                <input id="searchInput" type="text" placeholder="搜尋地點..." class="flex-1 min-w-0 p-2.5 pl-5 border-none rounded-full focus:outline-none bg-transparent text-sm">
+                <input id="searchInput" type="text" placeholder="搜尋地點..." data-i18n-placeholder="search.placeholder" class="flex-1 min-w-0 p-2.5 pl-5 border-none rounded-full focus:outline-none bg-transparent text-sm">
                 <button id="clearSearch" class="px-3 text-stone-300 hover:text-stone-500 hidden">✕</button>
                 <div id="searchResult" class="absolute top-full left-0 w-full bg-white mt-2 rounded-xl shadow-xl hidden max-h-60 overflow-y-auto"></div>
             </div>
@@ -175,7 +176,7 @@
 				<div>
 					<h2 id="locName" class="text-3xl md:text-4xl font-bold text-amber-950"></h2>
 					<p id="locEn" class="text-lg md:text-xl text-amber-700 italic"></p>
-					<p id="locEthnicNotice" class="text-xs font-medium text-lime-800 bg-lime-50 border border-lime-200 rounded px-2 py-0.5 mt-1 inline-block" hidden>此處指族群，非地點本身</p>
+					<p id="locEthnicNotice" class="text-xs font-medium text-lime-800 bg-lime-50 border border-lime-200 rounded px-2 py-0.5 mt-1 inline-block" data-i18n="sidebar.ethnicNotice" hidden>此處指族群，非地點本身</p>
 				</div>
 				<button id="closeBtn" onclick="closeSidebar()" class="text-stone-300 hover:text-amber-800 text-2xl p-1 transition-colors">✕</button>
 			</div>
@@ -185,7 +186,7 @@
 		<div class="flex-1 overflow-y-auto custom-scroll p-6">
 			<div id="contentSection">
 				<div class="bg-stone-50 p-6 rounded-3xl mb-6 border border-stone-100">
-					<h3 class="text-amber-900 font-bold mb-3">📜 歷史背景</h3>
+					<h3 class="text-amber-900 font-bold mb-3" data-i18n="sidebar.history">📜 歷史背景</h3>
 					<p id="locHistory" class="leading-relaxed text-stone-700 text-base md:text-lg"></p>
 				</div>
 				
@@ -194,7 +195,7 @@
 					<p id="locVerseText" class="text-stone-800 text-lg md:text-xl mb-3 leading-relaxed font-bold"></p>
 					<p id="locVerseRef" class="text-amber-800 font-bold text-right text-sm flex items-center justify-end gap-1 mr-4">
 						<span id="verseRefText"></span>
-						<span class="text-xs opacity-70">→ 點擊開啟聖經</span>
+						<span class="text-xs opacity-70" data-i18n="sidebar.openBible">→ 點擊開啟聖經</span>
 					</p>
 				</div>
 			</div>
@@ -243,7 +244,7 @@
 
 <div id="familyTreeContainer">
     <div id="familyHeader">
-        <h2 id="familyTitle">聖經家族譜系</h2>
+        <h2 id="familyTitle" data-i18n="family.title">聖經家族譜系</h2>
         <select id="familyGenealogySelect" aria-label="選擇家譜來源">
             <option value="lifespan" data-family-genealogy="lifespan">時間軸</option>
             <option value="luke" data-family-genealogy="luke">路加福音的家譜</option>
@@ -259,7 +260,7 @@
 
 <div id="bioModeContainer" aria-label="人物生平">
     <header id="bioHeader" class="flex flex-wrap items-center gap-2 px-4 shadow-sm" style="height: 64px; min-height: 64px; margin-top: 8px; padding-top: 10px; padding-bottom: 10px; background-color: #4a3728; color: #f5efe6; border-bottom: 1px solid #3a2a1e;">
-        <h2 style="margin: 0; line-height: 1.4; display: flex; align-items: center;">人物生平</h2>
+        <h2 data-i18n="bio.title" style="margin: 0; line-height: 1.4; display: flex; align-items: center;">人物生平</h2>
         <label id="bioPersonSelectLabel" for="bioPersonSelect" class="flex items-center" style="margin: 0;">
             <select id="bioPersonSelect" aria-label="選擇人物" style="height: auto; min-height: 38px; padding: 6px 12px; line-height: 1.4; margin: 0;"></select>
         </label>
@@ -285,16 +286,17 @@
     <div id="bibleNavHeader">
         <div id="bibleSelectorGroup">
         <div id="bibleTestamentGroup" role="group" aria-label="選擇新約或舊約">
-            <button id="btnSelectOldTestament" type="button" class="bible-testament-btn" aria-pressed="true">舊約</button>
-            <button id="btnSelectNewTestament" type="button" class="bible-testament-btn" aria-pressed="false">新約</button>
+            <button id="btnSelectOldTestament" type="button" class="bible-testament-btn" aria-pressed="true" data-i18n="bible.oldTestament">舊約</button>
+            <button id="btnSelectNewTestament" type="button" class="bible-testament-btn" aria-pressed="false" data-i18n="bible.newTestament">新約</button>
         </div>
             <button id="btnSelectBook" class="bible-nav-btn">創世記 ▼</button>
             <button id="btnSelectChapter" class="bible-nav-btn">第 1 章 ▼</button>
+            <button id="btnReturnToStory" type="button" class="bible-nav-btn bible-return-story-btn hidden" data-i18n="bible.returnToStory" hidden>↩ 返回故事模式</button>
         </div>
 
         <div id="bibleViewModeGroup" role="group" aria-label="選擇經文或資料">
-            <button id="btnBibleScriptureMode" type="button" class="bible-view-btn active" aria-pressed="true">經文</button>
-            <button id="btnBibleInformationMode" type="button" class="bible-view-btn" aria-pressed="false">資料</button>
+            <button id="btnBibleScriptureMode" type="button" class="bible-view-btn active" aria-pressed="true" data-i18n="bible.scriptureMode">經文</button>
+            <button id="btnBibleInformationMode" type="button" class="bible-view-btn" aria-pressed="false" data-i18n="bible.infoMode">資料</button>
         </div>
     </div>
 
@@ -307,8 +309,8 @@
     <section id="bibleSearchFullResults" aria-label="經文搜尋結果" hidden></section>
     <main class="flex-1 flex flex-col overflow-hidden">
         <div id="bibleInformationTabs" role="tablist" aria-label="資料範圍">
-            <button id="btnBibleBookInformationTab" type="button" role="tab" aria-selected="true" class="bible-information-tab">全書</button>
-            <button id="btnBibleChapterInformationTab" type="button" role="tab" aria-selected="false" class="bible-information-tab">本章</button>
+            <button id="btnBibleBookInformationTab" type="button" role="tab" aria-selected="true" class="bible-information-tab" data-i18n="bible.bookInfoTab">全書</button>
+            <button id="btnBibleChapterInformationTab" type="button" role="tab" aria-selected="false" class="bible-information-tab" data-i18n="bible.chapterInfoTab">本章</button>
         </div>
 
         <header id="bibleVersionHeader" class="bible-version-header">
@@ -347,7 +349,7 @@
     <div class="bible-strong-lexicon-panel">
         <header class="bible-strong-lexicon-header">
             <div>
-                <h2 id="bibleStrongLexiconTitle">原文字典</h2>
+                <h2 id="bibleStrongLexiconTitle" data-i18n="bible.strongLexiconTitle">原文字典</h2>
                 <p id="bibleStrongLexiconReference"></p>
             </div>
             <form method="dialog">

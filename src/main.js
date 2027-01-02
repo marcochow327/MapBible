@@ -1382,7 +1382,7 @@ const modeConfigs = {
         }
     },
 	'bible' :{
-		setup: () => {
+		setup: (options = {}) => {
 			// 1. 地圖清理
 			if (markerCluster && map) map.removeLayer(markerCluster);
 			
@@ -1397,10 +1397,12 @@ const modeConfigs = {
 			document.getElementById('btnSelectBook').innerText = `${bibleState.CNname} ▼`;
 			document.getElementById('btnSelectChapter').innerText = `第 ${bibleState.currentChapter} 章 ▼`;
 			
-			if (typeof refreshBibleReaderContent === 'function') {
-				refreshBibleReaderContent();
-			} else if (typeof loadBibleContent === 'function') {
-				loadBibleContent();
+			if (!options?.skipBibleReload) {
+				if (typeof refreshBibleReaderContent === 'function') {
+					refreshBibleReaderContent();
+				} else if (typeof loadBibleContent === 'function') {
+					loadBibleContent();
+				}
 			}
 		}
 	},
@@ -1883,8 +1885,14 @@ function initSearchLogic() {
 
         collect(bibleFamilyTree);
 
-        const filtered = allFamilyMembers.filter(item => 
-            item.name.toLowerCase().includes(term.toLowerCase())
+        const normalizeSearch = value => (
+            typeof window.normalizeChineseSearchText === 'function'
+                ? window.normalizeChineseSearchText(value)
+                : String(value || '').trim().toLowerCase()
+        );
+        const normalizedTerm = normalizeSearch(term);
+        const filtered = allFamilyMembers.filter(item =>
+            normalizeSearch(item.name).includes(normalizedTerm)
         );
 
         // 🌟 生成 HTML：確保 data-id 有被填入
@@ -1909,10 +1917,16 @@ function initSearchLogic() {
 
     function handleMapSearch(term) {
         console.log('🗺️ 地圖模式模糊搜尋');
+        const normalizeSearch = value => (
+            typeof window.normalizeChineseSearchText === 'function'
+                ? window.normalizeChineseSearchText(value)
+                : String(value || '').trim().toLowerCase()
+        );
+        const normalizedTerm = normalizeSearch(term);
         const filtered = allMarkers.filter(m => {
-            const name = (m.locData.name || '').toLowerCase();
+            const name = normalizeSearch(m.locData.name || '');
             const enName = (m.locData.en || '').toLowerCase();
-            return name.includes(term) || enName.includes(term);
+            return name.includes(normalizedTerm) || enName.includes(normalizedTerm);
         });
 
         if (filtered.length === 0) {
@@ -2129,18 +2143,24 @@ function initSearchLogic() {
 
     // ====================== 聖經搜尋函數 ======================
     function searchBibleText(keyword) {
+        const normalizeSearch = value => (
+            typeof window.normalizeChineseSearchText === 'function'
+                ? window.normalizeChineseSearchText(value)
+                : String(value || '').trim().toLowerCase()
+        );
         const referenceMatch = keyword.trim().match(/^(.+?)\s*(\d+)\s*[:：]\s*(\d+)$/);
         const bookOrder = Object.entries(BIBLE_ID_MAP);
+        const referenceBookNormalized = referenceMatch ? normalizeSearch(referenceMatch[1]) : '';
         const reference = referenceMatch
             ? {
-                id: bookOrder.find(([name]) => name === referenceMatch[1].trim())?.[1].toLowerCase(),
+                id: bookOrder.find(([name]) => normalizeSearch(name) === referenceBookNormalized)?.[1].toLowerCase(),
                 chapter: Number(referenceMatch[2]),
                 verse: Number(referenceMatch[3])
             }
             : null;
         if (reference && (!reference.id || reference.chapter < 1 || reference.verse < 1)) return [];
 
-        const terms = reference ? [] : keyword.toLowerCase().split(/\s+/);
+        const terms = reference ? [] : normalizeSearch(keyword).split(/\s+/).filter(Boolean);
         const books = new Map();
         const bookNames = new Map(bookOrder.map(([name, id], index) => [id.toLowerCase(), { name, index }]));
         const versions = ['cuv', 'kjv', 'bbe', 'web'];
@@ -2154,7 +2174,7 @@ function initSearchLogic() {
                     const key = `${id}:${cIdx}:${vIdx}`;
                     const translations = verses.get(key) || new Map();
                     const text = chapterVerses[vIdx];
-                    translations.set(version, { text, searchableText: text.toLowerCase(), book: bookData.book });
+                    translations.set(version, { text, searchableText: normalizeSearch(text), book: bookData.book });
                     verses.set(key, translations);
                     }
                 }

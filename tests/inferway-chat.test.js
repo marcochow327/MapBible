@@ -84,7 +84,7 @@ test('inferway-chat enforces server system prompt, strips client system messages
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get('cache-control'), 'no-store');
   const payload = await okRes.json();
-  assert.equal(payload.model, 'qwen/qwen4-35b-a3b-uncensored');
+  assert.equal(payload.model, 'deepseek/deepseek-v4.1-flash-1214');
   assert.match(payload.reply, /大衛/);
   assert.equal(forwardedBody.messages.length, 2);
   assert.equal(forwardedBody.messages[0].role, 'system');
@@ -330,7 +330,7 @@ test('bible-chatbot runs local quick actions, UI commands, and verse refs before
 
   await sandbox.testRespond('請問大衛是誰？');
   assert.equal(inferwayCalls, 1, 'Free-form Bible questions should use Inferway when available');
-  assert.deepEqual(requestedModels, ['qwen/qwen4-35b-a3b-uncensored']);
+  assert.deepEqual(requestedModels, ['deepseek/deepseek-v4.1-flash-1214']);
   assert.match(assistantMessages[assistantMessages.length - 1], /大衛/);
 });
 
@@ -383,16 +383,24 @@ test('security hardening: family.js lifespan modal escapes HTML, index.html guar
   assert.match(netlifyToml, /for = "\/service-worker\.js"[\s\S]*Cache-Control = "no-cache"/);
 });
 
+<<<<<<< Updated upstream
 test('Phase 3/4 hygiene: prunes ONNX WASM, removes NCV, ships MIT LICENSE, and generates per-book Bible JSONs', async () => {
+=======
+test('Phase 3 build hygiene: prunes unused ONNX WASM, keeps CDN fallback, and excludes copyrighted ncv.json', async () => {
+>>>>>>> Stashed changes
   const fs = await import('node:fs');
   const vm = await import('node:vm');
   const viteConfig = fs.readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
   const chatModel = fs.readFileSync(new URL('../src/bible-chat-model.js', import.meta.url), 'utf8');
+<<<<<<< Updated upstream
   const licenseText = fs.readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
+=======
+>>>>>>> Stashed changes
 
   assert.match(viteConfig, /pruneRedundantOnnxWasm/);
   assert.match(viteConfig, /ort-wasm-/);
   assert.match(chatModel, /cdn\.jsdelivr\.net\/npm\/onnxruntime-web@/);
+<<<<<<< Updated upstream
   assert.equal(fs.existsSync(new URL('../json/ncv.json', import.meta.url)), false);
   assert.equal(fs.existsSync(new URL('../public/json/ncv.json', import.meta.url)), false);
   assert.match(licenseText, /MIT License/);
@@ -454,6 +462,56 @@ test('Phase 3/4 hygiene: prunes ONNX WASM, removes NCV, ships MIT LICENSE, and g
   const kjvGn = await sandbox.testLoadBibleBookData('kjv', 'gn');
   assert.match(kjvGn.chapters[0][0], /^In the beginning/);
   assert.deepEqual(fetchedUrls, ['./json/books/cuv/gn.json', './json/books/kjv/gn.json', './json/kjv.json']);
+=======
+  assert.equal(
+    fs.existsSync(new URL('../json/ncv.json', import.meta.url)),
+    false,
+    'copyrighted json/ncv.json must not be present'
+  );
+});
+
+test('P0-P3 audit hardening: accessibility, PWA manifest, headers, search normalization, and i18n parity', async () => {
+  const fs = await import('node:fs');
+  const indexHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const netlifyToml = fs.readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8');
+  const manifestRaw = fs.readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8');
+  const faqSubmitSource = fs.readFileSync(new URL('../netlify/functions/faq-submit.mjs', import.meta.url), 'utf8');
+  const appSettingsSource = fs.readFileSync(new URL('../src/app-settings.js', import.meta.url), 'utf8');
+  const vm = await import('node:vm');
+  const utilsSource = fs.readFileSync(new URL('../src/utils.js', import.meta.url), 'utf8').replace(/^export\s+/gm, '');
+  const utilsSandbox = { window: {} };
+  vm.runInNewContext(utilsSource, utilsSandbox);
+  const { normalizeChineseSearchText } = utilsSandbox.window;
+
+  assert.doesNotMatch(indexHtml, /user-scalable=no/);
+  assert.doesNotMatch(indexHtml, /fb:app_id/);
+  assert.match(indexHtml, /<link rel="manifest" href="manifest\.webmanifest">/);
+  assert.match(indexHtml, /<meta name="theme-color"/);
+
+  const manifest = JSON.parse(manifestRaw);
+  assert.equal(manifest.lang, 'zh-TW');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
+  assert.equal(
+    fs.existsSync(new URL('../public/asset/favicon.png', import.meta.url)),
+    true,
+    'manifest icon public/asset/favicon.png must be mirrored for dist/'
+  );
+
+  assert.match(netlifyToml, /Strict-Transport-Security/);
+  assert.match(netlifyToml, /Content-Security-Policy-Report-Only/);
+  assert.match(netlifyToml, /for = "\/assets\/\*"[\s\S]*immutable/);
+
+  assert.match(faqSubmitSource, /deepseek\\\//);
+
+  assert.equal(normalizeChineseSearchText('大卫'), '大衛');
+  assert.equal(normalizeChineseSearchText('创世记'), '創世記');
+  assert.equal(normalizeChineseSearchText('圣经'), '聖經');
+  assert.equal(normalizeChineseSearchText('台湾'), '臺灣');
+
+  const zhKeys = new Set(Array.from(appSettingsSource.matchAll(/'([a-zA-Z0-9_.]+)':/g), m => m[1]));
+  assert.ok(zhKeys.has('search.placeholder'));
+  assert.ok(zhKeys.has('bible.strongLexiconTitle'));
+>>>>>>> Stashed changes
 });
 
 test('P1/P2/P3 hardening: faq-submit streams header only, submission-created escapes formulas, zion-3d avoids innerHTML, netlify.toml sets HSTS & CSP-Report-Only', async (t) => {

@@ -754,3 +754,33 @@ test('Stage 2 foilTiers & OpenFX atlas: S/A/B/normal grades and 6 compact sprite
     }
     assert.ok(totalBytes < 40 * 1024, `OpenFX sheets should stay compact (<40KB), got ${totalBytes}`);
 });
+
+
+test('Item 2 Story Mode: 0.72 water wall, pixelStyle A-E, optional SP/ranking toggles, pixelfx retained, sharp labels', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const hdMapSrc = fs.readFileSync(path.resolve('src/exodus/hdMap.ts'), 'utf8');
+    assert.match(hdMapSrc, /TILE \* 0\.72/);
+    assert.doesNotMatch(hdMapSrc, /TILE \* 1\.15/);
+
+    const { DEFAULT_PIXEL_STYLE, PIXEL_STYLE_ORDER, PIXEL_STYLES } = await import('../src/exodus/pixelStyle.ts');
+    assert.equal(DEFAULT_PIXEL_STYLE, 'A');
+    assert.deepEqual(PIXEL_STYLE_ORDER, ['A', 'B', 'C', 'D', 'E']);
+    for (const id of PIXEL_STYLE_ORDER) {
+        assert.ok(PIXEL_STYLES[id]?.label);
+    }
+
+    const { loadSpBalanceMode, loadShowRanking, loadPixelStyle } = await import('../src/exodus/campaignMeta.ts');
+    assert.equal(loadPixelStyle(null), 'A');
+    assert.equal(loadSpBalanceMode(null), 'classic');
+    assert.equal(loadShowRanking(null), false);
+
+    assert.ok(fs.existsSync(path.resolve('src/exodus/pixelfx.ts')));
+    assert.ok(fs.existsSync(path.resolve('src/exodus/pixelfx/src/fx/fire/flame-pillar.js')));
+    assert.ok(fs.existsSync(path.resolve('src/exodus/pixelfx/src/fx/holy/blessing.js')));
+    assert.ok(fs.existsSync(path.resolve('src/exodus/pixelfx/src/fx/impacts/hit-spark.js')));
+    assert.ok(fs.existsSync(path.resolve('src/exodus/pixelfx/src/fx/water/splash.js')));
+
+    const canvasSrc = fs.readFileSync(path.resolve('src/exodus/GameCanvas.tsx'), 'utf8');
+    assert.match(canvasSrc, /ctx\.filter = 'none';\s*const usedRects/);
+});

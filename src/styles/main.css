@@ -7,7 +7,7 @@
 /* =========================================================== */
 
 body { 
-    font-family: 'Noto Serif TC', 'Noto Serif CJK TC', serif; 
+    font-family: 'Noto Serif TC', 'Noto Serif CJK TC', 'Songti TC', 'PingFang TC', 'Microsoft JhengHei', serif; 
     background-color: #fdfbf7; 
     margin: 0; 
 	padding: 0;
@@ -24,6 +24,7 @@ body {
     left: 0;
     z-index: 10; 
     cursor: auto !important;
+    touch-action: none;
 }
 
 .offline-place-label-icon {
@@ -50,7 +51,7 @@ body {
 
 .offline-place-label__text {
     color: #233d46;
-    font: 600 10px/1.1 Arial, sans-serif;
+    font: 600 10px/1.1 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', Arial, sans-serif;
     text-shadow: -1px -1px 0 #fdfcf7, 1px -1px 0 #fdfcf7, -1px 1px 0 #fdfcf7, 1px 1px 0 #fdfcf7;
 }
 
@@ -78,7 +79,7 @@ body {
 .map-type-control__option {
     border: 1px solid #c8c0b4;
     color: #3d342d;
-    font: 600 13px/1.2 Arial, sans-serif;
+    font: 600 13px/1.2 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', Arial, sans-serif;
     cursor: pointer;
 }
 
@@ -121,7 +122,7 @@ body {
 .map-type-control__heading {
     padding: 1px 4px 3px;
     color: #756b61;
-    font: 600 11px/1.2 Arial, sans-serif;
+    font: 600 11px/1.2 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', Arial, sans-serif;
 }
 
 .map-type-control__option {
@@ -2698,7 +2699,7 @@ body:not(.bible-active) .bible-tour-practice {
 .progress-section-label {
     margin: 0;
     color: #8a9b79;
-    font-family: Arial, sans-serif;
+    font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', Arial, sans-serif;
     font-size: 0.68rem;
     font-weight: 800;
     letter-spacing: 0.16em;
@@ -6283,6 +6284,28 @@ ol.bible-chat-list {
 .ethnic-link:hover {
     background-color: rgba(77, 124, 15, 0.14) !important;
     opacity: 1;
+}
+
+.dual-ethnic-link {
+    color: #92400e !important;
+    background-color: rgba(217, 119, 6, 0.09);
+    text-decoration: underline double;
+    text-underline-offset: 2px;
+}
+
+.dual-ethnic-link:hover {
+    background-color: rgba(217, 119, 6, 0.18) !important;
+}
+
+.bible-return-story-btn {
+    background: linear-gradient(135deg, #b45309, #92400e) !important;
+    color: #fffbeb !important;
+    border-color: #f59e0b !important;
+    font-weight: 700;
+}
+
+.bible-return-story-btn.hidden {
+    display: none !important;
 }
 
 #bibleLinkModeGroup {
