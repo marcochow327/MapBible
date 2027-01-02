@@ -51,11 +51,11 @@ flowchart TD
 | `index.html` | 網站主入口、所有模式 DOM 容器、腳本載入順序與 `__APP_VERSION__` 佔位符 | 不可隨意打亂 `<script>` 與 `<script type="module">` 的載入順序；版本號由 `vite.config.ts` 依 Git commit 數注入 |
 | `vite.config.ts` | Vite 建置設定、`inferwayDevProxy()` 本機代理、`settingsVersion()`、`pruneRedundantOnnxWasm()`（移除 `dist/` 中未使用的 26.8 MB ONNX WASM，由 jsDelivr CDN 按需載入）、`versionServiceWorker()`（注入 `__BUILD_ID__` 與 `__ZION_ASSET_COMMIT__`） | 本機 dev proxy 必須轉發真實 `req.headers.host` 以配合同源檢查 |
 | `package.json` | 專案依賴與所有開發／同步／測試／建置指令 | `pretest` 與 `prebuild` 會自動執行 `scripts/sync-static-assets.js` |
-| `netlify.toml` | Netlify 建置指令（`npm run build`）、發佈目錄（`dist`）、Functions 目錄與安全／快取回應標頭 | 全站啟用 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`（保留麥克風供語音輸入）；`/service-worker.js` 與 `/index.html` 設 `Cache-Control: no-cache` |
+| `netlify.toml` | Netlify 建置指令（`npm run build`）、發佈目錄（`dist`）、Functions 目錄與安全／快取回應標頭 | 全站啟用 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`（保留麥克風供語音輸入）、`Strict-Transport-Security` 與 `Content-Security-Policy-Report-Only`；`/service-worker.js` 與 `/index.html` 設 `Cache-Control: no-cache` |
 | `firestore.rules` | Firestore 安全規則：嚴格限制本人讀寫 `users/{uid}/progress/current` 與 `progressBackups/{id}` | 要求 `schemaVersion == 1`、`progress.size() <= 50`、`updatedAt == request.time`，其餘路徑預設拒絕 |
 | `.gitignore` | 忽略建置產物、依賴、生成報告（`reports/`）與「純鏡像」目錄（`public/json/`、`public/src/` 與 3 個 marker PNG） | **嚴禁**將整個 `public/asset/` 加入 `.gitignore`（詳見第 3 節護欄 #1） |
-| `tsconfig.json` / `eslint.config.js` | TypeScript 型別檢查與 ESLint/Prettier 設定 | `npm run lint` 與 `format:check` 涵蓋 `src/**/*.{ts,tsx}` |
-| `.github/workflows/ci.yml` | GitHub Actions CI（Node 24）：`npm ci` → `typecheck` → `lint` → `test` → `build` | 任何 PR 必須讓全部步驟綠燈 |
+| `tsconfig.json` / `eslint.config.js` | TypeScript 型別檢查與 ESLint/Prettier 設定 | `npm run lint` 涵蓋 `src/**/*.{ts,tsx,js}`、`netlify/functions/**/*.mjs`、`scripts/**/*.js` 與 `public/service-worker.js`；`format:check` 涵蓋 `src/**/*.{ts,tsx}` |
+| `.github/workflows/ci.yml` | GitHub Actions CI（Node 24）：`npm ci` → `typecheck` → `lint` → `format:check` → `test` → `build` | 任何 PR 必須讓全部步驟綠燈 |
 
 ### 2.2 前端執行期模組（`src/`）
 
@@ -118,9 +118,9 @@ flowchart TD
 
 | 檔案 | 職責 | 安全機制 |
 | --- | --- | --- |
-| `netlify/functions/inferway-chat.mjs` | 轉發聖經小幫手對話至 Inferway（Qwen4 / DeepSeek） | 強制伺服器端 `SYSTEM_PROMPT`、Origin 同源檢查、每 IP 速率限制（12/min）、8 KiB 與字數上限、20s timeout、`no-store` |
-| `netlify/functions/faq-submit.mjs` | 管理員寫入新條目至 Google Sheets `FAQ` 分頁 | `timingSafeEqual` Bearer token 驗證、CSV 公式注入跳脫（`sheetText`）、40 KB 上限、Apps Script URL 白名單 |
-| `netlify/functions/submission-created.mjs` | 監聽 Netlify Forms `site-feedback` 提交並寫入私人 Google Sheets | 欄位白名單與長度驗證、HTTPS 照片網址驗證、Apps Script URL 驗證 |
+| `netlify/functions/inferway-chat.mjs` | 轉發聖經小幫手對話至 Inferway（固定 `qwen/qwen4-35b-a3b-uncensored` + `opencc-js` 轉臺灣繁體、預設 100 字簡答／要求清單或表格時放寬） | 強制伺服器端 `SYSTEM_PROMPT`、Origin 同源檢查、每 IP 速率限制（12/min）、8 KiB 與字數上限、20s timeout、`no-store` |
+| `netlify/functions/faq-submit.mjs` | 管理員寫入新條目至 Google Sheets `FAQ` 分頁 | `timingSafeEqual` Bearer token 驗證、CSV 公式注入跳脫（`sheetText`）、`Range`＋串流僅讀第 1 列檢查表頭、40 KB 上限、Apps Script URL 白名單 |
+| `netlify/functions/submission-created.mjs` | 監聽 Netlify Forms `site-feedback` 提交並寫入私人 Google Sheets | 欄位白名單與長度驗證、`sheetText` 公式注入跳脫、HTTPS 照片網址驗證、Apps Script URL 驗證 |
 
 ### 2.4 資料、資產與鏡像邊界（`json/`、`asset/`、`public/`）
 
@@ -198,6 +198,23 @@ flowchart TD
 ## 4. 關鍵變更紀錄與原因（Change Log & Why）
 
 > 依時間倒序記錄，方便未來每次改動前快速掌握歷史脈絡。
+
+### 2027-01-01 — `feat/p0-p3-realign-hardening-ci`（重新對齊 PR #9 至 `main` ＋ P1/P2/P3 安全、離線配額與 CI 強化）
+- **改了什麼**：
+  1. **P0 對齊**：將先前誤合入舊分支的 PR #9（`3130f97`：移除 `json/ncv.json`、補上 MIT `LICENSE`、330 檔聖經單卷 JSON 拆分）cherry-pick 至最新 `main`（`a2293cf`），完整保留 `508dc16` 與 `a2293cf` 的修改。
+  2. **P1 安全強化**：`netlify/functions/submission-created.mjs` 補上 `sheetText()` 公式注入跳脫；`netlify/functions/faq-submit.mjs` 改以 `Range` + `readFirstCsvLine()` 串流僅讀第 1 列檢查表頭（避免下載整份 5.5 MB `faq.csv`）；`src/zion-3d-scene.js` 移除 3 處未跳脫的 `innerHTML` 改用 DOM `textContent`；`netlify.toml` 加入 `Strict-Transport-Security` 與 `Content-Security-Policy-Report-Only`。
+  3. **P2 離線配額校正**：因應 `faq.csv` 成長至 ~5.5 MB 及新增 `exodus_hd_map.jpg`（離線包＋`locations.csv` 實測約 31.50 MiB），將 `public/service-worker.js` 的 `OFFLINE_CACHE_BASE_BUDGET` 由 `35 MiB` 調升至 `40 MiB` 並同步更新 `docs/0. offline.md` 與單元測試。
+  4. **P3 品質與 CI**：擴充 `eslint.config.js` 與 `package.json` 的 `lint` 指令涵蓋 `src/**/*.js`、`netlify/functions/**/*.mjs`、`scripts/**/*.js` 與 `public/service-worker.js`；移除 `scripts/geo-csv.js` 未使用的 `copyFile` 匯入；`.github/workflows/ci.yml` 加入 `npm run format:check`。
+- **為什麼改**：確保 NCV 移除與 MIT `LICENSE` 真正落地 `main`、補齊無伺服器安全與效能防線、消除離線配額漂移並擴大靜態分析覆蓋面。
+- **防重蹈覆轍**：合併堆疊 PR 時應確認目標基底分支為 `main`（或合併前先行 rebase）；新增外部資源網域時需同步核對 `netlify.toml` 的 `Content-Security-Policy-Report-Only`。
+
+### 2026-12-30 — `a2293cf`（改善聖經小幫手回應格式、繁中轉換與固定模型）
+- **改了什麼**：將 `inferway-chat.mjs` 與 `src/bible-chatbot.js` 固定為 `qwen/qwen4-35b-a3b-uncensored`，新增 `opencc-js` 轉臺灣繁體、預設 100 字簡答（明確要求清單／表格時放寬至 1,400 tokens），並以安全 DOM API 渲染 Markdown 標題與表格、送出提問時預熱備援參考資料。
+- **為什麼改**：統一繁中用語、提升回答可讀性與表格呈現，並避免開啟聊天面板時過早預載資料。
+
+### 2026-12-30 — `508dc16`（Dev Proxy 環境變數重載與地點資料更新）
+- **改了什麼**：調整 `vite.config.ts` 於處理聊天請求時重載 Inferway 環境變數；更新 `public/data/family.csv` 與 `public/data/locations.csv`（補上 6 處約略座標）；移除舊有 `.antigravityrules`。
+- **為什麼改**：改善本機開發體驗與聖經地名資料完整度。
 
 ### 2026-12-30 — `feat/remove-ncv-license-split-books`（移除 NCV、補上 MIT `LICENSE`、聖經譯本按書卷拆分）
 - **改了什麼**：

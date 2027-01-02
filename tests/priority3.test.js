@@ -486,7 +486,7 @@ test('the production service worker keeps offline downloads optional and precach
     assert.ok(preCachedZion3DAssets.includes('/asset/zion3d/nature/sheep.glb'));
     assert.ok(!optionalOfflineAssets.some(asset => asset.startsWith('/asset/zion3d/props/')),
         'prop GLBs must stream on demand rather than flood PRE_CACHED_OFFLINE_ASSETS');
-    assert.ok(worker.includes('const OFFLINE_CACHE_BASE_BUDGET = 35 * 1024 * 1024;'));
+    assert.ok(worker.includes('const OFFLINE_CACHE_BASE_BUDGET = 40 * 1024 * 1024;'));
     assert.ok(worker.includes('...PRE_CACHED_MAP_DATA'));
     assert.ok(!requiredAssets.includes('/json/cuv.json'));
     assert.ok(!requiredAssets.includes('/json/kjv.json'));

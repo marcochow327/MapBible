@@ -16,7 +16,7 @@ const SATELLITE_MIN_ZOOM = 0;
 const SATELLITE_MAX_ZOOM = 8;
 const ZION_ASSET_CDN_BASE = 'https://cdn.jsdelivr.net/gh/marcochow327/MapBible@__ZION_ASSET_COMMIT__/public';
 const OFFLINE_ASSET_FETCH_MAX_ATTEMPTS = 3;
-const OFFLINE_CACHE_BASE_BUDGET = 35 * 1024 * 1024;
+const OFFLINE_CACHE_BASE_BUDGET = 40 * 1024 * 1024;
 const CORE_INSTALL_DATA = ['/data/locations.csv'];
 const PRE_CACHED_REFERENCE_DATA = [
   '/data/locations.csv',
