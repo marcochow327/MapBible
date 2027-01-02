@@ -6,10 +6,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const runtimeFiles = ['translation.js', 'bible.js', 'geo-coordinate-data.js', 'Geo.js', 'journey.js', 'family.js', 'Bio.js', 'main.js', 'bible-chatbot.js'];
 const staleModuleMirrors = ['reading-progress.js', 'props.js', 'character-animation.js', 'tcg-glb-preview.js'];
 const staleTranslationMirrors = ['ncv.json'];
-<<<<<<< Updated upstream
 const splitBibleVersions = ['bbe', 'cuv', 'kjv', 'web', 'wlc', 'ognt'];
-=======
->>>>>>> Stashed changes
 const translationFiles = [
     'bbe.json', 'cuv.json', 'kjv.json', 'web.json', 'wlc.json', 'ognt.json',
     'wlc-strongs-map.json', 'ognt-strongs-map.json', 'strongs-lexicon.json', 'translation.json'
@@ -49,8 +46,5 @@ await Promise.all(staleModuleMirrors.map(file => rm(path.join(publicScripts, fil
 await Promise.all(staleTranslationMirrors.map(file => rm(path.join(publicJson, file), { force: true })));
 await copyFiles(runtimeFiles, path.join(projectRoot, 'src'), publicScripts);
 await copyFiles(translationFiles, path.join(projectRoot, 'json'), publicJson);
-<<<<<<< Updated upstream
 await generatePerBookBibleJson(path.join(projectRoot, 'json'), path.join(publicJson, 'books'));
-=======
->>>>>>> Stashed changes
 await copyFiles(markerFiles, path.join(projectRoot, 'asset'), path.join(projectRoot, 'public', 'asset'));

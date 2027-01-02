@@ -6434,7 +6434,12 @@ body.bible-active:not(.bible-information-active) #bibleLinkModeGroup {
     pointer-events: auto;
     
     display: inline-flex;
-    flex-direction: row;
+    flex-direction: column;
+}
+
+.dual-ethnic-notice {
+    max-width: 10em;
+    white-space: pre-line;
 }
 
 /* 移除原本強制拉寬的媒體查詢 */

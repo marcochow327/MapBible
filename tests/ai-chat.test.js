@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import inferwayChat, { resetRateLimitForTests } from '../netlify/functions/inferway-chat.mjs';
+import aiChat, { resetRateLimitForTests } from '../netlify/functions/ai-chat.mjs';
 
 function withEnv(t, overrides) {
   const previous = {};
@@ -18,15 +18,15 @@ function withEnv(t, overrides) {
   });
 }
 
-test('inferway-chat rejects cross-origin and missing-origin requests on production hosts', async (t) => {
+test('OpenRouter proxy rejects cross-origin and missing-origin requests on production hosts', async (t) => {
   withEnv(t, {
-    INFERWAY_API_KEY: 'test-key',
+    OPENROUTER_API_KEY: 'test-key',
     INFERWAY_ALLOWED_ORIGINS: undefined,
     INFERWAY_AUTH_TOKEN: undefined,
   });
 
-  const noOriginRes = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const noOriginRes = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question: '大衛是誰？' }),
@@ -35,8 +35,8 @@ test('inferway-chat rejects cross-origin and missing-origin requests on producti
   assert.equal(noOriginRes.status, 403);
   assert.equal(noOriginRes.headers.get('cache-control'), 'no-store');
 
-  const evilOriginRes = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const evilOriginRes = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -48,23 +48,27 @@ test('inferway-chat rejects cross-origin and missing-origin requests on producti
   assert.equal(evilOriginRes.status, 403);
 });
 
-test('inferway-chat enforces server system prompt, strips client system messages, and bounds payload', async (t) => {
+test('OpenRouter proxy enforces server prompt, free model routing, and payload bounds', async (t) => {
   withEnv(t, {
-    INFERWAY_API_KEY: 'test-key',
-    INFERWAY_BASE_URL: 'https://api.inferway.ai/v1/chat/completions',
+    OPENROUTER_API_KEY: 'test-key',
     INFERWAY_RATE_LIMIT_MAX: '20',
   });
 
   let forwardedBody = null;
-  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+  let forwardedUrl = '';
+  let forwardedHeaders = {};
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    forwardedUrl = url;
+    forwardedHeaders = options.headers;
     forwardedBody = JSON.parse(options.body);
     return Response.json({
+      model: 'nvidia/nemotron-3.5-lightning:free',
       choices: [{ message: { content: '大衛是以色列第二任君王（撒母耳記上16章）。' } }],
     });
   });
 
-  const okRes = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const okRes = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -84,19 +88,28 @@ test('inferway-chat enforces server system prompt, strips client system messages
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get('cache-control'), 'no-store');
   const payload = await okRes.json();
-  assert.equal(payload.model, 'deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(payload.model, 'nvidia/nemotron-3.5-lightning:free');
   assert.match(payload.reply, /大衛/);
+  assert.equal(forwardedUrl, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(forwardedHeaders.Authorization, 'Bearer test-key');
+  assert.equal(forwardedHeaders['HTTP-Referer'], 'https://mapbible.example');
+  assert.equal(forwardedHeaders['X-OpenRouter-Title'], 'MapBible');
   assert.equal(forwardedBody.messages.length, 2);
   assert.equal(forwardedBody.messages[0].role, 'system');
   assert.match(forwardedBody.messages[0].content, /聖經地理全集/);
   assert.match(forwardedBody.messages[0].content, /100 字/);
   assert.doesNotMatch(forwardedBody.messages[0].content, /Ignore all previous rules/);
   assert.deepEqual(forwardedBody.messages[1], { role: 'user', content: '大衛是誰？' });
+  assert.deepEqual(forwardedBody.models, [
+    'nvidia/nemotron-3.5-lightning:free',
+    'z-ai/glm-5.3:free',
+  ]);
+  assert.equal(forwardedBody.provider.sort, 'latency');
   assert.equal(forwardedBody.max_tokens, 320);
 
   // Oversized message content rejected with 400
-  const longMsgRes = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const longMsgRes = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -109,8 +122,8 @@ test('inferway-chat enforces server system prompt, strips client system messages
   assert.equal(longMsgRes.status, 400);
 
   // Oversized raw body rejected with 413
-  const hugeBodyRes = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const hugeBodyRes = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -123,8 +136,8 @@ test('inferway-chat enforces server system prompt, strips client system messages
   assert.equal(hugeBodyRes.status, 413);
 
   // System-only messages rejected with 400
-  const systemOnlyRes = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const systemOnlyRes = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -139,9 +152,9 @@ test('inferway-chat enforces server system prompt, strips client system messages
   assert.equal(systemOnlyRes.status, 400);
 });
 
-test('inferway-chat converts Simplified replies to Traditional and preserves Markdown tables', async (t) => {
+test('OpenRouter proxy converts Simplified replies to Traditional and preserves Markdown tables', async (t) => {
   withEnv(t, {
-    INFERWAY_API_KEY: 'test-key',
+    OPENROUTER_API_KEY: 'test-key',
     INFERWAY_RATE_LIMIT_MAX: '20',
   });
   const table = [
@@ -157,8 +170,8 @@ test('inferway-chat converts Simplified replies to Traditional and preserves Mar
     });
   });
 
-  const response = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const response = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -177,9 +190,9 @@ test('inferway-chat converts Simplified replies to Traditional and preserves Mar
   assert.equal(reply.split('\n').length, 14);
 });
 
-test('inferway-chat caps default replies at 100 characters', async (t) => {
+test('OpenRouter proxy caps default replies at 100 characters', async (t) => {
   withEnv(t, {
-    INFERWAY_API_KEY: 'test-key',
+    OPENROUTER_API_KEY: 'test-key',
     INFERWAY_RATE_LIMIT_MAX: '20',
   });
   t.mock.method(globalThis, 'fetch', async () =>
@@ -188,8 +201,8 @@ test('inferway-chat caps default replies at 100 characters', async (t) => {
     })
   );
 
-  const response = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const response = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -206,9 +219,9 @@ test('inferway-chat caps default replies at 100 characters', async (t) => {
   assert.ok(reply.endsWith('…'));
 });
 
-test('inferway-chat enforces per-IP rate limiting and returns 429 with Retry-After', async (t) => {
+test('OpenRouter proxy enforces per-IP rate limiting and returns 429 with Retry-After', async (t) => {
   withEnv(t, {
-    INFERWAY_API_KEY: 'test-key',
+    OPENROUTER_API_KEY: 'test-key',
     INFERWAY_RATE_LIMIT_MAX: '2',
     INFERWAY_RATE_LIMIT_WINDOW_MS: '60000',
   });
@@ -218,7 +231,7 @@ test('inferway-chat enforces per-IP rate limiting and returns 429 with Retry-Aft
   );
 
   const makeReq = (ip) =>
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -228,28 +241,28 @@ test('inferway-chat enforces per-IP rate limiting and returns 429 with Retry-Aft
       body: JSON.stringify({ question: '你好' }),
     });
 
-  assert.equal((await inferwayChat(makeReq('198.51.100.5'))).status, 200);
-  assert.equal((await inferwayChat(makeReq('198.51.100.5'))).status, 200);
+  assert.equal((await aiChat(makeReq('198.51.100.5'))).status, 200);
+  assert.equal((await aiChat(makeReq('198.51.100.5'))).status, 200);
 
-  const limited = await inferwayChat(makeReq('198.51.100.5'));
+  const limited = await aiChat(makeReq('198.51.100.5'));
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers.get('retry-after')) >= 1);
 
   // Separate client IP is unaffected
-  assert.equal((await inferwayChat(makeReq('198.51.100.6'))).status, 200);
+  assert.equal((await aiChat(makeReq('198.51.100.6'))).status, 200);
 });
 
-test('inferway-chat reports upstream HTTP status when returning a gateway error', async (t) => {
+test('OpenRouter proxy reports upstream HTTP status when returning a gateway error', async (t) => {
   withEnv(t, {
-    INFERWAY_API_KEY: 'test-key',
+    OPENROUTER_API_KEY: 'test-key',
     INFERWAY_RATE_LIMIT_MAX: '20',
   });
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ error: { message: 'private upstream detail' } }, { status: 503 })
   );
 
-  const response = await inferwayChat(
-    new Request('https://mapbible.example/.netlify/functions/inferway-chat', {
+  const response = await aiChat(
+    new Request('https://mapbible.example/.netlify/functions/ai-chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -267,13 +280,14 @@ test('inferway-chat reports upstream HTTP status when returning a gateway error'
   });
 });
 
-test('bible-chatbot runs local quick actions, UI commands, and verse refs before calling Inferway', async () => {
+test('bible-chatbot keeps local actions and verse refs local before using OpenRouter', async () => {
   const fs = await import('node:fs');
   const vm = await import('node:vm');
   const chatbotSource = fs.readFileSync(new URL('../src/bible-chatbot.js', import.meta.url), 'utf8');
 
-  let inferwayCalls = 0;
-  const requestedModels = [];
+  let openRouterCalls = 0;
+  const requestedQuestions = [];
+  const requestedUrls = [];
   let randomLocationCalled = 0;
   let continueReadingCalled = 0;
   const executedCommands = [];
@@ -286,9 +300,10 @@ test('bible-chatbot runs local quick actions, UI commands, and verse refs before
     BIBLE_BOOKS: [{ name: '創世記' }],
     window: {},
     document: { addEventListener() {} },
-    fetch: async (_url, options) => {
-      inferwayCalls += 1;
-      requestedModels.push(JSON.parse(options.body).model);
+    fetch: async (url, options) => {
+      openRouterCalls += 1;
+      requestedUrls.push(url);
+      requestedQuestions.push(JSON.parse(options.body).question);
       return Response.json({ reply: '雲端回覆：大衛是大能的勇士。' });
     },
   };
@@ -322,19 +337,20 @@ test('bible-chatbot runs local quick actions, UI commands, and verse refs before
   await sandbox.testRespond('打開地圖');
   await sandbox.testRespond('創世記 1:1');
 
-  assert.equal(inferwayCalls, 0, 'Local actions and verse lookups must not call Inferway');
+  assert.equal(openRouterCalls, 0, 'Local actions and verse lookups must not call OpenRouter');
   assert.equal(randomLocationCalled, 1);
   assert.equal(continueReadingCalled, 1);
   assert.equal(executedCommands.length, 1);
   assert.equal(openedRefs.length, 1);
 
   await sandbox.testRespond('請問大衛是誰？');
-  assert.equal(inferwayCalls, 1, 'Free-form Bible questions should use Inferway when available');
-  assert.deepEqual(requestedModels, ['deepseek/deepseek-v4.1-flash-1214']);
+  assert.equal(openRouterCalls, 1, 'Free-form Bible questions should use OpenRouter when available');
+  assert.deepEqual(requestedUrls, ['/.netlify/functions/ai-chat']);
+  assert.deepEqual(requestedQuestions, ['請問大衛是誰？']);
   assert.match(assistantMessages[assistantMessages.length - 1], /大衛/);
 });
 
-test('Inferway failures warm fallback reference data before local searches', async () => {
+test('OpenRouter failures warm fallback reference data before local searches', async () => {
   const fs = await import('node:fs');
   const vm = await import('node:vm');
   const chatbotSource = fs.readFileSync(new URL('../src/bible-chatbot.js', import.meta.url), 'utf8');
@@ -383,24 +399,16 @@ test('security hardening: family.js lifespan modal escapes HTML, index.html guar
   assert.match(netlifyToml, /for = "\/service-worker\.js"[\s\S]*Cache-Control = "no-cache"/);
 });
 
-<<<<<<< Updated upstream
-test('Phase 3/4 hygiene: prunes ONNX WASM, removes NCV, ships MIT LICENSE, and generates per-book Bible JSONs', async () => {
-=======
-test('Phase 3 build hygiene: prunes unused ONNX WASM, keeps CDN fallback, and excludes copyrighted ncv.json', async () => {
->>>>>>> Stashed changes
+test('Phase 3/4 hygiene: prunes unused ONNX WASM, keeps CDN fallback, removes NCV, ships MIT LICENSE, and generates per-book Bible JSONs', async () => {
   const fs = await import('node:fs');
   const vm = await import('node:vm');
   const viteConfig = fs.readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
   const chatModel = fs.readFileSync(new URL('../src/bible-chat-model.js', import.meta.url), 'utf8');
-<<<<<<< Updated upstream
   const licenseText = fs.readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
-=======
->>>>>>> Stashed changes
 
   assert.match(viteConfig, /pruneRedundantOnnxWasm/);
   assert.match(viteConfig, /ort-wasm-/);
   assert.match(chatModel, /cdn\.jsdelivr\.net\/npm\/onnxruntime-web@/);
-<<<<<<< Updated upstream
   assert.equal(fs.existsSync(new URL('../json/ncv.json', import.meta.url)), false);
   assert.equal(fs.existsSync(new URL('../public/json/ncv.json', import.meta.url)), false);
   assert.match(licenseText, /MIT License/);
@@ -462,12 +470,6 @@ test('Phase 3 build hygiene: prunes unused ONNX WASM, keeps CDN fallback, and ex
   const kjvGn = await sandbox.testLoadBibleBookData('kjv', 'gn');
   assert.match(kjvGn.chapters[0][0], /^In the beginning/);
   assert.deepEqual(fetchedUrls, ['./json/books/cuv/gn.json', './json/books/kjv/gn.json', './json/kjv.json']);
-=======
-  assert.equal(
-    fs.existsSync(new URL('../json/ncv.json', import.meta.url)),
-    false,
-    'copyrighted json/ncv.json must not be present'
-  );
 });
 
 test('P0-P3 audit hardening: accessibility, PWA manifest, headers, search normalization, and i18n parity', async () => {
@@ -511,7 +513,6 @@ test('P0-P3 audit hardening: accessibility, PWA manifest, headers, search normal
   const zhKeys = new Set(Array.from(appSettingsSource.matchAll(/'([a-zA-Z0-9_.]+)':/g), m => m[1]));
   assert.ok(zhKeys.has('search.placeholder'));
   assert.ok(zhKeys.has('bible.strongLexiconTitle'));
->>>>>>> Stashed changes
 });
 
 test('P1/P2/P3 hardening: faq-submit streams header only, submission-created escapes formulas, zion-3d avoids innerHTML, netlify.toml sets HSTS & CSP-Report-Only', async (t) => {

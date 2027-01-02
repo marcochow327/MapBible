@@ -6,29 +6,26 @@ import { fileURLToPath } from 'node:url'
 import { createAnalyzerServer } from 'vite-bundle-analyzer'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
-function inferwayDevProxy(): Plugin {
+function openRouterDevProxy(): Plugin {
   return {
-    name: 'mapbible-inferway-dev-proxy',
+    name: 'mapbible-openrouter-dev-proxy',
     apply: 'serve',
     configureServer(server) {
       const syncEnv = () => {
         const env = loadEnv(server.config.mode, projectRoot, '')
-        if (env.INFERWAY_API_KEY && !process.env.INFERWAY_API_KEY) {
-          process.env.INFERWAY_API_KEY = env.INFERWAY_API_KEY
-        }
-        if (env.INFERWAY_BASE_URL && !process.env.INFERWAY_BASE_URL) {
-          process.env.INFERWAY_BASE_URL = env.INFERWAY_BASE_URL
+        if (env.OPENROUTER_API_KEY && !process.env.OPENROUTER_API_KEY) {
+          process.env.OPENROUTER_API_KEY = env.OPENROUTER_API_KEY
         }
       }
       syncEnv()
-      server.middlewares.use('/.netlify/functions/inferway-chat', async (req, res) => {
-        if (!process.env.INFERWAY_API_KEY) syncEnv()
+      server.middlewares.use('/.netlify/functions/ai-chat', async (req, res) => {
+        if (!process.env.OPENROUTER_API_KEY) syncEnv()
         const chunks: Buffer[] = []
         for await (const chunk of req) chunks.push(chunk as Buffer)
         const body = Buffer.concat(chunks).toString('utf8')
-        const mod = await server.ssrLoadModule('./netlify/functions/inferway-chat.mjs')
+        const mod = await server.ssrLoadModule('./netlify/functions/ai-chat.mjs')
         const host = req.headers.host || 'localhost'
-        const request = new Request(`http://${host}/.netlify/functions/inferway-chat`, {
+        const request = new Request(`http://${host}/.netlify/functions/ai-chat`, {
           method: req.method || 'POST',
           headers: req.headers as Record<string, string>,
           body: req.method === 'POST' ? body : undefined,
@@ -149,7 +146,7 @@ export default defineConfig({
   // Bundle analysis plugin
   // When ANALYZE=true is set, will analyze the bundle size
   plugins: [
-    inferwayDevProxy(),
+    openRouterDevProxy(),
     settingsVersion(),
     pruneRedundantOnnxWasm(),
     versionServiceWorker(),

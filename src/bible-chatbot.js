@@ -2342,10 +2342,10 @@ async function respondToChatQuestion(input, removeTyping) {
         return;
     }
 
-    const inferwayReply = await callInferwayChat(input);
-    if (inferwayReply) {
+    const openRouterReply = await callOpenRouterChat(input);
+    if (openRouterReply) {
         if (typeof removeTyping === 'function') removeTyping();
-        appendChatMessage('assistant', inferwayReply);
+        appendChatMessage('assistant', openRouterReply);
         return;
     }
 
@@ -2778,23 +2778,20 @@ function initializeBibleChatbot() {
     }, { passive: true });
 }
 
-const INFERWAY_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
-
-async function callInferwayChat(question) {
+async function callOpenRouterChat(question) {
     const cleanQuestion = String(question || '').trim().slice(0, 1000);
     if (!cleanQuestion) return null;
     try {
-        const res = await fetch('/.netlify/functions/inferway-chat', {
+        const res = await fetch('/.netlify/functions/ai-chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                model: INFERWAY_MODEL,
                 question: cleanQuestion,
             }),
         });
         if (!res.ok) {
             const details = await res.json().catch(() => null);
-            console.warn('Inferway chat request failed.', {
+            console.warn('OpenRouter chat request failed.', {
                 status: res.status,
                 upstreamStatus: details?.upstreamStatus
             });
@@ -2803,7 +2800,7 @@ async function callInferwayChat(question) {
         const data = await res.json();
         return data?.reply || null;
     } catch (error) {
-        console.warn('Inferway chat request failed.', error instanceof Error ? error.name : 'UnknownError');
+        console.warn('OpenRouter chat request failed.', error instanceof Error ? error.name : 'UnknownError');
         return null;
     }
 }

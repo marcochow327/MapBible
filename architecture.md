@@ -14,7 +14,7 @@ MapBible 是一個以 **Vite 8** 建置、部署於 **Netlify** 的離線優先�
 - **主核心（地圖／旅程／勢力／族譜／生平／讀經／進度／聊天）**：以 `index.html` 載入傳統全域腳本（透過 `scripts/sync-static-assets.js` 鏡像至 `public/src/`）搭配 Vite ESM 模組，彼此透過 `window.*` 全域介面協作。
 - **3D 錫安聖城**：由 `src/zion-3d-loader.js` 於地圖首頁載入後在瀏覽器閒置時動態匯入 Three.js 場景（`src/zion-3d-scene.js`）。
 - **回合制出埃及戰役**：獨立的 **React 19 + TypeScript + Zod** 子系統（`src/exodus/`），由 `src/turnbased-game-loader.js` 按需動態載入。
-- **無伺服器後端（Netlify Functions）**：處理 Inferway LLM 代理、FAQ 管理寫入與 Netlify Forms 回饋同步。
+- **無伺服器後端（Netlify Functions）**：處理 OpenRouter 免費模型代理、FAQ 管理寫入與 Netlify Forms 回饋同步。
 - **資料來源**：Google Sheets 發佈 CSV（線上）→ Service Worker CacheStorage（離線快取）→ `public/data/*.csv`（隨網站部署的快照備援）。
 
 ```mermaid
@@ -27,7 +27,7 @@ flowchart TD
     SW["public/service-worker.js\n四階段漸進快取 + jsDelivr 3D 資產 CDN"]
     Sheets["Google Sheets CSV / public/data/*.csv 快照"]
     Firebase["Firebase Auth + Firestore (users/{uid}/progress)"]
-    NetlifyFn["Netlify Functions\ninferway-chat / faq-submit / submission-created"]
+    NetlifyFn["Netlify Functions\nai-chat / faq-submit / submission-created"]
 
     Browser --> Legacy
     Browser --> ESM
@@ -49,7 +49,7 @@ flowchart TD
 | 檔案 | 職責 | 注意事項 |
 | --- | --- | --- |
 | `index.html` | 網站主入口、所有模式 DOM 容器、腳本載入順序與 `__APP_VERSION__` 佔位符 | 不可隨意打亂 `<script>` 與 `<script type="module">` 的載入順序；版本號由 `vite.config.ts` 依 Git commit 數注入 |
-| `vite.config.ts` | Vite 建置設定、`inferwayDevProxy()` 本機代理、`settingsVersion()`、`pruneRedundantOnnxWasm()`（移除 `dist/` 中未使用的 26.8 MB ONNX WASM，由 jsDelivr CDN 按需載入）、`versionServiceWorker()`（注入 `__BUILD_ID__` 與 `__ZION_ASSET_COMMIT__`） | 本機 dev proxy 必須轉發真實 `req.headers.host` 以配合同源檢查 |
+| `vite.config.ts` | Vite 建置設定、`openRouterDevProxy()` 本機代理、`settingsVersion()`、`pruneRedundantOnnxWasm()`（移除 `dist/` 中未使用的 26.8 MB ONNX WASM，由 jsDelivr CDN 按需載入）、`versionServiceWorker()`（注入 `__BUILD_ID__` 與 `__ZION_ASSET_COMMIT__`） | 本機 dev proxy 必須轉發真實 `req.headers.host` 以配合同源檢查 |
 | `package.json` | 專案依賴與所有開發／同步／測試／建置指令 | `pretest` 與 `prebuild` 會自動執行 `scripts/sync-static-assets.js` |
 | `netlify.toml` | Netlify 建置指令（`npm run build`）、發佈目錄（`dist`）、Functions 目錄與安全／快取回應標頭 | 全站啟用 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`（保留麥克風供語音輸入）、`Strict-Transport-Security` 與 `Content-Security-Policy-Report-Only`；`/service-worker.js` 與 `/index.html` 設 `Cache-Control: no-cache` |
 | `firestore.rules` | Firestore 安全規則：嚴格限制本人讀寫 `users/{uid}/progress/current` 與 `progressBackups/{id}` | 要求 `schemaVersion == 1`、`progress.size() <= 50`、`updatedAt == request.time`，其餘路徑預設拒絕 |
@@ -76,7 +76,7 @@ flowchart TD
 | `src/Geo.js` | 歷史勢力範圍模式：時間軸階段切換、疆域多邊形繪製與來源署名彈窗 |
 | `src/geo-coordinate-data.js` | 從 `geo-coordinates.csv` 還原與驗證 GeoJSON 幾何座標的工具模組 |
 | `src/journey.js` | 聖經旅程路線繪製、站點導覽與人物關聯旅程啟動 |
-| `src/bible-chatbot.js` | 聖經小幫手 UI、快捷指令、直接經文跳轉、FAQ／摘要混合檢索、語音輸入與 Inferway 雲端對話呼叫 |
+| `src/bible-chatbot.js` | 聖經小幫手 UI、快捷指令、直接經文跳轉、FAQ／摘要混合檢索、語音輸入與 OpenRouter 雲端對話呼叫 |
 | `src/translation.js` | 介面雙語（繁體中文／英文）字典載入輔助 |
 
 #### B. Vite ESM 模組與延遲載入子系統（由 Vite 打包）
@@ -122,7 +122,7 @@ flowchart TD
 
 | 檔案 | 職責 | 安全機制 |
 | --- | --- | --- |
-| `netlify/functions/inferway-chat.mjs` | 轉發聖經小幫手對話至 Inferway（固定 `qwen/qwen4-35b-a3b-uncensored` + `opencc-js` 轉臺灣繁體、預設 100 字簡答／要求清單或表格時放寬） | 強制伺服器端 `SYSTEM_PROMPT`、Origin 同源檢查、每 IP 速率限制（12/min）、8 KiB 與字數上限、20s timeout、`no-store` |
+| `netlify/functions/ai-chat.mjs` | 將聖經小幫手對話送至 OpenRouter（免費高速 Nemotron 優先、免費中文 GLM 備援、`opencc-js` 轉臺灣繁體、預設 100 字簡答／要求清單或表格時放寬） | 強制伺服器端 `SYSTEM_PROMPT`、Origin 同源檢查、每 IP 速率限制（12/min）、8 KiB 與字數上限、20s timeout、`no-store` |
 | `netlify/functions/faq-submit.mjs` | 管理員寫入新條目至 Google Sheets `FAQ` 分頁 | `timingSafeEqual` Bearer token 驗證、CSV 公式注入跳脫（`sheetText`）、`Range`＋串流僅讀第 1 列檢查表頭、40 KB 上限、Apps Script URL 白名單 |
 | `netlify/functions/submission-created.mjs` | 監聽 Netlify Forms `site-feedback` 提交並寫入私人 Google Sheets | 欄位白名單與長度驗證、`sheetText` 公式注入跳脫、HTTPS 照片網址驗證、Apps Script URL 驗證 |
 
@@ -154,7 +154,7 @@ flowchart TD
 | `tests/priority3.test.js` | 主功能回歸測試集（進度、3D 角色動畫／道具、Service Worker、經文配對、家譜、聊天室、預算檢查） |
 | `tests/geo-data.test.js` | 歷史勢力 GeoJSON／AWMC／OHM 來源、多邊形有效性與座標還原測試 |
 | `tests/turnbased-game.test.js` | 出埃及戰役規則、Script/Map CSV 驗證、存檔相容與 OpenFX 測試 |
-| `tests/feedback-sync.test.js` / `tests/inferway-chat.test.js` | Netlify Functions 回饋同步與 Inferway 代理安全測試 |
+| `tests/feedback-sync.test.js` / `tests/ai-chat.test.js` | Netlify Functions 回饋同步與 OpenRouter 代理安全測試 |
 | `tests/e2e/*.e2e.ts` | Playwright 瀏覽器端整合與視覺回歸測試（地圖流程與戰役 Stage 0–4） |
 
 ---
@@ -195,9 +195,9 @@ flowchart TD
    - `#bibleChatToggle` 初始化時固定重置於預設角落位置（`widget.classList.remove('is-positioned')`），同時保留 `clampChatTogglePosition` 與 `getChatTogglePositionKey` 工具函式。
    - 手機鍵盤彈出時，聊天面板上緣固定、下緣依 `visualViewport` 上移至鍵盤上方。
    - 本機快捷指令（「每日靈修」「繼續讀經」「我又要飛啦~」）、介面切換指令與直接經文跳轉不應被雲端 LLM 搶先攔截。
-9. **Inferway Serverless 代理安全邊界（`netlify/functions/inferway-chat.mjs`）**：
+9. **OpenRouter Serverless 代理安全邊界（`netlify/functions/ai-chat.mjs`）**：
    - 永遠忽略前端傳入的 `system`/`developer` 訊息，由後端注入固定 `SYSTEM_PROMPT`。
-   - 維持 Origin 同源檢查、每 IP 速率限制、請求大小／字數上限、白名單模型清單與上游 timeout，切勿退回無保護開放代理。
+   - 維持 Origin 同源檢查、每 IP 速率限制、請求大小／字數上限、固定免費模型與上游 timeout，切勿退回無保護開放代理。
 10. **離線與檔案大小紀律**：
     - `public/service-worker.js` 所列每個資產路徑皆須存在於建置產物中，且 `test` 會驗證行動裝置貼圖／GLB／icon 大小預算。
 

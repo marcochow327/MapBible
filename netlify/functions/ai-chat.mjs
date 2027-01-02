@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 
-const DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
-const ALLOWED_MODELS = new Set([DEFAULT_MODEL]);
+const DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning:free';
+const FALLBACK_MODEL = 'z-ai/glm-5.3:free';
+const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 const SYSTEM_PROMPT =
   '你是「聖經地理全集」的繁體中文聖經小幫手。請以準確、簡潔、溫和的臺灣繁體中文回答聖經經文、人物、地理與歷史背景問題，禁止使用簡體字或中國大陸用語，必要時附上經卷章節出處。預設回答不得超過 100 字（含標點），先給直接答案，最多補充 3 個重點；只有使用者明確要求完整名單、詳細說明或表格時才可超過 100 字，且不可遺漏要求的內容。使用 Markdown 表格時，必須輸出完整的表頭、分隔列及所有資料列。';
@@ -245,18 +246,6 @@ function normalizeClientMessages(body) {
   };
 }
 
-function getValidatedBaseUrl() {
-  const raw = process.env.INFERWAY_BASE_URL || 'https://api.inferway.ai/v1/chat/completions';
-  let parsed;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== 'https:') return null;
-  return parsed.toString();
-}
-
 export default async (request) => {
   if (request.method !== 'POST') {
     return jsonResponse(405, { error: 'Method not allowed' });
@@ -266,14 +255,9 @@ export default async (request) => {
     return jsonResponse(403, { error: 'Forbidden origin' });
   }
 
-  const apiKey = process.env.INFERWAY_API_KEY;
+  const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
-    return jsonResponse(503, { error: 'INFERWAY_API_KEY not configured' });
-  }
-
-  const baseUrl = getValidatedBaseUrl();
-  if (!baseUrl) {
-    return jsonResponse(503, { error: 'INFERWAY_BASE_URL is invalid' });
+    return jsonResponse(503, { error: 'OPENROUTER_API_KEY not configured' });
   }
 
   const rateLimit = checkRateLimit(getClientIp(request));
@@ -308,18 +292,19 @@ export default async (request) => {
   }
 
   const allowExtendedReply = allowsExtendedReply(normalized.messages);
-  const model = ALLOWED_MODELS.has(body?.model) ? body.model : DEFAULT_MODEL;
-
   try {
-    const upstream = await fetch(baseUrl, {
+    const upstream = await fetch(OPENROUTER_CHAT_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
+        'HTTP-Referer': new URL(request.url).origin,
+        'X-OpenRouter-Title': 'MapBible',
       },
       body: JSON.stringify({
-        model,
+        models: [DEFAULT_MODEL, FALLBACK_MODEL],
         messages: normalized.messages,
+        provider: { sort: 'latency' },
         temperature: 0.4,
         max_tokens: allowExtendedReply ? MAX_COMPLETION_TOKENS : MAX_CONCISE_COMPLETION_TOKENS,
       }),
@@ -338,11 +323,10 @@ export default async (request) => {
     const traditionalReply = reply ? await convertToTraditionalChinese(reply) : '';
     return jsonResponse(200, {
       reply: allowExtendedReply ? traditionalReply : limitReplyLength(traditionalReply),
-      model,
+      model: typeof data?.model === 'string' ? data.model : DEFAULT_MODEL,
     });
   } catch (error) {
-    console.error('Inferway upstream request failed', {
-      model,
+    console.error('OpenRouter chat request failed', {
       error: error instanceof Error ? error.name : 'UnknownError',
     });
     return jsonResponse(502, { error: 'Upstream chat request failed' });

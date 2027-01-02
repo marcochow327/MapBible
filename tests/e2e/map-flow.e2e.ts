@@ -2124,6 +2124,40 @@ test('switches between the Luke and Matthew genealogy routes', async ({ page }) 
   );
 });
 
+test('wraps ethnic-link explanation above the action buttons on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await routeReferenceFeeds(page, () => false);
+  await page.goto('/');
+  await page.locator('#menuBtn').click();
+  await page.locator('#biblemode').click();
+  await page.evaluate(() => window.openBibleWithVerse('創世記49:16'));
+
+  const ethnicLink = page.locator('#col-cuv .verse-line-16 .dual-ethnic-link').first();
+  await expect(ethnicLink).toBeVisible();
+  await ethnicLink.click();
+
+  const popup = page.locator('#dualMatchPopup');
+  const notice = page.locator('#dualEthnicNotice');
+  await expect(popup).toBeVisible();
+  await expect(notice).toHaveText('此處指民族/支派，\n非本人');
+  const layout = await page.evaluate(() => {
+    const popupRect = document.getElementById('dualMatchPopup').getBoundingClientRect();
+    const noticeRect = document.getElementById('dualEthnicNotice').getBoundingClientRect();
+    const buttonsRect = document.getElementById('btnDualPerson').parentElement.getBoundingClientRect();
+    return {
+      popupRight: popupRect.right,
+      popupBottom: popupRect.bottom,
+      noticeBottom: noticeRect.bottom,
+      buttonsTop: buttonsRect.top,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
+  });
+  expect(layout.popupRight).toBeLessThanOrEqual(layout.viewportWidth);
+  expect(layout.popupBottom).toBeLessThanOrEqual(layout.viewportHeight);
+  expect(layout.buttonsTop).toBeGreaterThanOrEqual(layout.noticeBottom);
+});
+
 test('reads cached CUV Bible text after an offline reload', async ({ page }) => {
   await routeReferenceFeeds(page, () => false);
   await page.goto('/');

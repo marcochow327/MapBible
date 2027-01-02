@@ -26,7 +26,7 @@ MapBible 是一個以互動地圖輔助閱讀聖經的網頁應用程式。使�
 - **聖經研讀**：閱讀和合本、KJV、BBE 與 WEB，或切換至信息頁查看全書背景、大綱、主題及逐章摘要；經文中的人物／地點超連結優先套用 `exclusions` 排除詞檢查，並對所有人物執行 CUV ↔ KJV 雙向跨譯本確認；經文參照可返回對應章節。
 >>>>>>> Stashed changes
 - **系統設定**：視窗標題為「系統」，提供「設定」與「鳴謝」分頁；可管理 Google 雲端進度同步、音效與背景琴聲、介面語言及預設首頁。
-- **聖經小幫手**：排除介面指令與直接經文參照後，透過本機多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 檢索 `FAQ` CSV（無符合條目時回退至本機聖經摘要），並可於設定時透過 Inferway 代理進行對話；經文查找及介面指令仍在本機處理。
+- **聖經小幫手**：排除介面指令與直接經文參照後，透過本機多語言語意模型 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` 結合關鍵詞與 IDF 檢索 `FAQ` CSV（無符合條目時回退至本機聖經摘要），並可透過 OpenRouter 免費模型代理進行對話；經文查找及介面指令仍在本機處理。
 
 ### 架構與離線支援
 
@@ -138,6 +138,8 @@ npm run dev:5500
 
 接著開啟 `http://127.0.0.1:5500/`。如果 Vite 回報埠號已被佔用，請停止 VS Code Live Server 或選擇其他埠。請使用 Vite 而非 Live Server；Live Server 直接提供原始檔案，無法解析本專案的 npm 模組或 `public/` 資產路徑。
 
+若要在本機測試 OpenRouter 聊天代理，請先在 OpenRouter 撤銷任何曾公開的金鑰，再將新金鑰設為未提交至 Git 的 `OPENROUTER_API_KEY`，並執行 `npm run dev:netlify`；此命令會同時啟動 Vite 與 Netlify Functions，請開啟 `http://localhost:5500/`。
+
 若要在本機測試 Firebase AI 問答與雲端同步，請在專案根目錄建立已被 `.gitignore` 忽略的 `.env.local`，填入 `VITE_FIREBASE_API_KEY`、`VITE_FIREBASE_AUTH_DOMAIN`、`VITE_FIREBASE_PROJECT_ID`、`VITE_FIREBASE_APP_ID` 等設定。第一次送出 AI 問題時，`localhost` / `127.0.0.1` 會啟用 App Check debug provider，並在瀏覽器開發者工具 Console 印出 debug token。將目前 token 註冊至 Firebase Console 的 **Security -> App Check -> Apps -> 對應 Web app -> Manage debug tokens**；401 或 invalid token 通常表示 token 尚未註冊，或註冊至不同 Web app。正式環境需設定 `VITE_FIREBASE_APPCHECK_RECAPTCHA_KEY`，不可使用 debug token。離線時會自動回退至本機摘要搜尋。請勿把 `.env.local` 提交至 Git。
 
 可用的檢查指令：
@@ -185,7 +187,7 @@ MapBible is a web application that supports Bible reading with an interactive ma
 - **Bio mode**: Read family members' biographies, `Source` citations, and linked Scripture references, jump directly via the top-right “📖 首次出現” button, and select people or swipe left and right to browse.
 - **Bible study**: Read CUV, KJV, BBE, and WEB, or switch to book information for background, outline, themes, and chapter summaries. In-verse person/location linking enforces `exclusions` precedence and bidirectional CUV ↔ KJV cross-version confirmation for all people; Scripture references link back to the relevant passage.
 - **Settings**: The dialog is titled “System” and has “Settings” and “Acknowledgements” tabs. Manage Google progress sync, audio, UI language (`zh-TW` / `en`), and the default landing page. The bottom-left version is `v1.0.<Git commit count>` for the deployed commit; redeploying the same commit keeps the same version.
-- **Bible helper**: After filtering UI commands and direct Scripture references, ranks the `FAQ` CSV using the local multilingual semantic model `Xenova/paraphrase-multilingual-MiniLM-L12-v2` + IDF lexical scoring (falling back to local Bible summaries when no FAQ matches), with optional Inferway chat proxy support when configured; Scripture lookup and app-mode commands remain local.
+- **Bible helper**: After filtering UI commands and direct Scripture references, ranks the `FAQ` CSV using the local multilingual semantic model `Xenova/paraphrase-multilingual-MiniLM-L12-v2` + IDF lexical scoring (falling back to local Bible summaries when no FAQ matches), with optional OpenRouter free-model proxy support when configured; Scripture lookup and app-mode commands remain local.
 
 ### Architecture and Offline Support
 

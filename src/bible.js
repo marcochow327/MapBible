@@ -48,11 +48,7 @@ let draggedBibleVersionTab = null;
 
 /**
  * 統一的路徑獲取函數
-<<<<<<< Updated upstream
  * @param {string} version - 'cuv', 'kjv', 'bbe', 'web' 等
-=======
- * @param {string} version - 'cuv', 'kjv' 等
->>>>>>> Stashed changes
  * @returns {string} 完整的 URL 或相對路徑
  */
 function getJsonUrl(version) {
@@ -4137,7 +4133,7 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
         // 使用 Tailwind 建立樣式，確保不佔滿橫向空間 (w-auto)
         dualPopup.className = 'fixed z-[9999] hidden shadow-xl rounded-lg flex flex-col overflow-hidden border border-stone-200 text-sm font-bold bg-white transition-opacity duration-200 w-auto';
         dualPopup.innerHTML = `
-            <div id="dualEthnicNotice" class="hidden px-3 py-1.5 text-xs font-medium text-stone-600 bg-stone-100 border-b border-stone-200 whitespace-nowrap" style="display:none">此處指民族/支派，非本人</div>
+            <div id="dualEthnicNotice" class="dual-ethnic-notice hidden px-3 py-1.5 text-xs font-medium text-stone-600 bg-stone-100 border-b border-stone-200" style="display:none">此處指民族/支派，非本人</div>
             <div class="flex overflow-hidden">
                 <button id="btnDualPerson" data-entity-action="family" class="px-5 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border-r border-stone-200 border-b-4 border-blue-300 transition-colors flex items-center justify-center whitespace-nowrap">
                     🌳族譜
@@ -4200,7 +4196,7 @@ function bindBibleLinkEvents(root = document, beforeLinkAction) {
                     if (isDualEthnic) {
                         ethnicNotice.textContent = '此處兼指個人（先祖）與民族／支派';
                     } else if (isEthnic) {
-                        ethnicNotice.textContent = '此處指民族/支派，非本人';
+                        ethnicNotice.textContent = '此處指民族/支派，\n非本人';
                     }
                     ethnicNotice.style.display = showNotice ? 'block' : 'none';
                     ethnicNotice.classList.toggle('hidden', !showNotice);
