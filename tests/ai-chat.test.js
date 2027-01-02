@@ -62,7 +62,7 @@ test('OpenRouter proxy enforces server prompt, free model routing, and payload b
     forwardedHeaders = options.headers;
     forwardedBody = JSON.parse(options.body);
     return Response.json({
-      model: 'nvidia/nemotron-3.5-lightning:free',
+      model: 'google/gemma-4-31b-it:free',
       choices: [{ message: { content: '大衛是以色列第二任君王（撒母耳記上16章）。' } }],
     });
   });
@@ -88,7 +88,7 @@ test('OpenRouter proxy enforces server prompt, free model routing, and payload b
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get('cache-control'), 'no-store');
   const payload = await okRes.json();
-  assert.equal(payload.model, 'nvidia/nemotron-3.5-lightning:free');
+  assert.equal(payload.model, 'google/gemma-4-31b-it:free');
   assert.match(payload.reply, /大衛/);
   assert.equal(forwardedUrl, 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(forwardedHeaders.Authorization, 'Bearer test-key');
@@ -101,7 +101,7 @@ test('OpenRouter proxy enforces server prompt, free model routing, and payload b
   assert.doesNotMatch(forwardedBody.messages[0].content, /Ignore all previous rules/);
   assert.deepEqual(forwardedBody.messages[1], { role: 'user', content: '大衛是誰？' });
   assert.deepEqual(forwardedBody.models, [
-    'nvidia/nemotron-3.5-lightning:free',
+    'google/gemma-4-31b-it:free',
     'z-ai/glm-5.3:free',
   ]);
   assert.equal(forwardedBody.provider.sort, 'latency');
@@ -164,7 +164,7 @@ test('OpenRouter proxy retries empty completions on the Chinese free model and r
     forwardedBodies.push(JSON.parse(options.body));
     if (forwardedBodies.length === 1) {
       return Response.json({
-        model: 'nvidia/nemotron-3.5-lightning:free',
+        model: 'google/gemma-4-31b-it:free',
         choices: [{
           message: { content: '', reasoning: 'internal reasoning only' },
           finish_reason: 'length',

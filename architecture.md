@@ -122,7 +122,7 @@ flowchart TD
 
 | 檔案 | 職責 | 安全機制 |
 | --- | --- | --- |
-| `netlify/functions/ai-chat.mjs` | 將聖經小幫手對話送至 OpenRouter（免費高速 Nemotron 優先、免費中文 GLM 備援、`opencc-js` 轉臺灣繁體、預設 100 字簡答／要求清單或表格時放寬） | 強制伺服器端 `SYSTEM_PROMPT`、Origin 同源檢查、每 IP 速率限制（12/min）、8 KiB 與字數上限、20s timeout、`no-store` |
+| `netlify/functions/ai-chat.mjs` | 將聖經小幫手對話送至 OpenRouter（免費 Google Gemma 4 31B 優先、免費 GLM 5.3 備援、`opencc-js` 轉臺灣繁體、預設 100 字簡答／要求清單或表格時放寬） | 強制伺服器端 `SYSTEM_PROMPT`、Origin 同源檢查、每 IP 速率限制（12/min）、8 KiB 與字數上限、20s timeout、`no-store` |
 | `netlify/functions/faq-submit.mjs` | 管理員寫入新條目至 Google Sheets `FAQ` 分頁 | `timingSafeEqual` Bearer token 驗證、CSV 公式注入跳脫（`sheetText`）、`Range`＋串流僅讀第 1 列檢查表頭、40 KB 上限、Apps Script URL 白名單 |
 | `netlify/functions/submission-created.mjs` | 監聽 Netlify Forms `site-feedback` 提交並寫入私人 Google Sheets | 欄位白名單與長度驗證、`sheetText` 公式注入跳脫、HTTPS 照片網址驗證、Apps Script URL 驗證 |
 

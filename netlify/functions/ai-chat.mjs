@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 
-const DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning:free';
+const DEFAULT_MODEL = 'google/gemma-4-31b-it:free';
 const FALLBACK_MODEL = 'z-ai/glm-5.3:free';
 const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
